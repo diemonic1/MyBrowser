@@ -95,7 +95,7 @@ public static class Native
     {
         try
         {
-            var round = 1; // DWMWCP_DONOTROUND: прямые углы — без светлых точек и щелей у закруглений
+            var round = 2; // DWMWCP_ROUND
             DwmSetWindowAttribute(Handle(w), 33, ref round, 4);
         }
         catch { /* Windows 10 */ }
@@ -128,6 +128,21 @@ public static class Native
     public static void PlaceBelow(Window w, IntPtr above, int x, int y, int width, int height)
     {
         SetWindowPos(Handle(w), above == IntPtr.Zero ? HWND_TOPMOST : above, x, y, width, height, SWP_NOACTIVATE);
+    }
+
+    [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
+
+    /// <summary>
+    /// Прозрачность окна целиком, вместе со страницей внутри (0 — не видно, 255 — как обычно).
+    /// Окно становится «слоистым» один раз; дальше меняется только число — это дёшево, перерисовки нет.
+    /// </summary>
+    public static void SetAlpha(Window w, byte alpha)
+    {
+        const int GWL_EXSTYLE = -20, WS_EX_LAYERED = 0x80000;
+        var h = Handle(w);
+        var style = GetWindowLong(h, GWL_EXSTYLE);
+        if ((style & WS_EX_LAYERED) == 0) SetWindowLong(h, GWL_EXSTYLE, style | WS_EX_LAYERED);
+        SetLayeredWindowAttributes(h, 0, alpha, 2 /* LWA_ALPHA */);
     }
 
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);

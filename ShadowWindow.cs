@@ -39,12 +39,13 @@ public sealed class ShadowWindow : Window
     /// <summary>Есть ли что показывать при этих настройках.</summary>
     public bool Enabled => _size >= 1 && _effect.Opacity > 0.01;
 
-    public void Configure(double opacity, double size)
+    /// <param name="inset">Насколько фигура тени меньше хозяина с каждой стороны: так она не выглядывает из-под его краёв и скруглений.</param>
+    public void Configure(double opacity, double size, double inset = 0)
     {
         _size = Math.Clamp(size, 0, 150);
         _effect.Opacity = Math.Clamp(opacity, 0, 1);
         _effect.BlurRadius = _size;
-        _shape.Margin = new Thickness(_size);
+        _shape.Margin = new Thickness(_size + inset);
     }
 
     /// <summary>Обводит прямоугольник хозяина (в пикселях) и встаёт в стопке окон сразу под окном <paramref name="above"/>.</summary>

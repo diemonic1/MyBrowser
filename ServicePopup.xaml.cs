@@ -1,7 +1,9 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Diagnostics;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace MyBrowser;
@@ -20,6 +22,19 @@ public partial class ServicePopup : Window
 
     /// <summary>Окно сдвинулось или изменило размер (тень едет за ним).</summary>
     public event Action? Moved;
+
+    /// <summary>Прозрачность окна поменялась (0–1): тень проявляется и гаснет вместе с ним.</summary>
+    public event Action<double>? AlphaChanged;
+
+    public const double FadeInMs = 140, FadeOutMs = 110;
+    private double _alpha = 1;
+    private double _fadeFrom, _fadeTo, _fadeMs;
+    private readonly Stopwatch _fadeClock = new();
+    private Action? _fadeDone;
+    private bool _fading;
+
+    /// <summary>Окно сейчас гаснет перед тем, как спрятаться.</summary>
+    public bool FadingOut => _fading && _fadeTo < _fadeFrom;
 
     private bool _placing;
 
@@ -95,7 +110,7 @@ public partial class ServicePopup : Window
         int w = (int)(width * monitor.Scale), h = (int)(height * monitor.Scale);
         var guess = place(w, h);
         Native.Handle(this);
-        if (!IsVisible) Native.Cloak(this, true); // уже видимое окно просто переставляем
+        if (!IsVisible) SetAlpha(0); // уже видимое окно просто переставляем; новое показываем прозрачным
         Native.MoveTopmost(this, guess.X, guess.Y, w, h);
         if (!IsVisible) Show();
 
@@ -113,13 +128,73 @@ public partial class ServicePopup : Window
         });
     }
 
-    /// <summary>Показывает спрятанное окно и отдаёт фокус странице.</summary>
+    /// <summary>Проявляет окно из полной прозрачности и отдаёт фокус странице.</summary>
     public void Reveal()
     {
         if (!IsVisible) return;
-        Native.Cloak(this, false);
+        Fade(1, FadeInMs, null);
         Activate();
         Site?.View.Focus();
+    }
+
+    /// <summary>Плавно гасит окно и прячет его.</summary>
+    public void FadeOutAndHide(Action? done = null)
+    {
+        if (!IsVisible) { done?.Invoke(); return; }
+        Fade(0, FadeOutMs, () =>
+        {
+            Hide();
+            done?.Invoke();
+        });
+    }
+
+    /// <summary>Сразу прячет окно (без угасания).</summary>
+    public void HideNow()
+    {
+        StopFade();
+        if (IsVisible) Hide();
+        SetAlpha(1);
+    }
+
+    private void SetAlpha(double a)
+    {
+        _alpha = Math.Clamp(a, 0, 1);
+        Native.SetAlpha(this, (byte)Math.Round(_alpha * 255));
+        AlphaChanged?.Invoke(_alpha);
+    }
+
+    /// <summary>Меняет прозрачность окна по кадрам экрана — плавно и без перерисовки содержимого.</summary>
+    private void Fade(double to, double ms, Action? done)
+    {
+        StopFade();
+        _fadeFrom = _alpha;
+        _fadeTo = to;
+        _fadeMs = Math.Max(1, ms * Math.Abs(to - _alpha));
+        _fadeDone = done;
+        _fading = true;
+        _fadeClock.Restart();
+        CompositionTarget.Rendering += OnFadeFrame;
+    }
+
+    private void StopFade()
+    {
+        if (!_fading) return;
+        _fading = false;
+        _fadeDone = null;
+        CompositionTarget.Rendering -= OnFadeFrame;
+    }
+
+    private void OnFadeFrame(object? sender, EventArgs e)
+    {
+        var t = Math.Min(1, _fadeClock.Elapsed.TotalMilliseconds / _fadeMs);
+        // Проявление замедляется к концу, угасание — ускоряется.
+        var eased = _fadeTo > _fadeFrom ? 1 - Math.Pow(1 - t, 3) : t * t;
+        SetAlpha(_fadeFrom + (_fadeTo - _fadeFrom) * eased);
+        if (t < 1) return;
+
+        var done = _fadeDone;
+        StopFade();
+        done?.Invoke();
     }
 
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

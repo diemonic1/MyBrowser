@@ -31,18 +31,12 @@ public sealed class EdgeController
     private DateTime _hideAt;
     private Native.MouseClickWatcher? _clicks;
 
-    private const double OpenMs = 150, CloseMs = 120;
-    // Окно убираем/снимаем картинку не в тот же кадр, а когда соседнее окно уже точно на экране — иначе мелькает.
-    private const int SwapDelayMs = 45;
-    private int _hideToken;
-    private bool _hidePending;
-    private readonly FlyWindow _fly = new();
     private readonly ShadowWindow _popupShadow = new(new System.Windows.Controls.Border
     {
         Background = System.Windows.Media.Brushes.Black,
-        CornerRadius = new System.Windows.CornerRadius(0),
+        CornerRadius = new System.Windows.CornerRadius(8),
     });
-    private bool _revealed; // окно сервиса уже показано (анимация открытия кончилась)
+    private bool _revealed; // окно сервиса уже показано
 
     /// <summary>Пользователь подвинул окно сервиса или изменил его размер (запомнено в сайте).</summary>
     public event Action? PopupPlaceChanged;
@@ -77,6 +71,7 @@ public sealed class EdgeController
         };
         _popup.LayoutRequested += ApplyLayout;
         _popup.Moved += UpdatePopupShadow;
+        _popup.AlphaChanged += a => _popupShadow.Opacity = a;
         _popup.PlaceChanged += place =>
         {
             if (_popup.Site == null) return;
@@ -105,8 +100,7 @@ public sealed class EdgeController
                                || settings.EdgeMode != _settings.EdgeMode;
         _settings = settings.Clone();
         if (placementChanged) CloseAll();
-        _fly.ConfigureShadow(_settings.PopupShadowOpacity, _settings.PopupShadowSize);
-        _popupShadow.Configure(_settings.PopupShadowOpacity, _settings.PopupShadowSize);
+        _popupShadow.Configure(_settings.PopupShadowOpacity, _settings.PopupShadowSize, inset: 4);
         UpdatePopupShadow();
 
         _panel.Configure(_settings);
@@ -258,16 +252,9 @@ public sealed class EdgeController
 
         if (_popup.Site is { } previous) previous.IsInPopup = false;
 
-        // Окно уже открыто с другим сервисом — просто меняем содержимое; иначе оно вылетает из иконки.
-        var animate = !_popup.IsVisible || _hidePending;
-        if (_hidePending)
-        {
-            // Окно ещё не успели убрать после закрытия — убираем сейчас, открываем заново с анимацией.
-            _hideToken++;
-            _hidePending = false;
-            _fly.Cancel();
-            if (_popup.IsVisible) _popup.Hide();
-        }
+        // Окно уже открыто с другим сервисом — просто меняем содержимое; иначе оно плавно проявляется.
+        // Если окно ещё гаснет после закрытия — оно проявляется обратно с той же прозрачности.
+        var animate = !_popup.IsVisible || _popup.FadingOut;
 
         // Страница переходит в окно только если её ещё нет там (иначе просто показываем её).
         if (!_popup.Holds(site)) _takeView(site);
@@ -298,39 +285,16 @@ public sealed class EdgeController
         width = Math.Min(width, monitor.Work.Width / monitor.Scale - 20);
         height = Math.Min(height, monitor.Work.Height / monitor.Scale - 10);
 
-        var m = monitor;
         _popup.ShowNear(monitor, width, height, (w, h) => moved
             ? new Native.POINT { X = saved.X!.Value, Y = saved.Y!.Value }
             : place(w, h), hidden: animate, placed: _ =>
             {
-                if (!animate)
-                {
-                    _revealed = true;
-                    UpdatePopupShadow();
-                    return;
-                }
-
-                // Окно стоит на месте, но пока невидимо: из иконки к нему летит его снимок, потом показываем само окно.
-                var to = Native.VisibleRect(_popup);
-                var from = _panel.TileRect(site) ?? Center(_panel.ScreenRect);
-                _fly.Fly(m, site.Snapshot, from, to, growing: true, OpenMs, () =>
-                {
-                    if (_popup.Site != site || !_popup.IsVisible) return;
-                    _popup.Reveal();
-                    _revealed = true;
-                    UpdatePopupShadow();
-                    _panel.BringToTop();
-                    After(SwapDelayMs, () => { if (_revealed && _popup.Site == site) _fly.Finish(); });
-                });
-                _panel.BringToTop(); // карточка вылетает из-под панели
+                // Окно стоит на месте прозрачным (страница успевает отрисоваться) — проявляем.
+                if (animate) _popup.Reveal();
+                _revealed = true;
+                UpdatePopupShadow();
+                _panel.BringToTop();
             });
-    }
-
-    private void After(int ms, Action action)
-    {
-        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
-        t.Tick += (_, _) => { t.Stop(); action(); };
-        t.Start();
     }
 
     private static Native.RECT Center(Native.RECT r) => new()
@@ -461,45 +425,16 @@ public sealed class EdgeController
     {
         _clicks?.Dispose();
         _clicks = null;
-        var flying = false;
-
-        if (_popup.IsVisible && _popup.Site is { } current)
-        {
-            if (animate && _revealed)
-            {
-                var from = Native.VisibleRect(_popup);
-                var snap = Native.CaptureScreen(from);
-                if (snap != null) current.Snapshot = snap;
-                var m = _monitors.FirstOrDefault(x => x.Bounds.Contains(new Native.POINT { X = from.Left + from.Width / 2, Y = from.Top + from.Height / 2 }))
-                        ?? _panel.Monitor;
-                if (m != null && snap != null)
-                {
-                    _fly.Fly(m, snap, from, _panel.TileRect(current) ?? Center(_panel.ScreenRect), growing: false, CloseMs, _fly.Finish);
-                    _panel.BringToTop();
-                    flying = true;
-                }
-                else _fly.Cancel();
-            }
-            else _fly.Cancel();
-        }
-        else _fly.Cancel();
 
         _revealed = false;
-        if (_popupShadow.IsVisible) _popupShadow.Hide();
         _panel.ShadowBelow(IntPtr.Zero);
-        if (flying)
+        if (animate)
+            _popup.FadeOutAndHide(() => { if (_popupShadow.IsVisible && !_popup.IsVisible) _popupShadow.Hide(); });
+        else
         {
-            // Картинка уже накрыла окно, но может быть ещё не на экране: само окно убираем чуть позже.
-            var token = ++_hideToken;
-            _hidePending = true;
-            After(SwapDelayMs, () =>
-            {
-                if (token != _hideToken) return;
-                _hidePending = false;
-                if (_popup.IsVisible && !_revealed) _popup.Hide();
-            });
+            _popup.HideNow();
+            if (_popupShadow.IsVisible) _popupShadow.Hide();
         }
-        else if (_popup.IsVisible) _popup.Hide();
         var site = _popup.Site;
         if (site != null) site.IsInPopup = false;
         _popup.Clear();
@@ -521,7 +456,6 @@ public sealed class EdgeController
         HidePopup();
         _popup.Close();
         _popupShadow.Close();
-        _fly.Close();
         _panel.Close();
     }
 }
