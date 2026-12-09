@@ -783,6 +783,21 @@ public partial class MainWindow : Window
 
     private void ApplySidebarScale()
     {
+        // Иконки, расстояние между ними и счётчик — по тем же настройкам, что у панели у края экрана
+        // (в боковой панели всё чуть крупнее: при умолчаниях размеры прежние).
+        Resources["SidebarIcon"] = Math.Clamp(_ui.IconSize, 12, 40) + 4;
+        Resources["SidebarCell"] = 42 + Math.Clamp(_ui.TileGap, 0, 40) + 5;
+        var badge = Math.Clamp(_ui.BadgeSize, 10, 28) + 4;
+        Resources["SidebarBadge"] = badge;
+        Resources["SidebarBadgeRadius"] = new CornerRadius(badge / 2);
+        Resources["SidebarBadgeFont"] = Math.Round(badge * 0.53, 1);
+        Resources["SidebarAlign"] = _ui.SidebarAlign switch
+        {
+            SidebarAlign.Top => VerticalAlignment.Top,
+            SidebarAlign.Center => VerticalAlignment.Center,
+            _ => VerticalAlignment.Bottom,
+        };
+
         // Цвет и угол счётчика непрочитанных — те же, что у панели у края экрана.
         Resources["SidebarBadgeBrush"] = new SolidColorBrush(EdgePanel.ParseColor(_ui.BadgeColor, Color.FromRgb(0xE5, 0x48, 0x4D)));
         var right = _ui.BadgeCorner is BadgeCorner.BottomRight or BadgeCorner.TopRight;

@@ -57,7 +57,7 @@ public partial class SettingsView : UserControl
 
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key != Key.Escape) return;
+            if (e.Key != Key.Escape || e.OriginalSource is TextBox) return;
             e.Handled = true;
             CloseRequested?.Invoke();
         };
@@ -124,7 +124,7 @@ public partial class SettingsView : UserControl
         Slider("Внутренний отступ", "Расстояние от иконок до края панели.",
             0, 30, 1, s.PanelPadding, v => s.PanelPadding = v, v => $"{v:0}");
         Slider("Масштаб панели", "Размер панели вместе с иконками.",
-            60, 200, 10, s.EdgeScale * 100, v => s.EdgeScale = v / 100, v => $"{v:0}%");
+            50, 250, 1, s.EdgeScale * 100, v => s.EdgeScale = v / 100, v => $"{v:0}%");
         Slider("Скорость анимации", "Сколько длится выезд панели. 0 — без анимации.",
             0, 1000, 20, s.AnimationMs, v => s.AnimationMs = v, v => v < 1 ? "без анимации" : $"{v:0} мс");
         Switch("Переход в край экрана", "Вогнутые «плечи», которыми панель плавно перетекает в край экрана, как чёлка.",
@@ -139,6 +139,10 @@ public partial class SettingsView : UserControl
         var s = _settings;
         Slider("Размер иконок", "Размер иконок сервисов на панели у края. Сама панель от этого не меняется — её размер задаёт «Масштаб панели».",
             12, 40, 1, s.IconSize, v => s.IconSize = v, v => $"{v:0}");
+        Slider("Расстояние между иконками", "Промежуток между иконками сервисов — на панели у края и в боковой панели браузера.",
+            0, 30, 1, s.TileGap, v => s.TileGap = v, v => $"{v:0}");
+        Slider("Расстояние до кнопки «Открыть браузер»", "Промежуток между последним сервисом и кнопкой, которая открывает окно браузера.",
+            0, 40, 1, s.OpenButtonGap, v => s.OpenButtonGap = v, v => $"{v:0}");
         Slider("Размер кнопки «Открыть браузер»", "Размер значка последней кнопки на панели, которая открывает окно браузера.",
             8, 32, 1, s.OpenButtonSize, v => s.OpenButtonSize = v, v => $"{v:0}");
         Slider("Размер счётчика", "Размер значка с числом непрочитанных на иконках панели.",
@@ -184,7 +188,10 @@ public partial class SettingsView : UserControl
     {
         var s = _settings;
         Slider("Масштаб боковой панели", "Размер боковой панели с сервисами в окне браузера.",
-            60, 200, 10, s.SidebarScale * 100, v => s.SidebarScale = v / 100, v => $"{v:0}%");
+            50, 250, 1, s.SidebarScale * 100, v => s.SidebarScale = v / 100, v => $"{v:0}%");
+        Chips("Иконки в боковой панели", "К какому краю боковой панели прижаты иконки сервисов.",
+            s.SidebarAlign, v => s.SidebarAlign = v,
+            (SidebarAlign.Bottom, "Снизу"), (SidebarAlign.Center, "По центру"), (SidebarAlign.Top, "Сверху"));
     }
 
     // ───────────────────────────── строительные блоки ─────────────────────────────
@@ -243,16 +250,45 @@ public partial class SettingsView : UserControl
             Minimum = min, Maximum = max, TickFrequency = step, IsSnapToTickEnabled = true,
             Value = Math.Clamp(value, min, max), VerticalAlignment = VerticalAlignment.Center,
         };
-        var text = new TextBlock
+        // Значение справа — это поле: щёлкнуть и ввести число с клавиатуры (Enter — применить, Esc — отменить).
+        var text = new TextBox
         {
             Foreground = (Brush)FindResource("TextBrush"), FontSize = 13,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0, 0, 0, 1),
+            BorderBrush = Brushes.Transparent, CaretBrush = (Brush)FindResource("TextBrush"),
+            SelectionBrush = (Brush)FindResource("AccentBrush"),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
-            Text = format(slider.Value),
+            HorizontalContentAlignment = HorizontalAlignment.Right, MinWidth = 40, Padding = new Thickness(2, 2, 0, 2),
+            Text = format(slider.Value), ToolTip = "Щёлкните, чтобы ввести число",
         };
         Grid.SetColumn(text, 1);
+        var editing = false;
+        text.GotKeyboardFocus += (_, _) =>
+        {
+            editing = true;
+            text.BorderBrush = (Brush)FindResource("AccentBrush");
+            text.Text = slider.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            text.Dispatcher.BeginInvoke(text.SelectAll);
+        };
+        void Commit()
+        {
+            if (!editing) return;
+            editing = false;
+            text.BorderBrush = Brushes.Transparent;
+            var raw = new string(text.Text.Trim().Replace(',', '.').TakeWhile(c => char.IsDigit(c) || c is '.' or '-').ToArray());
+            if (double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
+                slider.Value = Math.Clamp(v, min, max);
+            text.Text = format(slider.Value);
+        }
+        text.LostKeyboardFocus += (_, _) => Commit();
+        text.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { Commit(); Keyboard.ClearFocus(); e.Handled = true; }
+            else if (e.Key == Key.Escape) { editing = false; text.Text = format(slider.Value); Keyboard.ClearFocus(); e.Handled = true; }
+        };
         slider.ValueChanged += (_, e) =>
         {
-            text.Text = format(e.NewValue);
+            if (!editing) text.Text = format(e.NewValue);
             set(e.NewValue);
             Notify();
         };

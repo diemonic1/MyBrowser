@@ -206,6 +206,9 @@ public enum EdgeMonitors { All, PrimaryOnly, AllExceptPrimary }
 
 public enum EdgeMode { OnlyInTray, Always, Off }
 
+/// <summary>К какому краю боковой панели браузера прижаты иконки сервисов.</summary>
+public enum SidebarAlign { Top, Center, Bottom }
+
 /// <summary>В каком углу иконки показывать счётчик непрочитанных.</summary>
 public enum BadgeCorner { BottomRight, BottomLeft, TopRight, TopLeft }
 
@@ -235,6 +238,9 @@ public sealed class UiSettings
 
     /// <summary>Масштаб боковой панели в окне браузера.</summary>
     public double SidebarScale { get; set; } = 0.8;
+
+    /// <summary>Иконки в боковой панели браузера прижаты к низу, центру или верху.</summary>
+    public SidebarAlign SidebarAlign { get; set; } = SidebarAlign.Bottom;
 
     /// <summary>Масштаб системной панели у края экрана.</summary>
     public double EdgeScale { get; set; } = 1.1;
@@ -273,8 +279,10 @@ public sealed class UiSettings
     public double BadgeSize { get; set; } = 15;
     /// <summary>Размер значка кнопки «Открыть браузер» на панели.</summary>
     public double OpenButtonSize { get; set; } = 16;
-    /// <summary>Расстояние между иконками на панели — постоянное.</summary>
-    public const double TileGap = 7;
+    /// <summary>Расстояние между иконками сервисов (и на панели у края, и в боковой панели браузера).</summary>
+    public double TileGap { get; set; } = 7;
+    /// <summary>Расстояние от последнего сервиса до кнопки «Открыть браузер» на панели.</summary>
+    public double OpenButtonGap { get; set; } = 7;
     /// <summary>Цвет счётчика непрочитанных — и у края экрана, и в боковой панели браузера.</summary>
     public string BadgeColor { get; set; } = "#30A46C";
     public BadgeCorner BadgeCorner { get; set; } = BadgeCorner.BottomRight;

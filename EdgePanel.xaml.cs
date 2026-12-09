@@ -71,8 +71,12 @@ public partial class EdgePanel : Window
         Stack.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
 
         var tile = Math.Clamp(s.TileSize, 24, 96);
-        var cell = tile + UiSettings.TileGap;
+        var gap = Math.Clamp(s.TileGap, 0, 40);
+        var cell = tile + gap;
         Resources["TileSize"] = tile;
+        // Кнопка «Открыть браузер» стоит в такой же ячейке, а расстояние до неё задаётся отдельно.
+        var openShift = Math.Clamp(s.OpenButtonGap, 0, 60) - gap;
+        OpenCell.Margin = vertical ? new Thickness(0, openShift, 0, 0) : new Thickness(openShift, 0, 0, 0);
         // Иконку можно сделать больше или меньше — ячейка и сама панель от этого не меняются.
         var icon = Math.Clamp(s.IconSize, 12, 64);
         Resources["IconSize"] = icon;
@@ -146,13 +150,15 @@ public partial class EdgePanel : Window
     private void Measure()
     {
         var tile = Math.Clamp(_s.TileSize, 24, 96);
-        var cell = tile + UiSettings.TileGap;
+        var gap = Math.Clamp(_s.TileGap, 0, 40);
+        var cell = tile + gap;
         var pad = Math.Clamp(_s.PanelPadding, 0, 40);
         var count = SitesList.Items.Count + 1; // + кнопка «открыть браузер»
+        var openShift = Math.Clamp(_s.OpenButtonGap, 0, 60) - gap;
 
         _openDepth = tile + 2 * pad;
         var shoulder = _s.PanelNotch ? Math.Min(16, _openDepth * 0.36) : 0;
-        _openLength = count * cell + 2 * pad + 2 * shoulder;
+        _openLength = Math.Max(cell, count * cell + openShift) + 2 * pad + 2 * shoulder;
 
         var k = Math.Clamp(_s.EdgeScale, 0.5, 3);
         var vertical = _s.EdgeSide is EdgeSide.Left or EdgeSide.Right;

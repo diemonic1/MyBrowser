@@ -17,8 +17,8 @@
     <Border x:Name="Sidebar" Grid.Column="0" Width="64" Background="{StaticResource BarBrush}">
       <DockPanel>
         <StackPanel DockPanel.Dock="Top" Margin="0,10,0,0">
-          <Button x:Name="AddSiteButton" Style="{StaticResource IconButton}" Width="40" Height="40"
-                  FontSize="16" Content="&#xE710;" ToolTip="Добавить сайт на панель" Click="AddSite_Click"/>
+          <Button x:Name="AddSiteButton" Style="{StaticResource IconButton}" Width="30" Height="30"
+                  FontSize="11" Content="&#xE710;" ToolTip="Добавить сайт на панель" Click="AddSite_Click"/>
           <Rectangle Height="1" Width="28" Fill="{StaticResource LineBrush}" Margin="0,10,0,4"/>
         </StackPanel>
 
@@ -50,10 +50,10 @@
         </StackPanel>
 
         <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
-          <ItemsControl x:Name="SitesList">
+          <ItemsControl x:Name="SitesList" VerticalAlignment="{DynamicResource SidebarAlign}">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="{x:Type local:PinnedSite}">
-                <Grid x:Name="Root" Width="64" Height="54" Background="Transparent"
+                <Grid x:Name="Root" Width="64" Height="{DynamicResource SidebarCell}" Background="Transparent"
                       ToolTip="{Binding DisplayTitle}" MouseLeftButtonDown="Site_MouseLeftButtonDown">
                   <Grid.ContextMenu>
                     <ContextMenu>
@@ -79,16 +79,17 @@
                         <TextBlock Text="{Binding Letter}" Foreground="White" FontSize="18" FontWeight="SemiBold"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Border>
-                      <Image Source="{Binding Icon}" Width="28" Height="28"
+                      <Image Source="{Binding Icon}" Width="{DynamicResource SidebarIcon}" Height="{DynamicResource SidebarIcon}"
                              RenderOptions.BitmapScalingMode="HighQuality"/>
                     </Grid>
                   </Border>
 
                   <Border x:Name="BadgeBox" HorizontalAlignment="{DynamicResource BadgeH}" VerticalAlignment="{DynamicResource BadgeV}"
                           Margin="{DynamicResource BadgeMargin}"
-                          MinWidth="19" Height="19" CornerRadius="10" Background="{DynamicResource SidebarBadgeBrush}"
+                          MinWidth="{DynamicResource SidebarBadge}" Height="{DynamicResource SidebarBadge}"
+                          CornerRadius="{DynamicResource SidebarBadgeRadius}" Background="{DynamicResource SidebarBadgeBrush}"
                           BorderBrush="{StaticResource BarBrush}" BorderThickness="2" Visibility="Collapsed">
-                    <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="10" FontWeight="Bold"
+                    <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="{DynamicResource SidebarBadgeFont}" FontWeight="Bold"
                                Margin="4,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Border>
                 </Grid>
