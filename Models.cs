@@ -237,7 +237,7 @@ public sealed class UiSettings
     public double SidebarScale { get; set; } = 0.8;
 
     /// <summary>Масштаб системной панели у края экрана.</summary>
-    public double EdgeScale { get; set; } = 1.0;
+    public double EdgeScale { get; set; } = 1.1;
 
     /// <summary>Сдвиг панели вдоль края: 0 — по центру, -1 и 1 — до упора в угол.</summary>
     public double EdgeOffset { get; set; }
@@ -248,25 +248,26 @@ public sealed class UiSettings
     /// <summary>Тонкий «язычок» на месте панели, пока она закрыта.</summary>
     public bool ShowHandle { get; set; }
 
+    /// <summary>Сколько курсор должен постоять у края, прежде чем панель откроется (мс).</summary>
+    public int HoverDelayMs { get; set; } = 90;
+
     // ── вид панели ──
     public string PanelColor { get; set; } = "#1B1B1F";
     public double PanelOpacity { get; set; } = 1.0;
     public double PanelRadius { get; set; } = 16;
-    public double PanelPadding { get; set; } = 4;
+    public double PanelPadding { get; set; } = 1;
     /// <summary>Вогнутые «плечи», которыми панель перетекает в край экрана, как чёлка.</summary>
     public bool PanelNotch { get; set; } = true;
     /// <summary>Стекло: мягкий свет под курсором и тонкая кромка.</summary>
     public bool PanelGlass { get; set; } = true;
     /// <summary>Яркость света под курсором, 0–1.</summary>
-    public double GlowIntensity { get; set; } = 0.35;
-    public double AnimationMs { get; set; } = 60;
+    public double GlowIntensity { get; set; } = 0.25;
+    public double AnimationMs { get; set; } = 240;
 
     // ── квадратики сервисов ──
     public double TileSize { get; set; } = 38;
-    public double TileRadius { get; set; } = 17;
-    public double TileGap { get; set; } = 10;
-    public bool ShowTiles { get; set; }
-    public string TileColor { get; set; } = "#1E1F24";
+    /// <summary>Расстояние между иконками на панели — постоянное.</summary>
+    public const double TileGap = 7;
     /// <summary>Цвет счётчика непрочитанных — и у края экрана, и в боковой панели браузера.</summary>
     public string BadgeColor { get; set; } = "#30A46C";
     public BadgeCorner BadgeCorner { get; set; } = BadgeCorner.BottomRight;

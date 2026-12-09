@@ -21,6 +21,7 @@
     <sys:Double x:Key="CellHeight" xmlns:sys="clr-namespace:System;assembly=System.Runtime">54</sys:Double>
     <sys:Double x:Key="TileSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">44</sys:Double>
     <sys:Double x:Key="IconSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">29</sys:Double>
+    <sys:Double x:Key="HighlightSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">37</sys:Double>
     <CornerRadius x:Key="TileRadius">13</CornerRadius>
     <SolidColorBrush x:Key="TileBrush" Color="#1E1F24"/>
     <SolidColorBrush x:Key="TileHoverBrush" Color="#2C2D34"/>
@@ -53,7 +54,10 @@
                   <Grid.RenderTransform>
                     <ScaleTransform/>
                   </Grid.RenderTransform>
-                  <Border x:Name="Card" CornerRadius="{DynamicResource TileRadius}" Background="{DynamicResource TileBrush}">
+                  <!-- Подсветка под курсором: небольшой круг вокруг иконки -->
+                  <Border x:Name="Highlight" Width="{DynamicResource HighlightSize}" Height="{DynamicResource HighlightSize}"
+                          CornerRadius="100" Background="Transparent"/>
+                  <Border x:Name="Card" CornerRadius="{DynamicResource TileRadius}" Background="Transparent">
                     <Grid>
                       <Border x:Name="LetterBox" CornerRadius="{DynamicResource TileRadius}" Background="{Binding LetterBrush}"
                               Visibility="Collapsed">
@@ -66,10 +70,10 @@
                   </Border>
                   <Border x:Name="BadgeBox" HorizontalAlignment="{DynamicResource BadgeH}" VerticalAlignment="{DynamicResource BadgeV}"
                           Margin="{DynamicResource BadgeMargin}"
-                          MinWidth="19" Height="19" CornerRadius="10" Background="{DynamicResource PanelBadgeBrush}"
-                          BorderBrush="{DynamicResource PanelBrush}" BorderThickness="2" Visibility="Collapsed">
-                    <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="10" FontWeight="Bold"
-                               Margin="4,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          MinWidth="15" Height="15" CornerRadius="8" Background="{DynamicResource PanelBadgeBrush}"
+                          BorderBrush="{DynamicResource PanelBrush}" BorderThickness="1.5" Visibility="Collapsed">
+                    <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="8.5" FontWeight="Bold"
+                               Margin="3,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Border>
                 </Grid>
               </Grid>
@@ -81,10 +85,10 @@
                   <Setter TargetName="BadgeBox" Property="Visibility" Value="Visible"/>
                 </DataTrigger>
                 <Trigger SourceName="Cell" Property="IsMouseOver" Value="True">
-                  <Setter TargetName="Card" Property="Background" Value="{DynamicResource TileHoverBrush}"/>
+                  <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource TileHoverBrush}"/>
                 </Trigger>
                 <DataTrigger Binding="{Binding IsInPopup}" Value="True">
-                  <Setter TargetName="Card" Property="Background" Value="{DynamicResource TileActiveBrush}"/>
+                  <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource TileActiveBrush}"/>
                 </DataTrigger>
               </DataTemplate.Triggers>
             </DataTemplate>
@@ -100,7 +104,8 @@
             <Grid.RenderTransform>
               <ScaleTransform/>
             </Grid.RenderTransform>
-            <Border x:Name="OpenCard" CornerRadius="{DynamicResource TileRadius}" Background="Transparent"/>
+            <Border x:Name="OpenCard" Width="{DynamicResource HighlightSize}" Height="{DynamicResource HighlightSize}"
+                    CornerRadius="100" Background="Transparent"/>
             <TextBlock Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
                        Foreground="#B8B8C4" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Grid>

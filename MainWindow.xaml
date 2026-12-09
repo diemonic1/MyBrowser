@@ -234,5 +234,8 @@
       <!-- Здесь живут страницы -->
       <Grid x:Name="ContentHost" Grid.Row="2" Background="{StaticResource ContentBgBrush}"/>
     </Grid>
+
+    <!-- Настройки — страница поверх вкладок и страниц (страницы на это время прячутся) -->
+    <local:SettingsView x:Name="SettingsPage" Grid.Column="1" Visibility="Collapsed"/>
   </Grid>
 </Window>

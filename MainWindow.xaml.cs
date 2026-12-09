@@ -119,7 +119,7 @@ public partial class MainWindow : Window
     private UiSettings _ui = new();
     private readonly TrayIcon _tray = new();
     private EdgeController? _edge;
-    private SettingsWindow? _settingsWindow;
+    private bool _settingsWired;
     private bool _inTray;
 
     private bool _fullscreen;
@@ -201,7 +201,26 @@ public partial class MainWindow : Window
         _edge.PopupPlaceChanged += SaveConfig;
         _edge.Apply(_ui);
         if (Environment.GetCommandLineArgs().Contains("--selftest") && _sites.FirstOrDefault() is { } testSite)
-            Dispatcher.BeginInvoke(async () => { await Task.Delay(6000); _edge.SelfTest(testSite); });
+            Dispatcher.BeginInvoke(async () =>
+            {
+                await Task.Delay(6000);
+                _edge.SelfTest(testSite);
+                await Task.Delay(6000);
+                var log = Path.Combine(Store.Dir, "selftest.log");
+                try
+                {
+                    OpenSettings();
+                    foreach (var item in SettingsPage.Nav.Children.OfType<RadioButton>())
+                    {
+                        item.IsChecked = true;
+                        await Task.Delay(300);
+                        File.AppendAllText(log, $"настройки: «{item.Content}» — строк {SettingsPage.Body.Children.Count}" + Environment.NewLine);
+                    }
+                    CloseSettings();
+                    File.AppendAllText(log, $"настройки закрыты, страницы видны: {ContentHost.Visibility}" + Environment.NewLine);
+                }
+                catch (Exception ex) { File.AppendAllText(log, "ОШИБКА настроек: " + ex + Environment.NewLine); }
+            });
 
         await OpenNewTabAsync();
     }
@@ -477,6 +496,7 @@ public partial class MainWindow : Window
 
     private void Activate(PageHost? host, bool focusView = true)
     {
+        if (focusView) CloseSettings(); // выбрали сайт или вкладку — настройки закрываются
         if (host is PinnedSite site)
         {
             EnsureLoaded(site);
@@ -775,29 +795,43 @@ public partial class MainWindow : Window
         Sidebar.LayoutTransform = Math.Abs(k - 1) < 0.001 ? Transform.Identity : new ScaleTransform(k, k);
     }
 
+    private bool SettingsOpen => SettingsPage.Visibility == Visibility.Visible;
+
+    /// <summary>Открывает настройки страницей внутри окна браузера.</summary>
     private void OpenSettings()
     {
-        if (_settingsWindow != null)
+        if (!_settingsWired)
         {
-            _settingsWindow.Activate();
-            return;
+            _settingsWired = true;
+            SettingsPage.Changed += ui =>
+            {
+                _ui = ui;
+                ApplySidebarScale();
+                _edge?.Apply(_ui, preview: true);
+                SaveConfig();
+            };
+            SettingsPage.ResetPopupsRequested += () =>
+            {
+                foreach (var s in _sites) s.Popup = null;
+                SaveConfig();
+            };
+            SettingsPage.CloseRequested += CloseSettings;
         }
 
-        _settingsWindow = new SettingsWindow(_ui, ui =>
-        {
-            _ui = ui;
-            ApplySidebarScale();
-            _edge?.Apply(_ui, preview: true);
-            SaveConfig();
-        }, () =>
-        {
-            foreach (var s in _sites) s.Popup = null;
-            SaveConfig();
-        });
-        if (IsVisible) _settingsWindow.Owner = this;
-        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
-        _settingsWindow.Show();
-        _settingsWindow.Activate();
+        if (!IsVisible || WindowState == WindowState.Minimized) ShowFromTray(null);
+        SettingsPage.Load(_ui);
+        // Страницы — отдельные окна поверх интерфейса: на время настроек их прячем.
+        ContentHost.Visibility = Visibility.Hidden;
+        SettingsPage.Visibility = Visibility.Visible;
+        SettingsPage.Focus();
+    }
+
+    private void CloseSettings()
+    {
+        if (!SettingsOpen) return;
+        SettingsPage.Visibility = Visibility.Collapsed;
+        ContentHost.Visibility = Visibility.Visible;
+        _active?.View.Focus();
     }
 
     // ───────────────────────────── «не беспокоить» ─────────────────────────────

@@ -8,8 +8,8 @@ namespace MyBrowser;
 /// </summary>
 public sealed class EdgeController
 {
-    private static readonly TimeSpan HoverDelay = TimeSpan.FromMilliseconds(90);
-    private static readonly TimeSpan SharedEdgeDelay = TimeSpan.FromMilliseconds(320);
+    /// <summary>Край экрана общий с соседним монитором: курсор часто просто проходит мимо — ждём дольше.</summary>
+    private static readonly TimeSpan SharedEdgeExtra = TimeSpan.FromMilliseconds(230);
     private static readonly TimeSpan LeaveDelay = TimeSpan.FromMilliseconds(260);
     private static readonly TimeSpan PreviewTime = TimeSpan.FromSeconds(2.5);
 
@@ -196,7 +196,8 @@ public sealed class EdgeController
         }
 
         // Если за краем другой монитор, курсор пересекает край по пути туда: ждём, пока он задержится.
-        var delay = AtScreenEdge(host, p) && HasNeighbour(host, p) ? SharedEdgeDelay : HoverDelay;
+        var hover = TimeSpan.FromMilliseconds(Math.Clamp(_settings.HoverDelayMs, 0, 1000));
+        var delay = AtScreenEdge(host, p) && HasNeighbour(host, p) ? hover + SharedEdgeExtra : hover;
         if ((_hoverSince ??= now) > now - delay) return;
 
         _hoverSince = null;

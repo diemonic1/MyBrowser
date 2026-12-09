@@ -71,24 +71,27 @@ public partial class EdgePanel : Window
         Stack.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
 
         var tile = Math.Clamp(s.TileSize, 24, 96);
-        var cell = tile + Math.Clamp(s.TileGap, 0, 40);
+        var cell = tile + UiSettings.TileGap;
         Resources["TileSize"] = tile;
         Resources["IconSize"] = Math.Round(tile * 0.64);
+        // Подсветка под курсором — небольшой круг вокруг иконки, не во всю высоту панели.
+        Resources["HighlightSize"] = Math.Round(tile * 0.64) + 8;
         Resources["CellWidth"] = vertical ? tile : cell;
         Resources["CellHeight"] = vertical ? cell : tile;
-        Resources["TileRadius"] = new CornerRadius(Math.Clamp(s.TileRadius, 0, tile / 2));
+        Resources["TileRadius"] = new CornerRadius(tile / 2);
 
         var panelColor = ParseColor(s.PanelColor, Colors.Black);
-        var tileColor = ParseColor(s.TileColor, Color.FromRgb(0x1E, 0x1F, 0x24));
         Resources["PanelBrush"] = Frozen(new SolidColorBrush(panelColor));
-        var (bh, bv, bm) = BadgeLayout.For(s.BadgeCorner, 0, 4);
+        // Счётчик прижат к иконке и не выходит за край квадратика — значит, и за край панели и экрана.
+        var inset = Math.Max(0, (tile - Math.Round(tile * 0.64)) / 2 - 6);
+        var (bh, bv, bm) = BadgeLayout.For(s.BadgeCorner, inset, 0);
         Resources["BadgeH"] = bh;
         Resources["BadgeV"] = bv;
         Resources["BadgeMargin"] = bm;
         Resources["PanelBadgeBrush"] = Frozen(new SolidColorBrush(ParseColor(s.BadgeColor, Color.FromRgb(0xE5, 0x48, 0x4D))));
-        Resources["TileBrush"] = Frozen(new SolidColorBrush(s.ShowTiles ? tileColor : Colors.Transparent));
-        Resources["TileHoverBrush"] = Frozen(new SolidColorBrush(Lighten(s.ShowTiles ? tileColor : panelColor, 22)));
-        Resources["TileActiveBrush"] = Frozen(new SolidColorBrush(Lighten(s.ShowTiles ? tileColor : panelColor, 40)));
+        Resources["TileBrush"] = Frozen(new SolidColorBrush(Colors.Transparent));
+        Resources["TileHoverBrush"] = Frozen(new SolidColorBrush(Lighten(panelColor, 22)));
+        Resources["TileActiveBrush"] = Frozen(new SolidColorBrush(Lighten(panelColor, 40)));
 
         Surface.Side = s.EdgeSide;
         Surface.Radius = s.PanelRadius;
@@ -135,7 +138,7 @@ public partial class EdgePanel : Window
     private void Measure()
     {
         var tile = Math.Clamp(_s.TileSize, 24, 96);
-        var cell = tile + Math.Clamp(_s.TileGap, 0, 40);
+        var cell = tile + UiSettings.TileGap;
         var pad = Math.Clamp(_s.PanelPadding, 0, 40);
         var count = SitesList.Items.Count + 1; // + кнопка «открыть браузер»
 
@@ -333,13 +336,13 @@ public partial class EdgePanel : Window
         t.BeginAnimation(ScaleTransform.ScaleYProperty, a);
     }
 
-    private void Tile_MouseEnter(object sender, MouseEventArgs e) => ScaleTo(sender, 1.07, 220);
+    private void Tile_MouseEnter(object sender, MouseEventArgs e) => ScaleTo(sender, 1.05, 220);
     private void Tile_MouseLeave(object sender, MouseEventArgs e) => ScaleTo(sender, 1, 220);
     private void Tile_MouseDown(object sender, MouseButtonEventArgs e) => ScaleTo(sender, 0.94, 100);
 
     private void Site_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        ScaleTo(sender, 1.07, 160);
+        ScaleTo(sender, 1.05, 160);
         if ((sender as FrameworkElement)?.DataContext is PinnedSite site) SiteClicked?.Invoke(site);
     }
 
