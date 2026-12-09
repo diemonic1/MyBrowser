@@ -146,6 +146,8 @@ public static class IconService
         {
             _ when host == "telegram.org" || host.EndsWith(".telegram.org") || host == "t.me" => "telegram",
             _ when host is "vk.com" or "vk.ru" || host.EndsWith(".vk.com") || host.EndsWith(".vk.ru") => "vk",
+            _ when host == "feedly.com" || host.EndsWith(".feedly.com") => "feedly",
+            _ when host is "mail.yandex.ru" or "mail.yandex.com" or "mail.ya.ru" => "yandexmail",
             _ => null,
         };
         if (name == null) return null;
@@ -160,6 +162,16 @@ public static class IconService
             return image;
         }
         catch { return null; }
+    }
+
+    /// <summary>Картинка из data:-адреса (аватарки уведомлений); null — не картинка или пусто.</summary>
+    public static BitmapImage? FromDataUrl(string? url)
+    {
+        if (string.IsNullOrEmpty(url) || !url.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return null;
+        var comma = url.IndexOf(',');
+        if (comma < 0 || !url.AsSpan(0, comma).Contains(";base64", StringComparison.OrdinalIgnoreCase)) return null;
+        try { return Decode(Convert.FromBase64String(url[(comma + 1)..])); }
+        catch { return null; } // SVG и прочее, что WPF не читает
     }
 
     public static BitmapImage Decode(byte[] bytes)

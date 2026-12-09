@@ -2,11 +2,13 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:MyBrowser"
-        Title="MyBrowser — панель" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        xmlns:sys="clr-namespace:System;assembly=System.Runtime"
+        Title="MyBrowser — всплывающая панель" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False" Topmost="True"
         Width="10" Height="10" Left="-10000" Top="-10000"
         UseLayoutRounding="False" SnapsToDevicePixels="False"
         FontFamily="Segoe UI Variable Text, Segoe UI">
+  <!-- Всплывающая панель: панель-«чёлка» с приложениями у края экрана (см. словарь понятий в Models.cs) -->
 
   <Window.Resources>
     <ItemsPanelTemplate x:Key="VerticalItems">
@@ -15,16 +17,17 @@
     <ItemsPanelTemplate x:Key="HorizontalItems">
       <StackPanel Orientation="Horizontal"/>
     </ItemsPanelTemplate>
+    <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
     <!-- Значения ниже меняются из настроек (Configure) -->
-    <sys:Double x:Key="CellWidth" xmlns:sys="clr-namespace:System;assembly=System.Runtime">54</sys:Double>
-    <sys:Double x:Key="CellHeight" xmlns:sys="clr-namespace:System;assembly=System.Runtime">54</sys:Double>
-    <sys:Double x:Key="TileSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">44</sys:Double>
-    <sys:Double x:Key="IconSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">29</sys:Double>
-    <sys:Double x:Key="HighlightSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">37</sys:Double>
-    <sys:Double x:Key="BadgeSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">15</sys:Double>
-    <sys:Double x:Key="BadgeFontSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">8.5</sys:Double>
-    <sys:Double x:Key="OpenButtonSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">16</sys:Double>
+    <sys:Double x:Key="CellWidth">54</sys:Double>
+    <sys:Double x:Key="CellHeight">54</sys:Double>
+    <sys:Double x:Key="TileSize">44</sys:Double>
+    <sys:Double x:Key="IconSize">29</sys:Double>
+    <sys:Double x:Key="HighlightSize">37</sys:Double>
+    <sys:Double x:Key="BadgeSize">15</sys:Double>
+    <sys:Double x:Key="BadgeFontSize">8.5</sys:Double>
+    <sys:Double x:Key="OpenButtonSize">16</sys:Double>
     <CornerRadius x:Key="BadgeRadius">8</CornerRadius>
     <Thickness x:Key="BadgeBorder">1.5</Thickness>
     <CornerRadius x:Key="TileRadius">13</CornerRadius>
@@ -36,6 +39,87 @@
     <HorizontalAlignment x:Key="BadgeH">Right</HorizontalAlignment>
     <VerticalAlignment x:Key="BadgeV">Bottom</VerticalAlignment>
     <Thickness x:Key="BadgeMargin">0,0,-4,-4</Thickness>
+
+    <!-- Полоска «загружено в память» (со стороны края экрана) и приглушение незагруженных -->
+    <sys:Double x:Key="LoadedBarWidth">8</sys:Double>
+    <sys:Double x:Key="LoadedBarHeight">3</sys:Double>
+    <HorizontalAlignment x:Key="LoadedBarH">Center</HorizontalAlignment>
+    <VerticalAlignment x:Key="LoadedBarV">Top</VerticalAlignment>
+    <Thickness x:Key="LoadedBarMargin">0,1,0,0</Thickness>
+    <Visibility x:Key="LoadedBarVisibility">Visible</Visibility>
+    <sys:Double x:Key="UnloadedOpacity">1</sys:Double>
+
+    <!-- Иконка приложения на панели (и в списке дополнительных приложений) -->
+    <DataTemplate x:Key="SiteTile" DataType="{x:Type local:PinnedSite}">
+      <Grid x:Name="Cell" Width="{DynamicResource CellWidth}" Height="{DynamicResource CellHeight}"
+            Background="Transparent" Cursor="Hand" ToolTip="{Binding Name}"
+            MouseEnter="Tile_MouseEnter" MouseLeave="Tile_MouseLeave"
+            PreviewMouseLeftButtonDown="Tile_MouseDown" MouseLeftButtonUp="Site_MouseLeftButtonUp">
+        <Grid x:Name="Tile" Width="{DynamicResource TileSize}" Height="{DynamicResource TileSize}"
+              RenderTransformOrigin="0.5,0.5">
+          <Grid.RenderTransform>
+            <ScaleTransform/>
+          </Grid.RenderTransform>
+          <!-- Подсветка под курсором: небольшой круг вокруг иконки -->
+          <Border x:Name="Highlight" Width="{DynamicResource HighlightSize}" Height="{DynamicResource HighlightSize}"
+                  CornerRadius="100" Background="Transparent"/>
+          <!-- Открыто: подложка под иконкой (если в настройках выбран этот способ) -->
+          <Border x:Name="Backdrop" Width="{DynamicResource ActiveBackdropSize}" Height="{DynamicResource ActiveBackdropSize}"
+                  CornerRadius="100" Background="{DynamicResource ActiveBackdropBrush}" Visibility="Collapsed"/>
+          <Border x:Name="Card" CornerRadius="{DynamicResource TileRadius}" Background="Transparent">
+            <Grid>
+              <Border x:Name="LetterBox" CornerRadius="{DynamicResource TileRadius}" Background="{Binding LetterBrush}"
+                      Visibility="Collapsed">
+                <TextBlock Text="{Binding Letter}" Foreground="White" FontSize="18" FontWeight="SemiBold"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <Image Source="{Binding Icon}" Width="{DynamicResource IconSize}" Height="{DynamicResource IconSize}"
+                     RenderOptions.BitmapScalingMode="HighQuality"/>
+            </Grid>
+          </Border>
+          <Border x:Name="BadgeBox" HorizontalAlignment="{DynamicResource BadgeH}" VerticalAlignment="{DynamicResource BadgeV}"
+                  Margin="{DynamicResource BadgeMargin}"
+                  MinWidth="{DynamicResource BadgeSize}" Height="{DynamicResource BadgeSize}"
+                  CornerRadius="{DynamicResource BadgeRadius}" Background="{DynamicResource PanelBadgeBrush}"
+                  BorderBrush="{DynamicResource PanelBrush}" BorderThickness="{DynamicResource BadgeBorder}" Visibility="Collapsed">
+            <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="{DynamicResource BadgeFontSize}" FontWeight="Bold"
+                       Margin="3,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+        </Grid>
+        <!-- Приложение загружено в память: белая полоска -->
+        <Border x:Name="LoadedBar" Width="{DynamicResource LoadedBarWidth}" Height="{DynamicResource LoadedBarHeight}"
+                HorizontalAlignment="{DynamicResource LoadedBarH}" VerticalAlignment="{DynamicResource LoadedBarV}"
+                Margin="{DynamicResource LoadedBarMargin}"
+                CornerRadius="1.5" Background="#F2F2F2" Visibility="Collapsed" IsHitTestVisible="False"/>
+        <!-- Открыто: чёрточка длиннее на том же месте — так же, как на боковой панели -->
+        <Border x:Name="ActiveBar" Width="{DynamicResource ActiveBarWidth}" Height="{DynamicResource ActiveBarHeight}"
+                HorizontalAlignment="{DynamicResource LoadedBarH}" VerticalAlignment="{DynamicResource LoadedBarV}"
+                Margin="{DynamicResource LoadedBarMargin}"
+                CornerRadius="1.5" Background="{DynamicResource ActiveBarBrush}" Visibility="Collapsed" IsHitTestVisible="False"/>
+      </Grid>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+          <Setter TargetName="LetterBox" Property="Visibility" Value="Visible"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsAlive}" Value="True">
+          <Setter TargetName="LoadedBar" Property="Visibility" Value="{DynamicResource LoadedBarVisibility}"/>
+        </DataTrigger>
+        <!-- Не загружено в память: иконка приглушена (если в настройках выбран этот способ) -->
+        <DataTrigger Binding="{Binding IsAlive}" Value="False">
+          <Setter TargetName="Card" Property="Opacity" Value="{DynamicResource UnloadedOpacity}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding HasBadge}" Value="True">
+          <Setter TargetName="BadgeBox" Property="Visibility" Value="Visible"/>
+        </DataTrigger>
+        <Trigger SourceName="Cell" Property="IsMouseOver" Value="True">
+          <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource TileHoverBrush}"/>
+        </Trigger>
+        <DataTrigger Binding="{Binding IsInPopup}" Value="True">
+          <Setter TargetName="ActiveBar" Property="Visibility" Value="{DynamicResource ActiveBarVisibility}"/>
+          <Setter TargetName="Backdrop" Property="Visibility" Value="{DynamicResource ActiveBackdropVisibility}"/>
+        </DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
   </Window.Resources>
 
   <Grid x:Name="Root">
@@ -47,59 +131,27 @@
       </Grid.RenderTransform>
 
       <StackPanel x:Name="Stack" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <ItemsControl x:Name="SitesList" ItemsPanel="{StaticResource VerticalItems}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate DataType="{x:Type local:PinnedSite}">
-              <Grid x:Name="Cell" Width="{DynamicResource CellWidth}" Height="{DynamicResource CellHeight}"
-                    Background="Transparent" Cursor="Hand" ToolTip="{Binding Name}"
-                    MouseEnter="Tile_MouseEnter" MouseLeave="Tile_MouseLeave"
-                    PreviewMouseLeftButtonDown="Tile_MouseDown" MouseLeftButtonUp="Site_MouseLeftButtonUp">
-                <Grid x:Name="Tile" Width="{DynamicResource TileSize}" Height="{DynamicResource TileSize}"
-                      RenderTransformOrigin="0.5,0.5">
-                  <Grid.RenderTransform>
-                    <ScaleTransform/>
-                  </Grid.RenderTransform>
-                  <!-- Подсветка под курсором: небольшой круг вокруг иконки -->
-                  <Border x:Name="Highlight" Width="{DynamicResource HighlightSize}" Height="{DynamicResource HighlightSize}"
-                          CornerRadius="100" Background="Transparent"/>
-                  <Border x:Name="Card" CornerRadius="{DynamicResource TileRadius}" Background="Transparent">
-                    <Grid>
-                      <Border x:Name="LetterBox" CornerRadius="{DynamicResource TileRadius}" Background="{Binding LetterBrush}"
-                              Visibility="Collapsed">
-                        <TextBlock Text="{Binding Letter}" Foreground="White" FontSize="18" FontWeight="SemiBold"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                      </Border>
-                      <Image Source="{Binding Icon}" Width="{DynamicResource IconSize}" Height="{DynamicResource IconSize}"
-                             RenderOptions.BitmapScalingMode="HighQuality"/>
-                    </Grid>
-                  </Border>
-                  <Border x:Name="BadgeBox" HorizontalAlignment="{DynamicResource BadgeH}" VerticalAlignment="{DynamicResource BadgeV}"
-                          Margin="{DynamicResource BadgeMargin}"
-                          MinWidth="{DynamicResource BadgeSize}" Height="{DynamicResource BadgeSize}"
-                          CornerRadius="{DynamicResource BadgeRadius}" Background="{DynamicResource PanelBadgeBrush}"
-                          BorderBrush="{DynamicResource PanelBrush}" BorderThickness="{DynamicResource BadgeBorder}" Visibility="Collapsed">
-                    <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="{DynamicResource BadgeFontSize}" FontWeight="Bold"
-                               Margin="3,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
-                </Grid>
-              </Grid>
-              <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
-                  <Setter TargetName="LetterBox" Property="Visibility" Value="Visible"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding HasBadge}" Value="True">
-                  <Setter TargetName="BadgeBox" Property="Visibility" Value="Visible"/>
-                </DataTrigger>
-                <Trigger SourceName="Cell" Property="IsMouseOver" Value="True">
-                  <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource TileHoverBrush}"/>
-                </Trigger>
-                <DataTrigger Binding="{Binding IsInPopup}" Value="True">
-                  <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource TileActiveBrush}"/>
-                </DataTrigger>
-              </DataTemplate.Triggers>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
+        <ItemsControl x:Name="SitesList" ItemsPanel="{StaticResource VerticalItems}" ItemTemplate="{StaticResource SiteTile}"/>
+
+        <!-- «⋯» — дополнительные приложения: при наведении открывается их список. Видна, только если они заданы. -->
+        <Grid x:Name="MoreCell" Width="{DynamicResource CellWidth}" Height="{DynamicResource CellHeight}"
+              Background="Transparent" Cursor="Hand" ToolTip="Дополнительные приложения" Visibility="Collapsed">
+          <Grid Width="{DynamicResource TileSize}" Height="{DynamicResource TileSize}">
+            <Border x:Name="MoreHighlight" Width="{DynamicResource HighlightSize}" Height="{DynamicResource HighlightSize}"
+                    CornerRadius="100" Background="Transparent"/>
+            <TextBlock Text="&#xE712;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="{DynamicResource OpenButtonSize}"
+                       Foreground="#B8B8C4" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Border HorizontalAlignment="{DynamicResource BadgeH}" VerticalAlignment="{DynamicResource BadgeV}"
+                    Margin="{DynamicResource BadgeMargin}"
+                    MinWidth="{DynamicResource BadgeSize}" Height="{DynamicResource BadgeSize}"
+                    CornerRadius="{DynamicResource BadgeRadius}" Background="{DynamicResource PanelBadgeBrush}"
+                    BorderBrush="{DynamicResource PanelBrush}" BorderThickness="{DynamicResource BadgeBorder}"
+                    Visibility="{Binding HasBadge, Converter={StaticResource BoolToVis}}">
+              <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="{DynamicResource BadgeFontSize}" FontWeight="Bold"
+                         Margin="3,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </Grid>
+        </Grid>
 
         <Grid x:Name="OpenCell" Width="{DynamicResource CellWidth}" Height="{DynamicResource CellHeight}"
               Background="Transparent" Cursor="Hand" ToolTip="Открыть браузер"
@@ -118,5 +170,14 @@
         </Grid>
       </StackPanel>
     </Grid>
+
+    <!-- Список дополнительных приложений: открывается при наведении на «⋯» -->
+    <Popup x:Name="ExtraFlyout" PlacementTarget="{Binding ElementName=MoreCell}" AllowsTransparency="True"
+           StaysOpen="True" Placement="Bottom">
+      <!-- Цвет, прозрачность и скругление — как у самой всплывающей панели (задаются в Configure) -->
+      <Border x:Name="ExtraBox" CornerRadius="14" Padding="0,4" Margin="6">
+        <ItemsControl x:Name="ExtraList" ItemsPanel="{StaticResource VerticalItems}" ItemTemplate="{StaticResource SiteTile}"/>
+      </Border>
+    </Popup>
   </Grid>
 </Window>

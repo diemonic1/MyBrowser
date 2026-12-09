@@ -1,44 +1,79 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
 namespace MyBrowser;
 
+/// <summary>Что настройки умеют делать с браузером, кроме самих UiSettings: приложения, уведомления, данные.</summary>
+public interface ISettingsHost
+{
+    IReadOnlyList<PinnedSite> MainApps { get; }
+    IReadOnlyList<PinnedSite> ExtraAppsList { get; }
+    void AddApp(bool extra);
+    void RemoveApp(PinnedSite site);
+    void MoveApp(PinnedSite site, int delta);
+    void RenameApp(PinnedSite site, string name);
+    void ExportData();
+    void ImportData();
+    void SetExtra(PinnedSite site, bool extra);
+    void AppPreloadChanged(PinnedSite site);
+    void AppsChanged();
+    void ResetPopups();
+    void ReloadAllApps();
+    void OpenDataFolder();
+    DateTime? DndUntil { get; }
+    void SetDnd(DateTime? untilUtc);
+    void ClearNotifications();
+    void TestNotification();
+    void PlayNotificationSound(double volume);
+    IReadOnlyList<BookmarkTransfer.Source> BookmarkSources();
+    void ImportBookmarks(BookmarkTransfer.Source source);
+    void ImportBookmarksHtml();
+    void ExportBookmarks();
+}
+
 /// <summary>
-/// Настройки — страница внутри окна браузера. Слева категории, справа строки: название, краткое описание, регулятор.
-/// Изменения применяются сразу, а панель у края на пару секунд выезжает, чтобы было видно результат.
+/// Настройки — страница внутри окна браузера. Слева разделы, справа строки: название, краткое описание, регулятор.
+/// Изменения применяются сразу; на страницах всплывающей панели она на пару секунд выезжает, чтобы было видно результат.
+/// Названия разделов и строк используют понятия из словаря в Models.cs (приложение, боковая панель, всплывающая панель, попап).
 /// </summary>
 public partial class SettingsView : UserControl
 {
     private static readonly string[] PanelColors = { "#000000", "#101114", "#1B1B1F", "#1A2233", "#24182E", "#132620", "#F2F2F5" };
+    private static readonly string[] MarkColors = { "#FFFFFF", "#FFD6F0", "#3E8BFF", "#30A46C", "#FF8A00", "#E5484D", "#8E4EC6" };
+    private static readonly string[] FrameColors = { "#242630", "#111111", "#000000", "#1B1B1F", "#202124", "#1A2233", "#24182E", "#132620", "#2B2B2B" };
     private static readonly string[] BadgeColors = { "#E5484D", "#FF8A00", "#30A46C", "#3E8BFF", "#8E4EC6", "#FFFFFF" };
 
-    /// <summary>Настройки изменились (копия).</summary>
-    public event Action<UiSettings>? Changed;
-
-    /// <summary>Нажали «Сбросить размеры и места окон».</summary>
-    public event Action? ResetPopupsRequested;
+    /// <summary>Настройки изменились (копия); второй параметр — показать всплывающую панель для предпросмотра.</summary>
+    public event Action<UiSettings, bool>? Changed;
 
     public event Action? CloseRequested;
+
+    public ISettingsHost? Host { get; set; }
 
     private UiSettings _settings = new();
     private bool _ready;
     private int _page;
 
-    private readonly (string Icon, string Title, string Hint, Action Build)[] _pages;
+    private readonly (string Icon, string Title, string Hint, bool PreviewEdge, Action Build)[] _pages;
 
     public SettingsView()
     {
         InitializeComponent();
         _pages =
         [
-            ("", "Панель у края", "Когда и где появляется панель с сервисами и как быстро она реагирует на курсор.", BuildBehavior),
-            ("", "Вид панели", "Цвет, форма и анимация панели у края экрана.", BuildLook),
-            ("", "Иконки и счётчики", "Иконки сервисов на панели и счётчик непрочитанных.", BuildIcons),
-            ("", "Тени", "Тени отделяют панель и окна сервисов от фона.", BuildShadows),
-            ("", "Окна сервисов", "Окна, которые открываются по щелчку на сервис в панели.", BuildPopups),
-            ("", "Браузер", "Окно самого браузера.", BuildBrowser),
+            ("", "Общие", "Запуск браузера и стартовая вкладка.", false, BuildGeneral),
+            ("", "Оформление", "Акцентный цвет, окрашивание панелей и вид загруженных приложений.", false, BuildLook),
+            ("", "Приложения", "Сайты, закреплённые на боковой и всплывающей панелях. Дополнительные приложения спрятаны за кнопкой «⋯».", false, BuildApps),
+            ("", "Боковая панель", "Полоса с приложениями слева в окне браузера.", false, BuildSidebar),
+            ("", "Попап приложения", "Окно, в котором открывается приложение по щелчку на боковой или всплывающей панели.", false, BuildPopups),
+            ("", "Всплывающая панель", "Панель с приложениями у края экрана: когда и где она появляется и как быстро реагирует на курсор.", true, BuildEdgeBehavior),
+            ("", "Вид всплывающей панели", "Цвет, форма, анимация и тень всплывающей панели.", true, BuildEdgeLook),
+            ("", "Иконки приложений", "Размер иконок и счётчики непрочитанных — одинаково на боковой и всплывающей панелях.", true, BuildIcons),
+            ("", "Уведомления", "Уведомления сайтов: «не беспокоить», звук и сколько они видны на экране.", false, BuildNotifications),
+            ("", "Закладки", "Панель закладок под строкой адреса: когда она видна, импорт из других браузеров и экспорт.", false, BuildBookmarks),
         ];
 
         for (var i = 0; i < _pages.Length; i++)
@@ -63,6 +98,13 @@ public partial class SettingsView : UserControl
         };
     }
 
+    /// <summary>Переходит на страницу «Закладки» (из меню панели закладок).</summary>
+    public void ShowBookmarksPage()
+    {
+        var index = Array.FindIndex(_pages, p => p.Build == BuildBookmarks);
+        if (index >= 0 && Nav.Children[index] is RadioButton item) item.IsChecked = true;
+    }
+
     /// <summary>Открывает страницу с текущими настройками.</summary>
     public void Load(UiSettings settings)
     {
@@ -70,30 +112,202 @@ public partial class SettingsView : UserControl
         ShowPage(_page);
     }
 
-    private void ShowPage(int index)
+    private void ShowPage(int index, bool keepScroll = false)
     {
         _page = index;
         var page = _pages[index];
         PageTitle.Text = page.Title;
         PageHint.Text = page.Hint;
+        var offset = Scroller.VerticalOffset;
         _ready = false;
         Body.Children.Clear();
         page.Build();
-        Scroller.ScrollToTop();
+        if (keepScroll) Dispatcher.BeginInvoke(() => Scroller.ScrollToVerticalOffset(offset), System.Windows.Threading.DispatcherPriority.Loaded);
+        else Scroller.ScrollToTop();
         _ready = true;
     }
 
+    private void Rebuild() => ShowPage(_page, keepScroll: true);
+
     private void Notify()
     {
-        if (_ready) Changed?.Invoke(_settings.Clone());
+        if (_ready) Changed?.Invoke(_settings.Clone(), _pages[_page].PreviewEdge);
     }
 
     // ───────────────────────────── страницы ─────────────────────────────
 
-    private void BuildBehavior()
+    private void BuildGeneral()
     {
         var s = _settings;
-        Chips("Когда работает", "Панель может работать всегда или только пока браузер свёрнут в трей.",
+        Switch("Запускаться свёрнутым в трей", "При запуске окно браузера не открывается: остаются значок в трее и всплывающая панель.",
+            s.StartInTray, v => s.StartInTray = v);
+        Chips("Крестик окна браузера", "Что делает кнопка «×» в правом верхнем углу окна. Закрыть программу совсем можно и из меню значка в трее.",
+            s.CloseToTray, v => s.CloseToTray = v,
+            (false, "Закрывает программу"), (true, "Сворачивает в трей"));
+
+        Group("Окно браузера");
+        Chips("Где открывать окно браузера", "При запуске программы и при открытии из трея. «Там, где закрыли» — на том же мониторе " +
+            "и того же размера, что было в прошлый раз. Запуск свёрнутым в трей на это не влияет. " +
+            "Монитор можно указать и в команде запуска: MyBrowser.exe --monitor 2.",
+            s.WindowMonitor, v => { s.WindowMonitor = v; Dispatcher.BeginInvoke(Rebuild); },
+            (WindowMonitorMode.Primary, "На основном мониторе"), (WindowMonitorMode.Remember, "Там, где закрыли"),
+            (WindowMonitorMode.Specific, "На выбранном мониторе"));
+        if (s.WindowMonitor == WindowMonitorMode.Specific)
+        {
+            var monitors = MainWindow.NumberedMonitors();
+            var options = monitors.Select((m, i) => (i + 1,
+                $"{i + 1}: {m.Bounds.Width}×{m.Bounds.Height}" + (m.IsPrimary ? ", основной" : ""))).ToList();
+            if (s.WindowMonitorNumber > monitors.Count)
+                options.Add((s.WindowMonitorNumber, $"{s.WindowMonitorNumber}: не подключён"));
+            Chips("Монитор", "Мониторы пронумерованы слева направо. Если выбранный монитор отключён, окно откроется на основном.",
+                s.WindowMonitorNumber, v => s.WindowMonitorNumber = v, options.ToArray());
+        }
+        Row("Новое окно", "Ctrl+N, правый щелчок по пустому месту в шапке окна или по значку программы на панели задач. " +
+            "Вкладку можно вытащить мышью за пределы полосы вкладок — она откроется отдельным окном.",
+            new TextBlock());
+
+        Group("Стартовая вкладка");
+        TextField("Адрес стартовой вкладки", "Страница, которая открывается по «+» и Ctrl+T. По умолчанию — Google.",
+            s.StartUrl, UiSettings.DefaultStartUrl, v =>
+            {
+                var url = UrlUtil.TryNormalizeSite(v);
+                if (url == null) return false;
+                s.StartUrl = url;
+                return true;
+            });
+        Chips("Сколько стартовых вкладок", "«Одна» — стартовая страница всегда в памяти и не рисуется как вкладка, переходы с неё открываются новыми вкладками. " +
+            "«Сколько угодно» — как в Chrome: каждая стартовая — отдельная вкладка, закрытая выгружается из памяти.",
+            s.StartMode, v => s.StartMode = v,
+            (StartTabMode.Single, "Одна"), (StartTabMode.Multiple, "Сколько угодно"));
+
+        Group("Вкладки");
+        Chips("После закрытия вкладки", "Какая вкладка открывается, когда закрыли открытую.",
+            s.TabCloseTarget, v => s.TabCloseTarget = v,
+            (TabCloseTarget.Previous, "Предыдущая открытая"), (TabCloseTarget.Rightmost, "Самая правая"),
+            (TabCloseTarget.NewTab, "Новая вкладка"));
+
+        Group("Данные");
+        var transfer = new StackPanel { Orientation = Orientation.Horizontal };
+        var export = new Button { Style = (Style)FindResource("DialogButton"), Content = "Экспорт…" };
+        export.Click += (_, _) => Host?.ExportData();
+        var import = new Button { Style = (Style)FindResource("DialogButton"), Content = "Импорт…", Margin = new Thickness(8, 0, 0, 0) };
+        import.Click += (_, _) => Host?.ImportData();
+        transfer.Children.Add(export);
+        transfer.Children.Add(import);
+        Row("Все данные в одном файле",
+            "Настройки, приложения, история уведомлений и входы в аккаунты вместе с cookie и данными сайтов — в zip-архив, " +
+            "чтобы сохранить или перенести на другой компьютер. Для этого браузер перезапустится. Архив храните как пароль.", transfer);
+        ButtonRow("Папка с данными", "Настройки, иконки приложений и журнал ошибок.", "Открыть", () => Host?.OpenDataFolder());
+        ButtonRow("Перезагрузить все приложения", "Обновляет страницы всех загруженных приложений.", "Перезагрузить", () => Host?.ReloadAllApps());
+    }
+
+    private void BuildLook()
+    {
+        var s = _settings;
+        ColorRow("Акцентный цвет", "Цвет открытой вкладки, переключателей, выделения и рамок — как в Lokal.",
+            Theme.AccentPresets, () => s.AccentColor, v => s.AccentColor = v);
+        Slider("Окрашивание боковой и верхней панелей", "На стартовой вкладке боковая панель и верх окна (вкладки, строка адреса, закладки) " +
+            "продолжают её картинку размытым градиентом, как в Яндекс Браузере. 0 — не окрашиваются.",
+            0, 100, 1, s.SidebarTint * 100, v => s.SidebarTint = v / 100, v => v < 1 ? "выключено" : $"{v:0}%");
+        ColorRow("Цвет боковой и верхней панелей", "Цвет рамки окна, когда открыта любая вкладка, кроме стартовой.",
+            FrameColors, () => s.FrameColor, v => s.FrameColor = v);
+        Chips("Загруженное приложение", "Как на обеих панелях видно, что приложение загружено в память: белой полоской рядом с иконкой " +
+            "или затемнением иконок незагруженных приложений.",
+            s.LoadedStyle, v => s.LoadedStyle = v,
+            (LoadedStyle.Bar, "Полоска"), (LoadedStyle.Dim, "Затемнение"));
+
+        Group("Открытое приложение");
+        Chips("Выделение открытого приложения", "Как на обеих панелях выделено приложение, которое сейчас открыто: " +
+            "чёрточкой у края панели, подложкой под иконкой или никак.",
+            s.ActiveStyle, v => { s.ActiveStyle = v; Rebuild(); },
+            (ActiveStyle.Bar, "Чёрточка"), (ActiveStyle.Backdrop, "Подложка"), (ActiveStyle.None, "Без выделения"));
+        if (s.ActiveStyle == ActiveStyle.Bar)
+        {
+            ColorRow("Цвет чёрточки", "Цвет чёрточки у открытого приложения.", MarkColors, () => s.ActiveBarColor, v => s.ActiveBarColor = v);
+            Slider("Длина чёрточки", "Чёрточка загруженного приложения — 8; у открытого она длиннее.",
+                4, 40, 1, s.ActiveBarLength, v => s.ActiveBarLength = v, v => $"{v:0}");
+        }
+        else if (s.ActiveStyle == ActiveStyle.Backdrop)
+        {
+            ColorRow("Цвет подложки", "Цвет круга под иконкой открытого приложения.", MarkColors, () => s.ActiveBackdropColor, v => s.ActiveBackdropColor = v);
+            Slider("Насыщенность подложки", "Насколько подложка заметна.",
+                5, 100, 1, s.ActiveBackdropOpacity * 100, v => s.ActiveBackdropOpacity = v / 100, v => $"{v:0}%");
+            Slider("Размер подложки", "Относительно круга подсветки под курсором.",
+                50, 160, 1, s.ActiveBackdropSize, v => s.ActiveBackdropSize = v, v => $"{v:0}%");
+        }
+    }
+
+    private void BuildApps()
+    {
+        if (Host == null) return;
+
+        var add = new StackPanel { Orientation = Orientation.Horizontal };
+        var addMain = new Button { Style = (Style)FindResource("PrimaryButton"), Content = "Добавить приложение" };
+        addMain.Click += (_, _) => { Host.AddApp(false); Rebuild(); };
+        var addExtra = new Button { Style = (Style)FindResource("DialogButton"), Content = "В дополнительные", Margin = new Thickness(8, 0, 0, 0) };
+        addExtra.Click += (_, _) => { Host.AddApp(true); Rebuild(); };
+        add.Children.Add(addMain);
+        add.Children.Add(addExtra);
+        Row("Добавить", "Сайт из каталога или по адресу. Приложение появится на боковой и всплывающей панелях.", add);
+
+        Group("Основные приложения");
+        if (Host.MainApps.Count == 0) Note("Основных приложений нет.");
+        foreach (var site in Host.MainApps.ToList()) AppRow(site);
+
+        Group("Дополнительные — за кнопкой «⋯»");
+        if (Host.ExtraAppsList.Count == 0)
+            Note("Дополнительных приложений нет — кнопки «⋯» на панелях не видно. Перенесите сюда редко нужные приложения через меню «⋯» в строке приложения.");
+        foreach (var site in Host.ExtraAppsList.ToList()) AppRow(site);
+
+        Note("Порядок можно менять и прямо на боковой панели: удерживайте приложение секунду и перетащите его.");
+    }
+
+    private void BuildSidebar()
+    {
+        var s = _settings;
+        Slider("Масштаб боковой панели", "Размер боковой панели вместе с иконками.",
+            50, 250, 1, s.SidebarScale * 100, v => s.SidebarScale = v / 100, v => $"{v:0}%");
+        Slider("Ширина боковой панели", "Ширина полосы с приложениями (масштаб применяется поверх).",
+            44, 120, 1, s.SidebarWidth, v => s.SidebarWidth = v, v => $"{v:0}");
+        Chips("Иконки на боковой панели", "К какому краю боковой панели прижаты иконки приложений.",
+            s.SidebarAlign, v => s.SidebarAlign = v,
+            (SidebarAlign.Bottom, "Снизу"), (SidebarAlign.Center, "По центру"), (SidebarAlign.Top, "Сверху"));
+    }
+
+    private void BuildPopups()
+    {
+        var s = _settings;
+        Switch("Анимация выезда", "Попап выезжает при открытии и уезжает обратно при закрытии. Выключено — появляется и исчезает сразу.",
+            s.PopupAnimation, v => s.PopupAnimation = v);
+        Chips("Откуда выезжает попап", "«Авто» — со стороны панели, с которой его открыли; широкий попап «от начала края» — слева.",
+            s.PopupSlide, v => s.PopupSlide = v,
+            (PopupSlide.Auto, "Авто"), (PopupSlide.FromLeft, "Слева"), (PopupSlide.FromTop, "Сверху"),
+            (PopupSlide.FromRight, "Справа"), (PopupSlide.FromBottom, "Снизу"));
+
+        Group("Тень попапа");
+        Slider("Насыщенность тени", "Насколько тёмная тень вокруг попапа.",
+            0, 100, 5, s.PopupShadowOpacity * 100, v => s.PopupShadowOpacity = v / 100, v => v < 1 ? "без тени" : $"{v:0}%");
+        Slider("Размер тени", "Насколько далеко тень расходится от попапа.",
+            0, 120, 2, s.PopupShadowSize, v => s.PopupShadowSize = v, v => v < 1 ? "без тени" : $"{v:0} px");
+
+        Group("Размеры и места");
+        var reset = new Button { Style = (Style)FindResource("DialogButton"), Content = "Сбросить" };
+        reset.Click += (_, _) =>
+        {
+            Host?.ResetPopups();
+            reset.Content = "Сброшено";
+            reset.IsEnabled = false;
+        };
+        Row("Размеры и места попапов",
+            "Попап можно растянуть за любой край и перетащить за шапку, а в меню «≡» выбрать раскладку, в том числе «Отдельным окном» — " +
+            "окно на панели задач, которое запоминает своё место. У каждого приложения запоминаются два набора: для открытия с боковой панели и со всплывающей. " +
+            "Сброс вернёт всем попапам раскладку по умолчанию.", reset);
+    }
+
+    private void BuildEdgeBehavior()
+    {
+        var s = _settings;
+        Chips("Когда работает", "Всплывающая панель может работать всегда или только пока браузер свёрнут в трей.",
             s.EdgeMode, v => s.EdgeMode = v,
             (EdgeMode.Always, "Всегда"), (EdgeMode.OnlyInTray, "Когда браузер в трее"), (EdgeMode.Off, "Выключена"));
         Chips("Край экрана", "У какого края экрана выезжает панель.",
@@ -113,13 +327,13 @@ public partial class SettingsView : UserControl
             s.ShowHandle, v => s.ShowHandle = v);
     }
 
-    private void BuildLook()
+    private void BuildEdgeLook()
     {
         var s = _settings;
-        ColorRow("Цвет панели", "Фон панели у края экрана.", PanelColors, () => s.PanelColor, v => s.PanelColor = v);
+        ColorRow("Цвет панели", "Фон всплывающей панели.", PanelColors, () => s.PanelColor, v => s.PanelColor = v);
         Slider("Непрозрачность", "Насколько сквозь панель видно то, что под ней.",
             20, 100, 5, s.PanelOpacity * 100, v => s.PanelOpacity = v / 100, v => $"{v:0}%");
-        Slider("Скругление углов", "Радиус скругления нижних углов панели.",
+        Slider("Скругление углов", "Радиус скругления углов панели.",
             0, 40, 1, s.PanelRadius, v => s.PanelRadius = v, v => $"{v:0}");
         Slider("Внутренний отступ", "Расстояние от иконок до края панели.",
             0, 30, 1, s.PanelPadding, v => s.PanelPadding = v, v => $"{v:0}");
@@ -132,22 +346,28 @@ public partial class SettingsView : UserControl
         Switch("Стекло", "Мягкий свет под курсором на панели.", s.PanelGlass, v => s.PanelGlass = v);
         Slider("Яркость света под курсором", "Насколько заметен свет стекла.",
             0, 100, 5, s.GlowIntensity * 100, v => s.GlowIntensity = v / 100, v => v < 1 ? "без света" : $"{v:0}%");
+
+        Group("Тень панели");
+        Slider("Насыщенность тени", "Насколько тёмная тень под панелью.",
+            0, 100, 5, s.PanelShadowOpacity * 100, v => s.PanelShadowOpacity = v / 100, v => v < 1 ? "без тени" : $"{v:0}%");
+        Slider("Размер тени", "Насколько далеко тень расходится от панели.",
+            0, 80, 2, s.PanelShadowSize, v => s.PanelShadowSize = v, v => v < 1 ? "без тени" : $"{v:0} px");
     }
 
     private void BuildIcons()
     {
         var s = _settings;
-        Slider("Размер иконок", "Размер иконок сервисов на панели у края. Сама панель от этого не меняется — её размер задаёт «Масштаб панели».",
+        Slider("Размер иконок", "Размер иконок приложений на обеих панелях. Сама всплывающая панель от этого не меняется — её размер задаёт «Масштаб панели».",
             12, 40, 1, s.IconSize, v => s.IconSize = v, v => $"{v:0}");
-        Slider("Расстояние между иконками", "Промежуток между иконками сервисов — на панели у края и в боковой панели браузера.",
+        Slider("Расстояние между иконками", "Промежуток между иконками приложений — на всплывающей и на боковой панели.",
             0, 30, 1, s.TileGap, v => s.TileGap = v, v => $"{v:0}");
-        Slider("Расстояние до кнопки «Открыть браузер»", "Промежуток между последним сервисом и кнопкой, которая открывает окно браузера.",
+        Slider("Расстояние до кнопки «Открыть браузер»", "Промежуток между последним приложением и кнопкой всплывающей панели, которая открывает окно браузера.",
             0, 40, 1, s.OpenButtonGap, v => s.OpenButtonGap = v, v => $"{v:0}");
-        Slider("Размер кнопки «Открыть браузер»", "Размер значка последней кнопки на панели, которая открывает окно браузера.",
+        Slider("Размер кнопок «⋯» и «Открыть браузер»", "Размер значков служебных кнопок всплывающей панели.",
             8, 32, 1, s.OpenButtonSize, v => s.OpenButtonSize = v, v => $"{v:0}");
-        Slider("Размер счётчика", "Размер значка с числом непрочитанных на иконках панели.",
+        Slider("Размер счётчика", "Размер значка с числом непрочитанных на иконках приложений.",
             10, 26, 1, s.BadgeSize, v => s.BadgeSize = v, v => $"{v:0}");
-        ColorRow("Цвет счётчика", "Цвет значка с числом непрочитанных — на панели у края и в боковой панели браузера.",
+        ColorRow("Цвет счётчика", "Цвет значка с числом непрочитанных — на обеих панелях.",
             BadgeColors, () => s.BadgeColor, v => s.BadgeColor = v);
         Chips("Где показывать счётчик", "В каком углу иконки стоит счётчик непрочитанных.",
             s.BadgeCorner, v => s.BadgeCorner = v,
@@ -155,53 +375,96 @@ public partial class SettingsView : UserControl
             (BadgeCorner.TopRight, "Справа сверху"), (BadgeCorner.TopLeft, "Слева сверху"));
     }
 
-    private void BuildShadows()
+    private void BuildBookmarks()
     {
         var s = _settings;
-        Group("Панель у края");
-        Slider("Насыщенность тени", "Насколько тёмная тень под панелью.",
-            0, 100, 5, s.PanelShadowOpacity * 100, v => s.PanelShadowOpacity = v / 100, v => v < 1 ? "без тени" : $"{v:0}%");
-        Slider("Размер тени", "Насколько далеко тень расходится от панели.",
-            0, 80, 2, s.PanelShadowSize, v => s.PanelShadowSize = v, v => v < 1 ? "без тени" : $"{v:0} px");
-        Group("Окна сервисов");
-        Slider("Насыщенность тени", "Насколько тёмная тень вокруг окна сервиса.",
-            0, 100, 5, s.PopupShadowOpacity * 100, v => s.PopupShadowOpacity = v / 100, v => v < 1 ? "без тени" : $"{v:0}%");
-        Slider("Размер тени", "Насколько далеко тень расходится от окна.",
-            0, 120, 2, s.PopupShadowSize, v => s.PopupShadowSize = v, v => v < 1 ? "без тени" : $"{v:0} px");
-    }
+        Chips("Панель закладок", "Где видна панель закладок под строкой адреса. Добавить страницу — звёздочкой в строке адреса или Ctrl+D.",
+            s.BookmarksBar, v => s.BookmarksBar = v,
+            (BookmarksBarMode.StartPage, "Только на стартовой"), (BookmarksBarMode.Always, "На всех страницах"), (BookmarksBarMode.Never, "Не показывать"));
 
-    private void BuildPopups()
-    {
-        var s = _settings;
-        Switch("Анимация выезда", "Окно сервиса выезжает при открытии и уезжает обратно при закрытии. Выключено — появляется и исчезает сразу.",
-            s.PopupAnimation, v => s.PopupAnimation = v);
-        Chips("Откуда выезжает окно", "«Авто» — со стороны панели у края; широкое окно «от начала края» — слева.",
-            s.PopupSlide, v => s.PopupSlide = v,
-            (PopupSlide.Auto, "Авто"), (PopupSlide.FromLeft, "Слева"), (PopupSlide.FromTop, "Сверху"),
-            (PopupSlide.FromRight, "Справа"), (PopupSlide.FromBottom, "Снизу"));
+        Group("Импорт из браузера");
+        var sources = Host?.BookmarkSources() ?? [];
+        if (sources.Count == 0)
+            Row("Браузеры не найдены", "На этом компьютере нет закладок Яндекс Браузера, Chrome, Edge, Brave, Vivaldi или Оперы. " +
+                "Можно импортировать файл закладок (HTML) — его сохраняет любой браузер.", new FrameworkElement());
+        foreach (var src in sources)
+            ButtonRow(src.Title, "Панель закладок браузера и «Другие закладки». При повторном импорте закладки из этого браузера " +
+                "заменяются свежими, а добавленные здесь вами остаются.", "Импортировать", () => Host?.ImportBookmarks(src));
 
-        var reset = new Button { Style = (Style)FindResource("DialogButton"), Content = "Сбросить" };
-        reset.Click += (_, _) =>
+        if (sources.Count > 0)
         {
-            ResetPopupsRequested?.Invoke();
-            reset.Content = "Сброшено";
-            reset.IsEnabled = false;
-        };
-        Row("Размеры и места окон",
-            "Окно можно растянуть за любой край и перетащить за шапку — у каждого сервиса запоминаются свои размер и место. " +
-            "Сброс вернёт всем окнам раскладку по умолчанию.", reset);
+            Group("Автоимпорт");
+            Chips("Обновлять закладки", "Закладки сами подтягиваются из выбранного браузера в фоне, без сообщений: " +
+                "когда с последнего импорта прошло больше этого срока. Добавленные здесь вами закладки остаются.",
+                s.BookmarkSync, v => s.BookmarkSync = v,
+                (BookmarkSyncInterval.Off, "Выключено"), (BookmarkSyncInterval.Hours6, "Раз в 6 часов"),
+                (BookmarkSyncInterval.Hours12, "Раз в 12 часов"), (BookmarkSyncInterval.Day, "Раз в день"),
+                (BookmarkSyncInterval.Week, "Раз в неделю"));
+            var current = sources.FirstOrDefault(x => string.Equals(x.File, s.BookmarkSyncFile, StringComparison.OrdinalIgnoreCase));
+            if (current == null) s.BookmarkSyncFile = sources[0].File; // по умолчанию — первый найденный (обычно Яндекс)
+            Chips("Из какого браузера", s.BookmarkLastImportUtc is { } last
+                    ? $"Последний импорт: {last.ToLocalTime():dd.MM.yyyy HH:mm}."
+                    : "Закладки из этого браузера ещё не импортировались.",
+                Math.Max(0, sources.ToList().FindIndex(x => x.File == s.BookmarkSyncFile)),
+                v => s.BookmarkSyncFile = sources[v].File,
+                sources.Select((x, i) => (i, x.Title)).ToArray());
+        }
+
+        Group("Файл закладок");
+        ButtonRow("Импорт из файла", "HTML-файл закладок, который сохраняет любой браузер (Chrome, Яндекс, Firefox, Edge…).",
+            "Выбрать файл…", () => Host?.ImportBookmarksHtml());
+        ButtonRow("Экспорт в файл", "Сохраняет все закладки в HTML-файл — его можно импортировать в любой браузер.",
+            "Сохранить…", () => Host?.ExportBookmarks());
     }
 
-    private void BuildBrowser()
+    private void BuildNotifications()
     {
         var s = _settings;
-        Slider("Масштаб боковой панели", "Размер боковой панели с сервисами в окне браузера.",
-            50, 250, 1, s.SidebarScale * 100, v => s.SidebarScale = v / 100, v => $"{v:0}%");
-        Slider("Ширина боковой панели", "Ширина полосы с сервисами слева в окне браузера (масштаб применяется поверх).",
-            44, 120, 1, s.SidebarWidth, v => s.SidebarWidth = v, v => $"{v:0}");
-        Chips("Иконки в боковой панели", "К какому краю боковой панели прижаты иконки сервисов.",
-            s.SidebarAlign, v => s.SidebarAlign = v,
-            (SidebarAlign.Bottom, "Снизу"), (SidebarAlign.Center, "По центру"), (SidebarAlign.Top, "Сверху"));
+
+        // «Не беспокоить» — те же варианты, что под кнопкой с колокольчиком.
+        var dnd = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, MaxWidth = 440 };
+        var until = Host?.DndUntil;
+        foreach (var (text, when) in MainWindow.DndOptions())
+        {
+            var chip = new RadioButton
+            {
+                Style = (Style)FindResource("Chip"), Content = text, GroupName = "dnd_settings",
+                IsChecked = text == "Выкл." && until == null,
+            };
+            chip.Click += (_, _) => { Host?.SetDnd(when()); Rebuild(); };
+            dnd.Children.Add(chip);
+        }
+        var status = until == null ? "сейчас выключено"
+            : until == DateTime.MaxValue ? "включено, пока не выключите"
+            : "включено до " + until.Value.ToLocalTime().ToString("HH:mm");
+        Row("Не беспокоить", "На какое время отключить показ уведомлений и звук приложений (" + status + "). " +
+            "Уведомления при этом всё равно попадают в историю, счётчики продолжают считать.", dnd);
+
+        Switch("Тишина во время трансляции", "Пока экран транслируют, записывают или показывают в звонке (OBS, Discord, Zoom, Telegram, " +
+            "демонстрация из браузера и т. п.), уведомления не появляются и не звучат — только попадают в историю.",
+            s.QuietWhileSharing, v => s.QuietWhileSharing = v);
+        Slider("Громкость звука", "Звук нового уведомления. 0 — без звука.",
+            0, 100, 1, s.NotifyVolume * 100, v => s.NotifyVolume = v / 100, v => v < 1 ? "без звука" : $"{v:0}%");
+        Slider("Сколько показывать", "Сколько секунд уведомление видно на экране (пока курсор над ним — не исчезает).",
+            1, 10, 1, s.NotifySeconds, v => s.NotifySeconds = v, v => $"{v:0} с");
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        var test = new Button { Style = (Style)FindResource("DialogButton"), Content = "Показать пример" };
+        test.Click += (_, _) => Host?.TestNotification();
+        var sound = new Button { Style = (Style)FindResource("DialogButton"), Content = "Звук", Margin = new Thickness(8, 0, 0, 0) };
+        sound.Click += (_, _) => Host?.PlayNotificationSound(_settings.NotifyVolume);
+        buttons.Children.Add(test);
+        buttons.Children.Add(sound);
+        Row("Проверить", "Показать пробное уведомление с текущими настройками.", buttons);
+
+        var clear = new Button { Style = (Style)FindResource("DialogButton"), Content = "Очистить" };
+        clear.Click += (_, _) =>
+        {
+            Host?.ClearNotifications();
+            clear.Content = "Очищено";
+            clear.IsEnabled = false;
+        };
+        Row("История уведомлений", "Последние 10 уведомлений видны под кнопкой с колокольчиком в левом верхнем углу.", clear);
     }
 
     // ───────────────────────────── строительные блоки ─────────────────────────────
@@ -209,7 +472,10 @@ public partial class SettingsView : UserControl
     private void Group(string text) =>
         Body.Children.Add(new TextBlock { Text = text.ToUpperInvariant(), Style = (Style)FindResource("Group") });
 
-    /// <summary>Строка: название и описание слева, регулятор справа (или под текстом, если регулятор широкий).</summary>
+    private void Note(string text) =>
+        Body.Children.Add(new TextBlock { Text = text, Style = (Style)FindResource("RowHint"), Margin = new Thickness(4, 2, 4, 10) });
+
+    /// <summary>Строка: название и описание слева, регулятор справа.</summary>
     private void Row(string title, string hint, FrameworkElement control, double controlWidth = double.NaN)
     {
         var grid = new Grid();
@@ -229,8 +495,170 @@ public partial class SettingsView : UserControl
         Body.Children.Add(new Border { Style = (Style)FindResource("Row"), Child = grid });
     }
 
+    private void ButtonRow(string title, string hint, string button, Action click)
+    {
+        var b = new Button { Style = (Style)FindResource("DialogButton"), Content = button };
+        b.Click += (_, _) => click();
+        Row(title, hint, b);
+    }
+
+    /// <summary>Строка приложения: иконка, название и адрес; стрелки порядка и меню «⋯».</summary>
+    private void AppRow(PinnedSite site)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        FrameworkElement icon = site.Icon != null
+            ? new Image { Source = site.Icon, Width = 26, Height = 26 }
+            : new Border
+            {
+                Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = site.LetterBrush,
+                Child = new TextBlock
+                {
+                    Text = site.Letter, Foreground = Brushes.White, FontWeight = FontWeights.SemiBold,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+        RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+        icon.Margin = new Thickness(0, 0, 14, 0);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        grid.Children.Add(icon);
+
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var title = new TextBlock { Text = site.Name, Style = (Style)FindResource("RowTitle"), Cursor = Cursors.IBeam, ToolTip = "Щёлкните, чтобы переименовать" };
+        title.MouseLeftButtonUp += (_, _) => StartRename(text, title, site);
+        text.Children.Add(title);
+        var flags = new List<string>();
+        if (site.Preload) flags.Add("загружается сразу");
+        if (site.KeepAlive) flags.Add("держится в памяти");
+        if (site.IsAlive) flags.Add("сейчас загружено");
+        text.Children.Add(new TextBlock
+        {
+            Text = UrlUtil.HostOf(site.StartUrl) + (flags.Count > 0 ? " · " + string.Join(", ", flags) : ""),
+            Style = (Style)FindResource("RowHint"),
+        });
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        Button Icon(string glyph, string tip, Action click)
+        {
+            var b = new Button { Style = (Style)FindResource("IconButton"), Content = glyph, ToolTip = tip, FontSize = 12, Width = 32, Height = 30 };
+            b.Click += (_, _) => click();
+            buttons.Children.Add(b);
+            return b;
+        }
+        var list = site.IsExtra ? Host!.ExtraAppsList : Host!.MainApps;
+        var index = list.ToList().IndexOf(site);
+        Icon("", "Выше", () => { Host.MoveApp(site, -1); Rebuild(); }).IsEnabled = index > 0;
+        Icon("", "Ниже", () => { Host.MoveApp(site, 1); Rebuild(); }).IsEnabled = index < list.Count - 1;
+        var more = Icon("", "Ещё", () => { });
+        more.Click += (_, _) =>
+        {
+            var menu = new ContextMenu { PlacementTarget = more, Placement = PlacementMode.Bottom };
+            var preload = new MenuItem { Header = "Загружать в память сразу", IsCheckable = true, IsChecked = site.Preload };
+            preload.Click += (_, _) => { site.Preload = preload.IsChecked; Host.AppPreloadChanged(site); Rebuild(); };
+            var keep = new MenuItem { Header = "Держать в памяти постоянно", IsCheckable = true, IsChecked = site.KeepAlive };
+            keep.Click += (_, _) => { site.KeepAlive = keep.IsChecked; Host.AppsChanged(); Rebuild(); };
+            var rename = new MenuItem { Header = "Переименовать" };
+            rename.Click += (_, _) => StartRename(text, title, site);
+            var move = new MenuItem { Header = site.IsExtra ? "Перенести в основные" : "Перенести в дополнительные (за «⋯»)" };
+            move.Click += (_, _) => { Host.SetExtra(site, !site.IsExtra); Rebuild(); };
+            var remove = new MenuItem { Header = "Удалить с панелей" };
+            remove.Click += (_, _) => { Host.RemoveApp(site); Rebuild(); };
+            menu.Items.Add(preload);
+            menu.Items.Add(keep);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(rename);
+            menu.Items.Add(move);
+            menu.Items.Add(remove);
+            menu.IsOpen = true;
+        };
+        Grid.SetColumn(buttons, 2);
+        grid.Children.Add(buttons);
+
+        Body.Children.Add(new Border { Style = (Style)FindResource("Row"), Child = grid, Padding = new Thickness(16, 10, 10, 10) });
+    }
+
+    /// <summary>Переименование приложения прямо в строке: Enter или уход из поля — сохранить, Esc — отменить.</summary>
+    private void StartRename(StackPanel text, TextBlock title, PinnedSite site)
+    {
+        if (Host == null || text.Children.OfType<TextBox>().Any()) return;
+        var box = new TextBox
+        {
+            Text = site.Name, FontSize = 14, Padding = new Thickness(6, 3, 6, 3), Width = 260,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Background = (Brush)FindResource("BarBrush"), Foreground = (Brush)FindResource("TextBrush"),
+            BorderBrush = (Brush)FindResource("AccentBrush"), CaretBrush = (Brush)FindResource("TextBrush"),
+            SelectionBrush = (Brush)FindResource("AccentBrush"),
+        };
+        var index = text.Children.IndexOf(title);
+        text.Children.RemoveAt(index);
+        text.Children.Insert(index, box);
+        var done = false;
+        void Finish(bool save)
+        {
+            if (done) return;
+            done = true;
+            var name = box.Text.Trim();
+            if (save && name.Length > 0 && name != site.Name)
+            {
+                Host.RenameApp(site, name);
+                title.Text = name;
+            }
+            text.Children.Remove(box);
+            text.Children.Insert(index, title);
+        }
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { Finish(true); e.Handled = true; }
+            else if (e.Key == Key.Escape) { Finish(false); e.Handled = true; }
+        };
+        box.LostKeyboardFocus += (_, _) => Finish(true);
+        box.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+    }
+
+    /// <summary>Текстовое поле: Enter или уход из поля — применить (если <paramref name="commit"/> принял значение), Esc — отменить.</summary>
+    private void TextField(string title, string hint, string value, string reset, Func<string, bool> commit)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        var box = new TextBox
+        {
+            Width = 300, Text = value, VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(8, 5, 8, 5), FontSize = 13,
+            Background = (Brush)FindResource("BarBrush"), Foreground = (Brush)FindResource("TextBrush"),
+            BorderBrush = (Brush)FindResource("LineBrush"), CaretBrush = (Brush)FindResource("TextBrush"),
+            SelectionBrush = (Brush)FindResource("AccentBrush"),
+        };
+        var current = value;
+        void Apply()
+        {
+            if (box.Text.Trim() == current) return;
+            if (commit(box.Text.Trim()))
+            {
+                current = box.Text = UrlUtil.TryNormalizeSite(box.Text.Trim()) ?? box.Text.Trim();
+                box.BorderBrush = (Brush)FindResource("LineBrush");
+                Notify();
+            }
+            else box.BorderBrush = (Brush)FindResource("DangerBrush");
+        }
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { Apply(); e.Handled = true; }
+            else if (e.Key == Key.Escape) { box.Text = current; box.BorderBrush = (Brush)FindResource("LineBrush"); e.Handled = true; }
+        };
+        box.LostKeyboardFocus += (_, _) => Apply();
+        var def = new Button { Style = (Style)FindResource("DialogButton"), Content = "По умолчанию", Margin = new Thickness(8, 0, 0, 0) };
+        def.Click += (_, _) => { box.Text = reset; Apply(); };
+        panel.Children.Add(box);
+        panel.Children.Add(def);
+        Row(title, hint, panel);
+    }
+
     private void Chips<T>(string title, string hint, T current, Action<T> set, params (T Value, string Text)[] options)
-        where T : struct, Enum
+        where T : struct
     {
         var panel = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, MaxWidth = 420 };
         var group = "chips_" + title + "_" + _page;
@@ -318,13 +746,14 @@ public partial class SettingsView : UserControl
     private void ColorRow(string title, string hint, string[] presets, Func<string> get, Action<string> set)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        var swatches = new StackPanel { Orientation = Orientation.Horizontal };
+        var swatches = new WrapPanel { Orientation = Orientation.Horizontal, MaxWidth = 340 };
         var hex = new TextBox
         {
             Width = 88, Text = get(), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
             Padding = new Thickness(6, 4, 6, 4), FontSize = 13,
             Background = (Brush)FindResource("CardBrush"), Foreground = (Brush)FindResource("TextBrush"),
             BorderBrush = (Brush)FindResource("LineBrush"), CaretBrush = (Brush)FindResource("TextBrush"),
+            ToolTip = "Свой цвет в виде #RRGGBB",
         };
 
         var group = "color_" + title + "_" + _page;
@@ -342,6 +771,7 @@ public partial class SettingsView : UserControl
                 GroupName = group,
                 Tag = c,
                 ToolTip = c,
+                Margin = new Thickness(0, 2, 5, 2),
                 Background = new SolidColorBrush(EdgePanel.ParseColor(c, Colors.Black)),
             };
             swatch.Click += (_, _) =>

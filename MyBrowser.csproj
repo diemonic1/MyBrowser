@@ -24,11 +24,16 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Emoji.Wpf" Version="0.3.4" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
   </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets/telegram.png" />
     <Resource Include="Assets/vk.png" />
+    <Resource Include="Assets/feedly.png" />
+    <Resource Include="Assets/yandexmail.png" />
+    <!-- Звук уведомления: лежит рядом с программой, его играет MediaPlayer -->
+    <EmbeddedResource Include="Assets/notify.wav" LogicalName="notify.wav" />
   </ItemGroup>
 </Project>

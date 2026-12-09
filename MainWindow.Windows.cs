@@ -1,0 +1,435 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+
+namespace MyBrowser;
+
+// ───────────────────────────── АРГУМЕНТЫ ЗАПУСКА MyBrowser.exe ─────────────────────────────
+//
+//   --monitor N            Открыть окно браузера на мониторе N. Мониторы нумеруются слева направо: 1 — самый левый
+//                          (так же, как в настройках «Где открывать окно браузера»). «--monitor primary» или «0» — основной.
+//                          Окно показывается сразу, даже если включено «Запускаться свёрнутым в трей».
+//                          Программа уже запущена — её окно переезжает на этот монитор.
+//   --window-per-monitor   По одному окну браузера на каждом мониторе: основное — на основном мониторе, на остальных —
+//                          дополнительные окна. Программа уже запущена — окна добавляются только туда, где их нет.
+//   --new-window           Ещё одно окно браузера (пункт «Новое окно» в меню значка на панели задач). Вместе с
+//                          --monitor N — новое окно на мониторе N.
+//   --exit                 Штатно закрыть запущенную программу (страницы успевают сохранить данные). См. App.xaml.cs.
+//   --export путь          Сохранить все данные в архив. --import путь — загрузить их из архива. См. DataTransfer.cs.
+//   --selftest             Самотест попапов и настроек, журнал — в selftest.log.
+//
+// Работает одна копия программы: повторный запуск с этими аргументами передаёт их уже запущенной копии
+// (через именованный канал, см. App.SendToRunning) и сразу выходит.
+
+/// <summary>Разобранные аргументы запуска (описание — в начале MainWindow.Windows.cs).</summary>
+public sealed record LaunchOptions(int? Monitor, bool PerMonitor, bool NewWindow)
+{
+    public static LaunchOptions Parse(IReadOnlyList<string> args)
+    {
+        int? monitor = null;
+        bool perMonitor = false, newWindow = false;
+        for (var i = 0; i < args.Count; i++)
+        {
+            var a = args[i].Trim();
+            var lower = a.ToLowerInvariant();
+            if (lower == "--window-per-monitor") perMonitor = true;
+            else if (lower == "--new-window") newWindow = true;
+            else if (lower == "--monitor" && i + 1 < args.Count) monitor = ParseMonitor(args[++i]);
+            else if (lower.StartsWith("--monitor=")) monitor = ParseMonitor(a["--monitor=".Length..]);
+        }
+        return new LaunchOptions(monitor, perMonitor, newWindow);
+    }
+
+    private static int? ParseMonitor(string value)
+    {
+        value = value.Trim().ToLowerInvariant();
+        if (value is "primary" or "main" or "основной") return 0;
+        return int.TryParse(value, out var n) && n >= 0 ? n : null;
+    }
+
+    /// <summary>Есть что передать уже запущенной копии (иначе ей хватает сигнала «покажись»).</summary>
+    public bool HasWindowRequest => Monitor != null || PerMonitor || NewWindow;
+
+    /// <summary>Окно нужно показать сразу, даже при «Запускаться свёрнутым в трей».</summary>
+    public bool ForcesShow => Monitor != null || PerMonitor;
+
+    /// <summary>Аргументы этого запуска.</summary>
+    public static LaunchOptions Current { get; } = Parse(Environment.GetCommandLineArgs().Skip(1).ToList());
+}
+
+/// <summary>Несколько окон браузера и монитор, на котором открывается окно.</summary>
+public partial class MainWindow
+{
+    /// <summary>Все открытые окна браузера; первое — основное.</summary>
+    private static readonly List<MainWindow> AllWindows = new();
+    /// <summary>Основное окно: его создаёт App, оно держит приложения, трей и всплывающую панель; крестиком только прячется.</summary>
+    private static MainWindow? _primaryWindow;
+    /// <summary>Окно, от боковой панели которого открыли попап приложения.</summary>
+    private static MainWindow? _sidebarWindow;
+    /// <summary>Где было основное окно (сохраняется в config.json).</summary>
+    private static WindowPlace? _mainPlace;
+
+    private readonly bool _isPrimary;
+    /// <summary>Основное окно спрятали крестиком, потому что были открыты другие окна (а не «свернуть в трей»).</summary>
+    private bool _closedAway;
+    /// <summary>Вкладка, которую новое окно забирает себе при открытии (вынесли из другого окна).</summary>
+    private BrowserTab? _adoptTab;
+    /// <summary>Монитор, на котором окно должно появиться при первом показе (проверка — EnsureOnTargetMonitor).</summary>
+    private Native.Monitor? _targetMonitor;
+    private bool _placing;
+
+    private static LaunchOptions LaunchArgs => LaunchOptions.Current;
+
+    /// <summary>Мониторы по порядку слева направо — номера те же, что в настройках и в «--monitor N».</summary>
+    public static List<Native.Monitor> NumberedMonitors() =>
+        Native.Monitors().OrderBy(m => m.Bounds.Left).ThenBy(m => m.Bounds.Top).ToList();
+
+    private static Native.Monitor? MonitorByNumber(int number)
+    {
+        if (number == 0) return Native.Primary();
+        var list = NumberedMonitors();
+        return number >= 1 && number <= list.Count ? list[number - 1] : null;
+    }
+
+    /// <summary>Окно, в котором сейчас вкладка или страница (вкладку можно перетащить в другое окно).</summary>
+    private static MainWindow? WindowOf(PageHost host) =>
+        AllWindows.FirstOrDefault(w => w._home == host || host is BrowserTab t && w._tabs.Contains(t))
+        ?? AllWindows.FirstOrDefault(w => w.ContentHost.Children.Contains(host.View));
+
+    // ───────────────────────────── монитор основного окна ─────────────────────────────
+
+    /// <summary>
+    /// Куда поставить основное окно при запуске: аргумент --monitor, иначе настройка «Где открывать окно браузера».
+    /// Запуск свёрнутым в трей на это не влияет: рамка окна уже стоит на нужном мониторе, и из трея оно развернётся там же.
+    /// </summary>
+    private void PlaceAtStartup()
+    {
+        Native.Monitor? monitor = null;
+        WindowPlace? place = null;
+        if (LaunchArgs.Monitor is { } n) monitor = MonitorByNumber(n);
+        else if (LaunchArgs.PerMonitor) monitor = Native.Primary();
+        else if (_ui.WindowMonitor == WindowMonitorMode.Remember) place = _mainPlace;
+        else if (_ui.WindowMonitor == WindowMonitorMode.Specific) monitor = MonitorByNumber(_ui.WindowMonitorNumber);
+        if (monitor == null && place == null) return; // как раньше: развёрнуто на основном мониторе
+
+        SourceInitialized += (_, _) => ApplyPlace(monitor, place);
+    }
+
+    private void ApplyPlace(Native.Monitor? monitor, WindowPlace? place)
+    {
+        var monitors = Native.Monitors();
+        Native.Monitor? OnScreen(int x, int y) => monitors.FirstOrDefault(m => m.Work.Contains(new Native.POINT { X = x, Y = y }));
+
+        _placing = true;
+        try
+        {
+            if (place != null)
+            {
+                if (!place.Maximized && place.Width > 200 && place.Height > 150 && OnScreen(place.Left + 40, place.Top + 20) is { } m)
+                {
+                    _targetMonitor = m;
+                    Native.MoveOnly(this, place.Left, place.Top, place.Width, place.Height);
+                    SetState(WindowState.Normal);
+                    return;
+                }
+                monitor = OnScreen(place.MonitorX, place.MonitorY); // монитор могли отключить — тогда как обычно
+                if (monitor == null) return;
+            }
+            if (monitor == null) return;
+            _targetMonitor = monitor;
+            CenterOn(monitor);
+            SetState(WindowState.Maximized);
+        }
+        finally { _placing = false; }
+    }
+
+    /// <summary>Свёрнутое (запуск в трей) окно не разворачиваем, а запоминаем, каким его показать из трея.</summary>
+    private void SetState(WindowState state)
+    {
+        if (WindowState == WindowState.Minimized) _lastState = state;
+        else WindowState = state;
+    }
+
+    /// <summary>Ставит оконную рамку по центру монитора (развёрнутое окно разворачивается на том мониторе, где рамка).</summary>
+    private void CenterOn(Native.Monitor m, double width = 1280, double height = 820)
+    {
+        var k = m.Scale;
+        var w = Math.Min((int)(width * k), m.Work.Width - 40);
+        var h = Math.Min((int)(height * k), m.Work.Height - 40);
+        Native.MoveOnly(this, m.Work.Left + (m.Work.Width - w) / 2, m.Work.Top + (m.Work.Height - h) / 2, w, h);
+    }
+
+    /// <summary>Первый показ: если Windows всё же развернула окно не там — переставляем на нужный монитор.</summary>
+    private void EnsureOnTargetMonitor()
+    {
+        if (_targetMonitor is not { } target) return;
+        _targetMonitor = null;
+        if (_fullscreen || Native.MonitorOf(Native.Handle(this))?.Handle == target.Handle) return;
+        MoveToMonitor(target);
+    }
+
+    /// <summary>Переносит окно на монитор (развёрнутым, если оно было развёрнуто).</summary>
+    private void MoveToMonitor(Native.Monitor m)
+    {
+        if (_fullscreen) return;
+        var maximized = WindowState != WindowState.Normal;
+        _placing = true;
+        if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+        CenterOn(m, Math.Max(ActualWidth, 760), Math.Max(ActualHeight, 480));
+        if (maximized) WindowState = WindowState.Maximized;
+        _placing = false;
+        RememberPlace(save: true);
+    }
+
+    /// <summary>Запоминает, где основное окно (для «открывать там, где закрыли»).</summary>
+    private void RememberPlace(bool save)
+    {
+        if (!_isPrimary || _placing || _fullscreen || !IsVisible || WindowState == WindowState.Minimized) return;
+        var r = Native.WindowRect(this);
+        if (r.Width <= 0 || r.Height <= 0 || r.Left <= -30000) return;
+        var place = _mainPlace ?? new WindowPlace();
+        place.Maximized = WindowState == WindowState.Maximized;
+        place.MonitorX = r.Left + r.Width / 2;
+        place.MonitorY = r.Top + r.Height / 2;
+        if (!place.Maximized)
+        {
+            place.Left = r.Left;
+            place.Top = r.Top;
+            place.Width = r.Width;
+            place.Height = r.Height;
+        }
+        _mainPlace = place;
+        if (save && _edge != null) SaveConfig();
+    }
+
+    // ───────────────────────────── новые окна ─────────────────────────────
+
+    /// <summary>
+    /// Открывает ещё одно окно браузера: на мониторе <paramref name="monitor"/>, у курсора <paramref name="at"/>
+    /// (вынесенная вкладка) или рядом с окном <paramref name="from"/>. В окно сразу переезжает вкладка <paramref name="tab"/>.
+    /// </summary>
+    private static MainWindow? OpenWindow(Native.Monitor? monitor = null, MainWindow? from = null, BrowserTab? tab = null,
+        Native.POINT? at = null)
+    {
+        if (_env == null) return null;
+        var w = new MainWindow(primary: false) { _adoptTab = tab };
+        w.SourceInitialized += (_, _) => w.PlaceNew(monitor, from, at);
+        w.Show();
+        w.Activate();
+        return w;
+    }
+
+    private void PlaceNew(Native.Monitor? monitor, MainWindow? from, Native.POINT? at)
+    {
+        _placing = true;
+        try
+        {
+            var source = from is { IsVisible: true } && from.WindowState != WindowState.Minimized ? from : null;
+            if (at is { } p)
+            {
+                // Вынесли вкладку: окно обычного размера, вкладка — под курсором.
+                var m = Native.Monitors().FirstOrDefault(x => x.Work.Contains(p)) ?? Native.Primary();
+                var k = m?.Scale ?? 1;
+                var size = source is { WindowState: WindowState.Normal } ? Native.WindowRect(source) : default;
+                var w = size.Width > 300 ? size.Width : (int)(1100 * k);
+                var h = size.Height > 200 ? size.Height : (int)(760 * k);
+                Native.MoveOnly(this, p.X - (int)(110 * k), p.Y - (int)(16 * k), w, h);
+                WindowState = WindowState.Normal;
+                return;
+            }
+            if (monitor == null && source != null)
+            {
+                // «Новое окно» из окна: на том же мониторе; оконное — со сдвигом, развёрнутое — развёрнутым.
+                if (source.WindowState == WindowState.Normal)
+                {
+                    var r = Native.WindowRect(source);
+                    Native.MoveOnly(this, r.Left + 32, r.Top + 32, r.Width, r.Height);
+                    WindowState = WindowState.Normal;
+                    return;
+                }
+                monitor = Native.MonitorOf(Native.Handle(source));
+            }
+            if (monitor == null && Native.GetCursorPos(out var cursor))
+                monitor = Native.Monitors().FirstOrDefault(x => x.Bounds.Contains(cursor));
+            monitor ??= Native.Primary();
+            if (monitor != null) CenterOn(monitor);
+            _targetMonitor = monitor;
+            WindowState = WindowState.Maximized;
+        }
+        finally { _placing = false; }
+    }
+
+    /// <summary>Запуск дополнительного окна: движок, приложения и настройки уже загружены основным.</summary>
+    private async Task StartSecondaryAsync()
+    {
+        EnsureOnTargetMonitor();
+        ApplySidebarScale();
+        UpdateBell();
+        HistoryList.ItemsSource = _notifier?.History;
+        UpdateHistoryEmpty();
+        UpdateMoreCell();
+        if (_adoptTab is { } tab)
+        {
+            _adoptTab = null;
+            AdoptTab(tab);
+        }
+        else await OpenStartAsync();
+        UpdateTabStrip();
+        LoadFrameCache();
+        _tintTimer.Start();
+    }
+
+    private void OnSecondaryClosed()
+    {
+        AllWindows.Remove(this);
+        _tintTimer.Stop();
+        if (_sidebarWindow == this)
+        {
+            _edge?.CloseSidebarPopup();
+            _sidebarWindow = null;
+        }
+        foreach (var t in _tabs.ToList()) Detach(t);
+        _tabs.Clear();
+        if (_home != null) { Detach(_home); _home = null; }
+
+        // Основное окно спрятали крестиком только потому, что были другие окна, — закрыли последнее: программа закрывается.
+        if (_primaryWindow is { _closedAway: true, _exiting: false, IsVisible: false } p && !_ui.CloseToTray
+            && !AllWindows.Any(w => w != p && w.IsVisible))
+            p.ExitApp();
+    }
+
+    /// <summary>Вкладка переезжает в это окно (из другого окна).</summary>
+    private void AdoptTab(BrowserTab tab, int index = -1)
+    {
+        tab.IsActive = false;
+        Attach(tab);
+        if (index >= 0 && index <= _tabs.Count) _tabs.Insert(index, tab);
+        else _tabs.Add(tab);
+        Activate(tab);
+        UpdateTabStrip();
+    }
+
+    /// <summary>Показывает это окно (основное — из трея).</summary>
+    private void ShowThisWindow()
+    {
+        if (_isPrimary) { ShowFromTray(null); return; }
+        if (WindowState == WindowState.Minimized) WindowState = _lastState;
+        Activate();
+    }
+
+    /// <summary>
+    /// Вкладку отпустили за полосой вкладок: над полосой вкладок другого окна — переезжает туда,
+    /// иначе — открывается отдельным окном там, где её отпустили.
+    /// </summary>
+    private void DropTabOutside()
+    {
+        if (_tabDrag is not { } tab || !_tabDragging || !_tabs.Contains(tab)) return;
+        if (!Native.GetCursorPos(out var p)) return;
+
+        if (Native.ElementRect(TitleBar) is { } own && own.Inflate(30).Contains(p)) return; // осталась в своей полосе — это перестановка
+
+        foreach (var w in AllWindows)
+        {
+            if (w == this || !w.IsVisible || w.WindowState == WindowState.Minimized || w.SettingsOpen) continue;
+            if (Native.ElementRect(w.TitleBar) is not { } r || !r.Inflate(10).Contains(p)) continue;
+            var index = -1;
+            if (Native.ElementRect(w.TabsList) is { } list && w.TabsList.ActualWidth > 0)
+            {
+                var width = (w.Resources["TabWidth"] is double tw && tw > 0 ? tw : 200) * list.Width / w.TabsList.ActualWidth;
+                index = Math.Clamp((int)((p.X - list.Left) / Math.Max(1, width)), 0, w._tabs.Count);
+            }
+            EndTabDrag();
+            RemoveTab(tab, dispose: false);
+            w.AdoptTab(tab, index);
+            w.ShowThisWindow();
+            return;
+        }
+
+        // Единственную вкладку дополнительного окна некуда выносить: окно и так одно с ней.
+        if (!_isPrimary && _tabs.Count == 1 && _home == null) return;
+        EndTabDrag();
+        RemoveTab(tab, dispose: false);
+        OpenWindow(from: this, tab: tab, at: p);
+    }
+
+    // ───────────────────────────── «Новое окно» в меню окна ─────────────────────────────
+
+    private const int WM_SYSCOMMAND = 0x0112;
+    private const int CmdNewWindow = 0x1F10; // свой пункт системного меню (младшие 4 бита — нули, меньше 0xF000)
+    private const uint MF_BYPOSITION = 0x400, MF_STRING = 0x0, MF_SEPARATOR = 0x800;
+
+    [DllImport("user32.dll")] private static extern IntPtr GetSystemMenu(IntPtr hWnd, bool revert);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool InsertMenu(IntPtr menu, uint position, uint flags, UIntPtr id, string? text);
+
+    /// <summary>
+    /// Правый щелчок по пустому месту в шапке окна (и Alt+Пробел) открывает меню окна Windows — в него добавлен
+    /// пункт «Новое окно». В меню значка на панели задач тот же пункт добавляет App (список переходов).
+    /// </summary>
+    private void AddNewWindowToSystemMenu()
+    {
+        var hwnd = Native.Handle(this);
+        var menu = GetSystemMenu(hwnd, false);
+        if (menu == IntPtr.Zero) return;
+        InsertMenu(menu, 0, MF_BYPOSITION | MF_STRING, (UIntPtr)CmdNewWindow, "Новое окно\tCtrl+N");
+        InsertMenu(menu, 1, MF_BYPOSITION | MF_SEPARATOR, UIntPtr.Zero, null);
+        HwndSource.FromHwnd(hwnd)?.AddHook((IntPtr _, int msg, IntPtr wParam, IntPtr _, ref bool handled) =>
+        {
+            if (msg == WM_SYSCOMMAND && ((int)wParam & 0xFFF0) == CmdNewWindow)
+            {
+                handled = true;
+                Dispatcher.BeginInvoke(() => OpenWindow(from: this));
+            }
+            return IntPtr.Zero;
+        });
+    }
+
+    // ───────────────────────────── команды от повторного запуска ─────────────────────────────
+
+    /// <summary>Программу запустили ещё раз с аргументами окна (см. начало файла) — выполняем их здесь.</summary>
+    public void HandleLaunch(LaunchOptions o)
+    {
+        if (!_isPrimary) { _primaryWindow?.HandleLaunch(o); return; }
+        if (_env == null) return;
+
+        if (o.PerMonitor)
+        {
+            if (!IsVisible || _inTray || WindowState == WindowState.Minimized) ShowFromTray(null);
+            OpenWindowsOnFreeMonitors();
+            return;
+        }
+
+        var monitor = o.Monitor is { } n ? MonitorByNumber(n) : null;
+        if (o.NewWindow)
+        {
+            // Ни одного окна на экране — достаточно показать основное.
+            var anyShown = AllWindows.Any(w => w.IsVisible && w.WindowState != WindowState.Minimized && !w._inTray);
+            if (!anyShown && monitor == null) { ShowFromTray(null); return; }
+            if (!anyShown) { ShowFromTray(null); MoveToMonitor(monitor!); return; }
+            OpenWindow(monitor);
+            return;
+        }
+
+        ShowFromTray(null);
+        if (monitor != null && Native.MonitorOf(Native.Handle(this))?.Handle != monitor.Handle) MoveToMonitor(monitor);
+    }
+
+    /// <summary>«--window-per-monitor»: окно на каждый монитор, где его ещё нет.</summary>
+    private void OpenWindowsOnFreeMonitors()
+    {
+        foreach (var m in NumberedMonitors())
+        {
+            var taken = AllWindows.Any(w => w.IsVisible && w.WindowState != WindowState.Minimized
+                                           && Native.MonitorOf(Native.Handle(w))?.Handle == m.Handle);
+            if (!taken) OpenWindow(m);
+        }
+    }
+
+    /// <summary>Основное окно загрузилось: выполняем то, что просили аргументы запуска.</summary>
+    private void ApplyLaunchArgsAfterStart()
+    {
+        if (IsVisible && WindowState != WindowState.Minimized) EnsureOnTargetMonitor();
+        if (LaunchArgs.PerMonitor) OpenWindowsOnFreeMonitors();
+    }
+}

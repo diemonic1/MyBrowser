@@ -11,6 +11,26 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace MyBrowser;
 
+// ═══════════════════════════════ СЛОВАРЬ ПОНЯТИЙ ═══════════════════════════════
+// Эти слова используются одинаково в коде, комментариях и настройках. Не путать!
+//
+//  • Приложение (класс PinnedSite) — сайт, закреплённый на панелях (Telegram, Gmail…).
+//    Бывают основные и дополнительные (IsExtra): дополнительные спрятаны за кнопкой «⋯».
+//  • Боковая панель (Sidebar в MainWindow) — полоса с приложениями слева внутри окна браузера.
+//  • Всплывающая панель (класс EdgePanel, ею управляет EdgeController) — панель-«чёлка» у края экрана,
+//    выезжает при наведении курсора, работает и когда браузер свёрнут в трей.
+//  • Попап приложения (класс ServicePopup) — окно, в котором открывается приложение по щелчку на панели.
+//    Открывается одинаково с обеих панелей, но размер, место и раскладка запоминаются отдельно для каждой
+//    (PinnedSite.Popup — со всплывающей панели, PinnedSite.SidebarPopup — с боковой).
+//  • Окно приложения на весь экран (класс AppWindow) — раскладка попапа «Отдельным окном»: обычное окно
+//    Windows на панели задач, его можно свернуть, сделать оконным и перенести на другой монитор.
+//  • Вкладка (класс BrowserTab) — обычная вкладка браузера.
+//  • Стартовая вкладка — страница, которая открывается по «+» / Ctrl+T (адрес задаётся в настройках).
+//    Режим «одна» (StartTabMode.Single): одна страница, не рисуется как вкладка и никогда не выгружается.
+//    Режим «сколько угодно» (StartTabMode.Multiple): как в Chrome, каждая — отдельная вкладка.
+//  • Уведомление — сообщение сайта (Notification API); показывается своим окном (ToastWindow) у угла экрана.
+// ═══════════════════════════════════════════════════════════════════════════════
+
 public abstract class Notify : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -27,7 +47,7 @@ public abstract class Notify : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
-/// <summary>Страница со своим WebView2: либо сайт на боковой панели, либо обычная вкладка.</summary>
+/// <summary>Страница со своим WebView2: либо приложение (PinnedSite), либо вкладка (BrowserTab).</summary>
 public abstract class PageHost : Notify
 {
     public WebView2 View { get; private set; } = new();
@@ -40,10 +60,19 @@ public abstract class PageHost : Notify
         return old;
     }
 
-    /// <summary>Профиль WebView2: у каждого сайта панели свой, у вкладок общий. Профиль = отдельные куки и хранилище.</summary>
+    /// <summary>
+    /// Профиль WebView2 (куки и хранилище). Профиль один на весь браузер: вошли в аккаунт один раз —
+    /// вход работает и во вкладках, и в приложениях.
+    /// </summary>
     public string ProfileName { get; init; } = "main";
 
-    public bool IsLoading { get; set; }
+    private bool _isLoading;
+    /// <summary>Страница грузится: во вкладке вместо иконки крутится стрелка.</summary>
+    public bool IsLoading
+    {
+        get => _isLoading;
+        set => Set(ref _isLoading, value);
+    }
 
     private string _title = "";
     public string Title
@@ -79,10 +108,23 @@ public abstract class PageHost : Notify
     }
 }
 
+/// <summary>Приложение — сайт, закреплённый на боковой и всплывающей панелях.</summary>
 public sealed class PinnedSite : PageHost
 {
     public required string Id { get; init; }
-    public required string Name { get; init; }
+    private string _name = "";
+    /// <summary>Название приложения; пользователь может переименовать его в настройках.</summary>
+    public required string Name
+    {
+        get => _name;
+        set
+        {
+            if (!Set(ref _name, value)) return;
+            Raise(nameof(DisplayTitle));
+            Raise(nameof(Letter));
+            Raise(nameof(LetterBrush));
+        }
+    }
     public required string StartUrl { get; init; }
     public string? IconOverride { get; init; }
     public int IconAttempts { get; set; }
@@ -110,7 +152,7 @@ public sealed class PinnedSite : PageHost
     public string BadgeText => _badge > 99 ? "99+" : _badge.ToString();
     public bool HasBadge => _badge > 0;
 
-    /// <summary>Сайт сейчас открыт во всплывающем окне у края экрана.</summary>
+    /// <summary>Приложение сейчас открыто в попапе (или в окне на весь экран).</summary>
     private bool _isInPopup;
     public bool IsInPopup { get => _isInPopup; set => Set(ref _isInPopup, value); }
 
@@ -118,7 +160,7 @@ public sealed class PinnedSite : PageHost
     private bool _preload;
     public bool Preload { get => _preload; set => Set(ref _preload, value); }
 
-    /// <summary>Не выгружать страницу из памяти, когда закрывается всплывающее окно.</summary>
+    /// <summary>Не выгружать страницу из памяти, когда закрывается попап приложения.</summary>
     private bool _keepAlive;
     public bool KeepAlive { get => _keepAlive; set => Set(ref _keepAlive, value); }
 
@@ -126,17 +168,36 @@ public sealed class PinnedSite : PageHost
     private bool _isAlive;
     public bool IsAlive { get => _isAlive; set => Set(ref _isAlive, value); }
 
-    /// <summary>Последний снимок окна сервиса: из него строится анимация открытия (в памяти, не сохраняется).</summary>
-    public ImageSource? Snapshot { get; set; }
+    /// <summary>Дополнительное приложение: на панелях оно спрятано за кнопкой «⋯».</summary>
+    private bool _isExtra;
+    public bool IsExtra { get => _isExtra; set => Set(ref _isExtra, value); }
 
-    /// <summary>Своё запомненное место и размер всплывающего окна этого сервиса.</summary>
+    /// <summary>Приложение удерживают, чтобы перетащить на другое место в боковой панели.</summary>
+    private bool _isDragging;
+    public bool IsDragging { get => _isDragging; set => Set(ref _isDragging, value); }
+
+    /// <summary>Размер, место и раскладка попапа, открытого со всплывающей панели.</summary>
     public PopupPlace? Popup { get; set; }
+
+    /// <summary>Размер, место и раскладка попапа, открытого с боковой панели браузера.</summary>
+    public PopupPlace? SidebarPopup { get; set; }
+
+    /// <summary>Где и как пользователь поставил отдельное окно приложения (раскладка «Отдельным окном»).</summary>
+    public WindowPlace? Window { get; set; }
+
+    public PopupPlace? PlaceFor(PopupSource source) => source == PopupSource.Sidebar ? SidebarPopup : Popup;
+
+    public void SetPlace(PopupSource source, PopupPlace? place)
+    {
+        if (source == PopupSource.Sidebar) SidebarPopup = place; else Popup = place;
+    }
 
     public override string DisplayTitle => Name;
     public string Letter => Name.Length > 0 ? Name[..1].ToUpperInvariant() : "?";
     public Brush LetterBrush => BrandBrush.For(Name);
 }
 
+/// <summary>Вкладка браузера. IsNewTab — это стартовая вкладка (пока с неё никуда не ушли).</summary>
 public sealed class BrowserTab : PageHost
 {
     private bool _isNewTab;
@@ -147,6 +208,14 @@ public sealed class BrowserTab : PageHost
     }
 
     public override string DisplayTitle => IsNewTab ? "Новая вкладка" : base.DisplayTitle;
+
+    private bool _showDivider;
+    /// <summary>Черта слева от вкладки: только между двумя фоновыми вкладками (не первая, не открытая и не рядом с открытой).</summary>
+    public bool ShowDivider
+    {
+        get => _showDivider;
+        set => Set(ref _showDivider, value);
+    }
 }
 
 public static class BrandBrush
@@ -175,10 +244,30 @@ public sealed class SiteConfig
     public string? IconUrl { get; set; }
     public bool Preload { get; set; }
     public bool KeepAlive { get; set; }
+    /// <summary>Дополнительное приложение (за кнопкой «⋯»).</summary>
+    public bool Extra { get; set; }
     public PopupPlace? Popup { get; set; }
+    public PopupPlace? SidebarPopup { get; set; }
+    public WindowPlace? Window { get; set; }
 }
 
-/// <summary>Где и какого размера было окно сервиса у края экрана. Размер — в единицах WPF, место — в пикселях экрана.</summary>
+/// <summary>
+/// Положение отдельного окна приложения: рамка оконного режима (пиксели экрана) и развёрнуто ли оно.
+/// Нет сохранённого — окно открывается развёрнутым на весь экран.
+/// </summary>
+public sealed class WindowPlace
+{
+    public int Left { get; set; }
+    public int Top { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public bool Maximized { get; set; } = true;
+    /// <summary>Точка на мониторе, где окно было развёрнуто (оконная рамка может быть на другом).</summary>
+    public int MonitorX { get; set; }
+    public int MonitorY { get; set; }
+}
+
+/// <summary>Где и какого размера был попап приложения. Размер — в единицах WPF, место — в пикселях экрана.</summary>
 public sealed class PopupPlace
 {
     /// <summary>Раскладка окна; конкретные размер и место (если окно двигали) — поверх неё.</summary>
@@ -198,18 +287,73 @@ public sealed class AppConfig
     public DateTime? DndUntilUtc { get; set; }
 
     public UiSettings Ui { get; set; } = new();
+
+    /// <summary>Последние уведомления (история под кнопкой с колокольчиком), новые — первыми.</summary>
+    public List<NotificationRecord> Notifications { get; set; } = new();
+
+    /// <summary>Где было основное окно браузера при закрытии (для «открывать там, где закрыли»).</summary>
+    public WindowPlace? MainWindow { get; set; }
+}
+
+/// <summary>Уведомление в истории.</summary>
+public sealed class NotificationRecord
+{
+    /// <summary>Приложение, приславшее уведомление (null — обычная вкладка).</summary>
+    public string? SiteId { get; set; }
+    public string App { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Body { get; set; } = "";
+    /// <summary>Аватарка в виде data:-адреса (может отсутствовать).</summary>
+    public string? Avatar { get; set; }
+    public DateTime TimeUtc { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string TimeText => TimeUtc.ToLocalTime().Date == DateTime.Today
+        ? TimeUtc.ToLocalTime().ToString("HH:mm")
+        : TimeUtc.ToLocalTime().ToString("dd.MM HH:mm");
+
+    private ImageSource? _avatarImage;
+    private bool _avatarDecoded;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ImageSource? AvatarImage
+    {
+        get
+        {
+            if (!_avatarDecoded) { _avatarDecoded = true; _avatarImage = IconService.FromDataUrl(Avatar); }
+            return _avatarImage;
+        }
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ImageSource? AppIcon { get; set; }
 }
 
 public enum EdgeSide { Left, Right, Top, Bottom }
+
+/// <summary>Как на обеих панелях выделено открытое приложение: чёрточкой у края, подложкой под иконкой или никак.</summary>
+public enum ActiveStyle { Bar, Backdrop, None }
+
+/// <summary>Когда видна панель закладок: только на стартовой вкладке, на всех страницах или никогда.</summary>
+public enum BookmarksBarMode { StartPage, Always, Never }
+
+/// <summary>Как часто закладки сами подтягиваются из выбранного браузера.</summary>
+public enum BookmarkSyncInterval { Off, Hours6, Hours12, Day, Week }
+
+/// <summary>Какая вкладка открывается, когда закрыли открытую: предыдущая открытая, самая правая или новая (стартовая).</summary>
+public enum TabCloseTarget { Previous, Rightmost, NewTab }
+
+/// <summary>На каком мониторе открывается окно браузера: на основном, там, где его закрыли, или на выбранном.</summary>
+public enum WindowMonitorMode { Primary, Remember, Specific }
 
 public enum EdgeMonitors { All, PrimaryOnly, AllExceptPrimary }
 
 public enum EdgeMode { OnlyInTray, Always, Off }
 
-/// <summary>Откуда выезжает окно сервиса.</summary>
+/// <summary>Откуда выезжает попап приложения.</summary>
 public enum PopupSlide { Auto, FromLeft, FromTop, FromRight, FromBottom }
 
-/// <summary>К какому краю боковой панели браузера прижаты иконки сервисов.</summary>
+/// <summary>К какому краю боковой панели прижаты иконки приложений.</summary>
 public enum SidebarAlign { Top, Center, Bottom }
 
 /// <summary>В каком углу иконки показывать счётчик непрочитанных.</summary>
@@ -229,73 +373,154 @@ public static class BadgeLayout
     }
 }
 
-/// <summary>Как раскладывается окно сервиса: узкое как телефон, широкое у края, широкое по центру.</summary>
-public enum PopupLayout { CenterCompact, WideStart, WideCenter }
+/// <summary>
+/// Раскладка попапа приложения: узкий как телефон у панели, широкий у края, широкий (горизонтальный) или
+/// высокий (вертикальный) прямоугольник по центру экрана, или отдельное окно на панели задач (AppWindow).
+/// Fullscreen — это «Отдельным окном» (имя оставлено ради сохранённых настроек).
+/// </summary>
+public enum PopupLayout { CenterCompact, WideStart, WideCenter, Fullscreen, TallCenter }
 
-/// <summary>Настройки интерфейса: боковая панель браузера и системная панель у края экрана.</summary>
+public static class PopupLayouts
+{
+    /// <summary>Пункты меню раскладки — одинаковые в попапе и в отдельном окне.</summary>
+    public static readonly (PopupLayout Layout, string Text)[] Menu =
+    [
+        (PopupLayout.CenterCompact, "Узкое, у панели"),
+        (PopupLayout.WideStart, "Широкое, от начала края"),
+        (PopupLayout.WideCenter, "Широкое, по центру экрана"),
+        (PopupLayout.TallCenter, "Высокое, по центру экрана"),
+        (PopupLayout.Fullscreen, "Отдельным окном"),
+    ];
+}
+
+/// <summary>С какой панели открыт попап приложения: у каждой свои запомненные размер, место и раскладка.</summary>
+public enum PopupSource { Edge, Sidebar }
+
+/// <summary>Как на панелях видно, что приложение загружено в память: полоской рядом или затемнением незагруженных.</summary>
+public enum LoadedStyle { Bar, Dim }
+
+/// <summary>Стартовая вкладка: одна на весь браузер (не выгружается) или сколько угодно, как в Chrome.</summary>
+public enum StartTabMode { Single, Multiple }
+
+/// <summary>Настройки интерфейса: браузер, боковая панель, всплывающая панель, попапы, уведомления.</summary>
 public sealed class UiSettings
 {
-    public EdgeSide EdgeSide { get; set; } = EdgeSide.Top;
+    // ── общее ──
+    /// <summary>При запуске сразу свернуться в трей.</summary>
+    public bool StartInTray { get; set; } = true;
+
+    /// <summary>Крестик окна браузера: false — закрывает программу, true — сворачивает её в трей.</summary>
+    public bool CloseToTray { get; set; }
+    public const string DefaultStartUrl = "https://www.google.com/";
+    /// <summary>Адрес стартовой вкладки.</summary>
+    public string StartUrl { get; set; } = DefaultStartUrl;
+    public StartTabMode StartMode { get; set; } = StartTabMode.Single;
+
+    // ── оформление ──
+    /// <summary>Акцентный цвет интерфейса.</summary>
+    public string AccentColor { get; set; } = "#FFD6F0";
+    /// <summary>Насколько боковая панель окрашивается в цвета открытой страницы, 0–1.</summary>
+    public double SidebarTint { get; set; } = 0.5;
+    /// <summary>Цвет рамки окна (боковая и верхняя панели), когда открыта не стартовая вкладка.</summary>
+    public string FrameColor { get; set; } = "#242630";
+    /// <summary>Как на обеих панелях показано, что приложение загружено в память.</summary>
+    public LoadedStyle LoadedStyle { get; set; } = LoadedStyle.Dim;
+
+    /// <summary>Выделение открытого приложения — одинаково на боковой и всплывающей панелях.</summary>
+    public ActiveStyle ActiveStyle { get; set; } = ActiveStyle.Bar;
+    public string ActiveBarColor { get; set; } = "#FFFFFF";
+    /// <summary>Длина чёрточки открытого приложения.</summary>
+    public double ActiveBarLength { get; set; } = 15;
+    public string ActiveBackdropColor { get; set; } = "#FFFFFF";
+    public double ActiveBackdropOpacity { get; set; } = 0.16;
+    /// <summary>Размер подложки относительно круга подсветки под курсором, в процентах.</summary>
+    public double ActiveBackdropSize { get; set; } = 100;
+
+    // ── уведомления ──
+    /// <summary>Громкость звука уведомления, 0–1 (0 — без звука).</summary>
+    public double NotifyVolume { get; set; } = 0.6;
+    /// <summary>Сколько секунд уведомление видно на экране (1–10).</summary>
+    public double NotifySeconds { get; set; } = 5;
+
+    /// <summary>Пока экран транслируют или показывают в звонке — уведомления не показывать и не звучать.</summary>
+    public bool QuietWhileSharing { get; set; } = true;
+
+    public BookmarksBarMode BookmarksBar { get; set; } = BookmarksBarMode.StartPage;
+    public BookmarkSyncInterval BookmarkSync { get; set; } = BookmarkSyncInterval.Off;
+    /// <summary>Файл закладок браузера, из которого идёт автоимпорт (BookmarkTransfer.Source.File).</summary>
+    public string? BookmarkSyncFile { get; set; }
+    /// <summary>Когда закладки последний раз импортировались из BookmarkSyncFile (пишет только программа).</summary>
+    public DateTime? BookmarkLastImportUtc { get; set; }
+
+    public TabCloseTarget TabCloseTarget { get; set; } = TabCloseTarget.Previous;
+
+    public WindowMonitorMode WindowMonitor { get; set; } = WindowMonitorMode.Primary;
+    /// <summary>Номер монитора для WindowMonitorMode.Specific: 1 — самый левый, дальше слева направо.</summary>
+    public int WindowMonitorNumber { get; set; } = 1;
+
+    public EdgeSide EdgeSide { get; set; } = EdgeSide.Left;
     public EdgeMonitors EdgeMonitors { get; set; } = EdgeMonitors.All;
     public EdgeMode EdgeMode { get; set; } = EdgeMode.Always;
 
-    /// <summary>Масштаб боковой панели в окне браузера.</summary>
-    public double SidebarScale { get; set; } = 0.8;
+    // ── боковая панель (в окне браузера) ──
+    /// <summary>Масштаб боковой панели.</summary>
+    public double SidebarScale { get; set; } = 1;
 
-    /// <summary>Ширина боковой панели браузера (до масштаба).</summary>
-    public double SidebarWidth { get; set; } = 64;
+    /// <summary>Ширина боковой панели (до масштаба).</summary>
+    public double SidebarWidth { get; set; } = 44;
 
-    /// <summary>Иконки в боковой панели браузера прижаты к низу, центру или верху.</summary>
+    /// <summary>Иконки в боковой панели прижаты к низу, центру или верху.</summary>
     public SidebarAlign SidebarAlign { get; set; } = SidebarAlign.Bottom;
 
-    /// <summary>Масштаб системной панели у края экрана.</summary>
-    public double EdgeScale { get; set; } = 1.1;
+    // ── всплывающая панель (у края экрана) ──
+    /// <summary>Масштаб всплывающей панели.</summary>
+    public double EdgeScale { get; set; } = 1;
 
     /// <summary>Сдвиг панели вдоль края: 0 — по центру, -1 и 1 — до упора в угол.</summary>
     public double EdgeOffset { get; set; }
 
     /// <summary>За сколько пикселей до края экрана панель начинает открываться (0 — только вплотную).</summary>
-    public int TriggerDistance { get; set; } = 6;
+    public int TriggerDistance { get; set; } = 20;
 
     /// <summary>Тонкий «язычок» на месте панели, пока она закрыта.</summary>
     public bool ShowHandle { get; set; }
 
     /// <summary>Сколько курсор должен постоять у края, прежде чем панель откроется (мс).</summary>
-    public int HoverDelayMs { get; set; } = 90;
+    public int HoverDelayMs { get; set; } = 10;
 
     // ── вид панели ──
     public string PanelColor { get; set; } = "#1B1B1F";
     public double PanelOpacity { get; set; } = 1.0;
     public double PanelRadius { get; set; } = 16;
-    public double PanelPadding { get; set; } = 1;
+    public double PanelPadding { get; set; } = 0;
     /// <summary>Вогнутые «плечи», которыми панель перетекает в край экрана, как чёлка.</summary>
     public bool PanelNotch { get; set; } = true;
     /// <summary>Стекло: мягкий свет под курсором и тонкая кромка.</summary>
     public bool PanelGlass { get; set; } = true;
     /// <summary>Яркость света под курсором, 0–1.</summary>
     public double GlowIntensity { get; set; } = 0.25;
-    public double AnimationMs { get; set; } = 240;
+    public double AnimationMs { get; set; } = 140;
 
-    // ── квадратики сервисов ──
+    // ── иконки приложений (на обеих панелях) ──
     /// <summary>Размер ячейки под иконку на панели — от него зависит размер самой панели. В настройках не меняется.</summary>
     public double TileSize { get; set; } = 38;
-    /// <summary>Размер самой иконки сервиса (панель от него не меняется).</summary>
-    public double IconSize { get; set; } = 24;
+    /// <summary>Размер самой иконки приложения (панель от него не меняется).</summary>
+    public double IconSize { get; set; } = 26;
     /// <summary>Размер счётчика непрочитанных на панели.</summary>
-    public double BadgeSize { get; set; } = 15;
+    public double BadgeSize { get; set; } = 18;
     /// <summary>Размер значка кнопки «Открыть браузер» на панели.</summary>
     public double OpenButtonSize { get; set; } = 16;
-    /// <summary>Расстояние между иконками сервисов (и на панели у края, и в боковой панели браузера).</summary>
+    /// <summary>Расстояние между иконками приложений (на всплывающей и на боковой панели).</summary>
     public double TileGap { get; set; } = 7;
-    /// <summary>Расстояние от последнего сервиса до кнопки «Открыть браузер» на панели.</summary>
-    public double OpenButtonGap { get; set; } = 7;
-    /// <summary>Цвет счётчика непрочитанных — и у края экрана, и в боковой панели браузера.</summary>
-    public string BadgeColor { get; set; } = "#30A46C";
+    /// <summary>Расстояние от последнего приложения до кнопки «Открыть браузер» на всплывающей панели.</summary>
+    public double OpenButtonGap { get; set; } = 11;
+    /// <summary>Цвет счётчика непрочитанных — на обеих панелях.</summary>
+    public string BadgeColor { get; set; } = "#E5484D";
     public BadgeCorner BadgeCorner { get; set; } = BadgeCorner.BottomRight;
 
-    // ── окно сервиса ──
-    /// <summary>Окно сервиса выезжает при открытии и уезжает при закрытии.</summary>
-    public bool PopupAnimation { get; set; } = true;
+    // ── попап приложения ──
+    /// <summary>Попап выезжает при открытии и уезжает при закрытии.</summary>
+    public bool PopupAnimation { get; set; } = false;
     /// <summary>Откуда выезжает окно: «авто» — со стороны панели (широкое «от начала края» — слева).</summary>
     public PopupSlide PopupSlide { get; set; } = PopupSlide.Auto;
 
@@ -313,9 +538,13 @@ public static class Store
     public static string Dir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MyBrowser");
 
+    /// <summary>Данные браузера (профиль WebView2: входы, cookie, данные сайтов). Вместе с Dir — всё, что уходит в экспорт.</summary>
+    public static string WebDataDir => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyBrowser");
+
     private static string ConfigPath => Path.Combine(Dir, "config.json");
 
-    public static bool Exists => File.Exists(ConfigPath);
+    public static bool Exists => File.Exists(ConfigPath) || File.Exists(ConfigPath + ".bak");
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -323,20 +552,57 @@ public static class Store
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
     };
 
+    private static string BackupPath => ConfigPath + ".bak";
+
+    /// <summary>Читает настройки; если файл испорчен — берёт резервную копию (предыдущее сохранение).</summary>
     public static AppConfig Load()
     {
-        try { return JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(ConfigPath), Json) ?? new AppConfig(); }
-        catch { return new AppConfig(); }
+        foreach (var path in new[] { ConfigPath, BackupPath })
+        {
+            try
+            {
+                if (File.Exists(path) && JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), Json) is { } config)
+                    return config;
+            }
+            catch (Exception ex) { App.Log(ex); }
+        }
+        return new AppConfig();
     }
 
+    /// <summary>
+    /// Сохраняет настройки так, чтобы оборванная запись не испортила файл: пишем во временный файл и подменяем им
+    /// config.json, а прежний config.json становится резервной копией config.json.bak.
+    /// </summary>
     public static void Save(AppConfig config)
     {
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(ConfigPath, JsonSerializer.Serialize(config, Json));
+            var json = JsonSerializer.Serialize(config, Json);
+            var tmp = ConfigPath + ".tmp";
+            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
+            {
+                writer.Write(json);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+            if (!File.Exists(ConfigPath)) File.Move(tmp, ConfigPath);
+            else
+            {
+                try { File.Replace(tmp, ConfigPath, BackupPath, ignoreMetadataErrors: true); }
+                catch (IOException ex)
+                {
+                    // Подменить файл не дали (бывает, если программа запущена из «песочницы» другого приложения,
+                    // где AppData подменена копией) — тогда хотя бы перезаписываем его, чтобы изменения не терялись.
+                    App.Log(ex);
+                    try { File.Copy(ConfigPath, BackupPath, overwrite: true); } catch { /* без резервной копии */ }
+                    File.Copy(tmp, ConfigPath, overwrite: true);
+                    File.Delete(tmp);
+                }
+            }
         }
-        catch { /* не критично */ }
+        catch (Exception ex) { App.Log(ex); }  // раньше ошибка сохранения молча терялась
     }
 
     public static string IconPath(string id)
@@ -391,6 +657,15 @@ public static class UrlUtil
 
     public static bool IsGoogleHome(string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var u) && GoogleHost.IsMatch(u.Host) && u.AbsolutePath == "/";
+
+    /// <summary>Адрес — это стартовая страница (тот же сайт и путь, без учёта www и параметров).</summary>
+    public static bool IsStartPage(string? url, string startUrl)
+    {
+        if (string.IsNullOrEmpty(url) || url == "about:blank") return true;
+        if (IsGoogleHome(startUrl) && IsGoogleHome(url)) return true;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var a) || !Uri.TryCreate(startUrl, UriKind.Absolute, out var b)) return false;
+        return HostOf(url) == HostOf(startUrl) && a.AbsolutePath.TrimEnd('/') == b.AbsolutePath.TrimEnd('/');
+    }
 }
 
 public static class BadgeParser

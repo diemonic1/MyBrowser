@@ -9,7 +9,7 @@ using System.Windows.Threading;
 namespace MyBrowser;
 
 /// <summary>
-/// Всплывающее окно с сервисом рядом с панелью у края экрана.
+/// Попап приложения — окно с приложением рядом с панелью, с которой его открыли (всплывающей или боковой).
 /// Окно показывается один раз и дальше никогда не прячется по-настоящему: закрытое окно скрыто средствами Windows
 /// (DWM cloak). Так при открытии нет белого первого кадра, а страница внутри сохраняет свою картинку.
 /// Открывается и закрывается выездом.
@@ -32,6 +32,9 @@ public partial class ServicePopup : Window
     private const double OpenMs = 190, CloseMs = 140;
 
     public PinnedSite? Site { get; private set; }
+
+    /// <summary>Раскладка, с которой открыт попап (отмечается галочкой в меню «≡»).</summary>
+    public PopupLayout CurrentLayout { get; set; }
 
     /// <summary>Окно открыто (в том числе пока выезжает). Закрытое окно для WPF показано, но скрыто.</summary>
     public bool IsOpen { get; private set; }
@@ -270,7 +273,7 @@ public partial class ServicePopup : Window
 
     private void Layout_Click(object sender, RoutedEventArgs e)
     {
-        var current = Site?.Popup?.Layout ?? PopupLayout.CenterCompact;
+        var current = CurrentLayout;
         var menu = new ContextMenu { PlacementTarget = LayoutButton, Placement = PlacementMode.Bottom };
         void Add(PopupLayout layout, string text)
         {
@@ -278,9 +281,7 @@ public partial class ServicePopup : Window
             item.Click += (_, _) => LayoutRequested?.Invoke(layout);
             menu.Items.Add(item);
         }
-        Add(PopupLayout.CenterCompact, "Узкое, по центру панели");
-        Add(PopupLayout.WideStart, "Широкое, от начала края");
-        Add(PopupLayout.WideCenter, "Широкое, по центру");
+        foreach (var (layout, text) in PopupLayouts.Menu) Add(layout, text);
         // Щелчок по пункту меню доходит до проверки «щелчок снаружи» уже после закрытия меню — поэтому с запасом.
         menu.Opened += (_, _) => _menuOpen = true;
         menu.Closed += (_, _) => { _menuOpen = false; _menuClosedAt = DateTime.UtcNow; };

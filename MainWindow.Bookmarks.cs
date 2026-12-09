@@ -1,0 +1,755 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shell;
+using System.Windows.Threading;
+
+namespace MyBrowser;
+
+/// <summary>
+/// Панель закладок под строкой адреса, звёздочка в строке адреса и компактная шапка без вкладок.
+/// Закладки хранит <see cref="BookmarkStore"/>, импорт и экспорт — <see cref="BookmarkTransfer"/>.
+/// </summary>
+public partial class MainWindow
+{
+    private static BookmarkStore _bookmarks = null!;
+    private readonly List<BookmarkNode> _bookmarkOverflow = new();
+    private static readonly Dictionary<string, ImageSource> _bookmarkIcons = new(StringComparer.OrdinalIgnoreCase);
+    private Point _bookmarkPress;
+    private BookmarkNode? _bookmarkPressed;
+    private bool _bookmarkDragging;
+
+    private static string BookmarkIconDir => Path.Combine(Store.Dir, "bookmark-icons");
+    private const string BookmarkFormat = "MyBrowser.Bookmark";
+
+    private void InitBookmarks()
+    {
+        if (_isPrimary)
+        {
+            _bookmarks = BookmarkStore.Load();
+            CleanOldBookmarkIcons();
+        }
+        Action changed = () => { RenderBookmarks(); UpdateStar(); };
+        _bookmarks.Changed += changed;
+        Closed += (_, _) => _bookmarks.Changed -= changed;
+        BookmarksBar.SizeChanged += (_, e) => { if (e.WidthChanged) LayoutBookmarks(); };
+        BookmarksBar.DragOver += Bookmarks_DragOver;
+        BookmarksBar.DragLeave += (_, _) => DropMarker.Visibility = Visibility.Collapsed;
+        BookmarksBar.Drop += Bookmarks_Drop;
+        RenderBookmarks();
+
+        // Автоимпорт: проверяем при запуске и раз в 10 минут, не пора ли (срок считается от последнего импорта).
+        if (!_isPrimary) return;
+        _bookmarkSyncTimer.Tick += async (_, _) => await SyncBookmarksAsync();
+        _bookmarkSyncTimer.Start();
+        Dispatcher.BeginInvoke(async () => await SyncBookmarksAsync(), DispatcherPriority.ApplicationIdle);
+    }
+
+    private readonly DispatcherTimer _bookmarkSyncTimer = new() { Interval = TimeSpan.FromMinutes(10) };
+    private bool _bookmarkSyncing;
+
+    private static TimeSpan? SyncPeriod(BookmarkSyncInterval interval) => interval switch
+    {
+        BookmarkSyncInterval.Hours6 => TimeSpan.FromHours(6),
+        BookmarkSyncInterval.Hours12 => TimeSpan.FromHours(12),
+        BookmarkSyncInterval.Day => TimeSpan.FromDays(1),
+        BookmarkSyncInterval.Week => TimeSpan.FromDays(7),
+        _ => null,
+    };
+
+    /// <summary>
+    /// Автоимпорт закладок из выбранного браузера: если с последнего импорта прошло больше выбранного срока,
+    /// закладки тихо, без сообщений, обновляются в фоне. Ошибки только в журнал.
+    /// </summary>
+    private async Task SyncBookmarksAsync()
+    {
+        if (_bookmarkSyncing || SyncPeriod(_ui.BookmarkSync) is not { } period || string.IsNullOrEmpty(_ui.BookmarkSyncFile)) return;
+        if (_ui.BookmarkLastImportUtc is { } last && DateTime.UtcNow - last < period) return;
+        var source = BookmarkTransfer.FindSources().FirstOrDefault(src =>
+            string.Equals(src.File, _ui.BookmarkSyncFile, StringComparison.OrdinalIgnoreCase));
+        if (source == null) return;
+        _bookmarkSyncing = true;
+        try
+        {
+            var imported = await Task.Run(() => BookmarkTransfer.ReadChromium(source.File));
+            _bookmarks.ImportFrom(source.Browser, imported);
+            MarkBookmarksImported(source);
+        }
+        catch (Exception ex) { App.Log(ex); }
+        finally { _bookmarkSyncing = false; }
+    }
+
+    private void MarkBookmarksImported(BookmarkTransfer.Source source)
+    {
+        if (!string.Equals(source.File, _ui.BookmarkSyncFile, StringComparison.OrdinalIgnoreCase)) return;
+        _ui.BookmarkLastImportUtc = DateTime.UtcNow;
+        SaveConfig();
+    }
+
+    // ───────────────────────────── шапка без вкладок ─────────────────────────────
+
+    /// <summary>
+    /// Шапка всегда одинаковая: строка вкладок (без вкладок — пустая, за неё перетаскивают окно), под ней строка адреса.
+    /// Восстанавливает её после полноэкранного видео.
+    /// </summary>
+    private void UpdateTopLayout()
+    {
+        if (_fullscreen) return;
+        Grid.SetRow(ToolBar, 1);
+        TitleRow.Height = new GridLength(38);
+        ToolBar.Margin = new Thickness(0);
+        WindowButtons.VerticalAlignment = VerticalAlignment.Top;
+        WindowButtons.Margin = new Thickness(8, 4, 6, 0);
+        if (WindowChrome.GetWindowChrome(this) is { } chrome) chrome.CaptionHeight = 38;
+    }
+
+    // ───────────────────────────── видимость панели и звёздочка ─────────────────────────────
+
+    private void UpdateBookmarksBar()
+    {
+        if (_bookmarks == null) return;
+        var onStart = _active is null or BrowserTab { IsNewTab: true };
+        var show = !_fullscreen && _ui.BookmarksBar switch
+        {
+            BookmarksBarMode.Always => true,
+            BookmarksBarMode.StartPage => onStart,
+            _ => false,
+        };
+        BookmarksBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static bool IsWebUrl(string? url) =>
+        url != null && (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+
+    private void UpdateStar()
+    {
+        if (_bookmarks == null) return;
+        var url = _active is null or BrowserTab { IsNewTab: true } ? null : _active.Url;
+        if (!IsWebUrl(url))
+        {
+            StarButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+        StarButton.Visibility = Visibility.Visible;
+        var saved = _bookmarks.FindByUrl(url) != null;
+        StarButton.Content = saved ? "" : "";
+        StarButton.Foreground = saved ? (Brush)FindResource("AccentBrush") : (Brush)FindResource("MutedBrush");
+        StarButton.ToolTip = saved ? "Изменить закладку (Ctrl+D)" : "Добавить в закладки (Ctrl+D)";
+    }
+
+    private void Star_Click(object sender, RoutedEventArgs e) => ToggleBookmark();
+
+    /// <summary>Звёздочка и Ctrl+D: добавляет открытую страницу на панель закладок, а уже добавленную — даёт изменить или удалить.</summary>
+    private void ToggleBookmark()
+    {
+        if (_active is null or BrowserTab { IsNewTab: true } || !IsWebUrl(_active.Url)) return;
+        var url = _active.Url;
+        if (_bookmarks.FindByUrl(url) is { } existing)
+        {
+            EditBookmark(existing);
+            return;
+        }
+        var title = _active.View.CoreWebView2?.DocumentTitle;
+        _bookmarks.Bar.Add(BookmarkNode.Link(string.IsNullOrWhiteSpace(title) ? HostOf(url) : title.Trim(), url));
+        if (_active.Icon is { } icon) _bookmarkIcons[IconKey(url)] = icon;
+        _bookmarks.Save();
+    }
+
+    // ───────────────────────────── панель ─────────────────────────────
+
+    private void RenderBookmarks()
+    {
+        BookmarkItems.Children.Clear();
+        foreach (var node in _bookmarks.Bar) BookmarkItems.Children.Add(BookmarkButton(node));
+        BookmarksEmpty.Visibility = _bookmarks.Bar.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Dispatcher.BeginInvoke(LayoutBookmarks, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Что не помещается на панели, уходит в меню «»».</summary>
+    private void LayoutBookmarks()
+    {
+        _bookmarkOverflow.Clear();
+        var total = BookmarksBar.ActualWidth - 12;
+        if (total <= 0) return;
+        var widths = new List<double>();
+        foreach (FrameworkElement child in BookmarkItems.Children)
+        {
+            child.Visibility = Visibility.Visible;
+            child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            widths.Add(child.DesiredSize.Width + child.Margin.Left + child.Margin.Right);
+        }
+        var room = widths.Sum() <= total ? total : total - 32;
+        double used = 0;
+        for (var i = 0; i < widths.Count; i++)
+        {
+            used += widths[i];
+            if (used > room)
+            {
+                BookmarkItems.Children[i].Visibility = Visibility.Collapsed;
+                _bookmarkOverflow.Add(_bookmarks.Bar[i]);
+            }
+        }
+        BookmarksMore.Visibility = _bookmarkOverflow.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private FrameworkElement BookmarkButton(BookmarkNode node)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        // Как в Яндексе: у папок на панели нет значка — название и стрелка вниз.
+        if (!node.IsFolder) row.Children.Add(BookmarkIcon(node));
+        var text = node.Title.Length > 0 ? node.Title : node.IsFolder ? "Папка" : HostOf(node.Url!);
+        row.Children.Add(new TextBlock
+        {
+            Text = text, FontSize = 13, MaxWidth = 160, TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
+        });
+        if (node.IsFolder)
+            row.Children.Add(new TextBlock
+            {
+                Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 8, Margin = new Thickness(6, 1, 0, 0),
+                Foreground = (Brush)FindResource("MutedBrush"), VerticalAlignment = VerticalAlignment.Center,
+            });
+
+        // Без подсветки при наведении — только курсор-рука.
+        var item = new Border
+        {
+            Child = row, Height = 24, Padding = new Thickness(9, 0, 9, 0), Margin = new Thickness(0, 0, 2, 0),
+            CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Tag = node, Cursor = Cursors.Hand,
+            ToolTip = node.IsFolder ? null : $"{text}\n{node.Url}",
+        };
+        item.MouseLeftButtonDown += (_, e) =>
+        {
+            _bookmarkPress = e.GetPosition(this);
+            _bookmarkPressed = node;
+            e.Handled = true;
+        };
+        item.MouseMove += (_, e) =>
+        {
+            if (_bookmarkPressed != node || e.LeftButton != MouseButtonState.Pressed) return;
+            var d = e.GetPosition(this) - _bookmarkPress;
+            if (Math.Abs(d.X) < 6 && Math.Abs(d.Y) < 6) return;
+            _bookmarkPressed = null;
+            StartBookmarkDrag(item, node);
+        };
+        item.MouseLeftButtonUp += (_, e) =>
+        {
+            if (_bookmarkPressed != node) return;
+            _bookmarkPressed = null;
+            e.Handled = true;
+            if (node.IsFolder) ShowFolderMenu(node, item);
+            else OpenBookmark(node.Url!, newTab: Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
+        };
+        item.MouseUp += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Middle && !node.IsFolder) { e.Handled = true; OpenBookmark(node.Url!, newTab: true); }
+        };
+        item.MouseRightButtonUp += (_, e) => { e.Handled = true; ShowBookmarkMenu(node); };
+        return item;
+    }
+
+    private FrameworkElement BookmarkIcon(BookmarkNode node)
+    {
+        var icon = node.IsFolder ? FolderIcon() : SiteIcon(node.Url!);
+        icon.Margin = new Thickness(0, 0, 7, 0);
+        return icon;
+    }
+
+    private FrameworkElement FolderIcon() => new TextBlock
+    {
+        Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 14,
+        Foreground = (Brush)FindResource("MutedBrush"), VerticalAlignment = VerticalAlignment.Center,
+    };
+
+    // Иконки, которые ждут загрузки: когда она придёт, картинка подставится на место, без перерисовки панели и меню
+    // (перерисовка закрывала бы открытое меню папки и сбивала его место).
+    private static readonly Dictionary<string, List<(Image Image, TextBlock Globe)>> _iconWaiters = new(StringComparer.OrdinalIgnoreCase);
+
+    private FrameworkElement SiteIcon(string url)
+    {
+        var key = IconKey(url);
+        var image = new Image { Width = 16, Height = 16 };
+        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+        var cell = new Grid { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
+        cell.Children.Add(image);
+        if (IconFor(key) is { } icon)
+        {
+            image.Source = icon;
+            return cell;
+        }
+        var globe = new TextBlock
+        {
+            Text = "\uE774", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13,
+            Foreground = (Brush)FindResource("MutedBrush"), HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        cell.Children.Add(globe);
+        if (!_iconWaiters.TryGetValue(key, out var list)) _iconWaiters[key] = list = new();
+        list.Add((image, globe));
+        // Сами адреса закладок программа НИКОГДА не запрашивает: за адресом может быть действие (вебхук, кнопка,
+        // отписка), и запрос его выполнит. Иконка появляется, только когда вы сами открыли страницу (RememberBookmarkIcon).
+        return cell;
+    }
+
+    private void IconArrived(string key)
+    {
+        if (!_iconWaiters.Remove(key, out var list) || IconFor(key) is not { } icon) return;
+        foreach (var (image, globe) in list)
+        {
+            image.Source = icon;
+            globe.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private static string HostOf(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) ? (u.Host.StartsWith("www.") ? u.Host[4..] : u.Host) : url;
+
+    /// <summary>
+    /// Иконка запоминается для каждой страницы отдельно (адрес без #якоря и «/» в конце): у страниц одного сайта
+    /// бывают разные иконки (например, разные страницы на github.io).
+    /// </summary>
+    private static string IconKey(string url)
+    {
+        var hash = url.IndexOf('#');
+        if (hash >= 0) url = url[..hash];
+        return url.TrimEnd('/').ToLowerInvariant();
+    }
+
+    private static string IconFile(string key)
+    {
+        var digest = System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(key));
+        return Path.Combine(BookmarkIconDir, "p_" + Convert.ToHexString(digest).ToLowerInvariant() + ".png");
+    }
+
+    private ImageSource? IconFor(string key)
+    {
+        if (key.Length == 0) return null;
+        if (_bookmarkIcons.TryGetValue(key, out var cached)) return cached;
+        try
+        {
+            var file = IconFile(key);
+            if (File.Exists(file)) return _bookmarkIcons[key] = IconService.Decode(File.ReadAllBytes(file));
+        }
+        catch { /* испорченный файл — скачаем заново */ }
+        return null;
+    }
+
+    private void SaveBookmarkIcon(string key, byte[] png)
+    {
+        try
+        {
+            Directory.CreateDirectory(BookmarkIconDir);
+            File.WriteAllBytes(IconFile(key), png);
+            _bookmarkIcons[key] = IconService.Decode(png);
+        }
+        catch (Exception ex) { App.Log(ex); }
+    }
+
+    /// <summary>Favicon открытой страницы — самая точная иконка для её закладки: заменяет скачанную.</summary>
+    private void RememberBookmarkIcon(string? url, byte[] png)
+    {
+        if (_bookmarks == null || !IsWebUrl(url) || _bookmarks.FindByUrl(url) is not { } bookmark) return;
+        var key = IconKey(bookmark.Url!);
+        SaveBookmarkIcon(key, png);
+        IconArrived(key);
+    }
+
+    /// <summary>Иконки старого вида (одна на весь сайт) больше не нужны.</summary>
+    private static void CleanOldBookmarkIcons()
+    {
+        try
+        {
+            if (!Directory.Exists(BookmarkIconDir)) return;
+            foreach (var file in Directory.GetFiles(BookmarkIconDir, "*.png"))
+                if (!Path.GetFileName(file).StartsWith("p_")) File.Delete(file);
+        }
+        catch { /* необязательно */ }
+    }
+
+    private void OpenBookmark(string url, bool newTab)
+    {
+        CloseSettings();
+        if (!newTab && _active is BrowserTab tab && tab != _home && tab.View.CoreWebView2 != null)
+        {
+            tab.View.CoreWebView2.Navigate(url);
+            tab.View.Focus();
+        }
+        else OpenUrlInNewTab(url);
+    }
+
+    // ───────────────────────────── меню папок ─────────────────────────────
+
+    private void ShowFolderMenu(BookmarkNode folder, FrameworkElement target)
+    {
+        // Левый край меню — ровно под левым краем кнопки папки. Своё размещение, а не Bottom: на компьютерах с настройкой
+        // «меню справа от руки» (планшетный режим Windows) Bottom выравнивает меню по правому краю.
+        var menu = new ContextMenu
+        {
+            Style = (Style)FindResource("BookmarkMenu"),
+            PlacementTarget = target,
+            Placement = PlacementMode.Custom,
+            CustomPopupPlacementCallback = (popup, box, _) =>
+            [
+                new CustomPopupPlacement(new Point(0, box.Height + 4), PopupPrimaryAxis.Horizontal),
+                new CustomPopupPlacement(new Point(0, -popup.Height - 4), PopupPrimaryAxis.Horizontal),
+            ],
+        };
+        FillMenu(menu.Items, folder.Children ?? new(), menu);
+        // Пока меню открыто, оно забирает себе мышь: следим за курсором над панелью сами и, если он над другой папкой,
+        // сразу открываем её — как в меню программ и в Яндексе.
+        menu.PreviewMouseMove += (_, e) =>
+        {
+            if (!menu.IsOpen || FolderButtonAt(e) is not { } other || other.Tag == folder) return;
+            menu.IsOpen = false;
+            Dispatcher.BeginInvoke(() => ShowFolderMenu((BookmarkNode)other.Tag, other), DispatcherPriority.Input);
+        };
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Кнопка папки на панели закладок под курсором (или null).</summary>
+    private FrameworkElement? FolderButtonAt(MouseEventArgs e)
+    {
+        foreach (FrameworkElement el in BookmarkItems.Children)
+        {
+            if (el.Visibility != Visibility.Visible || el.Tag is not BookmarkNode { IsFolder: true }) continue;
+            var p = e.GetPosition(el);
+            if (p.X >= 0 && p.Y >= 0 && p.X < el.ActualWidth && p.Y < el.ActualHeight) return el;
+        }
+        return null;
+    }
+
+    private void BookmarksMore_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu
+        {
+            Style = (Style)FindResource("BookmarkMenu"),
+            PlacementTarget = BookmarksMore,
+            Placement = PlacementMode.Bottom,
+            VerticalOffset = 4,
+        };
+        FillMenu(menu.Items, _bookmarkOverflow, menu);
+        menu.IsOpen = true;
+    }
+
+    private void FillMenu(ItemCollection items, List<BookmarkNode> nodes, ContextMenu root)
+    {
+        if (nodes.Count == 0)
+        {
+            items.Add(new MenuItem { Style = (Style)FindResource("BookmarkMenuItem"), Header = "Пусто", IsEnabled = false });
+            return;
+        }
+        foreach (var node in nodes)
+        {
+            var item = new MenuItem
+            {
+                Style = (Style)FindResource("BookmarkMenuItem"),
+                Header = new TextBlock
+                {
+                    Text = node.Title.Length > 0 ? node.Title : node.IsFolder ? "Папка" : HostOf(node.Url!),
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                },
+                Icon = MenuIcon(node),
+                ToolTip = node.IsFolder ? null : node.Url,
+                Cursor = Cursors.Hand,
+            };
+            if (node.IsFolder)
+            {
+                FillMenu(item.Items, node.Children ?? new(), root);
+                // Подменю — справа от пункта, верхом вровень с ним (или слева, если справа не помещается).
+                item.Loaded += (_, _) =>
+                {
+                    if (item.Template?.FindName("PART_Popup", item) is not Popup sub) return;
+                    sub.Placement = PlacementMode.Custom;
+                    sub.CustomPopupPlacementCallback = (popup, box, _) =>
+                    [
+                        new CustomPopupPlacement(new Point(box.Width + 4, -5), PopupPrimaryAxis.Vertical),
+                        new CustomPopupPlacement(new Point(-popup.Width - 4, -5), PopupPrimaryAxis.Vertical),
+                    ];
+                };
+            }
+            else item.Click += (_, _) => OpenBookmark(node.Url!, newTab: Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
+
+            item.PreviewMouseUp += (_, e) =>
+            {
+                if (e.ChangedButton == MouseButton.Middle && !node.IsFolder)
+                {
+                    e.Handled = true;
+                    root.IsOpen = false;
+                    OpenBookmark(node.Url!, newTab: true);
+                }
+                else if (e.ChangedButton == MouseButton.Right)
+                {
+                    e.Handled = true;
+                    root.IsOpen = false;
+                    ShowBookmarkMenu(node);
+                }
+            };
+            // Закладку из меню можно перетащить на панель или в другую папку на панели.
+            item.PreviewMouseLeftButtonDown += (_, e) => { _bookmarkPress = e.GetPosition(this); _bookmarkPressed = node; };
+            item.PreviewMouseMove += (_, e) =>
+            {
+                if (_bookmarkPressed != node || e.LeftButton != MouseButtonState.Pressed) return;
+                var d = e.GetPosition(this) - _bookmarkPress;
+                if (Math.Abs(d.X) < 8 && Math.Abs(d.Y) < 8) return;
+                _bookmarkPressed = null;
+                root.IsOpen = false;
+                StartBookmarkDrag(item, node);
+            };
+            items.Add(item);
+        }
+    }
+
+    private FrameworkElement MenuIcon(BookmarkNode node) => node.IsFolder ? FolderIcon() : SiteIcon(node.Url!);
+
+    // ───────────────────────────── правка: меню, окна ─────────────────────────────
+
+    private void BookmarksBar_RightClick(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        ShowBookmarkMenu(null);
+    }
+
+    /// <summary>Меню закладки или папки (по правой кнопке); <paramref name="node"/> = null — пустое место панели.</summary>
+    private void ShowBookmarkMenu(BookmarkNode? node)
+    {
+        var menu = new ContextMenu { Placement = PlacementMode.MousePoint };
+        void Add(string header, Action click)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) => click();
+            menu.Items.Add(item);
+        }
+
+        // Куда добавлять новое: рядом с выбранной закладкой, в выбранную папку или в конец панели.
+        var list = node == null ? _bookmarks.Bar : node.IsFolder ? node.Children ??= new() : _bookmarks.ParentList(node) ?? _bookmarks.Bar;
+        var index = node == null || node.IsFolder ? list.Count : list.IndexOf(node) + 1;
+
+        if (node is { IsFolder: false })
+        {
+            Add("Открыть", () => OpenBookmark(node.Url!, newTab: false));
+            Add("Открыть в новой вкладке", () => OpenBookmark(node.Url!, newTab: true));
+            menu.Items.Add(new Separator());
+            Add("Изменить…", () => EditBookmark(node));
+            Add("Удалить", () => _bookmarks.Remove(node));
+            menu.Items.Add(new Separator());
+        }
+        else if (node != null)
+        {
+            Add("Открыть все в новых вкладках", () =>
+            {
+                foreach (var link in (node.Children ?? new()).Where(n => !n.IsFolder).Take(30)) OpenUrlInNewTab(link.Url!);
+            });
+            Add("Переименовать…", () => EditBookmark(node));
+            Add("Удалить папку", () => DeleteFolder(node));
+            menu.Items.Add(new Separator());
+        }
+        Add(node is { IsFolder: true } ? "Добавить закладку в папку…" : "Добавить закладку…", () => AddBookmark(list, index, folder: false));
+        Add(node is { IsFolder: true } ? "Добавить папку в папку…" : "Добавить папку…", () => AddBookmark(list, index, folder: true));
+        if (node == null)
+        {
+            menu.Items.Add(new Separator());
+            Add("Импорт и экспорт закладок…", OpenBookmarkSettings);
+        }
+        menu.IsOpen = true;
+    }
+
+    private void AddBookmark(List<BookmarkNode> list, int index, bool folder)
+    {
+        var url = _active is null or BrowserTab { IsNewTab: true } || !IsWebUrl(_active.Url) ? "" : _active.Url;
+        var title = folder ? "Новая папка" : url.Length > 0 ? _active?.View.CoreWebView2?.DocumentTitle ?? "" : "";
+        var dialog = new BookmarkDialog(this, folder ? "Новая папка" : "Новая закладка", title, folder ? null : url, folder);
+        if (dialog.ShowDialog() != true) return;
+        var node = folder
+            ? BookmarkNode.Folder(dialog.BookmarkTitle)
+            : BookmarkNode.Link(dialog.BookmarkTitle.Length > 0 ? dialog.BookmarkTitle : HostOf(UrlUtil.NormalizeAddress(dialog.BookmarkUrl!)),
+                UrlUtil.NormalizeAddress(dialog.BookmarkUrl!));
+        list.Insert(Math.Clamp(index, 0, list.Count), node);
+        _bookmarks.Save();
+    }
+
+    private void EditBookmark(BookmarkNode node)
+    {
+        var dialog = new BookmarkDialog(this, node.IsFolder ? "Папка" : "Закладка", node.Title, node.Url, node.IsFolder, canDelete: true);
+        var ok = dialog.ShowDialog() == true;
+        if (dialog.DeleteRequested)
+        {
+            if (node.IsFolder) DeleteFolder(node); else _bookmarks.Remove(node);
+            return;
+        }
+        if (!ok) return;
+        node.Title = dialog.BookmarkTitle;
+        if (!node.IsFolder) node.Url = UrlUtil.NormalizeAddress(dialog.BookmarkUrl!);
+        _bookmarks.Save();
+    }
+
+    private void DeleteFolder(BookmarkNode folder)
+    {
+        var count = BookmarkStore.Walk(folder.Children ?? new()).Count(n => !n.IsFolder);
+        if (count > 0 && MessageBox.Show(this, $"Удалить папку «{folder.Title}» вместе с закладками ({count})?", "Закладки",
+                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        _bookmarks.Remove(folder);
+    }
+
+    private void ImportBookmarksLink_Click(object sender, RoutedEventArgs e) => OpenBookmarkSettings();
+
+    private void OpenBookmarkSettings()
+    {
+        OpenSettings();
+        SettingsPage.ShowBookmarksPage();
+    }
+
+    // ───────────────────────────── перетаскивание ─────────────────────────────
+
+    private void StartBookmarkDrag(FrameworkElement source, BookmarkNode node)
+    {
+        _bookmarkDragging = true;
+        try
+        {
+            var data = new DataObject(BookmarkFormat, node.Id);
+            if (!node.IsFolder) data.SetText(node.Url!);
+            DragDrop.DoDragDrop(source, data, DragDropEffects.Move | DragDropEffects.Copy);
+        }
+        finally
+        {
+            _bookmarkDragging = false;
+            DropMarker.Visibility = Visibility.Collapsed;
+            RenderBookmarks();
+        }
+    }
+
+    /// <summary>Куда упадёт закладка: перед элементом панели с номером Index или в папку Into.</summary>
+    private (int Index, BookmarkNode? Into, double MarkerX) DropTarget(DragEventArgs e)
+    {
+        var p = e.GetPosition(BookmarkItems);
+        double lastRight = 0;
+        for (var i = 0; i < BookmarkItems.Children.Count; i++)
+        {
+            if (BookmarkItems.Children[i] is not FrameworkElement el || el.Visibility != Visibility.Visible) continue;
+            var left = el.TranslatePoint(new Point(0, 0), BookmarkItems).X;
+            var w = el.ActualWidth;
+            lastRight = left + w;
+            if (p.X > left + w) continue;
+            var node = _bookmarks.Bar[i];
+            if (node.IsFolder && p.X > left + w * 0.25 && p.X < left + w * 0.75) return (i, node, -1);
+            return p.X < left + w / 2 ? (i, null, left - 1) : (i + 1, null, left + w);
+        }
+        var visible = BookmarkItems.Children.Cast<UIElement>().Count(c => c.Visibility == Visibility.Visible);
+        return (visible, null, lastRight);
+    }
+
+    private BookmarkNode? DraggedNode(IDataObject data) =>
+        data.GetData(BookmarkFormat) is string id ? BookmarkStore.Walk(_bookmarks.Bar).FirstOrDefault(n => n.Id == id) : null;
+
+    private static string? DroppedUrl(IDataObject data)
+    {
+        var text = data.GetDataPresent(DataFormats.UnicodeText) ? data.GetData(DataFormats.UnicodeText) as string : null;
+        text = text?.Trim();
+        return IsWebUrl(text) && !text!.Contains('\n') ? text : null;
+    }
+
+    private void Bookmarks_DragOver(object sender, DragEventArgs e)
+    {
+        var node = DraggedNode(e.Data);
+        if (node == null && DroppedUrl(e.Data) == null)
+        {
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+        e.Effects = node != null ? DragDropEffects.Move : DragDropEffects.Copy;
+        var (_, into, x) = DropTarget(e);
+        foreach (FrameworkElement el in BookmarkItems.Children)
+            el.SetValue(Border.BackgroundProperty, el.Tag == into && into != null
+                ? new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)) : Brushes.Transparent);
+        if (into == null)
+        {
+            DropMarker.Margin = new Thickness(Math.Max(0, x - 1), 0, 0, 0);
+            DropMarker.Visibility = Visibility.Visible;
+        }
+        else DropMarker.Visibility = Visibility.Collapsed;
+        e.Handled = true;
+    }
+
+    private void Bookmarks_Drop(object sender, DragEventArgs e)
+    {
+        DropMarker.Visibility = Visibility.Collapsed;
+        var (index, into, _) = DropTarget(e);
+        var target = into != null ? into.Children ??= new() : _bookmarks.Bar;
+        var at = into != null ? target.Count : index;
+        e.Handled = true;
+
+        if (DraggedNode(e.Data) is { } node)
+        {
+            if (node == into) return;
+            _bookmarks.Move(node, target, at);
+        }
+        else if (DroppedUrl(e.Data) is { } url)
+        {
+            target.Insert(Math.Clamp(at, 0, target.Count), BookmarkNode.Link(HostOf(url), url));
+            _bookmarks.Save();
+        }
+    }
+
+    // ───────────────────────────── импорт и экспорт (ISettingsHost) ─────────────────────────────
+
+    public IReadOnlyList<BookmarkTransfer.Source> BookmarkSources() => BookmarkTransfer.FindSources();
+
+    public void ImportBookmarks(BookmarkTransfer.Source source)
+    {
+        try
+        {
+            var imported = BookmarkTransfer.ReadChromium(source.File);
+            var count = _bookmarks.ImportFrom(source.Browser, imported);
+            MarkBookmarksImported(source);
+            MessageBox.Show(this, $"Импортировано закладок: {count}.\nПовторный импорт заменит их свежими из «{source.Browser}».",
+                "Закладки", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            MessageBox.Show(this, $"Не удалось прочитать закладки «{source.Title}»: {ex.Message}", "Закладки",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    public void ImportBookmarksHtml()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Импорт закладок", Filter = "Файл закладок|*.html;*.htm|Все файлы|*.*" };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            var imported = BookmarkTransfer.ImportHtml(dialog.FileName);
+            var count = _bookmarks.ImportFrom("файл " + Path.GetFileName(dialog.FileName), imported);
+            MessageBox.Show(this, $"Импортировано закладок: {count}.", "Закладки", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            MessageBox.Show(this, $"Не удалось прочитать файл: {ex.Message}", "Закладки", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    public void ExportBookmarks()
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Экспорт закладок",
+            Filter = "Файл закладок|*.html",
+            FileName = $"bookmarks_{DateTime.Now:yyyy-MM-dd}.html",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            BookmarkTransfer.ExportHtml(_bookmarks.Bar, dialog.FileName);
+            MessageBox.Show(this, "Закладки сохранены. Этот файл можно импортировать в любой браузер.", "Закладки",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            MessageBox.Show(this, $"Не удалось сохранить: {ex.Message}", "Закладки", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+}

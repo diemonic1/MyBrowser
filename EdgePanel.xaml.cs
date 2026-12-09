@@ -9,7 +9,7 @@ using System.Windows.Threading;
 namespace MyBrowser;
 
 /// <summary>
-/// Панель-«чёлка» у края экрана. Окно стоит на месте и всегда размером с открытую панель;
+/// Всплывающая панель — панель-«чёлка» с приложениями у края экрана (см. словарь понятий в Models.cs). Окно стоит на месте и всегда размером с открытую панель;
 /// при открытии и закрытии меняется только нарисованный контур (пружинная анимация), поэтому ничего не прыгает.
 /// Прозрачная часть окна пропускает щелчки насквозь.
 /// </summary>
@@ -40,9 +40,26 @@ public partial class EdgePanel : Window
     /// <summary>Монитор, у края которого стоит панель.</summary>
     public Native.Monitor? Monitor { get; private set; }
 
-    public EdgePanel(IEnumerable<PinnedSite> sites)
+    private readonly ExtraApps _extra;
+    private readonly HoverFlyout _flyout;
+
+    public EdgePanel(IEnumerable<PinnedSite> sites, ExtraApps extra)
     {
         InitializeComponent();
+        _extra = extra;
+        MoreCell.DataContext = extra;
+        ExtraList.ItemsSource = extra.Items;
+        _flyout = new HoverFlyout(MoreCell, ExtraFlyout);
+        MoreCell.MouseEnter += (s, e) => { Tile_MouseEnter(s, e); MoreHighlight.Background = (Brush)Resources["TileHoverBrush"]; };
+        MoreCell.MouseLeave += (s, e) => { Tile_MouseLeave(s, e); MoreHighlight.Background = Brushes.Transparent; };
+        extra.Items.CollectionChanged += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            MoreCell.Visibility = extra.HasAny ? Visibility.Visible : Visibility.Collapsed;
+            if (!extra.HasAny) _flyout.Close();
+            Measure();
+            LayoutChanged?.Invoke();
+        });
+        MoreCell.Visibility = extra.HasAny ? Visibility.Visible : Visibility.Collapsed;
         _shadowShape.SetColor(Colors.Black, 1);
         _shadowShape.Glass = false;
         _shadow = new ShadowWindow(_shadowShape);
@@ -105,12 +122,60 @@ public partial class EdgePanel : Window
         Resources["TileHoverBrush"] = Frozen(new SolidColorBrush(Lighten(panelColor, 22)));
         Resources["TileActiveBrush"] = Frozen(new SolidColorBrush(Lighten(panelColor, 40)));
 
+        // Загруженное приложение: полоска со стороны края экрана или приглушённые незагруженные.
+        var bar = s.LoadedStyle == LoadedStyle.Bar;
+        Resources["LoadedBarVisibility"] = bar ? Visibility.Visible : Visibility.Collapsed;
+        Resources["UnloadedOpacity"] = bar ? 1.0 : 0.45;
+        Resources["LoadedBarWidth"] = vertical ? 3.0 : 8.0;
+        Resources["LoadedBarHeight"] = vertical ? 8.0 : 3.0;
+        Resources["LoadedBarH"] = s.EdgeSide switch
+        {
+            EdgeSide.Left => HorizontalAlignment.Left,
+            EdgeSide.Right => HorizontalAlignment.Right,
+            _ => HorizontalAlignment.Center,
+        };
+        Resources["LoadedBarV"] = s.EdgeSide switch
+        {
+            EdgeSide.Top => VerticalAlignment.Top,
+            EdgeSide.Bottom => VerticalAlignment.Bottom,
+            _ => VerticalAlignment.Center,
+        };
+        Resources["LoadedBarMargin"] = new Thickness(1);
+
+        // Список дополнительных приложений — столбиком, выпадает от «⋯» внутрь экрана.
+        ExtraList.Resources["CellWidth"] = tile;
+        ExtraList.Resources["CellHeight"] = cell;
+        ExtraList.Resources["LoadedBarWidth"] = 3.0;
+        ExtraList.Resources["LoadedBarHeight"] = 8.0;
+        ExtraList.Resources["LoadedBarH"] = HorizontalAlignment.Left;
+        ExtraList.Resources["LoadedBarV"] = VerticalAlignment.Center;
+        ExtraList.Resources["LoadedBarMargin"] = new Thickness(-3, 0, 0, 0);
+        // Открытое приложение выделено так же, как на боковой панели (вид — из настроек).
+        Theme.ApplyActiveLook(Resources, s, barAcross: !vertical, highlight: icon + 8);
+        Theme.ApplyActiveLook(ExtraList.Resources, s, barAcross: false, highlight: icon + 8);
+        ExtraFlyout.Placement = s.EdgeSide switch
+        {
+            EdgeSide.Top => System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            EdgeSide.Bottom => System.Windows.Controls.Primitives.PlacementMode.Top,
+            EdgeSide.Left => System.Windows.Controls.Primitives.PlacementMode.Right,
+            _ => System.Windows.Controls.Primitives.PlacementMode.Left,
+        };
+        // Маленький зазор между панелью и попапом «⋯», чтобы они не слипались.
+        const double flyoutGap = 4;
+        ExtraFlyout.HorizontalOffset = s.EdgeSide switch { EdgeSide.Left => flyoutGap, EdgeSide.Right => -flyoutGap, _ => 0 };
+        ExtraFlyout.VerticalOffset = s.EdgeSide switch { EdgeSide.Top => flyoutGap, EdgeSide.Bottom => -flyoutGap, _ => 0 };
+
         Surface.Side = s.EdgeSide;
         Surface.Radius = s.PanelRadius;
         Surface.Notch = s.PanelNotch;
         Surface.Glass = s.PanelGlass;
         Surface.GlowIntensity = s.GlowIntensity;
         Surface.SetColor(panelColor, s.PanelOpacity);
+        // Попап дополнительных приложений выглядит как сама панель: тот же цвет, прозрачность и скругление, без обводки.
+        var flyoutColor = panelColor;
+        flyoutColor.A = (byte)Math.Round(255 * Math.Clamp(s.PanelOpacity, 0.05, 1));
+        ExtraBox.Background = Frozen(new SolidColorBrush(flyoutColor));
+        ExtraBox.CornerRadius = new CornerRadius(Math.Min(s.PanelRadius, tile / 2 + 4));
         _shadowShape.Side = s.EdgeSide;
         _shadowShape.Radius = s.PanelRadius;
         _shadowShape.Notch = s.PanelNotch;
@@ -140,6 +205,7 @@ public partial class EdgePanel : Window
 
         var k = Math.Clamp(s.EdgeScale, 0.5, 3);
         Root.LayoutTransform = new ScaleTransform(k, k);
+        ExtraBox.LayoutTransform = new ScaleTransform(k, k);
         _shadowShape.LayoutTransform = new ScaleTransform(k, k);
 
         Measure();
@@ -153,7 +219,7 @@ public partial class EdgePanel : Window
         var gap = Math.Clamp(_s.TileGap, 0, 40);
         var cell = tile + gap;
         var pad = Math.Clamp(_s.PanelPadding, 0, 40);
-        var count = SitesList.Items.Count + 1; // + кнопка «открыть браузер»
+        var count = SitesList.Items.Count + 1 + (_extra.HasAny ? 1 : 0); // + «⋯» и кнопка «открыть браузер»
         var openShift = Math.Clamp(_s.OpenButtonGap, 0, 60) - gap;
 
         _openDepth = tile + 2 * pad;
@@ -237,7 +303,12 @@ public partial class EdgePanel : Window
         _shadow.Cover(_placedRect, Monitor.Scale, _shadowAbove != IntPtr.Zero ? _shadowAbove : Native.Handle(this));
     }
 
-    /// <summary>Иконка сервиса на панели, в пикселях экрана (откуда вылетает окно).</summary>
+    /// <summary>Курсор над списком дополнительных приложений (он выходит за пределы панели).</summary>
+    public bool FlyoutContains(Native.POINT p) => _flyout.Contains(p);
+
+    public void CloseFlyout() => _flyout.Close();
+
+    /// <summary>Иконка приложения на панели, в пикселях экрана.</summary>
     public Native.RECT? TileRect(PinnedSite site)
     {
         try
@@ -268,6 +339,7 @@ public partial class EdgePanel : Window
     {
         if (!IsOpen && !instant) return;
         IsOpen = false;
+        _flyout.Close();
         Body.IsHitTestVisible = false;
         var ms = instant ? 0 : Math.Max(160, Duration * 0.78);
         _motion.Go(Surface, NotchSurface.LengthProperty, ClosedLength, ms);
@@ -321,6 +393,7 @@ public partial class EdgePanel : Window
     public void HideNow()
     {
         IsOpen = false;
+        _flyout.Close();
         SnapToState();
         if (IsVisible) Hide();
         if (_shadow.IsVisible) _shadow.Hide();
@@ -357,7 +430,9 @@ public partial class EdgePanel : Window
     private void Site_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         ScaleTo(sender, 1.05, 160);
-        if ((sender as FrameworkElement)?.DataContext is PinnedSite site) SiteClicked?.Invoke(site);
+        if ((sender as FrameworkElement)?.DataContext is not PinnedSite site) return;
+        if (site.IsExtra) _flyout.Close();
+        SiteClicked?.Invoke(site);
     }
 
     private void Open_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)

@@ -29,35 +29,8 @@
                 <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
               </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardHoverBrush}"/>
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Выбор одного варианта из нескольких: «таблетки» -->
-    <Style x:Key="Chip" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-      <Setter Property="FontSize" Value="12.5"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Margin" Value="6,3,0,3"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="Bd" Background="{StaticResource CardBrush}" CornerRadius="9" Padding="12,6">
-              <ContentPresenter/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardHoverBrush}"/>
-              </Trigger>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentBrush}"/>
-                <Setter Property="Foreground" Value="#10131C"/>
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
               </Trigger>
             </ControlTemplate.Triggers>
@@ -77,8 +50,8 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Track" Property="Background" Value="{StaticResource AccentBrush}"/>
-                <Setter TargetName="Knob" Property="Fill" Value="#10131C"/>
+                <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentBrush}"/>
+                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource OnAccentBrush}"/>
                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
               </Trigger>
             </ControlTemplate.Triggers>
@@ -102,7 +75,7 @@
                 <Setter TargetName="Ring" Property="BorderBrush" Value="#66FFFFFF"/>
               </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -112,7 +85,9 @@
 
     <!-- Строка настройки: название и описание слева, регулятор справа -->
     <Style x:Key="Row" TargetType="Border">
-      <Setter Property="Background" Value="{StaticResource BarBrush}"/>
+      <Setter Property="Background" Value="#1B1B1B"/>
+      <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="CornerRadius" Value="10"/>
       <Setter Property="Padding" Value="18,14"/>
       <Setter Property="Margin" Value="0,0,0,6"/>
@@ -131,7 +106,7 @@
     </Style>
     <Style x:Key="Group" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
-      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontSize" Value="11.5"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Margin" Value="4,18,0,8"/>
     </Style>
@@ -139,15 +114,15 @@
 
   <Grid>
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="250"/>
+      <ColumnDefinition Width="260"/>
       <ColumnDefinition Width="*"/>
     </Grid.ColumnDefinitions>
 
     <!-- Категории -->
-    <Border Background="{StaticResource BarBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,1,0">
+    <Border Background="#141414" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,1,0">
       <DockPanel Margin="14,20,14,16">
-        <TextBlock DockPanel.Dock="Top" Text="Настройки" Foreground="{StaticResource TextBrush}" FontSize="20"
-                   FontWeight="SemiBold" Margin="10,0,0,18"/>
+        <TextBlock DockPanel.Dock="Top" Text="НАСТРОЙКИ" Foreground="{StaticResource MutedBrush}" FontSize="12"
+                   FontWeight="SemiBold" Margin="12,0,0,14"/>
         <Button DockPanel.Dock="Bottom" Style="{StaticResource DialogButton}" Content="Вернуть всё по умолчанию"
                 HorizontalAlignment="Stretch" Click="ResetAll_Click"/>
         <StackPanel x:Name="Nav"/>

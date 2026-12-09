@@ -29,6 +29,7 @@ public static class Catalog
         new("Trello", "https://trello.com", "#0079BF", "TR"),
         new("Asana", "https://app.asana.com", "#F06A6A", "AS"),
         new("Todoist", "https://app.todoist.com", "#E44332", "TD"),
+        new("Feedly", "https://feedly.com/", "#2BB24C", "FE"),
         new("Linear", "https://linear.app", "#5E6AD2", "LI"),
         new("GitHub", "https://github.com", "#24292F", "GH"),
         new("YouTube", "https://www.youtube.com", "#FF0000", "YT"),

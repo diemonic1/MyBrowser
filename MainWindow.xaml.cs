@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
@@ -7,13 +8,20 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
 namespace MyBrowser;
 
-public partial class MainWindow : Window
+/// <summary>
+/// Окно браузера: слева боковая панель с приложениями, сверху вкладки на одной строке с кнопками окна,
+/// ниже панель адреса и страница. Понятия (приложение, боковая/всплывающая панель, попап) — см. словарь в Models.cs.
+/// </summary>
+public partial class MainWindow : Window, ISettingsHost
 {
     // Сочетания клавиш внутри страницы: WebView2 забирает клавиатуру себе, поэтому ловим их скриптом.
     private const string KeyScript = """
@@ -22,7 +30,7 @@ public partial class MainWindow : Window
           window.addEventListener('keydown', function (e) {
             if (!(e.ctrlKey || e.metaKey)) return;
             var k = (e.key || '').toLowerCase();
-            if (k === 't' || k === 'w' || k === 'l' || k === 'tab') {
+            if (k === 't' || k === 'w' || k === 'l' || k === 'd' || k === 'n' || k === 'tab') {
               e.preventDefault(); e.stopPropagation();
               window.chrome.webview.postMessage(k + '|' + (e.shiftKey ? 1 : 0));
             }
@@ -69,14 +77,15 @@ public partial class MainWindow : Window
             return n;
           }
 
+          // Telegram Web A сам считает непрочитанные так, как нужно: сообщения только в чатах с включёнными
+          // уведомлениями (+ упоминания вас в отключённых) — и отдаёт это число в navigator.setAppBadge.
+          // Его и берём. Запасной вариант — тот же счётчик на странице (.unread-count.active).
+          // Счётчик вкладки папки «Все чаты» не годится: там число чатов, включая отключённые.
           function telegram() {
-            var tab = document.querySelector('#LeftColumn .TabList > :first-child');
-            if (tab) return num(tab.querySelector('span'));
-            var list = document.querySelector('#LeftColumn .chat-list');
-            if (!list) return -1;
-            var sum = 0;
-            list.querySelectorAll('.ListItem.Chat .chat-badge-transition').forEach(function (b) { sum += num(b); });
-            return sum;
+            if (appBadge >= 0) return appBadge;
+            var el = document.querySelector('.unread-count.active');
+            if (el) return num(el);
+            return document.querySelector('#LeftColumn') ? 0 : -1;
           }
 
           function count() {
@@ -103,40 +112,235 @@ public partial class MainWindow : Window
         })();
         """;
 
+    // Уведомления приложений. Notification API страницы подменяется своим: разрешение всегда есть, а каждое
+    // уведомление уходит браузеру (вместе с аватаркой, переведённой в data:-адрес — у Telegram это blob-ссылки,
+    // снаружи страницы их не прочитать). Щелчок по нашему уведомлению возвращается странице как click.
+    // Уведомления через service worker (registration.showNotification) тоже идут сюда.
+    private const string NotifyScript = """
+        (function () {
+          if (window.top !== window || window.__myBrowserNotify) return;
+          window.__myBrowserNotify = true;
+          var seq = 0, live = {};
+          function post(m) { try { window.chrome.webview.postMessage(m); } catch (e) {} }
+          function toData(url, cb) {
+            if (!url) return cb('');
+            if (/^data:/.test(url)) return cb(url);
+            try {
+              fetch(url).then(function (r) { return r.blob(); }).then(function (b) {
+                if (!b || b.size > 400000) return cb('');
+                var fr = new FileReader();
+                fr.onload = function () { cb(String(fr.result || '')); };
+                fr.onerror = function () { cb(''); };
+                fr.readAsDataURL(b);
+              }).catch(function () { cb(''); });
+            } catch (e) { cb(''); }
+          }
+          function Note(title, options) {
+            options = options || {};
+            var self = this, id = ++seq;
+            this.title = String(title == null ? '' : title);
+            this.body = String(options.body || '');
+            this.icon = options.icon || options.image || '';
+            this.tag = options.tag || '';
+            this.data = options.data;
+            this.silent = !!options.silent;
+            this.onclick = this.onclose = this.onshow = this.onerror = null;
+            this._l = {};
+            this._id = id;
+            live[id] = this;
+            toData(this.icon, function (icon) {
+              post('notify|' + JSON.stringify({ id: id, title: self.title, body: self.body, icon: icon }));
+            });
+            setTimeout(function () { self._fire('show'); }, 0);
+          }
+          Note.prototype.addEventListener = function (t, f) { (this._l[t] = this._l[t] || []).push(f); };
+          Note.prototype.removeEventListener = function (t, f) {
+            var a = this._l[t]; if (!a) return; var i = a.indexOf(f); if (i >= 0) a.splice(i, 1);
+          };
+          Note.prototype.dispatchEvent = function (ev) { this._fire(ev && ev.type); return true; };
+          Note.prototype._fire = function (t) {
+            var self = this, ev = { type: t, target: this, currentTarget: this, preventDefault: function () {} };
+            try { if (typeof this['on' + t] === 'function') this['on' + t](ev); } catch (e) {}
+            (this._l[t] || []).slice().forEach(function (f) { try { f.call(self, ev); } catch (e) {} });
+          };
+          Note.prototype.close = function () {
+            if (!live[this._id]) return;
+            delete live[this._id];
+            this._fire('close');
+          };
+          Note.permission = 'granted';
+          Note.maxActions = 0;
+          Note.requestPermission = function (cb) { if (typeof cb === 'function') cb('granted'); return Promise.resolve('granted'); };
+          try { window.Notification = Note; } catch (e) {}
+          try {
+            if (navigator.permissions && navigator.permissions.query) {
+              var q = navigator.permissions.query.bind(navigator.permissions);
+              navigator.permissions.query = function (d) {
+                if (d && d.name === 'notifications')
+                  return Promise.resolve({ state: 'granted', status: 'granted', onchange: null,
+                    addEventListener: function () {}, removeEventListener: function () {} });
+                return q(d);
+              };
+            }
+          } catch (e) {}
+          try {
+            if (window.ServiceWorkerRegistration) {
+              ServiceWorkerRegistration.prototype.showNotification = function (title, options) {
+                var n = new Note(title, options);
+                n.onclick = function () { try { window.focus(); } catch (e) {} };
+                return Promise.resolve();
+              };
+              ServiceWorkerRegistration.prototype.getNotifications = function () { return Promise.resolve([]); };
+            }
+          } catch (e) {}
+          // Push в WebView2 не работает, а сайты, видя PushManager, отдают уведомление своему service worker
+          // (так делает Telegram) — оно туда уходит и пропадает. Без PushManager они создают Notification на странице.
+          try { delete window.PushManager; } catch (e) {}
+          try { window.PushManager = undefined; } catch (e) {}
+          // Запасной путь для Telegram: перехватываем его сообщение service worker'у «покажи уведомление».
+          try {
+            if (window.ServiceWorker && ServiceWorker.prototype.postMessage) {
+              var swPost = ServiceWorker.prototype.postMessage;
+              ServiceWorker.prototype.postMessage = function (msg) {
+                if (msg && msg.type === 'showMessageNotification' && msg.payload) {
+                  var p = msg.payload;
+                  var n = new Note(p.title, { body: p.body, icon: p.icon, tag: p.tag });
+                  n.onclick = function () {
+                    try {
+                      navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'focusMessage',
+                        payload: { chatId: p.chatId, messageId: p.messageId, threadId: p.threadId } } }));
+                    } catch (e) {}
+                  };
+                  return;
+                }
+                return swPost.apply(this, arguments);
+              };
+            }
+          } catch (e) {}
+          window.chrome.webview.addEventListener('message', function (e) {
+            var m = String(e.data || '');
+            if (m.indexOf('notifyclick|') === 0) {
+              var n = live[parseInt(m.slice(12), 10)];
+              if (n) { try { window.focus(); } catch (x) {} n._fire('click'); }
+            }
+          });
+        })();
+        """;
+
     private const string BrowserArgs =
         "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
 
+    /// <summary>Единый профиль браузера: вход в аккаунт работает и во вкладках, и в приложениях.</summary>
     private const string MainProfile = "main";
 
-    private readonly ObservableCollection<PinnedSite> _sites = new();
+    // Общее для всех окон браузера (static): приложения и их страницы, браузерный движок, настройки, трей,
+    // всплывающая панель, уведомления. У каждого окна свои: вкладки, стартовая вкладка, шапка и боковая панель
+    // (она показывает те же приложения). См. MainWindow.Windows.cs.
+
+    /// <summary>Основные приложения (боковая и всплывающая панели).</summary>
+    private static readonly ObservableCollection<PinnedSite> _sites = new();
+    /// <summary>Дополнительные приложения — за кнопкой «⋯».</summary>
+    private static readonly ExtraApps _extra = new();
     private readonly ObservableCollection<BrowserTab> _tabs = new();
     private readonly DispatcherTimer _dndTimer = new() { Interval = TimeSpan.FromSeconds(15) };
 
-    private CoreWebView2Environment? _env;
-    private PageHost? _active;
-    private DateTime? _dndUntilUtc;
+    private static IEnumerable<PinnedSite> AllSites => _sites.Concat(_extra.Items);
 
-    private UiSettings _ui = new();
-    private readonly TrayIcon _tray = new();
-    private EdgeController? _edge;
+    private static CoreWebView2Environment? _env;
+    private PageHost? _active;
+    private static DateTime? _dndUntilUtc;
+
+    /// <summary>Стартовая вкладка в режиме «одна»: не рисуется как вкладка и никогда не выгружается.</summary>
+    private BrowserTab? _home;
+    private bool _homeReady;
+
+    private static UiSettings _ui = new();
+    private static AppConfig _startConfig = new();
+    private static bool _firstRun;
+    private static TrayIcon? _trayIcon;
+    private static TrayIcon _tray => _trayIcon ??= new TrayIcon();
+    private static EdgeController? _edge;
+    private static Notifier? _notifier;
     private bool _settingsWired;
     private bool _inTray;
+    /// <summary>Программу закрывают по-настоящему (пункт «Выход» в трее), а не крестиком окна.</summary>
+    private bool _exiting;
+    private WindowState _lastState = WindowState.Maximized;
 
     private bool _fullscreen;
     private WindowStyle _prevStyle;
     private WindowState _prevState;
+    private Rect _prevBounds = Rect.Empty;
 
-    public MainWindow()
+    private readonly HoverFlyout _sidebarFlyout;
+
+    /// <summary>Основное окно браузера (его создаёт App): загружает настройки, приложения, трей и всплывающую панель.</summary>
+    public MainWindow() : this(primary: true) { }
+
+    /// <summary>Дополнительное окно браузера (см. MainWindow.Windows.cs): свои вкладки, всё остальное общее с основным.</summary>
+    private MainWindow(bool primary)
     {
+        _isPrimary = primary;
         InitializeComponent();
         Dwm.Dark(this);
+        MaximizeFix.Attach(this, RootGrid);
         Icon = TrayIcon.WindowIcon();
+        AllWindows.Add(this);
+
+        if (primary)
+        {
+            _primaryWindow = this;
+            _firstRun = !Store.Exists;
+            _startConfig = _firstRun ? DefaultConfig() : Store.Load();
+            _ui = _startConfig.Ui ?? new UiSettings();
+            _mainPlace = _startConfig.MainWindow;
+            Theme.Apply(_ui);
+
+            // Запуск свёрнутым в трей: окно создаётся (страницам нужен хозяин), но на экран не выходит.
+            // Если в команде запуска указан монитор (--monitor, --window-per-monitor), окно показывается сразу.
+            if (_ui.StartInTray && !LaunchArgs.ForcesShow)
+            {
+                ShowActivated = false;
+                ShowInTaskbar = false;
+                WindowState = WindowState.Minimized;
+            }
+            PlaceAtStartup();
+        }
 
         SitesList.ItemsSource = _sites;
+        ExtraList.ItemsSource = _extra.Items;
+        MoreCell.DataContext = _extra;
         TabsList.ItemsSource = _tabs;
+        _sidebarFlyout = new HoverFlyout(MoreCell, ExtraFlyout);
+        MoreCell.MouseEnter += (_, _) => MoreHighlight.Background = (Brush)FindResource("SidebarHoverBrush");
+        MoreCell.MouseLeave += (_, _) => MoreHighlight.Background = Brushes.Transparent;
+        _extra.PropertyChanged += (_, _) => UpdateMoreCell();
+        _tabs.CollectionChanged += (_, _) => UpdateTabStrip();
+        TabArea.SizeChanged += (_, _) => UpdateTabWidth();
+        TabsList.MouseMove += TabsList_MouseMove;
+        TabsList.MouseLeftButtonUp += (_, _) => { DropTabOutside(); EndTabDrag(); };
+        TabsList.LostMouseCapture += (_, _) => { _tabDrag = null; _tabDragging = false; };
+        // «+» виден, только пока курсор над вкладками.
+        TabStrip.MouseEnter += (_, _) => NewTabButton.Opacity = 1;
+        TabStrip.MouseLeave += (_, _) => NewTabButton.Opacity = 0;
 
-        Loaded += async (_, _) => await StartAsync();
+        Loaded += async (_, _) =>
+        {
+            if (_isPrimary) await StartAsync();
+            else await StartSecondaryAsync();
+        };
+        SourceInitialized += (_, _) => AddNewWindowToSystemMenu();
+        if (primary)
+        {
+            LocationChanged += (_, _) => RememberPlace(save: false);
+            SizeChanged += (_, _) => RememberPlace(save: false);
+            StateChanged += (_, _) => RememberPlace(save: true);
+        }
         PreviewKeyDown += OnPreviewKeyDown;
+        PreviewMouseMove += OnSidebarDragMove;
+        PreviewMouseLeftButtonUp += OnSidebarMouseUp;
+        _holdTimer.Tick += (_, _) => StartSidebarDrag();
+        StateChanged += OnStateChanged;
 
         AddressBox.PreviewMouseLeftButtonDown += (_, e) =>
         {
@@ -144,7 +348,10 @@ public partial class MainWindow : Window
             e.Handled = true;
             AddressBox.Focus();
         };
-        AddressBox.GotKeyboardFocus += (_, _) => Dispatcher.BeginInvoke(AddressBox.SelectAll, DispatcherPriority.Input);
+        AddressBox.GotKeyboardFocus += (_, _) =>
+        {
+            if (!_addressNoSelect) Dispatcher.BeginInvoke(AddressBox.SelectAll, DispatcherPriority.Input);
+        };
         AddressBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter) { e.Handled = true; NavigateFromAddress(); }
@@ -156,12 +363,22 @@ public partial class MainWindow : Window
             if (_dndUntilUtc != null && _dndUntilUtc <= DateTime.UtcNow) SetDnd(null);
         };
 
+        _tintTimer.Tick += async (_, _) => await SampleTintAsync();
+        InitBookmarks();
+        WindowButtons.SizeChanged += (_, _) => UpdateTopLayout();
+
+        if (!primary)
+        {
+            Closed += (_, _) => OnSecondaryClosed();
+            return;
+        }
         _tray.OpenRequested += () => ShowFromTray(null);
         _tray.SettingsRequested += OpenSettings;
-        _tray.ExitRequested += Close;
+        _tray.ExitRequested += ExitApp;
         Closed += (_, _) =>
         {
             _edge?.Shutdown();
+            _notifier?.CloseAll();
             _tray.Dispose();
         };
     }
@@ -172,8 +389,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var userData = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyBrowser", "WebView2");
+            var userData = Path.Combine(Store.WebDataDir, "WebView2");
             var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = BrowserArgs };
             _env = await CoreWebView2Environment.CreateAsync(null, userData, options);
         }
@@ -185,27 +401,43 @@ public partial class MainWindow : Window
             return;
         }
 
-        var firstRun = !Store.Exists;
-        var config = firstRun ? DefaultConfig() : Store.Load();
-        if (firstRun) Store.Save(config);
+        var config = _startConfig;
+        if (_firstRun) Store.Save(config);
 
         if (config.DndUntilUtc is { } until && until > DateTime.UtcNow) _dndUntilUtc = until;
-        _ui = config.Ui ?? new UiSettings();
         ApplySidebarScale();
         _dndTimer.Start();
         UpdateBell();
 
         foreach (var sc in config.Sites) AddSiteInternal(sc);
 
-        _edge = new EdgeController(_sites, () => _inTray, TakeView, ClosedByCross, ShowFromTray);
+        _notifier = new Notifier(() => _ui, () => IsDnd);
+        _notifier.LoadHistory(config.Notifications ?? new());
+        foreach (var r in _notifier.History) r.AppIcon = FindSite(r.SiteId)?.Icon;
+        _notifier.HistoryChanged += () => { foreach (var w in AllWindows) w.UpdateHistoryEmpty(); SaveConfig(); };
+        HistoryList.ItemsSource = _notifier.History;
+        UpdateHistoryEmpty();
+
+        _edge = new EdgeController(_sites, _extra, () => _inTray, TakeView, ClosedByCross, ShowFromTray,
+            () => (_sidebarWindow is { IsLoaded: true } sw && AllWindows.Contains(sw) ? sw : this).SidebarAnchor(),
+            p => AllWindows.Any(w => w.SidebarContains(p)));
         _edge.PopupPlaceChanged += SaveConfig;
         _edge.Apply(_ui);
+
+        if (_ui.StartInTray && !LaunchArgs.ForcesShow)
+        {
+            _inTray = true;
+            Hide();
+            ShowInTaskbar = true;
+            ShowActivated = true;
+        }
+
         if (Environment.GetCommandLineArgs().Contains("--selftest") && _sites.FirstOrDefault() is { } testSite)
-            Dispatcher.BeginInvoke(async () =>
+            _ = Dispatcher.BeginInvoke(async () =>
             {
                 await Task.Delay(6000);
                 _edge.SelfTest(testSite);
-                await Task.Delay(6000);
+                await Task.Delay(8000);
                 var log = Path.Combine(Store.Dir, "selftest.log");
                 try
                 {
@@ -222,7 +454,12 @@ public partial class MainWindow : Window
                 catch (Exception ex) { File.AppendAllText(log, "ОШИБКА настроек: " + ex + Environment.NewLine); }
             });
 
-        await OpenNewTabAsync();
+        if (_ui.StartMode == StartTabMode.Single) ShowHome();
+        else await OpenStartTabAsync();
+        UpdateTabStrip();
+        LoadFrameCache();
+        _tintTimer.Start();
+        ApplyLaunchArgsAfterStart();
     }
 
     private static AppConfig DefaultConfig()
@@ -245,21 +482,26 @@ public partial class MainWindow : Window
 
     private void SaveConfig() => Store.Save(new AppConfig
     {
-        Sites = _sites.Select(s => new SiteConfig
+        Sites = AllSites.Select(s => new SiteConfig
         {
             Id = s.Id, Url = s.StartUrl, Name = s.Name, IconUrl = s.IconOverride,
-            Preload = s.Preload, KeepAlive = s.KeepAlive, Popup = s.Popup,
+            Preload = s.Preload, KeepAlive = s.KeepAlive, Extra = s.IsExtra,
+            Popup = s.Popup, SidebarPopup = s.SidebarPopup, Window = s.Window,
         }).ToList(),
         DndUntilUtc = _dndUntilUtc,
         Ui = _ui,
+        MainWindow = _mainPlace,
+        Notifications = _notifier?.History.ToList() ?? _startConfig.Notifications,
     });
+
+    private PinnedSite? FindSite(string? id) => id == null ? null : AllSites.FirstOrDefault(s => s.Id == id);
 
     // ───────────────────────────── страницы ─────────────────────────────
 
     private void Attach(PageHost host)
     {
         host.View.Visibility = Visibility.Collapsed;
-        host.View.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 0x12, 0x12, 0x14);
+        host.View.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 0x16, 0x16, 0x16);
         ContentHost.Children.Add(host.View);
     }
 
@@ -270,7 +512,7 @@ public partial class MainWindow : Window
         host.View.Dispose();
     }
 
-    /// <summary>Создаёт WebView2 в своём профиле (отдельные куки и хранилище) и подключает события.</summary>
+    /// <summary>Создаёт WebView2 в общем профиле браузера и подключает события.</summary>
     private async Task InitAsync(PageHost host, string? url)
     {
         try
@@ -302,46 +544,71 @@ public partial class MainWindow : Window
                 site.TitleBadge = BadgeParser.Parse(cw.DocumentTitle);
                 site.UpdateBadge();
                 UpdateTrayBadge();
+                WatchBadge(site);
             }
         };
 
-        cw.SourceChanged += (_, _) => OnSource(host, cw.Source);
-        cw.FaviconChanged += async (_, _) => await OnFaviconAsync(host, cw);
+        // Вкладку можно перетащить в другое окно: события страницы обрабатывает то окно, где она сейчас.
+        MainWindow W() => WindowOf(host) ?? this;
 
-        cw.NavigationStarting += (_, _) =>
-        {
-            host.IsLoading = true;
-            if (host == _active) UpdateNav();
-        };
-        cw.NavigationCompleted += (_, e) =>
-        {
-            host.IsLoading = false;
-            if (host == _active) UpdateNav();
-            if (host is PinnedSite site && e.IsSuccess) _ = RefreshSiteIconAsync(site);
-        };
-        cw.HistoryChanged += (_, _) => { if (host == _active) UpdateNav(); };
+        cw.SourceChanged += (_, _) => W().OnSource(host, cw.Source);
+        cw.FaviconChanged += async (_, _) => await W().OnFaviconAsync(host, cw);
 
-        cw.NewWindowRequested += (_, e) => OnNewWindow(host, e);
-        cw.ContainsFullScreenElementChanged += (_, _) => OnFullScreen(host, cw.ContainsFullScreenElement);
-        cw.WebMessageReceived += (_, e) => OnWebMessage(host, e);
+        cw.NavigationStarting += (_, e) => W().OnNavigationStarting(host, e);
+        cw.NavigationCompleted += (_, e) => W().OnNavigationCompleted(host, e);
+        cw.HistoryChanged += (_, _) => { var w = W(); if (host == w._active) w.UpdateNav(); };
 
-        // «Не беспокоить»: показ уведомлений подавляем, счётчики на иконках продолжают считать.
-        cw.NotificationReceived += (_, e) => { if (IsDnd) e.Handled = true; };
+        cw.NewWindowRequested += (_, e) => W().OnNewWindow(host, e);
+        cw.ContainsFullScreenElementChanged += (_, _) => W().OnFullScreen(host, cw.ContainsFullScreenElement);
+        cw.WebMessageReceived += (_, e) => W().OnWebMessage(host, e);
+
+        // Уведомления обычных вкладок (у приложений Notification API подменён скриптом, см. NotifyScript).
+        cw.NotificationReceived += (_, e) => W().OnTabNotification(host, e);
         if (host is PinnedSite) cw.IsMuted = IsDnd;
 
         await cw.AddScriptToExecuteOnDocumentCreatedAsync(KeyScript);
-        if (host is PinnedSite) await cw.AddScriptToExecuteOnDocumentCreatedAsync(BadgeScript);
+        if (host is PinnedSite)
+        {
+            await cw.AddScriptToExecuteOnDocumentCreatedAsync(BadgeScript);
+            await cw.AddScriptToExecuteOnDocumentCreatedAsync(NotifyScript);
+        }
+    }
+
+    private void OnNavigationStarting(PageHost host, CoreWebView2NavigationStartingEventArgs e)
+    {
+        {
+            // Стартовая вкладка («одна») всегда остаётся стартовой: переходы с неё открываются новыми вкладками.
+            if (host == _home && _homeReady && !e.IsRedirected && !UrlUtil.IsStartPage(e.Uri, _ui.StartUrl))
+            {
+                e.Cancel = true;
+                var target = e.Uri;
+                Dispatcher.BeginInvoke(() => OpenUrlInNewTab(target));
+                return;
+            }
+            host.IsLoading = true;
+            if (host == _active) UpdateNav();
+        }
+    }
+
+    private void OnNavigationCompleted(PageHost host, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        host.IsLoading = false;
+        if (host == _home && e.IsSuccess) _homeReady = true;
+        if (host is BrowserTab { IsNewTab: true } && e.IsSuccess) _startLoadedAt = DateTime.UtcNow;
+        if (host == _active) { UpdateNav(); QueueTint(); }
+        if (host is PinnedSite site && e.IsSuccess) _ = RefreshSiteIconAsync(site);
     }
 
     private void OnSource(PageHost host, string uri)
     {
         host.Url = uri;
 
-        // Страница «Новая вкладка» перестаёт быть ею, как только ушла с главной Google.
-        if (host is BrowserTab { IsNewTab: true } tab
-            && !string.IsNullOrEmpty(uri) && uri != "about:blank" && !UrlUtil.IsGoogleHome(uri))
+        // Стартовая вкладка («сколько угодно») перестаёт быть стартовой, как только с неё ушли.
+        if (host is BrowserTab { IsNewTab: true } tab && tab != _home && !UrlUtil.IsStartPage(uri, _ui.StartUrl))
         {
             tab.IsNewTab = false;
+            UpdateTabStrip();
+            ApplyTint();
         }
 
         if (host == _active) UpdateAddress();
@@ -365,12 +632,13 @@ public partial class MainWindow : Window
 
             host.Icon = image;
             host.IconWidth = image.PixelWidth;
+            RememberBookmarkIcon(host.Url, bytes);
             if (host is PinnedSite site) File.WriteAllBytes(Store.IconPath(site.Id), bytes);
         }
         catch { /* иконка необязательна */ }
     }
 
-    /// <summary>Ищет настоящий логотип у самого сайта, пока у сервиса только крохотный favicon.</summary>
+    /// <summary>Ищет настоящий логотип у самого сайта, пока у приложения только крохотный favicon.</summary>
     private async Task RefreshSiteIconAsync(PinnedSite site)
     {
         if (site.IconWidth >= 128 || site.IconAttempts >= 3) return;
@@ -408,12 +676,19 @@ public partial class MainWindow : Window
 
     private async void OnNewWindow(PageHost source, CoreWebView2NewWindowRequestedEventArgs e)
     {
-        // Ссылки target=_blank и window.open открываем во вкладке; окно наследует профиль,
-        // иначе вход через всплывающее окно (OAuth) не дойдёт до страницы-родителя.
+        // Ссылки target=_blank и window.open открываем во вкладке; профиль общий, поэтому вход через
+        // всплывающее окно (OAuth) доходит до страницы-родителя.
         var deferral = e.GetDeferral();
         try
         {
-            var tab = CreateTab(source.ProfileName, insertAfter: _active as BrowserTab);
+            // Ссылка из приложения: показываем браузер, а попап приложения убираем, чтобы он не закрывал вкладку.
+            if (source is PinnedSite && e.IsUserInitiated)
+            {
+                _edge?.CloseAll();
+                if (!IsVisible || _inTray || WindowState == WindowState.Minimized) ShowFromTray(null);
+            }
+
+            var tab = CreateTab(insertAfter: _active as BrowserTab);
             if (e.IsUserInitiated) Activate(tab);
 
             var options = _env!.CreateCoreWebView2ControllerOptions();
@@ -434,9 +709,9 @@ public partial class MainWindow : Window
 
     // ───────────────────────────── вкладки ─────────────────────────────
 
-    private BrowserTab CreateTab(string profile = MainProfile, bool isNew = false, BrowserTab? insertAfter = null)
+    private BrowserTab CreateTab(bool isNew = false, BrowserTab? insertAfter = null)
     {
-        var tab = new BrowserTab { ProfileName = profile, IsNewTab = isNew };
+        var tab = new BrowserTab { ProfileName = MainProfile, IsNewTab = isNew };
         Attach(tab);
 
         var index = insertAfter != null ? _tabs.IndexOf(insertAfter) : -1;
@@ -445,22 +720,37 @@ public partial class MainWindow : Window
         return tab;
     }
 
-    /// <summary>«Новая вкладка» может быть только одна: повторный вызов переключает на уже открытую.</summary>
-    private async Task OpenNewTabAsync()
+    /// <summary>«+» и Ctrl+T: стартовая вкладка (в режиме «одна» — та самая единственная, иначе новая).</summary>
+    private async Task OpenStartAsync()
     {
-        var existing = _tabs.FirstOrDefault(t => t.IsNewTab);
-        if (existing != null)
-        {
-            Activate(existing, focusView: false);
-            FocusAddress();
-            return;
-        }
+        if (_ui.StartMode == StartTabMode.Single) ShowHome();
+        else await OpenStartTabAsync();
+    }
 
+    /// <summary>Режим «одна»: показывает стартовую страницу, создав её при первом обращении.</summary>
+    private void ShowHome()
+    {
+        if (_home == null)
+        {
+            _home = new BrowserTab { ProfileName = MainProfile, IsNewTab = true };
+            _homeReady = false;
+            Attach(_home);
+            _ = InitAsync(_home, StartUrl);
+        }
+        Activate(_home, focusView: false);
+        FocusAddress(select: false);
+    }
+
+    /// <summary>Режим «сколько угодно»: новая стартовая вкладка, как в Chrome.</summary>
+    private async Task OpenStartTabAsync()
+    {
         var tab = CreateTab(isNew: true);
         Activate(tab, focusView: false);
-        FocusAddress();
-        await InitAsync(tab, "https://www.google.com/");
+        FocusAddress(select: false);
+        await InitAsync(tab, StartUrl);
     }
+
+    private string StartUrl => UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl;
 
     private void OpenUrlInNewTab(string url)
     {
@@ -469,19 +759,108 @@ public partial class MainWindow : Window
         _ = InitAsync(tab, url);
     }
 
-    private void CloseTab(BrowserTab tab)
+    /// <summary>Закрытая вкладка выгружается из памяти.</summary>
+    /// <summary>Вкладки в порядке, в котором их открывали (последняя — открытая сейчас).</summary>
+    private readonly List<BrowserTab> _tabHistory = new();
+
+    private void CloseTab(BrowserTab tab) => RemoveTab(tab, dispose: true);
+
+    /// <summary>Убирает вкладку из окна: закрывает её (dispose) или отдаёт другому окну (страница остаётся жива).</summary>
+    private void RemoveTab(BrowserTab tab, bool dispose)
     {
         var index = _tabs.IndexOf(tab);
         if (index < 0) return;
 
         var wasActive = _active == tab;
         _tabs.RemoveAt(index);
+        _tabHistory.Remove(tab);
         if (wasActive) _active = null;
-        Detach(tab);
+        if (dispose) Detach(tab);
+        else ContentHost.Children.Remove(tab.View);
 
+        // Из дополнительного окна унесли последнюю вкладку — окно больше не нужно.
+        if (!dispose && !_isPrimary && _tabs.Count == 0 && _home == null) { Close(); return; }
         if (!wasActive) return;
-        if (_tabs.Count > 0) Activate(_tabs[Math.Min(index, _tabs.Count - 1)]);
-        else _ = OpenNewTabAsync(); // последнюю вкладку закрыть нельзя: браузер не закрывается, а открывается «Новая вкладка»
+        if (_tabs.Count == 0) { _ = OpenStartAsync(); return; } // последнюю вкладку закрыть нельзя: показывается стартовая
+        switch (_ui.TabCloseTarget)
+        {
+            case TabCloseTarget.NewTab:
+                _ = OpenStartAsync();
+                break;
+            case TabCloseTarget.Rightmost:
+                Activate(_tabs[^1]);
+                break;
+            default:
+                // Предыдущая открытая вкладка (по истории переключений), а если её нет — соседняя.
+                var previous = _tabHistory.LastOrDefault(t => _tabs.Contains(t));
+                Activate(previous ?? _tabs[Math.Min(index, _tabs.Count - 1)]);
+                break;
+        }
+    }
+
+    /// <summary>Сменился режим стартовой вкладки или её адрес.</summary>
+    private void ApplyStartMode(UiSettings old)
+    {
+        if (_env == null) return;
+        if (old.StartMode != _ui.StartMode)
+        {
+            if (_ui.StartMode == StartTabMode.Multiple && _home != null)
+            {
+                // Единственная стартовая становится обычной стартовой вкладкой.
+                var home = _home;
+                _home = null;
+                if (_active == home) { _tabs.Add(home); Activate(home, focusView: false); }
+                else Detach(home);
+            }
+            else if (_ui.StartMode == StartTabMode.Single)
+            {
+                var starts = _tabs.Where(t => t.IsNewTab).ToList();
+                var showHome = starts.Contains(_active as BrowserTab ?? new BrowserTab()) || _tabs.Count == starts.Count;
+                foreach (var t in starts)
+                {
+                    _tabs.Remove(t);
+                    if (_active == t) _active = null;
+                    Detach(t);
+                }
+                if (showHome || _active == null) ShowHome();
+            }
+        }
+        else if (old.StartUrl != _ui.StartUrl && _home?.View.CoreWebView2 is { } cw)
+        {
+            _homeReady = false;
+            cw.Navigate(StartUrl);
+        }
+        UpdateTabStrip();
+    }
+
+    /// <summary>
+    /// Полоса вкладок: стартовая вкладка как вкладка не рисуется. Нет ни одной обычной вкладки — вкладок не видно совсем;
+    /// есть — справа от них «+».
+    /// </summary>
+    private void UpdateTabStrip()
+    {
+        var visible = _ui.StartMode == StartTabMode.Single
+            ? _tabs.Count > 0
+            : _tabs.Any(t => !t.IsNewTab) || _tabs.Count > 1;
+        TabStrip.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTabDividers();
+        UpdateTabWidth();
+        UpdateTopLayout();
+    }
+
+    private void UpdateTabDividers()
+    {
+        for (var i = 0; i < _tabs.Count; i++)
+            _tabs[i].ShowDivider = i > 0 && !_tabs[i].IsActive && !_tabs[i - 1].IsActive;
+    }
+
+    /// <summary>Вкладки сжимаются, чтобы не залезать на кнопки окна и оставлять место, за которое окно перетаскивают.</summary>
+    private void UpdateTabWidth()
+    {
+        var count = Math.Max(1, _tabs.Count);
+        var room = TabArea.ActualWidth - 2 - NewTabButton.ActualWidth - 4 - 56;
+        if (room <= 0) return;
+        Resources["TabWidth"] = Math.Clamp(Math.Floor(room / count) - 2, 44, 220);
     }
 
     private void CycleTab(int direction)
@@ -496,32 +875,54 @@ public partial class MainWindow : Window
 
     private void Activate(PageHost? host, bool focusView = true)
     {
-        if (focusView) CloseSettings(); // выбрали сайт или вкладку — настройки закрываются
+        if (host is BrowserTab opened && opened != _home)
+        {
+            _tabHistory.Remove(opened);
+            _tabHistory.Add(opened);
+        }
+        if (focusView) CloseSettings(); // выбрали страницу — настройки закрываются
         if (host is PinnedSite site)
         {
             EnsureLoaded(site);
-            // Страница могла остаться в окне у края экрана: забираем её обратно в браузер.
+            // Страница могла остаться в попапе или окне приложения: забираем её обратно в браузер.
             if (!ContentHost.Children.Contains(site.View))
             {
                 _edge?.Release(site);
+                foreach (var w in AllWindows.Where(w => w != this))
+                {
+                    w.ContentHost.Children.Remove(site.View);
+                    if (w._active == site) { w._active = null; w.ShowFallback(); }
+                }
+                (site.View.Parent as Panel)?.Children.Remove(site.View);
                 ContentHost.Children.Add(site.View);
             }
         }
         _active = host;
-        foreach (var s in _sites) s.IsActive = s == host;
+        if (_isPrimary || host is PinnedSite) foreach (var s in AllSites) s.IsActive = s == host;
         foreach (var t in _tabs) t.IsActive = t == host;
+        UpdateTabDividers();
         foreach (var view in ContentHost.Children.OfType<WebView2>())
             view.Visibility = host != null && view == host.View ? Visibility.Visible : Visibility.Collapsed;
 
         UpdateAddress(true);
         UpdateNav();
+        QueueTint();
         if (host != null && focusView) host.View.Focus();
+    }
+
+    /// <summary>Открытую страницу забрали (в попап): показываем вкладку или стартовую.</summary>
+    private void ShowFallback()
+    {
+        if (_tabs.LastOrDefault() is { } tab) Activate(tab, focusView: false);
+        else _ = OpenStartAsync();
     }
 
     // ───────────────────────────── адресная строка и навигация ─────────────────────────────
 
     private void UpdateAddress(bool force = false)
     {
+        UpdateStar();
+        UpdateBookmarksBar();
         if (!force && AddressBox.IsKeyboardFocusWithin) return;
         AddressBox.Text = _active is null or BrowserTab { IsNewTab: true } ? "" : _active.Url;
     }
@@ -542,22 +943,28 @@ public partial class MainWindow : Window
         if (text.Length == 0) return;
         var url = UrlUtil.NormalizeAddress(text);
 
-        if (_active is BrowserTab tab && tab.View.CoreWebView2 != null)
+        if (_active is BrowserTab tab && tab != _home && tab.View.CoreWebView2 != null)
         {
             tab.View.CoreWebView2.Navigate(url);
             tab.View.Focus();
         }
         else
         {
-            OpenUrlInNewTab(url); // активен сайт с панели: адрес открываем в отдельной вкладке
+            OpenUrlInNewTab(url); // стартовая («одна») или приложение: адрес открываем в новой вкладке
         }
     }
 
-    private void FocusAddress()
+    private bool _addressNoSelect;
+
+    /// <summary>Курсор в строку адреса. На новой вкладке — без выделения текста, Ctrl+L — с выделением.</summary>
+    private void FocusAddress(bool select = true)
     {
+        _addressNoSelect = !select;
         AddressBox.Focus();
         Keyboard.Focus(AddressBox);
-        AddressBox.SelectAll();
+        if (select) AddressBox.SelectAll();
+        else AddressBox.CaretIndex = AddressBox.Text.Length;
+        _addressNoSelect = false;
     }
 
     private void Back_Click(object sender, RoutedEventArgs e) => _active?.View.CoreWebView2?.GoBack();
@@ -570,7 +977,7 @@ public partial class MainWindow : Window
         if (_active!.IsLoading) cw.Stop(); else cw.Reload();
     }
 
-    // ───────────────────────────── боковая панель ─────────────────────────────
+    // ───────────────────────────── приложения ─────────────────────────────
 
     private PinnedSite AddSiteInternal(SiteConfig sc)
     {
@@ -581,10 +988,13 @@ public partial class MainWindow : Window
             StartUrl = sc.Url,
             Url = sc.Url,
             IconOverride = sc.IconUrl,
-            ProfileName = "s_" + sc.Id, // отдельный профиль: куки и вход не смешиваются с другими сайтами
+            ProfileName = MainProfile, // профиль общий: вошли один раз — вход работает везде
             Preload = sc.Preload,
             KeepAlive = sc.KeepAlive,
             Popup = sc.Popup,
+            SidebarPopup = sc.SidebarPopup,
+            Window = sc.Window,
+            IsExtra = sc.Extra,
         };
 
         var iconPath = Store.IconPath(sc.Id);
@@ -605,12 +1015,18 @@ public partial class MainWindow : Window
             site.IconWidth = int.MaxValue; // favicon сайта её не заменит
         }
 
-        _sites.Add(site);
+        site.PropertyChanged += OnSitePropertyChanged;
+        if (site.IsExtra) _extra.Items.Add(site); else _sites.Add(site);
         if (site.Preload) EnsureLoaded(site);
         return site;
     }
 
-    /// <summary>Создаёт страницу сайта, если она ещё не загружена (или была выгружена из памяти).</summary>
+    private void OnSitePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PinnedSite.IsAlive)) UpdateMoreCell();
+    }
+
+    /// <summary>Создаёт страницу приложения, если она ещё не загружена (или была выгружена из памяти).</summary>
     private void EnsureLoaded(PinnedSite site)
     {
         if (site.IsAlive || _env == null) return;
@@ -628,12 +1044,69 @@ public partial class MainWindow : Window
         site.IsLoading = false;
         _edge?.Release(site);
         var old = site.ResetView();
-        ContentHost.Children.Remove(old);
+        (old.Parent as Panel)?.Children.Remove(old);
         old.Dispose();
         site.TitleBadge = 0;
         site.ScriptBadge = -1;
         site.UpdateBadge();
         UpdateTrayBadge();
+    }
+
+    private ObservableCollection<PinnedSite> ListOf(PinnedSite site) => site.IsExtra ? _extra.Items : _sites;
+
+    public void AddApp(bool extra)
+    {
+        var dialog = new AddSiteWindow { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.ResultUrl == null) return;
+
+        var sc = new SiteConfig
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Url = dialog.ResultUrl,
+            Name = dialog.ResultName ?? UrlUtil.HostOf(dialog.ResultUrl),
+            IconUrl = dialog.ResultIconUrl,
+            Extra = extra,
+        };
+
+        if (dialog.ResultIconPng != null)
+        {
+            try { File.WriteAllBytes(Store.IconPath(sc.Id), dialog.ResultIconPng); } catch { /* не критично */ }
+        }
+
+        AddSiteInternal(sc);
+        SaveConfig();
+    }
+
+    public void RemoveApp(PinnedSite site)
+    {
+        if (_active == site) { _active = null; ShowFallback(); }
+        // Профиль общий для всего браузера — его не трогаем, удаляется только само приложение.
+        ListOf(site).Remove(site);
+        site.PropertyChanged -= OnSitePropertyChanged;
+        UpdateTrayBadge();
+        if (site.IsAlive) Detach(site);
+        else _edge?.Release(site);
+        try { File.Delete(Store.IconPath(site.Id)); } catch { /* не критично */ }
+        SaveConfig();
+    }
+
+    public void MoveApp(PinnedSite site, int delta)
+    {
+        var list = ListOf(site);
+        var i = list.IndexOf(site);
+        var j = Math.Clamp(i + delta, 0, list.Count - 1);
+        if (i < 0 || i == j) return;
+        list.Move(i, j);
+        SaveConfig();
+    }
+
+    public void SetExtra(PinnedSite site, bool extra)
+    {
+        if (site.IsExtra == extra) return;
+        ListOf(site).Remove(site);
+        site.IsExtra = extra;
+        ListOf(site).Add(site);
+        SaveConfig();
     }
 
     private void SitePreload_Click(object sender, RoutedEventArgs e)
@@ -648,32 +1121,9 @@ public partial class MainWindow : Window
         if ((sender as FrameworkElement)?.DataContext is PinnedSite) SaveConfig();
     }
 
-    private void AddSite_Click(object sender, RoutedEventArgs e)
+    private void SiteExtra_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new AddSiteWindow { Owner = this };
-        if (dialog.ShowDialog() != true || dialog.ResultUrl == null) return;
-
-        var sc = new SiteConfig
-        {
-            Id = Guid.NewGuid().ToString("N"),
-            Url = dialog.ResultUrl,
-            Name = dialog.ResultName ?? UrlUtil.HostOf(dialog.ResultUrl),
-            IconUrl = dialog.ResultIconUrl,
-        };
-
-        if (dialog.ResultIconPng != null)
-        {
-            try { File.WriteAllBytes(Store.IconPath(sc.Id), dialog.ResultIconPng); } catch { /* не критично */ }
-        }
-
-        var site = AddSiteInternal(sc);
-        SaveConfig();
-        Activate(site);
-    }
-
-    private void Site_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.DataContext is PinnedSite site) Activate(site);
+        if ((sender as FrameworkElement)?.DataContext is PinnedSite site) SetExtra(site, !site.IsExtra);
     }
 
     private void SiteReload_Click(object sender, RoutedEventArgs e)
@@ -683,107 +1133,216 @@ public partial class MainWindow : Window
 
     private void SiteRemove_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not PinnedSite site) return;
-        if (site.IsInPopup) _edge?.CloseAll();
-        var wasActive = _active == site;
-
-        // Профиль (куки и хранилище сайта) помечаем на удаление: данные сервиса не остаются на диске.
-        try { site.View.CoreWebView2?.Profile.Delete(); } catch { /* не критично */ }
-
-        _sites.Remove(site);
-        UpdateTrayBadge();
-        if (wasActive) _active = null;
-        Detach(site);
-        try { File.Delete(Store.IconPath(site.Id)); } catch { /* не критично */ }
-        SaveConfig();
-
-        if (!wasActive) return;
-        if (_tabs.Count > 0) Activate(_tabs[0]); else _ = OpenNewTabAsync();
+        if ((sender as FrameworkElement)?.DataContext is PinnedSite site) RemoveApp(site);
     }
 
-    private void More_Click(object sender, RoutedEventArgs e)
+    private void UpdateMoreCell()
     {
-        var menu = new ContextMenu { PlacementTarget = MoreButton, Placement = PlacementMode.Right };
-
-        var reloadAll = new MenuItem { Header = "Перезагрузить все сайты" };
-        reloadAll.Click += (_, _) => { foreach (var s in _sites) s.View.CoreWebView2?.Reload(); };
-
-        var openData = new MenuItem { Header = "Открыть папку с данными" };
-        openData.Click += (_, _) =>
-        {
-            try
-            {
-                Directory.CreateDirectory(Store.Dir);
-                Process.Start(new ProcessStartInfo("explorer.exe", Store.Dir) { UseShellExecute = true });
-            }
-            catch { /* не критично */ }
-        };
-
-        var settings = new MenuItem { Header = "Настройки…" };
-        settings.Click += (_, _) => OpenSettings();
-
-        var toTray = new MenuItem { Header = "Свернуть в трей" };
-        toTray.Click += (_, _) => MinimizeToTray();
-
-        var exit = new MenuItem { Header = "Выход" };
-        exit.Click += (_, _) => Close();
-
-        menu.Items.Add(settings);
-        menu.Items.Add(toTray);
-        menu.Items.Add(reloadAll);
-        menu.Items.Add(openData);
-        menu.Items.Add(exit);
-        menu.IsOpen = true;
+        MoreCell.Visibility = _extra.HasAny ? Visibility.Visible : Visibility.Collapsed;
+        MoreLoadedBar.Visibility = _extra.AnyAlive && _ui.LoadedStyle == LoadedStyle.Bar ? Visibility.Visible : Visibility.Collapsed;
+        if (!_extra.HasAny) _sidebarFlyout.Close();
     }
 
-    // ───────────────────────────── трей, панель у края экрана, настройки ─────────────────────────────
+    // ───────────────────────────── боковая панель: щелчок и перетаскивание ─────────────────────────────
+
+    // Щелчок по приложению открывает его попап. Если приложение удерживать секунду, его можно перетащить на другое место.
+    private readonly DispatcherTimer _holdTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private PinnedSite? _pressSite;
+    private ItemsControl? _pressList;
+    private Point _pressPoint;
+    private bool _pressCancelled;
+    private bool _dragging;
+
+    private void Site_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not PinnedSite site) return;
+        _pressSite = site;
+        _pressList = site.IsExtra ? ExtraList : SitesList;
+        _pressPoint = e.GetPosition(this);
+        _pressCancelled = false;
+        _dragging = false;
+        _holdTimer.Stop();
+        _holdTimer.Start();
+        Mouse.Capture(_pressList, CaptureMode.SubTree);
+        e.Handled = true;
+    }
+
+    private void StartSidebarDrag()
+    {
+        _holdTimer.Stop();
+        if (_pressSite == null || _pressCancelled) return;
+        _dragging = true;
+        _pressSite.IsDragging = true;
+    }
+
+    private void OnSidebarDragMove(object sender, MouseEventArgs e)
+    {
+        if (_pressSite == null) return;
+        if (!_dragging)
+        {
+            // Сдвинули мышь, не дождавшись секунды, — это не щелчок и не перетаскивание.
+            var d = e.GetPosition(this) - _pressPoint;
+            if (Math.Abs(d.X) > 8 || Math.Abs(d.Y) > 8) { _pressCancelled = true; _holdTimer.Stop(); }
+            return;
+        }
+
+        var list = _pressList!;
+        var items = (ObservableCollection<PinnedSite>)list.ItemsSource;
+        var from = items.IndexOf(_pressSite);
+        if (from < 0) return;
+        var y = e.GetPosition(list).Y;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (list.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement c) continue;
+            var top = c.TranslatePoint(new Point(0, 0), list).Y;
+            if (y < top || y >= top + c.ActualHeight) continue;
+            if (i != from) items.Move(from, i);
+            break;
+        }
+    }
+
+    private void OnSidebarMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_pressSite == null) return;
+        var site = _pressSite;
+        var dragged = _dragging;
+        var cancelled = _pressCancelled;
+        _pressSite = null;
+        _dragging = false;
+        _holdTimer.Stop();
+        site.IsDragging = false;
+        Mouse.Capture(null);
+        e.Handled = true;
+
+        if (dragged) { SaveConfig(); return; }
+        if (cancelled) return;
+        if (site.IsExtra) _sidebarFlyout.Close();
+        _sidebarWindow = this;
+        _edge?.OpenFromSidebar(site);
+    }
+
+    /// <summary>Где боковая панель на экране — от неё открывается попап приложения.</summary>
+    private PopupAnchor? SidebarAnchor()
+    {
+        if (!IsVisible || _inTray || WindowState == WindowState.Minimized || _fullscreen) return null;
+        if (Native.ElementRect(Sidebar) is not { } r) return null;
+        var m = Native.MonitorOf(Native.Handle(this));
+        return m == null ? null : new PopupAnchor(PopupSource.Sidebar, m, r, EdgeSide.Left);
+    }
+
+    private bool SidebarContains(Native.POINT p)
+    {
+        if (!IsVisible || WindowState == WindowState.Minimized) return false;
+        if (Native.ElementRect(Sidebar) is { } r && r.Contains(p)) return true;
+        return _sidebarFlyout.Contains(p);
+    }
+
+    // ───────────────────────────── трей, окно, настройки ─────────────────────────────
 
     private void Tray_Click(object sender, RoutedEventArgs e) => MinimizeToTray();
+    private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void Maximize_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void CloseWindow_Click(object sender, RoutedEventArgs e) => Close();
+
+    /// <summary>Программу запустили второй раз — показываем уже открытое окно.</summary>
+    public void BringToFront() => ShowFromTray(null);
+
+    /// <summary>Штатный выход (команда «MyBrowser.exe --exit»): как пункт «Выход» в трее, страницы успевают сохранить данные.</summary>
+    public void ExitApp()
+    {
+        if (!_isPrimary) { _primaryWindow?.ExitApp(); return; }
+        _exiting = true;
+        foreach (var w in AllWindows.Where(w => w != this).ToList()) w.Close();
+        Close();
+    }
+
+    /// <summary>Крестик окна (и Alt+F4): по настройке закрывает программу или сворачивает её в трей.</summary>
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        // Дополнительное окно крестик просто закрывает (вместе с его вкладками).
+        if (!_isPrimary) { base.OnClosing(e); return; }
+        RememberPlace(save: true);
+        // Открыты другие окна браузера: основное (оно держит приложения и трей) только прячется.
+        var othersOpen = AllWindows.Any(w => w != this && w.IsVisible);
+        if ((_ui.CloseToTray || othersOpen) && !_exiting && _env != null)
+        {
+            _closedAway = !_ui.CloseToTray;
+            e.Cancel = true;
+            if (_fullscreen && _active != null) OnFullScreen(_active, false);
+            MinimizeToTray();
+            return;
+        }
+        base.OnClosing(e);
+    }
+
+    private void OnStateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState != WindowState.Minimized) _lastState = WindowState;
+        else _edge?.CloseSidebarPopup();
+        MaxButton.Content = WindowState == WindowState.Maximized ? "" : "";
+        MaxButton.ToolTip = WindowState == WindowState.Maximized ? "Сделать оконным" : "Развернуть";
+        // У оконного окна за правый и нижний края тянут: страница не должна закрывать эти полоски.
+        ContentHost.Margin = WindowState == WindowState.Normal && !_fullscreen ? new Thickness(0, 0, 5, 5) : new Thickness(0);
+    }
 
     private void MinimizeToTray()
     {
         if (_fullscreen) return;
+        RememberPlace(save: true);
+        _edge?.CloseSidebarPopup();
         _inTray = true;
         Hide();
     }
 
-    /// <summary>Возвращает окно из трея; если передан сайт — сразу открывает его.</summary>
+    /// <summary>Возвращает окно из трея; если передано приложение — открывает его в браузере.</summary>
     private void ShowFromTray(PinnedSite? site)
     {
+        if (!_isPrimary) { _primaryWindow?.ShowFromTray(site); return; }
         _inTray = false;
+        _closedAway = false;
+        ShowInTaskbar = true;
         Show();
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        if (WindowState == WindowState.Minimized) WindowState = _lastState;
         Activate();
         Topmost = true;  // поднять поверх окон, даже если Windows не даёт перехватить фокус
         Topmost = false;
+        EnsureOnTargetMonitor();
         if (site != null) Activate(site);
-        // Пока окно было в трее, страницу выгрузили или она осталась в окне у края экрана.
+        // Пока окно было в трее, страницу выгрузили или она осталась в попапе.
         else if (_active is PinnedSite ps && (!ps.IsAlive || !ContentHost.Children.Contains(ps.View))) Activate(ps);
     }
 
-    /// <summary>Забирает страницу сайта из окна браузера во всплывающее окно у края экрана.</summary>
+    /// <summary>Забирает страницу приложения из браузера в попап или окно (загружает, если она выгружена).</summary>
     private void TakeView(PinnedSite site)
     {
         EnsureLoaded(site);
-        ContentHost.Children.Remove(site.View);
+        foreach (var w in AllWindows)
+        {
+            w.ContentHost.Children.Remove(site.View);
+            if (w._active == site) { w._active = null; site.IsActive = false; w.ShowFallback(); }
+        }
+        site.View.Visibility = Visibility.Visible;
     }
 
     /// <summary>
-    /// Окно сервиса закрыли крестиком: если сайт не просили держать в памяти и он не открыт в браузере, выгружаем.
-    /// Простое переключение между приложениями и щелчок мимо окна страницу не выгружают.
+    /// Попап или окно приложения закрыли крестиком: если приложение не просили держать в памяти — выгружаем.
+    /// Простое переключение между приложениями и щелчок мимо попапа страницу не выгружают.
     /// </summary>
     private void ClosedByCross(PinnedSite site)
     {
-        var shownInBrowser = IsVisible && !_inTray && site == _active;
-        if (shownInBrowser) Activate(site, focusView: false); // вернуть страницу в браузер, где она открыта
-        else if (!site.KeepAlive) Unload(site);
+        if (!site.KeepAlive) { Unload(site); return; }
+        // Страница остаётся в памяти; если её не держит попап, пусть живёт в браузере (скрытой).
+        if (!_edge!.IsShowing(site) && site.View.Parent == null) Attach(site);
     }
 
-    private void UpdateTrayBadge() => _tray.SetUnread(_sites.Sum(s => s.Badge));
+    private void UpdateTrayBadge() => _tray.SetUnread(AllSites.Sum(s => s.Badge));
 
     private void ApplySidebarScale()
     {
-        // Иконки в боковой панели — один в один как на панели у края: те же размеры, расстояние, подсветка и счётчик.
+        // Иконки в боковой панели — один в один как на всплывающей панели: те же размеры, расстояние, подсветка и счётчик.
         var tile = Math.Clamp(_ui.TileSize, 24, 96);
         var icon = Math.Clamp(_ui.IconSize, 12, 64);
         Resources["SidebarTile"] = tile;
@@ -795,9 +1354,9 @@ public partial class MainWindow : Window
         Resources["SidebarBadgeRadius"] = new CornerRadius(badge / 2);
         Resources["SidebarBadgeFont"] = Math.Round(badge * 0.57, 1);
         Resources["SidebarBadgeBorder"] = new Thickness(badge >= 14 ? 1.5 : 1);
-        var panel = EdgePanel.ParseColor(_ui.PanelColor, Color.FromRgb(0x1B, 0x1B, 0x1F));
-        Resources["SidebarHoverBrush"] = new SolidColorBrush(EdgePanel.Lighten(panel, 22));
-        Resources["SidebarActiveBrush"] = new SolidColorBrush(EdgePanel.Lighten(panel, 40));
+        var panel = Color.FromRgb(0x11, 0x11, 0x11);
+        Resources["SidebarHoverBrush"] = new SolidColorBrush(EdgePanel.Lighten(panel, 26));
+        Resources["SidebarActiveBrush"] = new SolidColorBrush(EdgePanel.Lighten(panel, 44));
         Resources["SidebarAlign"] = _ui.SidebarAlign switch
         {
             SidebarAlign.Top => VerticalAlignment.Top,
@@ -805,7 +1364,14 @@ public partial class MainWindow : Window
             _ => VerticalAlignment.Bottom,
         };
 
-        // Цвет и угол счётчика непрочитанных — те же, что у панели у края экрана.
+        // Загруженное приложение: полоска или приглушение незагруженных — так же, как на всплывающей панели.
+        var bar = _ui.LoadedStyle == LoadedStyle.Bar;
+        Resources["LoadedBarVisibility"] = bar ? Visibility.Visible : Visibility.Collapsed;
+        Resources["UnloadedOpacity"] = bar ? 1.0 : 0.45;
+        Theme.ApplyActiveLook(Resources, _ui, barAcross: false, highlight: icon + 8);
+        UpdateMoreCell();
+
+        // Цвет и угол счётчика непрочитанных — те же, что у всплывающей панели.
         Resources["SidebarBadgeBrush"] = new SolidColorBrush(EdgePanel.ParseColor(_ui.BadgeColor, Color.FromRgb(0xE5, 0x48, 0x4D)));
         var (bh, bv, bm) = BadgeLayout.For(_ui.BadgeCorner, Math.Max(0, (tile - icon) / 2 - 6), 0);
         Resources["BadgeH"] = bh;
@@ -814,10 +1380,24 @@ public partial class MainWindow : Window
 
         Sidebar.Width = Math.Clamp(_ui.SidebarWidth, 44, 120);
         var k = Math.Clamp(_ui.SidebarScale, 0.5, 3);
-        Sidebar.LayoutTransform = Math.Abs(k - 1) < 0.001 ? Transform.Identity : new ScaleTransform(k, k);
+        var scale = Math.Abs(k - 1) < 0.001 ? Transform.Identity : new ScaleTransform(k, k);
+        Sidebar.LayoutTransform = scale;
+        ExtraList.Width = Sidebar.Width;
+        ExtraBox.LayoutTransform = scale;
+        // Попап «⋯» выглядит как на всплывающей панели: её цвет, прозрачность и скругление, без обводки.
+        var flyout = EdgePanel.ParseColor(_ui.PanelColor, Color.FromRgb(0x1B, 0x1B, 0x1F));
+        flyout.A = (byte)Math.Round(255 * Math.Clamp(_ui.PanelOpacity, 0.05, 1));
+        ExtraBox.Background = new SolidColorBrush(flyout);
+        ExtraBox.CornerRadius = new CornerRadius(Math.Min(_ui.PanelRadius, tile / 2.0 + 4));
+        ApplyTint();
     }
 
     private bool SettingsOpen => SettingsPage.Visibility == Visibility.Visible;
+
+    private void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        if (SettingsOpen) CloseSettings(); else OpenSettings();
+    }
 
     /// <summary>Открывает настройки страницей внутри окна браузера.</summary>
     private void OpenSettings()
@@ -825,16 +1405,22 @@ public partial class MainWindow : Window
         if (!_settingsWired)
         {
             _settingsWired = true;
-            SettingsPage.Changed += ui =>
+            SettingsPage.Host = this;
+            SettingsPage.Changed += (ui, previewEdge) =>
             {
+                var old = _ui;
+                ui.BookmarkLastImportUtc = old.BookmarkLastImportUtc; // время импорта пишет только программа
                 _ui = ui;
-                ApplySidebarScale();
-                _edge?.Apply(_ui, preview: true);
-                SaveConfig();
-            };
-            SettingsPage.ResetPopupsRequested += () =>
-            {
-                foreach (var s in _sites) s.Popup = null;
+                if (old.BookmarkSync != ui.BookmarkSync || old.BookmarkSyncFile != ui.BookmarkSyncFile) _ = SyncBookmarksAsync();
+                Theme.Apply(_ui);
+                _edge?.Apply(_ui, preview: previewEdge);
+                foreach (var w in AllWindows)
+                {
+                    w.ApplySidebarScale();
+                    w.ApplyStartMode(old);
+                    if (old.StartUrl != _ui.StartUrl) { w._frameLocked = false; w._startLoadedAt = null; w._tintTimer.Start(); }
+                    w.UpdateBookmarksBar();
+                }
                 SaveConfig();
             };
             SettingsPage.CloseRequested += CloseSettings;
@@ -856,64 +1442,519 @@ public partial class MainWindow : Window
         _active?.View.Focus();
     }
 
-    // ───────────────────────────── «не беспокоить» ─────────────────────────────
+    // ───────────────────────────── ISettingsHost ─────────────────────────────
+
+    public IReadOnlyList<PinnedSite> MainApps => _sites;
+    public IReadOnlyList<PinnedSite> ExtraAppsList => _extra.Items;
+    public void AppsChanged() => SaveConfig();
+
+    public void ExportData()
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Сохранить все данные MyBrowser",
+            Filter = "Архив zip|*.zip",
+            FileName = $"MyBrowser-данные-{DateTime.Now:yyyy-MM-dd}.zip",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        var ok = MessageBox.Show(this,
+            "Чтобы сохранить входы в аккаунты и данные сайтов, браузер закроется, сохранит всё в архив и откроется снова.\n\n" +
+            "В архиве будут ваши входы в аккаунты — храните его как пароль.", "Экспорт данных",
+            MessageBoxButton.OKCancel, MessageBoxImage.Information);
+        if (ok != MessageBoxResult.OK) return;
+        RestartFor("--export", dialog.FileName);
+    }
+
+    public void ImportData()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Загрузить данные MyBrowser", Filter = "Архив zip|*.zip" };
+        if (dialog.ShowDialog(this) != true) return;
+        var ok = MessageBox.Show(this,
+            "Все текущие настройки, приложения и входы в аккаунты заменятся данными из архива. " +
+            "Текущие данные не пропадут — они переедут в папку-копию рядом.\n\nБраузер закроется и откроется снова.", "Импорт данных",
+            MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+        if (ok != MessageBoxResult.OK) return;
+        RestartFor("--import", dialog.FileName);
+    }
+
+    /// <summary>Запускает программу заново для экспорта/импорта и штатно закрывает эту копию (профиль должен освободиться).</summary>
+    private void RestartFor(string command, string path)
+    {
+        SaveConfig();
+        var exe = Environment.ProcessPath;
+        if (exe == null) return;
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { ArgumentList = { command, path }, UseShellExecute = false });
+        ExitApp();
+    }
+
+    public void RenameApp(PinnedSite site, string name)
+    {
+        site.Name = name;
+        SaveConfig();
+    }
+
+    public void AppPreloadChanged(PinnedSite site)
+    {
+        if (site.Preload) EnsureLoaded(site);
+        SaveConfig();
+    }
+
+    public void ResetPopups()
+    {
+        foreach (var s in AllSites) { s.Popup = null; s.SidebarPopup = null; }
+        SaveConfig();
+    }
+
+    public void ReloadAllApps()
+    {
+        foreach (var s in AllSites) s.View.CoreWebView2?.Reload();
+    }
+
+    public void OpenDataFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(Store.Dir);
+            Process.Start(new ProcessStartInfo("explorer.exe", Store.Dir) { UseShellExecute = true });
+        }
+        catch { /* не критично */ }
+    }
+
+    public DateTime? DndUntil => IsDnd ? _dndUntilUtc : null;
+    public void ClearNotifications() => _notifier?.ClearHistory();
+    public void TestNotification() => _notifier?.Test();
+    public void PlayNotificationSound(double volume) => _notifier?.PlaySound(volume);
+
+    // ───────────────────────────── уведомления и «не беспокоить» ─────────────────────────────
 
     private bool IsDnd => _dndUntilUtc != null && _dndUntilUtc > DateTime.UtcNow;
 
-    private void SetDnd(DateTime? untilUtc)
+    public void SetDnd(DateTime? untilUtc)
     {
         _dndUntilUtc = untilUtc;
         SaveConfig();
 
-        // Звук сервисов глушим на время режима; счётчики на иконках продолжают считать.
-        foreach (var s in _sites)
+        // Звук приложений глушим на время режима; счётчики на иконках продолжают считать.
+        foreach (var s in AllSites)
         {
             if (s.View.CoreWebView2 != null) s.View.CoreWebView2.IsMuted = IsDnd;
         }
-        UpdateBell();
+        foreach (var w in AllWindows) w.UpdateBell();
     }
 
     private void UpdateBell()
     {
         var on = IsDnd;
-        BellPath.Fill = (Brush)FindResource(on ? "AccentBrush" : "MutedBrush");
+        BellPath.Fill = on ? (Brush)FindResource("MutedBrush") : (Brush)FindResource("TextBrush");
         BellSlash.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
 
-        if (!on) DndButton.ToolTip = "Не беспокоить";
-        else if (_dndUntilUtc == DateTime.MaxValue) DndButton.ToolTip = "Не беспокоить: пока не выключите";
-        else DndButton.ToolTip = "Не беспокоить: до " + _dndUntilUtc!.Value.ToLocalTime().ToString("HH:mm");
+        string status;
+        if (!on) status = "Не беспокоить: выключено";
+        else if (_dndUntilUtc == DateTime.MaxValue) status = "Не беспокоить: пока не выключите";
+        else status = "Не беспокоить: до " + _dndUntilUtc!.Value.ToLocalTime().ToString("HH:mm");
+        BellButton.ToolTip = "Уведомления. " + status;
+        DndStatus.Text = status;
+        BuildDndChips();
     }
 
-    private void Dnd_Click(object sender, RoutedEventArgs e)
+    /// <summary>Варианты «не беспокоить» — те же, что в настройках уведомлений.</summary>
+    public static IEnumerable<(string Text, Func<DateTime?> Until)> DndOptions()
     {
-        var menu = new ContextMenu { PlacementTarget = DndButton, Placement = PlacementMode.Right };
-
-        void Add(string header, DateTime? until)
+        yield return ("Выкл.", () => null);
+        yield return ("30 мин", () => DateTime.UtcNow.AddMinutes(30));
+        yield return ("1 час", () => DateTime.UtcNow.AddHours(1));
+        yield return ("До утра", () =>
         {
-            var item = new MenuItem { Header = header };
-            item.Click += (_, _) => SetDnd(until);
-            menu.Items.Add(item);
+            var now = DateTime.Now;
+            return (now.Hour < 9 ? now.Date.AddHours(9) : now.Date.AddDays(1).AddHours(9)).ToUniversalTime();
+        });
+        yield return ("Пока не выключу", () => DateTime.MaxValue);
+    }
+
+    private void BuildDndChips()
+    {
+        DndChips.Children.Clear();
+        foreach (var (text, until) in DndOptions())
+        {
+            var chip = new RadioButton
+            {
+                Style = (Style)FindResource("Chip"),
+                Content = text,
+                GroupName = "dnd_bell",
+                IsChecked = text == "Выкл." ? !IsDnd : false,
+            };
+            chip.Click += (_, _) => SetDnd(until());
+            DndChips.Children.Add(chip);
         }
+    }
 
-        var now = DateTime.Now;
-        var morning = now.Hour < 9 ? now.Date.AddHours(9) : now.Date.AddDays(1).AddHours(9);
+    private void Bell_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateBell();
+        UpdateHistoryEmpty();
+        BellPopup.IsOpen = !BellPopup.IsOpen;
+    }
 
-        Add("На 30 минут", DateTime.UtcNow.AddMinutes(30));
-        Add("На 1 час", DateTime.UtcNow.AddHours(1));
-        Add("До завтрашнего утра (9:00)", morning.ToUniversalTime());
-        Add("Пока не выключу", DateTime.MaxValue);
-        if (IsDnd) Add("Выключить режим", null);
+    private void UpdateHistoryEmpty()
+    {
+        var empty = _notifier == null || _notifier.History.Count == 0;
+        HistoryEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ClearHistoryButton.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+    }
 
-        menu.IsOpen = true;
+    private void ClearHistory_Click(object sender, RoutedEventArgs e) => _notifier?.ClearHistory();
+
+    private void HistoryItem_Click(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not NotificationRecord r) return;
+        BellPopup.IsOpen = false;
+        if (FindSite(r.SiteId) is { } site) OpenFromNotification(site, null);
+    }
+
+    /// <summary>Уведомление приложения (из NotifyScript).</summary>
+    private void OnAppNotification(PinnedSite site, string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var id = root.GetProperty("id").GetInt32();
+            var icon = root.TryGetProperty("icon", out var i) ? i.GetString() : null;
+            var record = new NotificationRecord
+            {
+                SiteId = site.Id,
+                App = site.Name,
+                Title = root.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "",
+                Body = root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "",
+                Avatar = icon is { Length: > 0 and < 300_000 } ? icon : null,
+                TimeUtc = DateTime.UtcNow,
+            };
+            _lastSiteNotice[site.Id] = DateTime.UtcNow;
+            _notifier?.Show(record, site.Icon, () => OpenFromNotification(site, id));
+        }
+        catch { /* испорченное сообщение страницы */ }
+    }
+
+    /// <summary>Уведомление обычной вкладки (Notification API самого WebView2).</summary>
+    private async void OnTabNotification(PageHost host, CoreWebView2NotificationReceivedEventArgs e)
+    {
+        e.Handled = true; // своё окно уведомления вместо стандартного
+        if (_notifier == null) return;
+        var deferral = e.GetDeferral();
+        try
+        {
+            var n = e.Notification;
+            var avatar = await LoadAvatarAsync(n.IconUri);
+            var record = new NotificationRecord
+            {
+                SiteId = (host as PinnedSite)?.Id,
+                App = host is PinnedSite ps ? ps.Name : UrlUtil.HostOf(e.SenderOrigin),
+                Title = n.Title ?? "",
+                Body = n.Body ?? "",
+                Avatar = avatar,
+                TimeUtc = DateTime.UtcNow,
+            };
+            if (host is PinnedSite noticed) _lastSiteNotice[noticed.Id] = DateTime.UtcNow;
+            n.ReportShown();
+            _notifier.Show(record, host.Icon, () =>
+            {
+                try { n.ReportClicked(); } catch { /* страница закрыта */ }
+                if (host is PinnedSite site) OpenFromNotification(site, null);
+                else if (host is BrowserTab tab && WindowOf(tab) is { } w) { w.ShowThisWindow(); w.Activate(tab); }
+            });
+        }
+        catch { /* уведомление необязательно */ }
+        finally { deferral.Complete(); }
+    }
+
+    private static async Task<string?> LoadAvatarAsync(string? uri)
+    {
+        if (string.IsNullOrEmpty(uri)) return null;
+        if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return uri.Length < 300_000 ? uri : null;
+        if (!uri.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return null;
+        try
+        {
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(4) };
+            var bytes = await http.GetByteArrayAsync(uri);
+            if (bytes.Length > 220_000) return null;
+            return "data:image/png;base64," + Convert.ToBase64String(bytes);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Щелчок по уведомлению: открыть приложение (попапом) и сообщить странице, на что щёлкнули.</summary>
+    private void OpenFromNotification(PinnedSite site, int? id)
+    {
+        var onScreen = IsVisible && !_inTray && WindowState != WindowState.Minimized;
+        _edge?.OpenAnywhere(site, onScreen);
+        if (id != null) site.View.CoreWebView2?.PostWebMessageAsString("notifyclick|" + id);
+    }
+
+    // ───────────────────────────── окрашивание рамки окна ─────────────────────────────
+
+    // Как в Яндекс Браузере: боковая и верхняя панели — одна рамка вокруг страницы, а её фон — сама страница,
+    // растянутая на всё окно, сильно размытая и затемнённая. Видны только края, поэтому рамка продолжает страницу
+    // и цвета плавно перетекают из верхней панели в боковую. Картинку обновляет снимок открытой страницы.
+    private readonly DispatcherTimer _tintTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private bool _sampling;
+    private int _tintGeneration;
+    private BitmapSource? _frameImage;
+    private bool _frameLight;
+    private bool _frameFrontA;
+
+    private static readonly Color SidebarBase = Color.FromRgb(0x11, 0x11, 0x11);
+
+    /// <summary>
+    /// Окрашивание после переключения или загрузки страницы: несколько замеров подряд (сразу и чуть позже),
+    /// потому что страница дорисовывается не мгновенно. Новый вызов отменяет старую серию.
+    /// </summary>
+    private void QueueTint()
+    {
+        var generation = ++_tintGeneration;
+        ApplyTint();
+        Dispatcher.BeginInvoke(async () =>
+        {
+            foreach (var delay in new[] { 60, 350, 900, 2000 })
+            {
+                await Task.Delay(delay);
+                if (generation != _tintGeneration) return;
+                await SampleTintAsync();
+            }
+        });
+    }
+
+    private async Task SampleTintAsync()
+    {
+        // Фон рамки берётся только со стартовой вкладки и один раз: когда она загрузилась и дорисовалась, снимок фиксируется
+        // и больше не меняется при переключении вкладок. Последний снимок хранится в Store.Dirrame.png — с ним рамка
+        // окрашена сразу при запуске, а за сеанс он один раз обновляется (вдруг сменились обои стартовой страницы).
+        if (_frameLocked || _ui.SidebarTint <= 0.001 || _sampling || !IsVisible || WindowState == WindowState.Minimized || SettingsOpen || _fullscreen) return;
+        if (_active is not BrowserTab { IsNewTab: true } || _startLoadedAt == null) return;
+        var settled = DateTime.UtcNow - _startLoadedAt.Value > TimeSpan.FromSeconds(2.5);
+        var cw = _active?.View.CoreWebView2;
+        if (cw == null || _active!.View.Visibility != Visibility.Visible) return;
+        _sampling = true;
+        try
+        {
+            using var ms = new MemoryStream();
+            await cw.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg, ms);
+            if (ms.Length == 0) return;
+            ms.Position = 0;
+            var bi = new BitmapImage();
+            bi.BeginInit();
+            bi.CacheOption = BitmapCacheOption.OnLoad;
+            bi.StreamSource = ms;
+            bi.DecodePixelWidth = 48;
+            bi.EndInit();
+            var src = new FormatConvertedBitmap(bi, PixelFormats.Bgra32, null, 0);
+            int w = src.PixelWidth, h = src.PixelHeight;
+            if (w < 4 || h < 4) return;
+            var px = new byte[w * h * 4];
+            src.CopyPixels(px, w * 4, 0);
+
+            // Белая (светлая) страница рамку не окрашивает: проверяем края, которые и видны в рамке.
+            double lum = 0;
+            var n = 0;
+            for (var y = 0; y < h; y++)
+                for (var x = 0; x < w; x++)
+                {
+                    if (x > 2 && y > 2) continue;
+                    var o = (y * w + x) * 4;
+                    lum += (0.0722 * px[o] + 0.7152 * px[o + 1] + 0.2126 * px[o + 2]) / 255;
+                    n++;
+                }
+            _frameLight = n > 0 && lum / n > 0.6;
+
+            BoxBlur(px, w, h, 1);
+            BoxBlur(px, w, h, 1);
+
+            // Страница не изменилась (снимки отличаются только шумом сжатия) — картинку не трогаем, чтобы рамка не мерцала.
+            if (settled)
+            {
+                _frameLocked = true;
+                _tintTimer.Stop();
+            }
+            if (_framePixels != null && _framePixels.Length == px.Length && Difference(_framePixels, px) < 10)
+            {
+                ApplyTint();
+                return;
+            }
+            _framePixels = px;
+            var image = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, w * 4);
+            image.Freeze();
+            _frameImage = image;
+            ShowFrameImage(image);
+            ApplyTint();
+            if (settled) SaveFrameCache(image);
+        }
+        catch { /* страница ещё не готова — попробуем позже */ }
+        finally { _sampling = false; }
+    }
+
+    private byte[]? _framePixels;
+    private bool _frameLocked;
+    private DateTime? _startLoadedAt;
+
+    private static string FrameCachePath => Path.Combine(Store.Dir, "frame.png");
+
+    private void LoadFrameCache()
+    {
+        try
+        {
+            if (!File.Exists(FrameCachePath)) return;
+            var bi = new BitmapImage();
+            bi.BeginInit();
+            bi.CacheOption = BitmapCacheOption.OnLoad;
+            bi.UriSource = new Uri(FrameCachePath);
+            bi.EndInit();
+            bi.Freeze();
+            _frameImage = bi;
+            _frameLight = false;
+            ShowFrameImage(bi);
+            ApplyTint();
+        }
+        catch (Exception ex) { App.Log(ex); }
+    }
+
+    private void SaveFrameCache(BitmapSource image)
+    {
+        try
+        {
+            if (_frameLight) { File.Delete(FrameCachePath); return; }
+            Directory.CreateDirectory(Store.Dir);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            using var fs = File.Create(FrameCachePath);
+            encoder.Save(fs);
+        }
+        catch (Exception ex) { App.Log(ex); }
+    }
+
+    /// <summary>Наибольшая разница яркости между снимками (по каналам, 0–255).</summary>
+    private static int Difference(byte[] a, byte[] b)
+    {
+        var max = 0;
+        for (var i = 0; i < a.Length; i++)
+        {
+            if ((i & 3) == 3) continue;
+            var d = Math.Abs(a[i] - b[i]);
+            if (d > max) max = d;
+        }
+        return max;
+    }
+
+    /// <summary>Размытие маленькой картинки: при растяжении на окно получаются мягкие градиенты без ступенек.</summary>
+    private static void BoxBlur(byte[] px, int w, int h, int r)
+    {
+        var tmp = new byte[px.Length];
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var from = pass == 0 ? px : tmp;
+            var to = pass == 0 ? tmp : px;
+            for (var y = 0; y < h; y++)
+                for (var x = 0; x < w; x++)
+                {
+                    int b = 0, g = 0, rr = 0, c = 0;
+                    for (var d = -r; d <= r; d++)
+                    {
+                        var xx = pass == 0 ? Math.Clamp(x + d, 0, w - 1) : x;
+                        var yy = pass == 0 ? y : Math.Clamp(y + d, 0, h - 1);
+                        var o = (yy * w + xx) * 4;
+                        b += from[o]; g += from[o + 1]; rr += from[o + 2]; c++;
+                    }
+                    var t = (y * w + x) * 4;
+                    to[t] = (byte)(b / c); to[t + 1] = (byte)(g / c); to[t + 2] = (byte)(rr / c); to[t + 3] = 255;
+                }
+        }
+    }
+
+    /// <summary>Новая картинка рамки плавно проявляется поверх старой.</summary>
+    private void ShowFrameImage(BitmapSource image)
+    {
+        // Старая картинка остаётся непрозрачной, новая проявляется поверх неё — сквозь них не просвечивает тёмная подложка.
+        var (front, back) = _frameFrontA ? (FrameImageA, FrameImageB) : (FrameImageB, FrameImageA);
+        front.BeginAnimation(OpacityProperty, null);
+        front.Opacity = 1;
+        Panel.SetZIndex(front, 0);
+        Panel.SetZIndex(back, 1);
+        back.Source = image;
+        back.BeginAnimation(OpacityProperty, null);
+        back.Opacity = 0;
+        var fade = new DoubleAnimation(1, TimeSpan.FromMilliseconds(280));
+        fade.Completed += (_, _) =>
+        {
+            if (back.Source == image) front.Opacity = 0;
+        };
+        back.BeginAnimation(OpacityProperty, fade);
+        _frameFrontA = !_frameFrontA;
+    }
+
+    /// <summary>
+    /// Сила окрашивания: затемнение поверх картинки. В полную силу — на стартовой вкладке; на обычных сайтах и в приложениях —
+    /// едва заметно; светлые страницы не окрашивают совсем.
+    /// </summary>
+    private void ApplyTint()
+    {
+        // На стартовой вкладке рамка — её градиент (снимок), на остальных — сплошной цвет из настроек.
+        var k = Math.Clamp(_ui.SidebarTint, 0, 1);
+        var visible = _frameImage != null && !_frameLight && k > 0.001;
+        var show = visible ? Math.Clamp(0.12 + k * 1.05, 0, 1) : 0;
+        var onStart = _active is BrowserTab { IsNewTab: true };
+        var ease = new CubicEase();
+        var time = TimeSpan.FromMilliseconds(220);
+        FrameShade.BeginAnimation(OpacityProperty, new DoubleAnimation(1 - show, time) { EasingFunction = ease });
+        FrameSolid.Background = new SolidColorBrush(EdgePanel.ParseColor(_ui.FrameColor, SidebarBase));
+        FrameSolid.BeginAnimation(OpacityProperty, new DoubleAnimation(onStart ? 0 : 1, time) { EasingFunction = ease });
     }
 
     // ───────────────────────────── вкладки: обработчики ─────────────────────────────
 
-    private void NewTab_Click(object sender, RoutedEventArgs e) => _ = OpenNewTabAsync();
+    private void NewTab_Click(object sender, RoutedEventArgs e) => _ = OpenStartAsync();
 
+    private BrowserTab? _tabDrag;
+    private double _tabDragStartX;
+    private bool _tabDragging;
+
+    /// <summary>Нажали на вкладку: она открывается, а если потянуть в сторону — переезжает на другое место.</summary>
     private void Tab_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is BrowserTab tab) Activate(tab);
+        if ((sender as FrameworkElement)?.DataContext is not BrowserTab tab) return;
+        Activate(tab);
+        _tabDrag = tab;
+        _tabDragging = false;
+        _tabDragStartX = e.GetPosition(TabsList).X;
+        TabsList.CaptureMouse(); // захват у списка, а не у вкладки: при перестановке вкладка пересоздаётся
+        e.Handled = true;
+    }
+
+    private void TabsList_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_tabDrag == null) return;
+        if (e.LeftButton != MouseButtonState.Pressed) { EndTabDrag(); return; }
+        var x = e.GetPosition(TabsList).X;
+        var y = e.GetPosition(TabsList).Y;
+        if (!_tabDragging && Math.Abs(x - _tabDragStartX) < 8 && Math.Abs(y - TabsList.ActualHeight / 2) < 20) return;
+        _tabDragging = true;
+        // Вкладку тянут вниз из полосы вкладок — её вынесут в отдельное окно (см. DropTabOutside), переставлять не нужно.
+        var outside = y < -30 || y > TabsList.ActualHeight + 30;
+        Mouse.OverrideCursor = outside ? Cursors.Hand : null;
+        if (outside) return;
+        var width = Resources["TabWidth"] is double w && w > 0 ? w : 200;
+        var from = _tabs.IndexOf(_tabDrag);
+        var to = Math.Clamp((int)(x / width), 0, _tabs.Count - 1);
+        if (from >= 0 && to != from)
+        {
+            _tabs.Move(from, to);
+            UpdateTabDividers();
+        }
+    }
+
+    private void EndTabDrag()
+    {
+        Mouse.OverrideCursor = null;
+        _tabDrag = null;
+        _tabDragging = false;
+        if (TabsList.IsMouseCaptured) TabsList.ReleaseMouseCapture();
     }
 
     private void Tab_MouseUp(object sender, MouseButtonEventArgs e)
@@ -939,6 +1980,8 @@ public partial class MainWindow : Window
             Key.T => "t",
             Key.W => "w",
             Key.L => "l",
+            Key.D => "d",
+            Key.N => "n",
             Key.Tab => "tab",
             _ => null,
         };
@@ -961,7 +2004,14 @@ public partial class MainWindow : Window
                 site.ScriptBadge = n;
                 site.UpdateBadge();
                 UpdateTrayBadge();
+                WatchBadge(site);
             }
+            return;
+        }
+
+        if (message.StartsWith("notify|"))
+        {
+            if (host is PinnedSite site) OnAppNotification(site, message[7..]);
             return;
         }
 
@@ -975,10 +2025,12 @@ public partial class MainWindow : Window
     {
         switch (key)
         {
-            case "t": _ = OpenNewTabAsync(); break;
-            case "w": if (_active is BrowserTab tab) CloseTab(tab); break;
+            case "t": _ = OpenStartAsync(); break;
+            case "w": if (_active is BrowserTab tab && tab != _home) CloseTab(tab); break;
             case "l": FocusAddress(); break;
             case "tab": CycleTab(shift ? -1 : 1); break;
+            case "d": ToggleBookmark(); break;
+            case "n": OpenWindow(from: this); break;
         }
     }
 
@@ -987,23 +2039,44 @@ public partial class MainWindow : Window
     private void OnFullScreen(PageHost host, bool on)
     {
         if (host != _active) return;
+        var chrome = WindowChrome.GetWindowChrome(this);
 
         if (on && !_fullscreen)
         {
             _fullscreen = true;
             _prevStyle = WindowStyle;
             _prevState = WindowState;
-            Sidebar.Visibility = TabBar.Visibility = ToolBar.Visibility = Visibility.Collapsed;
-            WindowState = WindowState.Normal;
+            _prevBounds = RestoreBounds;
+            Sidebar.Visibility = Corner.Visibility = TitleBar.Visibility = ToolBar.Visibility = SidebarBg.Visibility = Visibility.Collapsed;
+            BookmarksBar.Visibility = Visibility.Collapsed;
+            TitleRow.Height = new GridLength(0);
+            if (chrome != null) { chrome.CaptionHeight = 0; chrome.ResizeBorderThickness = new Thickness(0); }
+            ContentHost.Margin = new Thickness(0);
+            // Окно без рамки размером ровно с монитор — Windows считает его полноэкранным и прячет панель задач.
             WindowStyle = WindowStyle.None;
-            WindowState = WindowState.Maximized;
+            ResizeMode = ResizeMode.NoResize;
+            if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+            if (Native.MonitorOf(Native.Handle(this)) is { } m)
+                Native.MoveOnly(this, m.Bounds.Left, m.Bounds.Top, m.Bounds.Width, m.Bounds.Height);
         }
         else if (!on && _fullscreen)
         {
             _fullscreen = false;
-            Sidebar.Visibility = TabBar.Visibility = ToolBar.Visibility = Visibility.Visible;
+            Sidebar.Visibility = Corner.Visibility = TitleBar.Visibility = ToolBar.Visibility = SidebarBg.Visibility = Visibility.Visible;
+            if (chrome != null) chrome.ResizeBorderThickness = new Thickness(6);
+            UpdateTopLayout();
+            UpdateBookmarksBar();
             WindowStyle = _prevStyle;
+            ResizeMode = ResizeMode.CanResize;
+            if (!_prevBounds.IsEmpty)
+            {
+                Left = _prevBounds.Left;
+                Top = _prevBounds.Top;
+                Width = _prevBounds.Width;
+                Height = _prevBounds.Height;
+            }
             WindowState = _prevState;
+            OnStateChanged(this, EventArgs.Empty);
         }
     }
 }

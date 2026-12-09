@@ -68,6 +68,35 @@ public static class Native
 
     public static POINT Cursor() => GetCursorPos(out var p) ? p : default;
 
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    /// <summary>Монитор, на котором (большей частью) стоит окно.</summary>
+    public static Monitor? MonitorOf(IntPtr hwnd)
+    {
+        var h = MonitorFromWindow(hwnd, 2 /* MONITOR_DEFAULTTONEAREST */);
+        return Monitors().FirstOrDefault(m => m.Handle == h);
+    }
+
+    /// <summary>Основной монитор.</summary>
+    public static Monitor? Primary() => Monitors().FirstOrDefault(m => m.IsPrimary) ?? Monitors().FirstOrDefault();
+
+    /// <summary>Прямоугольник элемента на экране, в пикселях.</summary>
+    public static RECT? ElementRect(FrameworkElement e)
+    {
+        try
+        {
+            if (!e.IsVisible || PresentationSource.FromVisual(e) == null) return null;
+            var a = e.PointToScreen(new Point(0, 0));
+            var b = e.PointToScreen(new Point(e.ActualWidth, e.ActualHeight));
+            return new RECT
+            {
+                Left = (int)Math.Min(a.X, b.X), Top = (int)Math.Min(a.Y, b.Y),
+                Right = (int)Math.Max(a.X, b.X), Bottom = (int)Math.Max(a.Y, b.Y),
+            };
+        }
+        catch { return null; }
+    }
+
     public static bool MouseButtonDown() =>
         (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0;
 
