@@ -1,0 +1,50 @@
+<Window x:Class="MyBrowser.ServicePopup"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MyBrowser" WindowStyle="None" ResizeMode="CanResize" MinWidth="320" MinHeight="360" ShowInTaskbar="False" Topmost="True"
+        Width="460" Height="720" Left="-10000" Top="-10000"
+        Background="{StaticResource BarBrush}"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        FontFamily="Segoe UI Variable Text, Segoe UI">
+  <!-- Рамки нет, но за края окна можно тянуть: размер меняется и запоминается -->
+  <WindowChrome.WindowChrome>
+    <!-- Слева, справа и снизу — невидимая системная рамка снаружи окна: за неё тянут, а страница доходит до самого края.
+         Сверху тянут за шапку. -->
+    <WindowChrome CaptionHeight="0" ResizeBorderThickness="0,6,0,0" GlassFrameThickness="0" CornerRadius="0"
+                  NonClientFrameEdges="Left,Right,Bottom" UseAeroCaptionButtons="False"/>
+  </WindowChrome.WindowChrome>
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+    </Grid.RowDefinitions>
+
+    <!-- Шапка: за неё окно можно перетащить -->
+    <Grid x:Name="Header" Height="30" Background="{StaticResource BarBrush}" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/>
+      </Grid.ColumnDefinitions>
+      <Image x:Name="SiteIcon" Width="16" Height="16" Margin="11,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <TextBlock x:Name="SiteName" Grid.Column="1" Foreground="{StaticResource TextBrush}" FontSize="12.5"
+                 FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="0,0,4,0">
+        <StackPanel.Resources>
+          <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="FontSize" Value="12"/>
+          </Style>
+        </StackPanel.Resources>
+        <Button x:Name="LayoutButton" Content="&#xE700;" ToolTip="Расположение окна"
+                Click="Layout_Click"/>
+        <Button Content="&#xE72C;" ToolTip="Обновить" Click="Reload_Click"/>
+        <Button Content="&#xE740;" ToolTip="Открыть в браузере" Click="Expand_Click"/>
+        <Button FontSize="10" Content="&#xE711;" ToolTip="Закрыть" Click="Close_Click"/>
+      </StackPanel>
+    </Grid>
+
+    <Grid x:Name="Host" Grid.Row="1" Background="{StaticResource ContentBgBrush}"/>
+  </Grid>
+</Window>

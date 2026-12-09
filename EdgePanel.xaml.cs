@@ -1,0 +1,368 @@
+using System.Collections.Specialized;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+
+namespace MyBrowser;
+
+/// <summary>
+/// Панель-«чёлка» у края экрана. Окно стоит на месте и всегда размером с открытую панель;
+/// при открытии и закрытии меняется только нарисованный контур (пружинная анимация), поэтому ничего не прыгает.
+/// Прозрачная часть окна пропускает щелчки насквозь.
+/// </summary>
+public partial class EdgePanel : Window
+{
+    private const double HandleLength = 84, HandleDepth = 5, SlideDistance = 10;
+
+    private readonly SpringMotion _motion = new();
+    private UiSettings _s = new();
+    private double _openLength, _openDepth;
+    private bool _handleVisible = true;
+    private Native.RECT _placedRect;
+
+    // Тень панели — отдельное окно под ней с тем же контуром.
+    private readonly NotchSurface _shadowShape = new();
+    private readonly ShadowWindow _shadow;
+    private IntPtr _shadowAbove;
+
+    public event Action<PinnedSite>? SiteClicked;
+    public event Action? OpenClicked;
+
+    /// <summary>Размер панели изменился (добавили или убрали сайт): её нужно поставить заново.</summary>
+    public event Action? LayoutChanged;
+
+    public EdgeSide Side => _s.EdgeSide;
+    public bool IsOpen { get; private set; }
+
+    /// <summary>Монитор, у края которого стоит панель.</summary>
+    public Native.Monitor? Monitor { get; private set; }
+
+    public EdgePanel(IEnumerable<PinnedSite> sites)
+    {
+        InitializeComponent();
+        _shadowShape.SetColor(Colors.Black, 1);
+        _shadowShape.Glass = false;
+        _shadow = new ShadowWindow(_shadowShape);
+        Closed += (_, _) => _shadow.Close();
+        SitesList.ItemsSource = sites;
+        if (sites is INotifyCollectionChanged changes)
+            changes.CollectionChanged += (_, _) => Dispatcher.BeginInvoke(() => { Measure(); LayoutChanged?.Invoke(); });
+
+        Surface.ContourChanged += SyncContent;
+
+        // Свет под курсором: проявляется при наведении и следует за мышью.
+        Root.MouseMove += (_, e) => Surface.SetLight(e.GetPosition(Surface));
+        Root.MouseEnter += (_, e) => { Surface.SetLight(e.GetPosition(Surface)); FadeGlow(1, 260); };
+        Root.MouseLeave += (_, _) => FadeGlow(0, 420);
+        SourceInitialized += (_, _) => Native.MakeNoActivate(this);
+    }
+
+    // ───────────────────────────── настройка и размеры ─────────────────────────────
+
+    public void Configure(UiSettings s)
+    {
+        _s = s;
+        var vertical = s.EdgeSide is EdgeSide.Left or EdgeSide.Right;
+
+        SitesList.ItemsPanel = (ItemsPanelTemplate)Resources[vertical ? "VerticalItems" : "HorizontalItems"];
+        Stack.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
+
+        var tile = Math.Clamp(s.TileSize, 24, 96);
+        var cell = tile + Math.Clamp(s.TileGap, 0, 40);
+        Resources["TileSize"] = tile;
+        Resources["IconSize"] = Math.Round(tile * 0.64);
+        Resources["CellWidth"] = vertical ? tile : cell;
+        Resources["CellHeight"] = vertical ? cell : tile;
+        Resources["TileRadius"] = new CornerRadius(Math.Clamp(s.TileRadius, 0, tile / 2));
+
+        var panelColor = ParseColor(s.PanelColor, Colors.Black);
+        var tileColor = ParseColor(s.TileColor, Color.FromRgb(0x1E, 0x1F, 0x24));
+        Resources["PanelBrush"] = Frozen(new SolidColorBrush(panelColor));
+        var (bh, bv, bm) = BadgeLayout.For(s.BadgeCorner, 0, 4);
+        Resources["BadgeH"] = bh;
+        Resources["BadgeV"] = bv;
+        Resources["BadgeMargin"] = bm;
+        Resources["PanelBadgeBrush"] = Frozen(new SolidColorBrush(ParseColor(s.BadgeColor, Color.FromRgb(0xE5, 0x48, 0x4D))));
+        Resources["TileBrush"] = Frozen(new SolidColorBrush(s.ShowTiles ? tileColor : Colors.Transparent));
+        Resources["TileHoverBrush"] = Frozen(new SolidColorBrush(Lighten(s.ShowTiles ? tileColor : panelColor, 22)));
+        Resources["TileActiveBrush"] = Frozen(new SolidColorBrush(Lighten(s.ShowTiles ? tileColor : panelColor, 40)));
+
+        Surface.Side = s.EdgeSide;
+        Surface.Radius = s.PanelRadius;
+        Surface.Notch = s.PanelNotch;
+        Surface.Glass = s.PanelGlass;
+        Surface.GlowIntensity = s.GlowIntensity;
+        Surface.SetColor(panelColor, s.PanelOpacity);
+        _shadowShape.Side = s.EdgeSide;
+        _shadowShape.Radius = s.PanelRadius;
+        _shadowShape.Notch = s.PanelNotch;
+        _shadow.Configure(s.PanelShadowOpacity, s.PanelShadowSize);
+
+        // Содержимое прижато к краю экрана, отступ от края — как у дальнего края.
+        var pad = Math.Clamp(s.PanelPadding, 0, 40);
+        Stack.HorizontalAlignment = s.EdgeSide switch
+        {
+            EdgeSide.Left => HorizontalAlignment.Left,
+            EdgeSide.Right => HorizontalAlignment.Right,
+            _ => HorizontalAlignment.Center,
+        };
+        Stack.VerticalAlignment = s.EdgeSide switch
+        {
+            EdgeSide.Top => VerticalAlignment.Top,
+            EdgeSide.Bottom => VerticalAlignment.Bottom,
+            _ => VerticalAlignment.Center,
+        };
+        Stack.Margin = s.EdgeSide switch
+        {
+            EdgeSide.Left => new Thickness(pad, 0, 0, 0),
+            EdgeSide.Right => new Thickness(0, 0, pad, 0),
+            EdgeSide.Top => new Thickness(0, pad, 0, 0),
+            _ => new Thickness(0, 0, 0, pad),
+        };
+
+        var k = Math.Clamp(s.EdgeScale, 0.5, 3);
+        Root.LayoutTransform = new ScaleTransform(k, k);
+        _shadowShape.LayoutTransform = new ScaleTransform(k, k);
+
+        Measure();
+        SnapToState();
+    }
+
+    /// <summary>Пересчитывает размер открытой панели по числу сервисов.</summary>
+    private void Measure()
+    {
+        var tile = Math.Clamp(_s.TileSize, 24, 96);
+        var cell = tile + Math.Clamp(_s.TileGap, 0, 40);
+        var pad = Math.Clamp(_s.PanelPadding, 0, 40);
+        var count = SitesList.Items.Count + 1; // + кнопка «открыть браузер»
+
+        _openDepth = tile + 2 * pad;
+        var shoulder = _s.PanelNotch ? Math.Min(16, _openDepth * 0.36) : 0;
+        _openLength = count * cell + 2 * pad + 2 * shoulder;
+
+        var k = Math.Clamp(_s.EdgeScale, 0.5, 3);
+        var vertical = _s.EdgeSide is EdgeSide.Left or EdgeSide.Right;
+        Width = (vertical ? _openDepth : _openLength) * k;
+        Height = (vertical ? _openLength : _openDepth) * k;
+    }
+
+    private double ClosedLength => Math.Min(HandleLength, _openLength);
+    private double ClosedDepth => _handleVisible && _s.ShowHandle ? HandleDepth : 0;
+    private double Duration => Math.Clamp(_s.AnimationMs, 0, 2000);
+
+    // ───────────────────────────── место на экране ─────────────────────────────
+
+    /// <summary>Ставит панель (пока закрытую) к краю монитора со сдвигом из настроек.</summary>
+    public void Park(Native.Monitor m)
+    {
+        Monitor = m;
+        var k = Math.Clamp(_s.EdgeScale, 0.5, 3);
+        var vertical = _s.EdgeSide is EdgeSide.Left or EdgeSide.Right;
+        int w = (int)Math.Ceiling((vertical ? _openDepth : _openLength) * k * m.Scale);
+        int h = (int)Math.Ceiling((vertical ? _openLength : _openDepth) * k * m.Scale);
+
+        // Вдоль края — в пределах рабочей области (не заезжая под панель задач), сдвиг от центра к углам.
+        var offset = Math.Clamp(_s.EdgeOffset, -1, 1);
+        int Along(int start, int length, int size) =>
+            start + (int)Math.Round(Math.Max(0, length - size) * (offset + 1) / 2);
+
+        int x, y;
+        switch (_s.EdgeSide)
+        {
+            case EdgeSide.Left: x = m.Bounds.Left; y = Along(m.Work.Top, m.Work.Height, h); break;
+            case EdgeSide.Right: x = m.Bounds.Right - w; y = Along(m.Work.Top, m.Work.Height, h); break;
+            case EdgeSide.Top: y = m.Bounds.Top; x = Along(m.Work.Left, m.Work.Width, w); break;
+            default: y = m.Bounds.Bottom - h; x = Along(m.Work.Left, m.Work.Width, w); break;
+        }
+
+        _placedRect = new Native.RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
+        if (!IsVisible) Show();
+        Native.MoveTopmost(this, x, y, w, h);
+        UpdateShadow();
+
+        // При переходе на монитор с другим масштабом Windows может подправить размер окна: ставим точно ещё раз.
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (Monitor != m || !IsVisible) return;
+            Native.MoveTopmost(this, x, y, w, h);
+            UpdateShadow();
+        });
+    }
+
+    /// <summary>Прямоугольник открытой панели на экране, в пикселях.</summary>
+    public Native.RECT ScreenRect => _placedRect;
+
+    /// <summary>Поднимает окно поверх остальных (другие «поверх всех» окна могли его перекрыть).</summary>
+    public void BringToTop()
+    {
+        if (!IsVisible) return;
+        Native.MoveTopmost(this, _placedRect.Left, _placedRect.Top);
+        UpdateShadow();
+    }
+
+    /// <summary>Под каким окном держать тень панели (под окном сервиса, чтобы тень его не затемняла); Zero — под самой панелью.</summary>
+    public void ShadowBelow(IntPtr window)
+    {
+        _shadowAbove = window;
+        UpdateShadow();
+    }
+
+    private void UpdateShadow()
+    {
+        if (!IsVisible || Monitor == null)
+        {
+            if (_shadow.IsVisible) _shadow.Hide();
+            return;
+        }
+        _shadow.Cover(_placedRect, Monitor.Scale, _shadowAbove != IntPtr.Zero ? _shadowAbove : Native.Handle(this));
+    }
+
+    /// <summary>Иконка сервиса на панели, в пикселях экрана (откуда вылетает окно).</summary>
+    public Native.RECT? TileRect(PinnedSite site)
+    {
+        try
+        {
+            if (SitesList.ItemContainerGenerator.ContainerFromItem(site) is not FrameworkElement cell || !cell.IsVisible) return null;
+            var a = cell.PointToScreen(new Point(0, 0));
+            var b = cell.PointToScreen(new Point(cell.ActualWidth, cell.ActualHeight));
+            return new Native.RECT { Left = (int)a.X, Top = (int)a.Y, Right = (int)b.X, Bottom = (int)b.Y };
+        }
+        catch { return null; }
+    }
+
+    // ───────────────────────────── открытие и закрытие ─────────────────────────────
+
+    public void Expand()
+    {
+        if (IsOpen) return;
+        IsOpen = true;
+        BringToTop();
+        Body.IsHitTestVisible = true;
+        _motion.Go(Surface, NotchSurface.LengthProperty, _openLength, Duration);
+        _motion.Go(Surface, NotchSurface.DepthProperty, _openDepth, Duration);
+        _motion.Go(Surface, NotchSurface.RevealProperty, 1, Duration);
+        _motion.OnComplete(() => { });
+    }
+
+    public void Retract(bool instant = false)
+    {
+        if (!IsOpen && !instant) return;
+        IsOpen = false;
+        Body.IsHitTestVisible = false;
+        var ms = instant ? 0 : Math.Max(160, Duration * 0.78);
+        _motion.Go(Surface, NotchSurface.LengthProperty, ClosedLength, ms);
+        _motion.Go(Surface, NotchSurface.DepthProperty, ClosedDepth, ms);
+        _motion.Go(Surface, NotchSurface.RevealProperty, 0, ms);
+        _motion.OnComplete(() => { });
+    }
+
+    /// <summary>Язычок прячем, например, когда на мониторе игра или видео во весь экран.</summary>
+    public void SetHandleVisible(bool visible)
+    {
+        if (_handleVisible == visible) return;
+        _handleVisible = visible;
+        if (!IsOpen) _motion.Go(Surface, NotchSurface.DepthProperty, ClosedDepth, Math.Max(160, Duration * 0.6));
+    }
+
+    private void SnapToState()
+    {
+        _motion.Stop();
+        _motion.Snap(Surface, NotchSurface.LengthProperty, IsOpen ? _openLength : ClosedLength);
+        _motion.Snap(Surface, NotchSurface.DepthProperty, IsOpen ? _openDepth : ClosedDepth);
+        _motion.Snap(Surface, NotchSurface.RevealProperty, IsOpen ? 1 : 0);
+        Body.IsHitTestVisible = IsOpen;
+        Surface.Refresh();
+    }
+
+    /// <summary>Содержимое обрезается по контуру, проявляется и чуть выезжает из-за края вместе с ним.</summary>
+    private void SyncContent()
+    {
+        _shadowShape.Length = Surface.Length;
+        _shadowShape.Depth = Surface.Depth;
+        Body.Clip = Surface.Contour;
+        var r = Math.Clamp(Surface.Reveal, 0, 1);
+        Body.Opacity = Math.Clamp((r - 0.3) / 0.7, 0, 1);
+        var shift = (1 - r) * SlideDistance;
+        (Slide.X, Slide.Y) = _s.EdgeSide switch
+        {
+            EdgeSide.Left => (-shift, 0d),
+            EdgeSide.Right => (shift, 0d),
+            EdgeSide.Top => (0d, -shift),
+            _ => (0d, shift),
+        };
+    }
+
+    private void FadeGlow(double to, double ms) =>
+        Surface.BeginAnimation(NotchSurface.GlowProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        });
+
+    public void HideNow()
+    {
+        IsOpen = false;
+        SnapToState();
+        if (IsVisible) Hide();
+        if (_shadow.IsVisible) _shadow.Hide();
+        Monitor = null;
+    }
+
+    // ───────────────────────────── квадратики ─────────────────────────────
+
+    private static ScaleTransform? TileScale(object sender)
+    {
+        if (sender is not Grid { Children.Count: > 0 } cell || cell.Children[0] is not FrameworkElement tile) return null;
+        // Трансформация из шаблона общая и «заморожена» — анимировать её нельзя, ставим свою.
+        if (tile.RenderTransform is ScaleTransform { IsFrozen: false } own) return own;
+        var fresh = new ScaleTransform();
+        tile.RenderTransform = fresh;
+        return fresh;
+    }
+
+    private static void ScaleTo(object sender, double value, double ms)
+    {
+        if (TileScale(sender) is not { } t) return;
+        var a = new DoubleAnimation(value, TimeSpan.FromMilliseconds(ms))
+        {
+            EasingFunction = new ExponentialEase { Exponent = 5, EasingMode = EasingMode.EaseOut },
+        };
+        t.BeginAnimation(ScaleTransform.ScaleXProperty, a);
+        t.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+    }
+
+    private void Tile_MouseEnter(object sender, MouseEventArgs e) => ScaleTo(sender, 1.07, 220);
+    private void Tile_MouseLeave(object sender, MouseEventArgs e) => ScaleTo(sender, 1, 220);
+    private void Tile_MouseDown(object sender, MouseButtonEventArgs e) => ScaleTo(sender, 0.94, 100);
+
+    private void Site_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        ScaleTo(sender, 1.07, 160);
+        if ((sender as FrameworkElement)?.DataContext is PinnedSite site) SiteClicked?.Invoke(site);
+    }
+
+    private void Open_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        ScaleTo(sender, 1, 160);
+        OpenClicked?.Invoke();
+    }
+
+    // ───────────────────────────── цвета ─────────────────────────────
+
+    public static Color ParseColor(string? text, Color fallback)
+    {
+        try { return (Color)ColorConverter.ConvertFromString(text ?? ""); }
+        catch { return fallback; }
+    }
+
+    private static Color Lighten(Color c, int d) => Color.FromArgb(255,
+        (byte)Math.Min(255, c.R + d), (byte)Math.Min(255, c.G + d), (byte)Math.Min(255, c.B + d));
+
+    private static Brush Frozen(Brush b)
+    {
+        b.Freeze();
+        return b;
+    }
+}

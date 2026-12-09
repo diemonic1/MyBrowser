@@ -1,0 +1,111 @@
+<Window x:Class="MyBrowser.EdgePanel"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:MyBrowser"
+        Title="MyBrowser — панель" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False" Topmost="True"
+        Width="10" Height="10" Left="-10000" Top="-10000"
+        UseLayoutRounding="False" SnapsToDevicePixels="False"
+        FontFamily="Segoe UI Variable Text, Segoe UI">
+
+  <Window.Resources>
+    <ItemsPanelTemplate x:Key="VerticalItems">
+      <StackPanel Orientation="Vertical"/>
+    </ItemsPanelTemplate>
+    <ItemsPanelTemplate x:Key="HorizontalItems">
+      <StackPanel Orientation="Horizontal"/>
+    </ItemsPanelTemplate>
+
+    <!-- Значения ниже меняются из настроек (Configure) -->
+    <sys:Double x:Key="CellWidth" xmlns:sys="clr-namespace:System;assembly=System.Runtime">54</sys:Double>
+    <sys:Double x:Key="CellHeight" xmlns:sys="clr-namespace:System;assembly=System.Runtime">54</sys:Double>
+    <sys:Double x:Key="TileSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">44</sys:Double>
+    <sys:Double x:Key="IconSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">29</sys:Double>
+    <CornerRadius x:Key="TileRadius">13</CornerRadius>
+    <SolidColorBrush x:Key="TileBrush" Color="#1E1F24"/>
+    <SolidColorBrush x:Key="TileHoverBrush" Color="#2C2D34"/>
+    <SolidColorBrush x:Key="TileActiveBrush" Color="#3A3B45"/>
+    <SolidColorBrush x:Key="PanelBadgeBrush" Color="#E5484D"/>
+    <SolidColorBrush x:Key="PanelBrush" Color="#000000"/>
+    <HorizontalAlignment x:Key="BadgeH">Right</HorizontalAlignment>
+    <VerticalAlignment x:Key="BadgeV">Bottom</VerticalAlignment>
+    <Thickness x:Key="BadgeMargin">0,0,-4,-4</Thickness>
+  </Window.Resources>
+
+  <Grid x:Name="Root">
+    <local:NotchSurface x:Name="Surface"/>
+
+    <Grid x:Name="Body" Opacity="0" IsHitTestVisible="False">
+      <Grid.RenderTransform>
+        <TranslateTransform x:Name="Slide"/>
+      </Grid.RenderTransform>
+
+      <StackPanel x:Name="Stack" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <ItemsControl x:Name="SitesList" ItemsPanel="{StaticResource VerticalItems}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type local:PinnedSite}">
+              <Grid x:Name="Cell" Width="{DynamicResource CellWidth}" Height="{DynamicResource CellHeight}"
+                    Background="Transparent" Cursor="Hand" ToolTip="{Binding Name}"
+                    MouseEnter="Tile_MouseEnter" MouseLeave="Tile_MouseLeave"
+                    PreviewMouseLeftButtonDown="Tile_MouseDown" MouseLeftButtonUp="Site_MouseLeftButtonUp">
+                <Grid x:Name="Tile" Width="{DynamicResource TileSize}" Height="{DynamicResource TileSize}"
+                      RenderTransformOrigin="0.5,0.5">
+                  <Grid.RenderTransform>
+                    <ScaleTransform/>
+                  </Grid.RenderTransform>
+                  <Border x:Name="Card" CornerRadius="{DynamicResource TileRadius}" Background="{DynamicResource TileBrush}">
+                    <Grid>
+                      <Border x:Name="LetterBox" CornerRadius="{DynamicResource TileRadius}" Background="{Binding LetterBrush}"
+                              Visibility="Collapsed">
+                        <TextBlock Text="{Binding Letter}" Foreground="White" FontSize="18" FontWeight="SemiBold"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Border>
+                      <Image Source="{Binding Icon}" Width="{DynamicResource IconSize}" Height="{DynamicResource IconSize}"
+                             RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Grid>
+                  </Border>
+                  <Border x:Name="BadgeBox" HorizontalAlignment="{DynamicResource BadgeH}" VerticalAlignment="{DynamicResource BadgeV}"
+                          Margin="{DynamicResource BadgeMargin}"
+                          MinWidth="19" Height="19" CornerRadius="10" Background="{DynamicResource PanelBadgeBrush}"
+                          BorderBrush="{DynamicResource PanelBrush}" BorderThickness="2" Visibility="Collapsed">
+                    <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="10" FontWeight="Bold"
+                               Margin="4,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                </Grid>
+              </Grid>
+              <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                  <Setter TargetName="LetterBox" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasBadge}" Value="True">
+                  <Setter TargetName="BadgeBox" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <Trigger SourceName="Cell" Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Card" Property="Background" Value="{DynamicResource TileHoverBrush}"/>
+                </Trigger>
+                <DataTrigger Binding="{Binding IsInPopup}" Value="True">
+                  <Setter TargetName="Card" Property="Background" Value="{DynamicResource TileActiveBrush}"/>
+                </DataTrigger>
+              </DataTemplate.Triggers>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <Grid x:Name="OpenCell" Width="{DynamicResource CellWidth}" Height="{DynamicResource CellHeight}"
+              Background="Transparent" Cursor="Hand" ToolTip="Открыть браузер"
+              MouseEnter="Tile_MouseEnter" MouseLeave="Tile_MouseLeave"
+              PreviewMouseLeftButtonDown="Tile_MouseDown" MouseLeftButtonUp="Open_MouseLeftButtonUp">
+          <Grid x:Name="OpenTile" Width="{DynamicResource TileSize}" Height="{DynamicResource TileSize}"
+                RenderTransformOrigin="0.5,0.5">
+            <Grid.RenderTransform>
+              <ScaleTransform/>
+            </Grid.RenderTransform>
+            <Border x:Name="OpenCard" CornerRadius="{DynamicResource TileRadius}" Background="Transparent"/>
+            <TextBlock Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                       Foreground="#B8B8C4" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+        </Grid>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

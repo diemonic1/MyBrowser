@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Только ради значка в трее (NotifyIcon) -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Манифест с PerMonitorV2 нужен WPF; совет WinForms задавать DPI через API тут не подходит -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>MyBrowser</AssemblyName>
+    <RootNamespace>MyBrowser</RootNamespace>
+    <!-- Склонированные репозитории-образцы не входят в сборку -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);nexus/**;WebView2Browser/**;publish/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinForms подключён только для трея: его типы не должны путаться с WPF -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets/telegram.png" />
+    <Resource Include="Assets/vk.png" />
+  </ItemGroup>
+</Project>

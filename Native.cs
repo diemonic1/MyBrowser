@@ -1,0 +1,278 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+
+namespace MyBrowser;
+
+/// <summary>Вызовы Win32, которых нет в WPF: курсор, мониторы, позиция окна в физических пикселях.</summary>
+public static class Native
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT
+    {
+        public int Left, Top, Right, Bottom;
+        public int Width => Right - Left;
+        public int Height => Bottom - Top;
+        public bool Contains(POINT p) => p.X >= Left && p.X < Right && p.Y >= Top && p.Y < Bottom;
+        public RECT Inflate(int d) => new() { Left = Left - d, Top = Top - d, Right = Right + d, Bottom = Bottom + d };
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    public sealed record Monitor(IntPtr Handle, RECT Bounds, RECT Work, bool IsPrimary, double Scale);
+
+    private delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdc, ref RECT rect, IntPtr data);
+
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc proc, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO info);
+    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr hMonitor, int type, out uint dpiX, out uint dpiY);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private const uint SWP_NOSIZE = 0x0001, SWP_NOACTIVATE = 0x0010, SWP_NOZORDER = 0x0004;
+
+    public static List<Monitor> Monitors()
+    {
+        var list = new List<Monitor>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr _, ref RECT _, IntPtr _) =>
+        {
+            var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (GetMonitorInfo(h, ref info))
+            {
+                var scale = 1.0;
+                try { if (GetDpiForMonitor(h, 0, out var dx, out _) == 0) scale = dx / 96.0; } catch { /* старые Windows */ }
+                list.Add(new Monitor(h, info.rcMonitor, info.rcWork, (info.dwFlags & 1) != 0, scale));
+            }
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    public static POINT Cursor() => GetCursorPos(out var p) ? p : default;
+
+    public static bool MouseButtonDown() =>
+        (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0;
+
+    public static IntPtr Handle(Window w) => new WindowInteropHelper(w).EnsureHandle();
+
+    public static RECT WindowRect(Window w) => GetWindowRect(Handle(w), out var r) ? r : default;
+
+    /// <summary>Ставит окно в точку экрана в физических пикселях, поверх всех окон, не отбирая фокус.</summary>
+    public static void MoveTopmost(Window w, int x, int y, int width = 0, int height = 0)
+    {
+        var flags = SWP_NOACTIVATE | (width <= 0 ? SWP_NOSIZE : 0);
+        SetWindowPos(Handle(w), HWND_TOPMOST, x, y, width, height, flags);
+    }
+
+    /// <summary>Окно не получает фокус при щелчке и не появляется в Alt+Tab.</summary>
+    public static void MakeNoActivate(Window w)
+    {
+        const int GWL_EXSTYLE = -20, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOOLWINDOW = 0x00000080;
+        var h = Handle(w);
+        SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+    }
+
+    /// <summary>Скруглённые углы окна Windows 11 (на старых системах ничего не делает).</summary>
+    public static void RoundCorners(Window w)
+    {
+        try
+        {
+            var round = 1; // DWMWCP_DONOTROUND: прямые углы — без светлых точек и щелей у закруглений
+            DwmSetWindowAttribute(Handle(w), 33, ref round, 4);
+        }
+        catch { /* Windows 10 */ }
+    }
+
+    /// <summary>
+    /// Прячет окно средствами DWM, не убирая его: окно живёт, раскладывается и рисуется, но на экране его не видно.
+    /// Так окно сервиса не мелькает белым, пока страница не отрисовалась.
+    /// </summary>
+    public static void Cloak(Window w, bool cloak)
+    {
+        try
+        {
+            var v = cloak ? 1 : 0;
+            DwmSetWindowAttribute(Handle(w), 13 /* DWMWA_CLOAK */, ref v, 4);
+        }
+        catch { /* Windows 7 */ }
+    }
+
+    /// <summary>Окно не ловит мышь (щелчки проходят сквозь него), не берёт фокус и не видно в Alt+Tab.</summary>
+    public static void MakeClickThrough(Window w)
+    {
+        const int GWL_EXSTYLE = -20, WS_EX_TRANSPARENT = 0x20, WS_EX_LAYERED = 0x80000,
+            WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOOLWINDOW = 0x80;
+        var h = Handle(w);
+        SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+    }
+
+    /// <summary>Ставит окно сразу под другим (тень — под своим окном), в физических пикселях, без фокуса.</summary>
+    public static void PlaceBelow(Window w, IntPtr above, int x, int y, int width, int height)
+    {
+        SetWindowPos(Handle(w), above == IntPtr.Zero ? HWND_TOPMOST : above, x, y, width, height, SWP_NOACTIVATE);
+    }
+
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out RECT value, int size);
+
+    /// <summary>Видимые границы окна, без невидимой рамки, за которую тянут размер.</summary>
+    public static RECT VisibleRect(Window w)
+    {
+        try
+        {
+            if (DwmGetWindowAttribute(Handle(w), 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */, out var r, Marshal.SizeOf<RECT>()) == 0
+                && r.Width > 0)
+                return r;
+        }
+        catch { /* без DWM */ }
+        return WindowRect(w);
+    }
+
+    /// <summary>Снимок области экрана (для анимации окна сервиса).</summary>
+    public static System.Windows.Media.Imaging.BitmapSource? CaptureScreen(RECT r)
+    {
+        if (r.Width <= 0 || r.Height <= 0) return null;
+        try
+        {
+            using var bmp = new System.Drawing.Bitmap(r.Width, r.Height);
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+                g.CopyFromScreen(r.Left, r.Top, 0, 0, bmp.Size);
+            var hb = bmp.GetHbitmap();
+            try
+            {
+                var src = Imaging.CreateBitmapSourceFromHBitmap(hb, IntPtr.Zero, Int32Rect.Empty,
+                    System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+                src.Freeze();
+                return src;
+            }
+            finally { DeleteObject(hb); }
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Убирает светлую рамку, которую Windows 11 рисует вокруг окна.</summary>
+    public static void NoBorder(Window w)
+    {
+        try
+        {
+            var none = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+            DwmSetWindowAttribute(Handle(w), 34 /* DWMWA_BORDER_COLOR */, ref none, 4);
+        }
+        catch { /* Windows 10 */ }
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    /// <summary>
+    /// Окно — это <paramref name="owner"/> или принадлежит ему (диалоги страницы: выбор файла, печать).
+    /// </summary>
+    public static bool BelongsTo(IntPtr hwnd, IntPtr owner) =>
+        hwnd != IntPtr.Zero && (hwnd == owner || GetAncestor(hwnd, 3 /* GA_ROOTOWNER */) == owner);
+
+    [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr hIcon);
+
+    // ───────── что под курсором ─────────
+
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int max);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+    /// <summary>Окно верхнего уровня в точке экрана.</summary>
+    public static IntPtr RootWindowAt(POINT p)
+    {
+        var h = WindowFromPoint(p);
+        return h == IntPtr.Zero ? h : GetAncestor(h, 2 /* GA_ROOT */);
+    }
+
+    public static string ClassName(IntPtr hwnd)
+    {
+        var sb = new System.Text.StringBuilder(256);
+        return GetClassName(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : "";
+    }
+
+    public static string ProcessName(IntPtr hwnd)
+    {
+        try
+        {
+            GetWindowThreadProcessId(hwnd, out var pid);
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            return p.ProcessName;
+        }
+        catch { return ""; }
+    }
+
+    /// <summary>Панель задач Windows (основная или на втором мониторе).</summary>
+    public static bool IsTaskbar(IntPtr hwnd) => ClassName(hwnd) is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
+
+    /// <summary>На мониторе развёрнуто во весь экран окно (игра, видео, презентация).</summary>
+    public static bool FullscreenOn(Monitor m)
+    {
+        var fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero || ClassName(fg) is "Progman" or "WorkerW" or "Shell_TrayWnd") return false;
+        if (!GetWindowRect(fg, out var r)) return false;
+        return r.Left <= m.Bounds.Left && r.Top <= m.Bounds.Top && r.Right >= m.Bounds.Right && r.Bottom >= m.Bounds.Bottom;
+    }
+
+    // ───────── щелчки мыши по всей системе ─────────
+
+    private delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr module, uint thread);
+    [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string? name);
+
+    /// <summary>
+    /// Сообщает о каждом нажатии кнопки мыши где угодно на экране (точка в пикселях).
+    /// Работает, пока объект не освобождён. Обработчик вызывается позже, не внутри хука.
+    /// </summary>
+    public sealed class MouseClickWatcher : IDisposable
+    {
+        private readonly HookProc _proc; // держим ссылку, иначе делегат соберёт GC
+        private readonly Action<POINT> _onClick;
+        private IntPtr _hook;
+
+        public MouseClickWatcher(Action<POINT> onClick)
+        {
+            _onClick = onClick;
+            _proc = Callback;
+            _hook = SetWindowsHookEx(14 /* WH_MOUSE_LL */, _proc, GetModuleHandle(null), 0);
+        }
+
+        private IntPtr Callback(int code, IntPtr wParam, IntPtr lParam)
+        {
+            const int WM_LBUTTONDOWN = 0x201, WM_RBUTTONDOWN = 0x204, WM_MBUTTONDOWN = 0x207;
+            if (code >= 0 && (int)wParam is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN)
+            {
+                var p = Marshal.PtrToStructure<POINT>(lParam); // MSLLHOOKSTRUCT начинается с точки
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => _onClick(p));
+            }
+            return CallNextHookEx(_hook, code, wParam, lParam);
+        }
+
+        public void Dispose()
+        {
+            if (_hook == IntPtr.Zero) return;
+            UnhookWindowsHookEx(_hook);
+            _hook = IntPtr.Zero;
+        }
+    }
+}
