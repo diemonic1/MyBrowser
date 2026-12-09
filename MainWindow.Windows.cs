@@ -377,6 +377,31 @@ public partial class MainWindow
         _tabGhost.MoveTo(p, _tabGrabX);
     }
 
+    // ───────────────────────────── скруглённый угол страницы ─────────────────────────────
+
+    private const double ContentCornerRadius = 10;
+
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int w, int h);
+    [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
+
+    /// <summary>
+    /// Страница — отдельное окно Windows поверх интерфейса, WPF её не обрезает. Поэтому даём её окну форму:
+    /// скруглённый прямоугольник, выходящий далеко вправо и вниз, — скруглённым остаётся только левый верхний угол.
+    /// </summary>
+    private void ApplyContentCorner(Microsoft.Web.WebView2.Wpf.WebView2 view, bool round = true)
+    {
+        var hwnd = view.Handle;
+        if (hwnd == IntPtr.Zero) return;
+        if (!round || _fullscreen)
+        {
+            SetWindowRgn(hwnd, IntPtr.Zero, true);
+            return;
+        }
+        var k = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var d = (int)Math.Round(ContentCornerRadius * 2 * k);
+        SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, 32000, 32000, d, d), true); // регион теперь принадлежит окну
+    }
+
     // ───────────────────────────── меню шапки окна ─────────────────────────────
 
     private const int WM_SYSCOMMAND = 0x0112, WM_NCRBUTTONDOWN = 0x00A4, WM_NCRBUTTONUP = 0x00A5;

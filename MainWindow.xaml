@@ -395,7 +395,10 @@
     <Grid x:Name="Main" Grid.Row="3" Grid.Column="1" Background="{StaticResource ContentBgBrush}">
 
       <!-- Здесь живут страницы -->
-      <Grid x:Name="ContentHost" Background="{StaticResource ContentBgBrush}"/>
+      <!-- Левый верхний угол (у боковой панели и закладок) скруглён: фон — здесь, саму страницу обрезает ApplyContentCorner -->
+      <Grid x:Name="ContentHost" Background="Transparent">
+        <Border x:Name="ContentBg" CornerRadius="10,0,0,0" Background="{StaticResource ContentBgBrush}"/>
+      </Grid>
 
     </Grid>
 

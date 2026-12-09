@@ -907,6 +907,11 @@ public partial class MainWindow : Window, ISettingsHost
         UpdateAddress(true);
         UpdateNav();
         QueueTint();
+        if (host != null)
+        {
+            var view = host.View;
+            Dispatcher.BeginInvoke(() => { if (ContentHost.Children.Contains(view)) ApplyContentCorner(view); }, DispatcherPriority.Loaded);
+        }
         if (host != null && focusView) host.View.Focus();
     }
 
@@ -1319,6 +1324,7 @@ public partial class MainWindow : Window, ISettingsHost
     private void TakeView(PinnedSite site)
     {
         EnsureLoaded(site);
+        ApplyContentCorner(site.View, round: false); // в попапе и отдельном окне угол не скругляем
         foreach (var w in AllWindows)
         {
             w.ContentHost.Children.Remove(site.View);
@@ -2057,6 +2063,8 @@ public partial class MainWindow : Window, ISettingsHost
             TitleRow.Height = new GridLength(0);
             if (chrome != null) { chrome.CaptionHeight = 0; chrome.ResizeBorderThickness = new Thickness(0); }
             ContentHost.Margin = new Thickness(0);
+            ApplyContentCorner(host.View, round: false);
+            ContentBg.CornerRadius = new CornerRadius(0);
             // Окно без рамки размером ровно с монитор — Windows считает его полноэкранным и прячет панель задач.
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
@@ -2082,6 +2090,8 @@ public partial class MainWindow : Window, ISettingsHost
             }
             WindowState = _prevState;
             OnStateChanged(this, EventArgs.Empty);
+            ContentBg.CornerRadius = new CornerRadius(ContentCornerRadius, 0, 0, 0);
+            ApplyContentCorner(host.View);
         }
     }
 }
