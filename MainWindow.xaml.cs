@@ -783,14 +783,21 @@ public partial class MainWindow : Window
 
     private void ApplySidebarScale()
     {
-        // Иконки, расстояние между ними и счётчик — по тем же настройкам, что у панели у края экрана
-        // (в боковой панели всё чуть крупнее: при умолчаниях размеры прежние).
-        Resources["SidebarIcon"] = Math.Clamp(_ui.IconSize, 12, 40) + 4;
-        Resources["SidebarCell"] = 42 + Math.Clamp(_ui.TileGap, 0, 40) + 5;
-        var badge = Math.Clamp(_ui.BadgeSize, 10, 28) + 4;
+        // Иконки в боковой панели — один в один как на панели у края: те же размеры, расстояние, подсветка и счётчик.
+        var tile = Math.Clamp(_ui.TileSize, 24, 96);
+        var icon = Math.Clamp(_ui.IconSize, 12, 64);
+        Resources["SidebarTile"] = tile;
+        Resources["SidebarIcon"] = icon;
+        Resources["SidebarHighlight"] = icon + 8;
+        Resources["SidebarCell"] = tile + Math.Clamp(_ui.TileGap, 0, 40);
+        var badge = Math.Clamp(_ui.BadgeSize, 10, 28);
         Resources["SidebarBadge"] = badge;
         Resources["SidebarBadgeRadius"] = new CornerRadius(badge / 2);
-        Resources["SidebarBadgeFont"] = Math.Round(badge * 0.53, 1);
+        Resources["SidebarBadgeFont"] = Math.Round(badge * 0.57, 1);
+        Resources["SidebarBadgeBorder"] = new Thickness(badge >= 14 ? 1.5 : 1);
+        var panel = EdgePanel.ParseColor(_ui.PanelColor, Color.FromRgb(0x1B, 0x1B, 0x1F));
+        Resources["SidebarHoverBrush"] = new SolidColorBrush(EdgePanel.Lighten(panel, 22));
+        Resources["SidebarActiveBrush"] = new SolidColorBrush(EdgePanel.Lighten(panel, 40));
         Resources["SidebarAlign"] = _ui.SidebarAlign switch
         {
             SidebarAlign.Top => VerticalAlignment.Top,
@@ -800,11 +807,10 @@ public partial class MainWindow : Window
 
         // Цвет и угол счётчика непрочитанных — те же, что у панели у края экрана.
         Resources["SidebarBadgeBrush"] = new SolidColorBrush(EdgePanel.ParseColor(_ui.BadgeColor, Color.FromRgb(0xE5, 0x48, 0x4D)));
-        var right = _ui.BadgeCorner is BadgeCorner.BottomRight or BadgeCorner.TopRight;
-        var bottom = _ui.BadgeCorner is BadgeCorner.BottomRight or BadgeCorner.BottomLeft;
-        Resources["BadgeH"] = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        Resources["BadgeV"] = bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
-        Resources["BadgeMargin"] = new Thickness(right ? 0 : 5, bottom ? 0 : 3, right ? 5 : 0, bottom ? 3 : 0);
+        var (bh, bv, bm) = BadgeLayout.For(_ui.BadgeCorner, Math.Max(0, (tile - icon) / 2 - 6), 0);
+        Resources["BadgeH"] = bh;
+        Resources["BadgeV"] = bv;
+        Resources["BadgeMargin"] = bm;
 
         var k = Math.Clamp(_ui.SidebarScale, 0.5, 3);
         Sidebar.LayoutTransform = Math.Abs(k - 1) < 0.001 ? Transform.Identity : new ScaleTransform(k, k);

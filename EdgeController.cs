@@ -288,7 +288,7 @@ public sealed class EdgeController
         _revealed = true;
         _popup.Open(monitor, width, height, (w, h) => moved
             ? new Native.POINT { X = saved.X!.Value, Y = saved.Y!.Value }
-            : place(w, h), animate ? () => SlideOffset(layout, monitor) : null, () =>
+            : place(w, h), animate && _settings.PopupAnimation ? () => SlideOffset(layout, monitor) : null, () =>
             {
                 UpdatePopupShadow();
                 _panel.BringToTop();
@@ -302,6 +302,13 @@ public sealed class EdgeController
     private Native.POINT SlideOffset(PopupLayout layout, Native.Monitor m)
     {
         var d = (int)Math.Round(SlideDistance * m.Scale);
+        switch (_settings.PopupSlide)
+        {
+            case PopupSlide.FromLeft: return new Native.POINT { X = -d };
+            case PopupSlide.FromRight: return new Native.POINT { X = d };
+            case PopupSlide.FromTop: return new Native.POINT { Y = -d };
+            case PopupSlide.FromBottom: return new Native.POINT { Y = d };
+        }
         if (layout == PopupLayout.WideStart)
             return _settings.EdgeSide is EdgeSide.Top or EdgeSide.Bottom
                 ? new Native.POINT { X = -d }
@@ -447,7 +454,7 @@ public sealed class EdgeController
         _clicks = null;
 
         _panel.ShadowBelow(IntPtr.Zero);
-        var slide = animate && _popup.Site is { } current && _panel.Monitor is { } m
+        var slide = animate && _settings.PopupAnimation && _popup.Site is { } current && _panel.Monitor is { } m
             ? SlideOffset(current.Popup?.Layout ?? PopupLayout.CenterCompact, m)
             : (Native.POINT?)null;
         _popup.Dismiss(slide, () =>

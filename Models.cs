@@ -206,6 +206,9 @@ public enum EdgeMonitors { All, PrimaryOnly, AllExceptPrimary }
 
 public enum EdgeMode { OnlyInTray, Always, Off }
 
+/// <summary>Откуда выезжает окно сервиса.</summary>
+public enum PopupSlide { Auto, FromLeft, FromTop, FromRight, FromBottom }
+
 /// <summary>К какому краю боковой панели браузера прижаты иконки сервисов.</summary>
 public enum SidebarAlign { Top, Center, Bottom }
 
@@ -286,6 +289,12 @@ public sealed class UiSettings
     /// <summary>Цвет счётчика непрочитанных — и у края экрана, и в боковой панели браузера.</summary>
     public string BadgeColor { get; set; } = "#30A46C";
     public BadgeCorner BadgeCorner { get; set; } = BadgeCorner.BottomRight;
+
+    // ── окно сервиса ──
+    /// <summary>Окно сервиса выезжает при открытии и уезжает при закрытии.</summary>
+    public bool PopupAnimation { get; set; } = true;
+    /// <summary>Откуда выезжает окно: «авто» — со стороны панели (широкое «от начала края» — слева).</summary>
+    public PopupSlide PopupSlide { get; set; } = PopupSlide.Auto;
 
     // ── тени: насыщенность 0–1, размер — насколько далеко тень расходится ──
     public double PopupShadowOpacity { get; set; } = 0.6;

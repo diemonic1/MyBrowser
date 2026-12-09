@@ -374,7 +374,7 @@ public partial class EdgePanel : Window
         catch { return fallback; }
     }
 
-    private static Color Lighten(Color c, int d) => Color.FromArgb(255,
+    public static Color Lighten(Color c, int d) => Color.FromArgb(255,
         (byte)Math.Min(255, c.R + d), (byte)Math.Min(255, c.G + d), (byte)Math.Min(255, c.B + d));
 
     private static Brush Frozen(Brush b)

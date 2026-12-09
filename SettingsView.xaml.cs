@@ -172,6 +172,14 @@ public partial class SettingsView : UserControl
 
     private void BuildPopups()
     {
+        var s = _settings;
+        Switch("Анимация выезда", "Окно сервиса выезжает при открытии и уезжает обратно при закрытии. Выключено — появляется и исчезает сразу.",
+            s.PopupAnimation, v => s.PopupAnimation = v);
+        Chips("Откуда выезжает окно", "«Авто» — со стороны панели у края; широкое окно «от начала края» — слева.",
+            s.PopupSlide, v => s.PopupSlide = v,
+            (PopupSlide.Auto, "Авто"), (PopupSlide.FromLeft, "Слева"), (PopupSlide.FromTop, "Сверху"),
+            (PopupSlide.FromRight, "Справа"), (PopupSlide.FromBottom, "Снизу"));
+
         var reset = new Button { Style = (Style)FindResource("DialogButton"), Content = "Сбросить" };
         reset.Click += (_, _) =>
         {

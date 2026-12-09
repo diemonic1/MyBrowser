@@ -73,25 +73,28 @@
                   <Rectangle x:Name="Indicator" Width="3" Height="24" HorizontalAlignment="Left"
                              RadiusX="1.5" RadiusY="1.5" Fill="{StaticResource AccentBrush}" Visibility="Collapsed"/>
 
-                  <Border x:Name="Card" Width="42" Height="42" CornerRadius="13" Background="{StaticResource CardBrush}">
-                    <Grid>
-                      <Border x:Name="LetterBox" CornerRadius="13" Background="{Binding LetterBrush}" Visibility="Collapsed">
-                        <TextBlock Text="{Binding Letter}" Foreground="White" FontSize="18" FontWeight="SemiBold"
+                  <Grid x:Name="Tile" Width="{DynamicResource SidebarTile}" Height="{DynamicResource SidebarTile}">
+                    <Border x:Name="Highlight" Width="{DynamicResource SidebarHighlight}" Height="{DynamicResource SidebarHighlight}"
+                            CornerRadius="100" Background="Transparent"/>
+                    <Grid x:Name="Card">
+                      <Border x:Name="LetterBox" CornerRadius="100" Background="{Binding LetterBrush}" Visibility="Collapsed"
+                              Width="{DynamicResource SidebarIcon}" Height="{DynamicResource SidebarIcon}">
+                        <TextBlock Text="{Binding Letter}" Foreground="White" FontSize="13" FontWeight="SemiBold"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Border>
                       <Image Source="{Binding Icon}" Width="{DynamicResource SidebarIcon}" Height="{DynamicResource SidebarIcon}"
                              RenderOptions.BitmapScalingMode="HighQuality"/>
                     </Grid>
-                  </Border>
 
-                  <Border x:Name="BadgeBox" HorizontalAlignment="{DynamicResource BadgeH}" VerticalAlignment="{DynamicResource BadgeV}"
-                          Margin="{DynamicResource BadgeMargin}"
-                          MinWidth="{DynamicResource SidebarBadge}" Height="{DynamicResource SidebarBadge}"
-                          CornerRadius="{DynamicResource SidebarBadgeRadius}" Background="{DynamicResource SidebarBadgeBrush}"
-                          BorderBrush="{StaticResource BarBrush}" BorderThickness="2" Visibility="Collapsed">
-                    <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="{DynamicResource SidebarBadgeFont}" FontWeight="Bold"
-                               Margin="4,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
+                    <Border x:Name="BadgeBox" HorizontalAlignment="{DynamicResource BadgeH}" VerticalAlignment="{DynamicResource BadgeV}"
+                            Margin="{DynamicResource BadgeMargin}"
+                            MinWidth="{DynamicResource SidebarBadge}" Height="{DynamicResource SidebarBadge}"
+                            CornerRadius="{DynamicResource SidebarBadgeRadius}" Background="{DynamicResource SidebarBadgeBrush}"
+                            BorderBrush="{StaticResource BarBrush}" BorderThickness="{DynamicResource SidebarBadgeBorder}" Visibility="Collapsed">
+                      <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="{DynamicResource SidebarBadgeFont}" FontWeight="Bold"
+                                 Margin="3,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                  </Grid>
                 </Grid>
                 <DataTemplate.Triggers>
                   <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
@@ -105,11 +108,11 @@
                     <Setter TargetName="BadgeBox" Property="Visibility" Value="Visible"/>
                   </DataTrigger>
                   <Trigger SourceName="Root" Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Card" Property="Background" Value="{StaticResource CardHoverBrush}"/>
+                    <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource SidebarHoverBrush}"/>
                   </Trigger>
                   <DataTrigger Binding="{Binding IsActive}" Value="True">
                     <Setter TargetName="Indicator" Property="Visibility" Value="Visible"/>
-                    <Setter TargetName="Card" Property="Background" Value="{StaticResource ActiveCardBrush}"/>
+                    <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource SidebarActiveBrush}"/>
                   </DataTrigger>
                 </DataTemplate.Triggers>
               </DataTemplate>
