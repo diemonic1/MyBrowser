@@ -329,7 +329,7 @@ public partial class MainWindow : Window, ISettingsHost
             if (_isPrimary) await StartAsync();
             else await StartSecondaryAsync();
         };
-        SourceInitialized += (_, _) => AddNewWindowToSystemMenu();
+        Loaded += (_, _) => HookWindowMenu();
         if (primary)
         {
             LocationChanged += (_, _) => RememberPlace(save: false);

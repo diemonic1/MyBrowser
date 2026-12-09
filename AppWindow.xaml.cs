@@ -108,6 +108,28 @@ public partial class AppWindow : Window
         var monitors = Native.Monitors();
         var saved = Site.Window;
         Native.Monitor? OnScreen(int x, int y) => monitors.FirstOrDefault(m => m.Work.Contains(new Native.POINT { X = x, Y = y }));
+
+        // Вызвали на другом мониторе: окно встаёт на то же место того монитора и занимает ту же долю экрана
+        // (место пересчитывается под его разрешение); развёрнутое — разворачивается на нём.
+        if (saved != null && monitor != null && OnScreen(saved.MonitorX, saved.MonitorY) is { } from && from.Handle != monitor.Handle)
+        {
+            var copy = new WindowPlace { Maximized = saved.Maximized };
+            var fw = from.Work;
+            var tw = monitor.Work;
+            int MapX(int x) => tw.Left + (int)Math.Round((x - fw.Left) * (double)tw.Width / fw.Width);
+            int MapY(int y) => tw.Top + (int)Math.Round((y - fw.Top) * (double)tw.Height / fw.Height);
+            copy.MonitorX = tw.Left + tw.Width / 2;
+            copy.MonitorY = tw.Top + tw.Height / 2;
+            if (saved is { Width: > 100, Height: > 100 })
+            {
+                copy.Width = Math.Min(tw.Width, (int)Math.Round(saved.Width * (double)tw.Width / fw.Width));
+                copy.Height = Math.Min(tw.Height, (int)Math.Round(saved.Height * (double)tw.Height / fw.Height));
+                copy.Left = Math.Clamp(MapX(saved.Left), tw.Left, tw.Right - copy.Width);
+                copy.Top = Math.Clamp(MapY(saved.Top), tw.Top, tw.Bottom - copy.Height);
+            }
+            saved = copy;
+        }
+
         var normalOk = saved is { Width: > 100, Height: > 100 } && OnScreen(saved.Left + 40, saved.Top + 20) != null;
         var maxMonitor = saved is { Maximized: true } ? OnScreen(saved.MonitorX, saved.MonitorY) : null;
         if (saved != null && !saved.Maximized && !normalOk) saved = null;   // окно было на отключённом мониторе

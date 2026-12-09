@@ -354,32 +354,61 @@ public sealed class EdgeController
         var monitor = anchor.Monitor;
         var saved = site.PlaceFor(anchor.Source) ?? new PopupPlace();
 
-        // Сохранённое место ещё на экране — открываем там же.
+        // Попап передвигали: ставим его на то же место, но на мониторе, откуда его вызвали (anchor.Monitor), —
+        // место и размер хранятся долями экрана и пересчитываются под разрешение этого монитора.
+        var (width, height, place) = Layout(monitor, saved.Layout, anchor);
         var moved = false;
-        if (saved is { X: { } sx, Y: { } sy }
-            && _monitors.FirstOrDefault(x => x.Work.Contains(new Native.POINT { X = sx + 40, Y = sy + 20 })) is { } home)
+        var movedAt = new Native.POINT();
+        if (RelativePlace(saved) is { } rel)
         {
-            monitor = home;
+            var work = monitor.Work;
+            var pw = Math.Max(200, (int)Math.Round(rel.W * work.Width));
+            var ph = Math.Max(150, (int)Math.Round(rel.H * work.Height));
+            pw = Math.Min(pw, work.Width);
+            ph = Math.Min(ph, work.Height);
+            movedAt = new Native.POINT
+            {
+                X = Math.Clamp(work.Left + (int)Math.Round(rel.X * work.Width), work.Left, work.Right - pw),
+                Y = Math.Clamp(work.Top + (int)Math.Round(rel.Y * work.Height), work.Top, work.Bottom - ph),
+            };
+            width = pw / monitor.Scale;
+            height = ph / monitor.Scale;
             moved = true;
         }
-
-        var (width, height, place) = Layout(monitor, saved.Layout, anchor);
-        if (saved.Width > 0) width = saved.Width;
-        if (saved.Height > 0) height = saved.Height;
-        width = Math.Min(width, monitor.Work.Width / monitor.Scale - 20);
-        height = Math.Min(height, monitor.Work.Height / monitor.Scale - 10);
+        else
+        {
+            if (saved.Width > 0) width = saved.Width;
+            if (saved.Height > 0) height = saved.Height;
+        }
+        width = Math.Min(width, monitor.Work.Width / monitor.Scale - (moved ? 0 : 20));
+        height = Math.Min(height, monitor.Work.Height / monitor.Scale - (moved ? 0 : 10));
 
         var layout = saved.Layout;
         _popup.CurrentLayout = layout;
         _revealed = true;
-        _popup.Open(monitor, width, height, (w, h) => moved
-            ? new Native.POINT { X = saved.X!.Value, Y = saved.Y!.Value }
-            : place(w, h), animate && _settings.PopupAnimation ? () => SlideOffset(layout, anchor, monitor) : null, () =>
+        _popup.Open(monitor, width, height, (w, h) => moved ? movedAt : place(w, h), animate && _settings.PopupAnimation ? () => SlideOffset(layout, anchor, monitor) : null, () =>
             {
                 UpdatePopupShadow();
                 _panel.BringToTop();
             });
         _panel.BringToTop();
+    }
+
+    /// <summary>
+    /// Место передвинутого попапа долями рабочей области монитора. Старые сохранения (только пиксели экрана)
+    /// пересчитываются через монитор, на котором попап тогда стоял.
+    /// </summary>
+    private (double X, double Y, double W, double H)? RelativePlace(PopupPlace saved)
+    {
+        if (saved is { RelX: { } rx, RelY: { } ry, RelW: { } rw, RelH: { } rh } && rw > 0 && rh > 0)
+            return (rx, ry, rw, rh);
+        if (saved is not { X: { } sx, Y: { } sy }) return null;
+        var home = _monitors.FirstOrDefault(x => x.Work.Contains(new Native.POINT { X = sx + 40, Y = sy + 20 }));
+        if (home == null || home.Work.Width <= 0 || home.Work.Height <= 0) return null;
+        var w = saved.Width > 0 ? saved.Width * home.Scale : home.Work.Width * 0.4;
+        var h = saved.Height > 0 ? saved.Height * home.Scale : home.Work.Height * 0.6;
+        return ((sx - home.Work.Left) / (double)home.Work.Width, (sy - home.Work.Top) / (double)home.Work.Height,
+            w / home.Work.Width, h / home.Work.Height);
     }
 
     // ───────────────────────────── окно приложения на весь экран ─────────────────────────────

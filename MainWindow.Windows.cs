@@ -353,36 +353,88 @@ public partial class MainWindow
         OpenWindow(from: this, tab: tab, at: p);
     }
 
-    // ───────────────────────────── «Новое окно» в меню окна ─────────────────────────────
+    // ───────────────────────────── меню шапки окна ─────────────────────────────
 
-    private const int WM_SYSCOMMAND = 0x0112;
-    private const int CmdNewWindow = 0x1F10; // свой пункт системного меню (младшие 4 бита — нули, меньше 0xF000)
-    private const uint MF_BYPOSITION = 0x400, MF_STRING = 0x0, MF_SEPARATOR = 0x800;
-
-    [DllImport("user32.dll")] private static extern IntPtr GetSystemMenu(IntPtr hWnd, bool revert);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern bool InsertMenu(IntPtr menu, uint position, uint flags, UIntPtr id, string? text);
+    private const int WM_SYSCOMMAND = 0x0112, WM_NCRBUTTONDOWN = 0x00A4, WM_NCRBUTTONUP = 0x00A5;
+    private const int HTCAPTION = 2, SC_KEYMENU = 0xF100;
 
     /// <summary>
-    /// Правый щелчок по пустому месту в шапке окна (и Alt+Пробел) открывает меню окна Windows — в него добавлен
-    /// пункт «Новое окно». В меню значка на панели задач тот же пункт добавляет App (список переходов).
+    /// Правый щелчок по пустому месту в шапке (и Alt+Пробел) вместо меню окна Windows открывает своё меню —
+    /// в оформлении браузера, с пунктом «Новое окно». Хук ставится после WindowChrome (на Loaded), поэтому срабатывает раньше его.
+    /// В меню значка на панели задач «Новое окно» добавляет App (список переходов).
     /// </summary>
-    private void AddNewWindowToSystemMenu()
+    private void HookWindowMenu()
     {
-        var hwnd = Native.Handle(this);
-        var menu = GetSystemMenu(hwnd, false);
-        if (menu == IntPtr.Zero) return;
-        InsertMenu(menu, 0, MF_BYPOSITION | MF_STRING, (UIntPtr)CmdNewWindow, "Новое окно\tCtrl+N");
-        InsertMenu(menu, 1, MF_BYPOSITION | MF_SEPARATOR, UIntPtr.Zero, null);
-        HwndSource.FromHwnd(hwnd)?.AddHook((IntPtr _, int msg, IntPtr wParam, IntPtr _, ref bool handled) =>
+        HwndSource.FromHwnd(Native.Handle(this))?.AddHook((IntPtr _, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
         {
-            if (msg == WM_SYSCOMMAND && ((int)wParam & 0xFFF0) == CmdNewWindow)
+            if ((msg == WM_NCRBUTTONDOWN || msg == WM_NCRBUTTONUP) && (int)wParam == HTCAPTION)
             {
                 handled = true;
-                Dispatcher.BeginInvoke(() => OpenWindow(from: this));
+                if (msg == WM_NCRBUTTONUP) Dispatcher.BeginInvoke(() => ShowWindowMenu(atCursor: true));
+            }
+            else if (msg == WM_SYSCOMMAND && ((int)wParam & 0xFFF0) == SC_KEYMENU && (int)lParam == ' ')
+            {
+                handled = true;
+                Dispatcher.BeginInvoke(() => ShowWindowMenu(atCursor: false));
             }
             return IntPtr.Zero;
         });
+    }
+
+    private void ShowWindowMenu(bool atCursor)
+    {
+        var menu = new System.Windows.Controls.ContextMenu
+        {
+            Style = (Style)FindResource("BookmarkMenu"),
+            PlacementTarget = this,
+            Placement = atCursor ? System.Windows.Controls.Primitives.PlacementMode.MousePoint
+                                 : System.Windows.Controls.Primitives.PlacementMode.Relative,
+            HorizontalOffset = atCursor ? 0 : 8,
+            VerticalOffset = atCursor ? 0 : 8,
+        };
+
+        void Add(string glyph, string text, string? keys, Action action)
+        {
+            var header = new System.Windows.Controls.DockPanel { LastChildFill = true };
+            if (keys != null)
+            {
+                var k = new System.Windows.Controls.TextBlock
+                {
+                    Text = keys, Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"), FontSize = 12,
+                };
+                System.Windows.Controls.DockPanel.SetDock(k, System.Windows.Controls.Dock.Right);
+                header.Children.Add(k);
+            }
+            header.Children.Add(new System.Windows.Controls.TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
+            var item = new System.Windows.Controls.MenuItem
+            {
+                Style = (Style)FindResource("BookmarkMenuItem"),
+                Header = header,
+                Cursor = Cursors.Hand,
+                Icon = new System.Windows.Controls.TextBlock
+                {
+                    Text = glyph, FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                    FontSize = 13, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+                    Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"),
+                },
+            };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+
+        Add("", "Новое окно", "Ctrl+N", () => OpenWindow(from: this));
+        Add("", "Новая вкладка", "Ctrl+T", () => _ = OpenStartAsync());
+        menu.Items.Add(new System.Windows.Controls.Separator());
+        Add("", "Свернуть", null, () => WindowState = WindowState.Minimized);
+        if (WindowState == WindowState.Maximized) Add("", "Сделать оконным", null, () => WindowState = WindowState.Normal);
+        else Add("", "Развернуть", null, () => WindowState = WindowState.Maximized);
+        if (_isPrimary) Add("", "Свернуть в трей", null, MinimizeToTray);
+        menu.Items.Add(new System.Windows.Controls.Separator());
+        Add("", "Настройки", null, OpenSettings);
+        Add("", "Закрыть окно", "Alt+F4", Close);
+        if (_isPrimary || AllWindows.Count > 1) Add("", "Выйти из программы", null, ExitApp);
+        menu.IsOpen = true;
     }
 
     // ───────────────────────────── команды от повторного запуска ─────────────────────────────

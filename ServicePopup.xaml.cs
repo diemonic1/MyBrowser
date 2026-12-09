@@ -266,7 +266,15 @@ public partial class ServicePopup : Window
     private void RaisePlace()
     {
         var r = Native.WindowRect(this);
-        PlaceChanged?.Invoke(new PopupPlace { Width = r.Width / _k, Height = r.Height / _k, X = r.Left, Y = r.Top });
+        var place = new PopupPlace { Width = r.Width / _k, Height = r.Height / _k, X = r.Left, Y = r.Top };
+        if (Native.MonitorOf(Native.Handle(this)) is { Work: { Width: > 0, Height: > 0 } work })
+        {
+            place.RelX = (r.Left - work.Left) / (double)work.Width;
+            place.RelY = (r.Top - work.Top) / (double)work.Height;
+            place.RelW = r.Width / (double)work.Width;
+            place.RelH = r.Height / (double)work.Height;
+        }
+        PlaceChanged?.Invoke(place);
     }
 
     // ───────────────────────────── кнопки ─────────────────────────────

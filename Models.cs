@@ -277,6 +277,15 @@ public sealed class PopupPlace
     public double Height { get; set; }
     public int? X { get; set; }
     public int? Y { get; set; }
+
+    /// <summary>
+    /// То же место и размер долями рабочей области монитора (0…1), где попап стоял. Попап, вызванный на другом мониторе,
+    /// встаёт на то же место того монитора и занимает ту же долю экрана, даже если у монитора другое разрешение.
+    /// </summary>
+    public double? RelX { get; set; }
+    public double? RelY { get; set; }
+    public double? RelW { get; set; }
+    public double? RelH { get; set; }
 }
 
 public sealed class AppConfig
