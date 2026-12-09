@@ -53,7 +53,7 @@
           <ItemsControl x:Name="SitesList" VerticalAlignment="{DynamicResource SidebarAlign}">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="{x:Type local:PinnedSite}">
-                <Grid x:Name="Root" Width="64" Height="{DynamicResource SidebarCell}" Background="Transparent"
+                <Grid x:Name="Root" Height="{DynamicResource SidebarCell}" Background="Transparent"
                       ToolTip="{Binding DisplayTitle}" MouseLeftButtonDown="Site_MouseLeftButtonDown">
                   <Grid.ContextMenu>
                     <ContextMenu>

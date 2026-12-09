@@ -415,7 +415,11 @@ public sealed class EdgeController
     private void OnGlobalClick(Native.POINT p)
     {
         if (!_popup.IsOpen || _popup.MenuOpen) return;
-        if (Native.WindowRect(_popup).Contains(p) || _panel.ScreenRect.Contains(p)) return;
+        // Окно вместе с невидимыми полосками по краям, за которые его тянут: щелчок по ним — не «снаружи».
+        var r = Native.WindowRect(_popup);
+        var grip = (int)Math.Ceiling(10 * (_panel.Monitor?.Scale ?? 1));
+        var around = new Native.RECT { Left = r.Left - grip, Top = r.Top - grip, Right = r.Right + grip, Bottom = r.Bottom + grip };
+        if (around.Contains(p) || _panel.ScreenRect.Contains(p)) return;
 
         var root = Native.RootWindowAt(p);
         if (Native.BelongsTo(root, Native.Handle(_popup))) return;  // диалоги страницы: выбор файла, печать

@@ -242,6 +242,9 @@ public sealed class UiSettings
     /// <summary>Масштаб боковой панели в окне браузера.</summary>
     public double SidebarScale { get; set; } = 0.8;
 
+    /// <summary>Ширина боковой панели браузера (до масштаба).</summary>
+    public double SidebarWidth { get; set; } = 64;
+
     /// <summary>Иконки в боковой панели браузера прижаты к низу, центру или верху.</summary>
     public SidebarAlign SidebarAlign { get; set; } = SidebarAlign.Bottom;
 

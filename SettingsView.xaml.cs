@@ -197,6 +197,8 @@ public partial class SettingsView : UserControl
         var s = _settings;
         Slider("Масштаб боковой панели", "Размер боковой панели с сервисами в окне браузера.",
             50, 250, 1, s.SidebarScale * 100, v => s.SidebarScale = v / 100, v => $"{v:0}%");
+        Slider("Ширина боковой панели", "Ширина полосы с сервисами слева в окне браузера (масштаб применяется поверх).",
+            44, 120, 1, s.SidebarWidth, v => s.SidebarWidth = v, v => $"{v:0}");
         Chips("Иконки в боковой панели", "К какому краю боковой панели прижаты иконки сервисов.",
             s.SidebarAlign, v => s.SidebarAlign = v,
             (SidebarAlign.Bottom, "Снизу"), (SidebarAlign.Center, "По центру"), (SidebarAlign.Top, "Сверху"));

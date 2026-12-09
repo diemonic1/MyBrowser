@@ -812,6 +812,7 @@ public partial class MainWindow : Window
         Resources["BadgeV"] = bv;
         Resources["BadgeMargin"] = bm;
 
+        Sidebar.Width = Math.Clamp(_ui.SidebarWidth, 44, 120);
         var k = Math.Clamp(_ui.SidebarScale, 0.5, 3);
         Sidebar.LayoutTransform = Math.Abs(k - 1) < 0.001 ? Transform.Identity : new ScaleTransform(k, k);
     }
