@@ -200,6 +200,8 @@ public partial class MainWindow : Window
         _edge = new EdgeController(_sites, () => _inTray, TakeView, ClosedByCross, ShowFromTray);
         _edge.PopupPlaceChanged += SaveConfig;
         _edge.Apply(_ui);
+        if (Environment.GetCommandLineArgs().Contains("--selftest") && _sites.FirstOrDefault() is { } testSite)
+            Dispatcher.BeginInvoke(async () => { await Task.Delay(6000); _edge.SelfTest(testSite); });
 
         await OpenNewTabAsync();
     }

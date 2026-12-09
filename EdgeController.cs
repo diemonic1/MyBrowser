@@ -71,7 +71,6 @@ public sealed class EdgeController
         };
         _popup.LayoutRequested += ApplyLayout;
         _popup.Moved += UpdatePopupShadow;
-        _popup.AlphaChanged += a => _popupShadow.Opacity = a;
         _popup.PlaceChanged += place =>
         {
             if (_popup.Site == null) return;
@@ -85,7 +84,7 @@ public sealed class EdgeController
         _panel.OpenClicked += () => { CloseAll(); _openInBrowser(null); };
         _panel.LayoutChanged += () =>
         {
-            if (_panel.Monitor != null && _panel.IsVisible && !_popup.IsVisible) _panel.Park(_panel.Monitor);
+            if (_panel.Monitor != null && _panel.IsVisible && !_popup.IsOpen) _panel.Park(_panel.Monitor);
         };
 
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => _ticksSinceRefresh = RefreshEvery;
@@ -157,7 +156,7 @@ public sealed class EdgeController
         if (!Enabled && !previewing)
         {
             // Сначала даём панели плавно задвинуться, потом убираем окно совсем.
-            if (_popup.IsVisible) CloseAll();
+            if (_popup.IsOpen) CloseAll();
             if (_panel.IsOpen) { _panel.Retract(); _hideAt = now + TimeSpan.FromMilliseconds(_settings.AnimationMs + 200); }
             else if (_panel.IsVisible && now >= _hideAt) _panel.HideNow();
             _hoverSince = null;
@@ -167,7 +166,7 @@ public sealed class EdgeController
         if (_ticksSinceRefresh++ >= RefreshEvery) RefreshMonitors();
 
         // Пока открыто окно сервиса, панель остаётся открытой рядом с ним.
-        if (_popup.IsVisible) { _hoverSince = _leftSince = null; return; }
+        if (_popup.IsOpen) { _hoverSince = _leftSince = null; return; }
 
         var p = Native.Cursor();
 
@@ -244,7 +243,7 @@ public sealed class EdgeController
     {
         if (_panel.Monitor == null) return;
 
-        if (_popup.Site == site && _popup.IsVisible)
+        if (_popup.Site == site && _popup.IsOpen)
         {
             _popup.Activate();
             return;
@@ -252,9 +251,8 @@ public sealed class EdgeController
 
         if (_popup.Site is { } previous) previous.IsInPopup = false;
 
-        // Окно уже открыто с другим сервисом — просто меняем содержимое; иначе оно плавно проявляется.
-        // Если окно ещё гаснет после закрытия — оно проявляется обратно с той же прозрачности.
-        var animate = !_popup.IsVisible || _popup.FadingOut;
+        // Окно уже открыто с другим сервисом — просто меняем содержимое; иначе оно выезжает.
+        var animate = !_popup.IsOpen;
 
         // Страница переходит в окно только если её ещё нет там (иначе просто показываем её).
         if (!_popup.Holds(site)) _takeView(site);
@@ -285,17 +283,38 @@ public sealed class EdgeController
         width = Math.Min(width, monitor.Work.Width / monitor.Scale - 20);
         height = Math.Min(height, monitor.Work.Height / monitor.Scale - 10);
 
-        _popup.ShowNear(monitor, width, height, (w, h) => moved
+        var layout = saved.Layout;
+        _revealed = true;
+        _popup.Open(monitor, width, height, (w, h) => moved
             ? new Native.POINT { X = saved.X!.Value, Y = saved.Y!.Value }
-            : place(w, h), hidden: animate, placed: _ =>
+            : place(w, h), animate ? () => SlideOffset(layout, monitor) : null, () =>
             {
-                // Окно стоит на месте прозрачным (страница успевает отрисоваться) — проявляем.
-                if (animate) _popup.Reveal();
-                _revealed = true;
                 UpdatePopupShadow();
                 _panel.BringToTop();
             });
+        _panel.BringToTop();
     }
+
+    /// <summary>
+    /// Откуда окно выезжает (и куда уезжает): со стороны панели; широкое «от начала края» — слева (или сверху у боковой панели).
+    /// </summary>
+    private Native.POINT SlideOffset(PopupLayout layout, Native.Monitor m)
+    {
+        var d = (int)Math.Round(SlideDistance * m.Scale);
+        if (layout == PopupLayout.WideStart)
+            return _settings.EdgeSide is EdgeSide.Top or EdgeSide.Bottom
+                ? new Native.POINT { X = -d }
+                : new Native.POINT { Y = -d };
+        return _settings.EdgeSide switch
+        {
+            EdgeSide.Top => new Native.POINT { Y = -d },
+            EdgeSide.Bottom => new Native.POINT { Y = d },
+            EdgeSide.Left => new Native.POINT { X = -d },
+            _ => new Native.POINT { X = d },
+        };
+    }
+
+    private const double SlideDistance = 70;
 
     private static Native.RECT Center(Native.RECT r) => new()
     {
@@ -306,7 +325,7 @@ public sealed class EdgeController
     /// <summary>Тень окна сервиса — сразу под ним; панель — поверх всего, её тень — под тенью окна.</summary>
     private void UpdatePopupShadow()
     {
-        if (!_popup.IsVisible || !_revealed)
+        if (!_popup.OnScreen || !_revealed)
         {
             if (_popupShadow.IsVisible) _popupShadow.Hide();
             _panel.ShadowBelow(IntPtr.Zero);
@@ -387,7 +406,7 @@ public sealed class EdgeController
     /// </summary>
     private void OnGlobalClick(Native.POINT p)
     {
-        if (!_popup.IsVisible || _popup.MenuOpen) return;
+        if (!_popup.IsOpen || _popup.MenuOpen) return;
         if (Native.WindowRect(_popup).Contains(p) || _panel.ScreenRect.Contains(p)) return;
 
         var root = Native.RootWindowAt(p);
@@ -426,15 +445,16 @@ public sealed class EdgeController
         _clicks?.Dispose();
         _clicks = null;
 
-        _revealed = false;
         _panel.ShadowBelow(IntPtr.Zero);
-        if (animate)
-            _popup.FadeOutAndHide(() => { if (_popupShadow.IsVisible && !_popup.IsVisible) _popupShadow.Hide(); });
-        else
+        var slide = animate && _popup.Site is { } current && _panel.Monitor is { } m
+            ? SlideOffset(current.Popup?.Layout ?? PopupLayout.CenterCompact, m)
+            : (Native.POINT?)null;
+        _popup.Dismiss(slide, () =>
         {
-            _popup.HideNow();
+            if (_popup.OnScreen) return;
+            _revealed = false;
             if (_popupShadow.IsVisible) _popupShadow.Hide();
-        }
+        });
         var site = _popup.Site;
         if (site != null) site.IsInPopup = false;
         _popup.Clear();
@@ -448,6 +468,35 @@ public sealed class EdgeController
         _panel.Retract();
         _hoverSince = _leftSince = null;
         _previewUntil = default;
+    }
+
+    /// <summary>
+    /// Самопроверка без мыши (ключ запуска --selftest): открывает окно сервиса, закрывает и пишет итог в selftest.log.
+    /// </summary>
+    public async void SelfTest(PinnedSite site)
+    {
+        var log = System.IO.Path.Combine(Store.Dir, "selftest.log");
+        void Write(string line) => System.IO.File.AppendAllText(log, $"{DateTime.Now:HH:mm:ss.fff}  {line}" + Environment.NewLine);
+        try
+        {
+            var m = Native.Monitors().First(x => x.IsPrimary);
+            _panel.Park(m);
+            _panel.Expand();
+            OpenPopup(site);
+            await Task.Delay(1500);
+            var r = Native.WindowRect(_popup);
+            Write($"открыто: {site.Name} open={_popup.IsOpen} onScreen={_popup.OnScreen} rect={r.Left},{r.Top} {r.Width}x{r.Height} shadow={_popupShadow.IsVisible}");
+            CloseAll();
+            await Task.Delay(800);
+            Write($"закрыто: open={_popup.IsOpen} onScreen={_popup.OnScreen} shadow={_popupShadow.IsVisible}");
+            OpenPopup(site);
+            await Task.Delay(1000);
+            Write($"снова открыто: open={_popup.IsOpen} onScreen={_popup.OnScreen}");
+            CloseAll();
+            await Task.Delay(800);
+            Write($"снова закрыто: open={_popup.IsOpen} onScreen={_popup.OnScreen}");
+        }
+        catch (Exception ex) { Write("ОШИБКА: " + ex); }
     }
 
     public void Shutdown()

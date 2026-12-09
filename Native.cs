@@ -82,6 +82,13 @@ public static class Native
         SetWindowPos(Handle(w), HWND_TOPMOST, x, y, width, height, flags);
     }
 
+    /// <summary>Двигает окно (в физических пикселях), не меняя его места в стопке окон и не отбирая фокус.</summary>
+    public static void MoveOnly(Window w, int x, int y, int width = 0, int height = 0)
+    {
+        var flags = SWP_NOACTIVATE | SWP_NOZORDER | (width <= 0 ? SWP_NOSIZE : 0);
+        SetWindowPos(Handle(w), IntPtr.Zero, x, y, width, height, flags);
+    }
+
     /// <summary>Окно не получает фокус при щелчке и не появляется в Alt+Tab.</summary>
     public static void MakeNoActivate(Window w)
     {

@@ -1,14 +1,19 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Diagnostics;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace MyBrowser;
 
-/// <summary>Всплывающее окно с сервисом рядом с панелью у края экрана.</summary>
+/// <summary>
+/// Всплывающее окно с сервисом рядом с панелью у края экрана.
+/// Окно показывается один раз и дальше никогда не прячется по-настоящему: закрытое окно скрыто средствами Windows
+/// (DWM cloak). Так при открытии нет белого первого кадра, а страница внутри сохраняет свою картинку.
+/// Открывается и закрывается выездом.
+/// </summary>
 public partial class ServicePopup : Window
 {
     public event Action? ExpandRequested;
@@ -23,50 +28,70 @@ public partial class ServicePopup : Window
     /// <summary>Окно сдвинулось или изменило размер (тень едет за ним).</summary>
     public event Action? Moved;
 
-    /// <summary>Прозрачность окна поменялась (0–1): тень проявляется и гаснет вместе с ним.</summary>
-    public event Action<double>? AlphaChanged;
-
-    public const double FadeInMs = 140, FadeOutMs = 110;
-    private double _alpha = 1;
-    private double _fadeFrom, _fadeTo, _fadeMs;
-    private readonly Stopwatch _fadeClock = new();
-    private Action? _fadeDone;
-    private bool _fading;
-
-    /// <summary>Окно сейчас гаснет перед тем, как спрятаться.</summary>
-    public bool FadingOut => _fading && _fadeTo < _fadeFrom;
-
-    private bool _placing;
+    public const double MinPopupWidth = 320, MinPopupHeight = 360;
+    private const double OpenMs = 190, CloseMs = 140;
 
     public PinnedSite? Site { get; private set; }
+
+    /// <summary>Окно открыто (в том числе пока выезжает). Закрытое окно для WPF показано, но скрыто.</summary>
+    public bool IsOpen { get; private set; }
+
+    /// <summary>Окно сейчас видно на экране (открыто, выезжает или уезжает).</summary>
+    public bool OnScreen => _shown && !_cloaked;
+    private bool _cloaked;
+
+    private void Cloak(bool cloak)
+    {
+        _cloaked = cloak;
+        Native.Cloak(this, cloak);
+    }
 
     /// <summary>Открыто меню окна: щелчок по нему не считается щелчком снаружи.</summary>
     public bool MenuOpen => _menuOpen || DateTime.UtcNow - _menuClosedAt < TimeSpan.FromMilliseconds(400);
 
     private bool _menuOpen;
     private DateTime _menuClosedAt;
+    private bool _shown;
+    private double _k = 1;
+    private readonly ResizeGrips _grips;
+    private IntPtr _previousForeground;
+
+    // выезд
+    private readonly Stopwatch _clock = new();
+    private Native.POINT _slideFrom, _slideTo;
+    private double _slideMs;
+    private bool _slideIn;
+    private Action? _slideDone;
+    private bool _sliding;
 
     public ServicePopup()
     {
         InitializeComponent();
-        LocationChanged += (_, _) => Moved?.Invoke();
-        SizeChanged += (_, _) => Moved?.Invoke();
+        _grips = new ResizeGrips(this, () => _k);
+        _grips.Resizing += r =>
+        {
+            Native.MoveOnly(this, r.Left, r.Top, r.Width, r.Height);
+            Moved?.Invoke();
+        };
+        _grips.Resized += RaisePlace;
+
+        LocationChanged += (_, _) => OnMoved();
+        SizeChanged += (_, _) => OnMoved();
+        DpiChanged += (_, e) => _k = e.NewDpi.DpiScaleX;
         SourceInitialized += (_, _) =>
         {
             Native.RoundCorners(this);
             Native.NoBorder(this);
-            // WM_EXITSIZEMOVE: тянуть за край закончили — запоминаем размер.
-            System.Windows.Interop.HwndSource.FromHwnd(Native.Handle(this))?.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
-            {
-                if (msg == 0x0232 && !_placing)
-                {
-                    var r = Native.WindowRect(this);
-                    PlaceChanged?.Invoke(new PopupPlace { Width = ActualWidth, Height = ActualHeight, X = r.Left, Y = r.Top });
-                }
-                return IntPtr.Zero;
-            });
         };
     }
+
+    private void OnMoved()
+    {
+        if (IsOpen && !_sliding) _grips.Follow(Native.WindowRect(this));
+        Moved?.Invoke();
+    }
+
+    // ───────────────────────────── страницы ─────────────────────────────
 
     /// <summary>
     /// Показывает в окне страницу сайта. Страница та же самая, что в браузере: вход, чаты и черновики сохраняются.
@@ -94,113 +119,154 @@ public partial class ServicePopup : Window
         if (Site == site) Site = null;
     }
 
+    // ───────────────────────────── открытие и закрытие ─────────────────────────────
+
     /// <summary>
-    /// Ставит и показывает окно. Размер — в единицах WPF; <paramref name="place"/> получает размер в пикселях и возвращает точку.
-    /// Если <paramref name="hidden"/>, окно остаётся невидимым (DWM), пока не вызовут <see cref="Reveal"/>:
-    /// страница успевает отрисоваться, и белого кадра на экране нет.
-    /// <paramref name="placed"/> получает итоговый прямоугольник окна в пикселях.
+    /// Ставит и открывает окно. Размер — в единицах WPF; <paramref name="place"/> получает размер в пикселях и возвращает точку.
+    /// <paramref name="slide"/> — откуда выезжает (сдвиг в пикселях от итогового места); null — появляется на месте сразу
+    /// (окно уже открыто и просто переставляется).
     /// </summary>
-    public void ShowNear(Native.Monitor monitor, double width, double height, Func<int, int, Native.POINT> place,
-        bool hidden, Action<Native.RECT>? placed = null)
+    public void Open(Native.Monitor monitor, double width, double height, Func<int, int, Native.POINT> place,
+        Func<Native.POINT>? slide, Action? opened = null)
     {
-        _placing = true;
-        Width = width;
-        Height = height;
+        _k = monitor.Scale;
+        var wasOpen = IsOpen;
+        IsOpen = true;
+        if (!wasOpen) _previousForeground = Native.GetForegroundWindow();
 
-        int w = (int)(width * monitor.Scale), h = (int)(height * monitor.Scale);
-        var guess = place(w, h);
-        Native.Handle(this);
-        if (!IsVisible) SetAlpha(0); // уже видимое окно просто переставляем; новое показываем прозрачным
-        Native.MoveTopmost(this, guess.X, guess.Y, w, h);
-        if (!IsVisible) Show();
-
-        // После пересчёта DPI монитора ставим точно.
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        int w = (int)Math.Round(width * _k), h = (int)Math.Round(height * _k);
+        var first = !_shown;
+        if (first)
         {
-            _placing = false;
-            if (!IsVisible) return;
-            UpdateLayout();
+            // Первое появление — скрытым: пока WPF не нарисовал окно, оно было бы белым.
+            Cloak(true);
+            Width = width;
+            Height = height;
+            var g = place(w, h);
+            Native.MoveTopmost(this, g.X, g.Y, w, h);
+            Show();
+            _shown = true;
+        }
+
+        // После показа (и пересчёта масштаба монитора) ставим точно.
+        Dispatcher.BeginInvoke(first ? DispatcherPriority.Loaded : DispatcherPriority.Send, () =>
+        {
+            if (!IsOpen) return;
+            Width = width;
+            Height = height;
+            var p = place(w, h);
+            var animate = slide != null && !wasOpen;
+            var offset = animate ? slide!() : default;
+            StopSlide();
+            Native.MoveTopmost(this, p.X + offset.X, p.Y + offset.Y, w, h);
+            Cloak(false);
+            Moved?.Invoke();
+
+            if (animate) Slide(new Native.POINT { X = p.X + offset.X, Y = p.Y + offset.Y }, p, OpenMs, slideIn: true, Finish);
+            else Finish();
+
+            void Finish()
+            {
+                _grips.MinSize = ((int)(MinPopupWidth * _k), (int)(MinPopupHeight * _k));
+                _grips.Follow(Native.WindowRect(this));
+                opened?.Invoke();
+            }
+
+            Activate();
+            Site?.View.Focus();
+        });
+    }
+
+    /// <summary>Закрывает окно: уезжает на <paramref name="slide"/> (сдвиг в пикселях) или исчезает сразу.</summary>
+    public void Dismiss(Native.POINT? slide, Action? done = null)
+    {
+        if (!IsOpen) return;
+        IsOpen = false;
+        _grips.Hide();
+
+        // Клавиатуру отдаём окну, которое было активным до открытия (скрытое окно её бы забирало).
+        if (Native.GetForegroundWindow() == Native.Handle(this) && _previousForeground != IntPtr.Zero)
+            Native.SetForegroundWindow(_previousForeground);
+
+        if (slide is { } s)
+        {
             var r = Native.WindowRect(this);
-            var p = place(r.Width, r.Height);
-            Native.MoveTopmost(this, p.X, p.Y);
-            if (!hidden) Reveal();
-            placed?.Invoke(Native.WindowRect(this));
-        });
-    }
-
-    /// <summary>Проявляет окно из полной прозрачности и отдаёт фокус странице.</summary>
-    public void Reveal()
-    {
-        if (!IsVisible) return;
-        Fade(1, FadeInMs, null);
-        Activate();
-        Site?.View.Focus();
-    }
-
-    /// <summary>Плавно гасит окно и прячет его.</summary>
-    public void FadeOutAndHide(Action? done = null)
-    {
-        if (!IsVisible) { done?.Invoke(); return; }
-        Fade(0, FadeOutMs, () =>
+            var at = new Native.POINT { X = r.Left, Y = r.Top };
+            Slide(at, new Native.POINT { X = at.X + s.X, Y = at.Y + s.Y }, CloseMs, slideIn: false, () =>
+            {
+                Cloak(true);
+                Native.MoveOnly(this, at.X, at.Y); // на место (скрытым): открытие считает от него
+                done?.Invoke();
+            });
+        }
+        else
         {
-            Hide();
+            StopSlide();
+            Cloak(true);
             done?.Invoke();
-        });
+        }
     }
 
-    /// <summary>Сразу прячет окно (без угасания).</summary>
-    public void HideNow()
+    /// <summary>Выезд: окно двигается по кадрам экрана. Двигать окно дёшево — страница не перерисовывается.</summary>
+    private void Slide(Native.POINT from, Native.POINT to, double ms, bool slideIn, Action done)
     {
-        StopFade();
-        if (IsVisible) Hide();
-        SetAlpha(1);
+        StopSlide();
+        _slideFrom = from;
+        _slideTo = to;
+        _slideMs = ms;
+        _slideIn = slideIn;
+        _slideDone = done;
+        _sliding = true;
+        _clock.Restart();
+        CompositionTarget.Rendering += OnSlideFrame;
     }
 
-    private void SetAlpha(double a)
+    private void StopSlide()
     {
-        _alpha = Math.Clamp(a, 0, 1);
-        Native.SetAlpha(this, (byte)Math.Round(_alpha * 255));
-        AlphaChanged?.Invoke(_alpha);
+        if (!_sliding) return;
+        _sliding = false;
+        _slideDone = null;
+        CompositionTarget.Rendering -= OnSlideFrame;
     }
 
-    /// <summary>Меняет прозрачность окна по кадрам экрана — плавно и без перерисовки содержимого.</summary>
-    private void Fade(double to, double ms, Action? done)
+    private void OnSlideFrame(object? sender, EventArgs e)
     {
-        StopFade();
-        _fadeFrom = _alpha;
-        _fadeTo = to;
-        _fadeMs = Math.Max(1, ms * Math.Abs(to - _alpha));
-        _fadeDone = done;
-        _fading = true;
-        _fadeClock.Restart();
-        CompositionTarget.Rendering += OnFadeFrame;
-    }
-
-    private void StopFade()
-    {
-        if (!_fading) return;
-        _fading = false;
-        _fadeDone = null;
-        CompositionTarget.Rendering -= OnFadeFrame;
-    }
-
-    private void OnFadeFrame(object? sender, EventArgs e)
-    {
-        var t = Math.Min(1, _fadeClock.Elapsed.TotalMilliseconds / _fadeMs);
-        // Проявление замедляется к концу, угасание — ускоряется.
-        var eased = _fadeTo > _fadeFrom ? 1 - Math.Pow(1 - t, 3) : t * t;
-        SetAlpha(_fadeFrom + (_fadeTo - _fadeFrom) * eased);
+        var t = Math.Min(1, _clock.Elapsed.TotalMilliseconds / _slideMs);
+        // Выезд замедляется к концу, уезд — ускоряется.
+        var k = _slideIn ? 1 - Math.Pow(1 - t, 3) : t * t * t;
+        Native.MoveOnly(this,
+            (int)Math.Round(_slideFrom.X + (_slideTo.X - _slideFrom.X) * k),
+            (int)Math.Round(_slideFrom.Y + (_slideTo.Y - _slideFrom.Y) * k));
         if (t < 1) return;
 
-        var done = _fadeDone;
-        StopFade();
+        var done = _slideDone;
+        StopSlide();
         done?.Invoke();
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        StopSlide();
+        _grips.Close();
+        base.OnClosed(e);
+    }
+
+    // ───────────────────────────── перетаскивание ─────────────────────────────
+
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ButtonState == MouseButtonState.Pressed) DragMove();
+        if (e.ButtonState != MouseButtonState.Pressed) return;
+        DragMove();
+        RaisePlace();
     }
+
+    private void RaisePlace()
+    {
+        var r = Native.WindowRect(this);
+        PlaceChanged?.Invoke(new PopupPlace { Width = r.Width / _k, Height = r.Height / _k, X = r.Left, Y = r.Top });
+    }
+
+    // ───────────────────────────── кнопки ─────────────────────────────
 
     private void Layout_Click(object sender, RoutedEventArgs e)
     {
