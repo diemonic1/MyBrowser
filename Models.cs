@@ -265,7 +265,14 @@ public sealed class UiSettings
     public double AnimationMs { get; set; } = 240;
 
     // ── квадратики сервисов ──
+    /// <summary>Размер ячейки под иконку на панели — от него зависит размер самой панели. В настройках не меняется.</summary>
     public double TileSize { get; set; } = 38;
+    /// <summary>Размер самой иконки сервиса (панель от него не меняется).</summary>
+    public double IconSize { get; set; } = 24;
+    /// <summary>Размер счётчика непрочитанных на панели.</summary>
+    public double BadgeSize { get; set; } = 15;
+    /// <summary>Размер значка кнопки «Открыть браузер» на панели.</summary>
+    public double OpenButtonSize { get; set; } = 16;
     /// <summary>Расстояние между иконками на панели — постоянное.</summary>
     public const double TileGap = 7;
     /// <summary>Цвет счётчика непрочитанных — и у края экрана, и в боковой панели браузера.</summary>

@@ -22,6 +22,11 @@
     <sys:Double x:Key="TileSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">44</sys:Double>
     <sys:Double x:Key="IconSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">29</sys:Double>
     <sys:Double x:Key="HighlightSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">37</sys:Double>
+    <sys:Double x:Key="BadgeSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">15</sys:Double>
+    <sys:Double x:Key="BadgeFontSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">8.5</sys:Double>
+    <sys:Double x:Key="OpenButtonSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">16</sys:Double>
+    <CornerRadius x:Key="BadgeRadius">8</CornerRadius>
+    <Thickness x:Key="BadgeBorder">1.5</Thickness>
     <CornerRadius x:Key="TileRadius">13</CornerRadius>
     <SolidColorBrush x:Key="TileBrush" Color="#1E1F24"/>
     <SolidColorBrush x:Key="TileHoverBrush" Color="#2C2D34"/>
@@ -70,9 +75,10 @@
                   </Border>
                   <Border x:Name="BadgeBox" HorizontalAlignment="{DynamicResource BadgeH}" VerticalAlignment="{DynamicResource BadgeV}"
                           Margin="{DynamicResource BadgeMargin}"
-                          MinWidth="15" Height="15" CornerRadius="8" Background="{DynamicResource PanelBadgeBrush}"
-                          BorderBrush="{DynamicResource PanelBrush}" BorderThickness="1.5" Visibility="Collapsed">
-                    <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="8.5" FontWeight="Bold"
+                          MinWidth="{DynamicResource BadgeSize}" Height="{DynamicResource BadgeSize}"
+                          CornerRadius="{DynamicResource BadgeRadius}" Background="{DynamicResource PanelBadgeBrush}"
+                          BorderBrush="{DynamicResource PanelBrush}" BorderThickness="{DynamicResource BadgeBorder}" Visibility="Collapsed">
+                    <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="{DynamicResource BadgeFontSize}" FontWeight="Bold"
                                Margin="3,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Border>
                 </Grid>
@@ -106,7 +112,7 @@
             </Grid.RenderTransform>
             <Border x:Name="OpenCard" Width="{DynamicResource HighlightSize}" Height="{DynamicResource HighlightSize}"
                     CornerRadius="100" Background="Transparent"/>
-            <TextBlock Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+            <TextBlock Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="{DynamicResource OpenButtonSize}"
                        Foreground="#B8B8C4" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Grid>
         </Grid>

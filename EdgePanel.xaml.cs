@@ -73,9 +73,17 @@ public partial class EdgePanel : Window
         var tile = Math.Clamp(s.TileSize, 24, 96);
         var cell = tile + UiSettings.TileGap;
         Resources["TileSize"] = tile;
-        Resources["IconSize"] = Math.Round(tile * 0.64);
+        // Иконку можно сделать больше или меньше — ячейка и сама панель от этого не меняются.
+        var icon = Math.Clamp(s.IconSize, 12, 64);
+        Resources["IconSize"] = icon;
         // Подсветка под курсором — небольшой круг вокруг иконки, не во всю высоту панели.
-        Resources["HighlightSize"] = Math.Round(tile * 0.64) + 8;
+        Resources["HighlightSize"] = icon + 8;
+        var badge = Math.Clamp(s.BadgeSize, 10, 28);
+        Resources["BadgeSize"] = badge;
+        Resources["BadgeRadius"] = new CornerRadius(badge / 2);
+        Resources["BadgeFontSize"] = Math.Round(badge * 0.57, 1);
+        Resources["BadgeBorder"] = new Thickness(badge >= 14 ? 1.5 : 1);
+        Resources["OpenButtonSize"] = Math.Clamp(s.OpenButtonSize, 8, 36);
         Resources["CellWidth"] = vertical ? tile : cell;
         Resources["CellHeight"] = vertical ? cell : tile;
         Resources["TileRadius"] = new CornerRadius(tile / 2);
@@ -83,7 +91,7 @@ public partial class EdgePanel : Window
         var panelColor = ParseColor(s.PanelColor, Colors.Black);
         Resources["PanelBrush"] = Frozen(new SolidColorBrush(panelColor));
         // Счётчик прижат к иконке и не выходит за край квадратика — значит, и за край панели и экрана.
-        var inset = Math.Max(0, (tile - Math.Round(tile * 0.64)) / 2 - 6);
+        var inset = Math.Max(0, (tile - icon) / 2 - 6);
         var (bh, bv, bm) = BadgeLayout.For(s.BadgeCorner, inset, 0);
         Resources["BadgeH"] = bh;
         Resources["BadgeV"] = bv;
