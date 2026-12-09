@@ -454,6 +454,12 @@ public sealed class EdgeController
     /// </summary>
     private PinnedSite? HidePopup(bool animate = false)
     {
+        if (_selfTestLog != null && _popup.IsOpen)
+        {
+            var who = string.Join(" ← ", new System.Diagnostics.StackTrace().GetFrames().Skip(1).Take(4)
+                .Select(f => f.GetMethod()?.Name ?? "?"));
+            System.IO.File.AppendAllText(_selfTestLog, $"{DateTime.Now:HH:mm:ss.fff}  закрывает: {who}" + Environment.NewLine);
+        }
         _clicks?.Dispose();
         _clicks = null;
 
@@ -485,9 +491,12 @@ public sealed class EdgeController
     /// <summary>
     /// Самопроверка без мыши (ключ запуска --selftest): открывает окно сервиса, закрывает и пишет итог в selftest.log.
     /// </summary>
+    private string? _selfTestLog;
+
     public async void SelfTest(PinnedSite site)
     {
         var log = System.IO.Path.Combine(Store.Dir, "selftest.log");
+        _selfTestLog = log;
         void Write(string line) => System.IO.File.AppendAllText(log, $"{DateTime.Now:HH:mm:ss.fff}  {line}" + Environment.NewLine);
         try
         {
