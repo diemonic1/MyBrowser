@@ -392,7 +392,8 @@
     <!-- Настройки — страница поверх строки адреса, закладок и страниц (страницы на это время прячутся) -->
     <local:SettingsView x:Name="SettingsPage" Grid.Row="1" Grid.RowSpan="3" Grid.Column="1" Panel.ZIndex="5" Visibility="Collapsed"/>
 
-    <Grid x:Name="Main" Grid.Row="3" Grid.Column="1" Background="{StaticResource ContentBgBrush}">
+    <!-- Фон прозрачный: в скруглённом углу страницы видна рамка (градиент стартовой или цвет панелей) -->
+    <Grid x:Name="Main" Grid.Row="3" Grid.Column="1" Background="Transparent">
 
       <!-- Здесь живут страницы -->
       <!-- Левый верхний угол (у боковой панели и закладок) скруглён: фон — здесь, саму страницу обрезает ApplyContentCorner -->
