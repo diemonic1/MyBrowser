@@ -209,6 +209,10 @@ public sealed class BrowserTab : PageHost
 
     public override string DisplayTitle => IsNewTab ? "Новая вкладка" : base.DisplayTitle;
 
+    private bool _isDragged;
+    /// <summary>Вкладку тащат мышью: её место в полосе полупрозрачное, за курсором едет её копия (TabGhost).</summary>
+    public bool IsDragged { get => _isDragged; set => Set(ref _isDragged, value); }
+
     private bool _showDivider;
     /// <summary>Черта слева от вкладки: только между двумя фоновыми вкладками (не первая, не открытая и не рядом с открытой).</summary>
     public bool ShowDivider

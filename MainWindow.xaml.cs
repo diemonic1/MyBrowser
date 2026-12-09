@@ -319,7 +319,7 @@ public partial class MainWindow : Window, ISettingsHost
         TabArea.SizeChanged += (_, _) => UpdateTabWidth();
         TabsList.MouseMove += TabsList_MouseMove;
         TabsList.MouseLeftButtonUp += (_, _) => { DropTabOutside(); EndTabDrag(); };
-        TabsList.LostMouseCapture += (_, _) => { _tabDrag = null; _tabDragging = false; };
+        TabsList.LostMouseCapture += (_, _) => EndTabDrag();
         // «+» виден, только пока курсор над вкладками.
         TabStrip.MouseEnter += (_, _) => NewTabButton.Opacity = 1;
         TabStrip.MouseLeave += (_, _) => NewTabButton.Opacity = 0;
@@ -1923,6 +1923,7 @@ public partial class MainWindow : Window, ISettingsHost
         _tabDrag = tab;
         _tabDragging = false;
         _tabDragStartX = e.GetPosition(TabsList).X;
+        _tabGrabX = sender is FrameworkElement fe ? e.GetPosition(fe).X : 20;
         TabsList.CaptureMouse(); // захват у списка, а не у вкладки: при перестановке вкладка пересоздаётся
         e.Handled = true;
     }
@@ -1935,9 +1936,10 @@ public partial class MainWindow : Window, ISettingsHost
         var y = e.GetPosition(TabsList).Y;
         if (!_tabDragging && Math.Abs(x - _tabDragStartX) < 8 && Math.Abs(y - TabsList.ActualHeight / 2) < 20) return;
         _tabDragging = true;
+        _tabDrag.IsDragged = true;
         // Вкладку тянут вниз из полосы вкладок — её вынесут в отдельное окно (см. DropTabOutside), переставлять не нужно.
         var outside = y < -30 || y > TabsList.ActualHeight + 30;
-        Mouse.OverrideCursor = outside ? Cursors.Hand : null;
+        MoveTabGhost(outside);
         if (outside) return;
         var width = Resources["TabWidth"] is double w && w > 0 ? w : 200;
         var from = _tabs.IndexOf(_tabDrag);
@@ -1952,6 +1954,9 @@ public partial class MainWindow : Window, ISettingsHost
     private void EndTabDrag()
     {
         Mouse.OverrideCursor = null;
+        if (_tabDrag != null) _tabDrag.IsDragged = false;
+        _tabGhost?.Close();
+        _tabGhost = null;
         _tabDrag = null;
         _tabDragging = false;
         if (TabsList.IsMouseCaptured) TabsList.ReleaseMouseCapture();

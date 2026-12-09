@@ -353,6 +353,30 @@ public partial class MainWindow
         OpenWindow(from: this, tab: tab, at: p);
     }
 
+    private TabGhost? _tabGhost;
+    private double _tabGrabX;
+
+    /// <summary>Двигает копию перетаскиваемой вкладки за курсором и подписывает, что будет, если отпустить.</summary>
+    private void MoveTabGhost(bool outside)
+    {
+        if (_tabDrag is not { } tab || !Native.GetCursorPos(out var p)) return;
+        if (_tabGhost == null)
+        {
+            var width = Resources["TabWidth"] is double tw && tw > 0 ? tw : 200;
+            _tabGhost = new TabGhost(tab, width);
+        }
+        string? hint = null;
+        if (outside)
+        {
+            var target = AllWindows.FirstOrDefault(w => w != this && w.IsVisible && w.WindowState != WindowState.Minimized
+                && Native.ElementRect(w.TitleBar) is { } r && r.Inflate(10).Contains(p));
+            hint = target != null ? "Перенести в это окно"
+                : !_isPrimary && _tabs.Count == 1 && _home == null ? null : "Открыть в новом окне";
+        }
+        _tabGhost.SetHint(hint);
+        _tabGhost.MoveTo(p, _tabGrabX);
+    }
+
     // ───────────────────────────── меню шапки окна ─────────────────────────────
 
     private const int WM_SYSCOMMAND = 0x0112, WM_NCRBUTTONDOWN = 0x00A4, WM_NCRBUTTONUP = 0x00A5;
@@ -483,5 +507,79 @@ public partial class MainWindow
     {
         if (IsVisible && WindowState != WindowState.Minimized) EnsureOnTargetMonitor();
         if (LaunchArgs.PerMonitor) OpenWindowsOnFreeMonitors();
+    }
+}
+
+/// <summary>
+/// Копия перетаскиваемой вкладки, которая едет за курсором — и над окном, и за его пределами. Сквозная для мыши,
+/// фокус не забирает. Подпись под ней говорит, что будет, если отпустить: новое окно или переезд в другое окно.
+/// </summary>
+internal sealed class TabGhost : Window
+{
+    private readonly System.Windows.Controls.TextBlock _hint;
+    private readonly System.Windows.Controls.Border _hintBox;
+
+    public TabGhost(BrowserTab tab, double width)
+    {
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = System.Windows.Media.Brushes.Transparent;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        Topmost = true;
+        ResizeMode = ResizeMode.NoResize;
+        SizeToContent = SizeToContent.WidthAndHeight;
+        IsHitTestVisible = false;
+        Left = -32000;
+        Top = -32000;
+
+        var icon = new System.Windows.Controls.Image { Source = tab.Icon, Width = 15, Height = 15, Margin = new Thickness(0, 0, 8, 0) };
+        System.Windows.Media.RenderOptions.SetBitmapScalingMode(icon, System.Windows.Media.BitmapScalingMode.HighQuality);
+        var title = new System.Windows.Controls.TextBlock
+        {
+            Text = tab.DisplayTitle, FontSize = 12.5, Foreground = System.Windows.Media.Brushes.White,
+            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var row = new System.Windows.Controls.DockPanel();
+        System.Windows.Controls.DockPanel.SetDock(icon, System.Windows.Controls.Dock.Left);
+        row.Children.Add(icon);
+        row.Children.Add(title);
+
+        var pill = new System.Windows.Controls.Border
+        {
+            Width = Math.Max(120, width - 6), Height = 30, CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 0, 10, 0), Child = row,
+            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xF2, 0x3A, 0x3C, 0x46)),
+            BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)),
+            BorderThickness = new Thickness(1),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Opacity = 0.5 },
+        };
+        _hint = new System.Windows.Controls.TextBlock { FontSize = 11.5, Foreground = System.Windows.Media.Brushes.White };
+        _hintBox = new System.Windows.Controls.Border
+        {
+            Child = _hint, CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 3, 8, 4),
+            Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
+            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xE6, 0x24, 0x26, 0x30)),
+            Visibility = Visibility.Collapsed,
+        };
+        var stack = new System.Windows.Controls.StackPanel { Margin = new Thickness(8), Opacity = 0.92 };
+        stack.Children.Add(pill);
+        stack.Children.Add(_hintBox);
+        Content = stack;
+        SourceInitialized += (_, _) => Native.MakeClickThrough(this);
+    }
+
+    public void SetHint(string? text)
+    {
+        _hint.Text = text ?? "";
+        _hintBox.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>Ставит копию так, чтобы курсор держал её за то же место, за которое взяли вкладку.</summary>
+    public void MoveTo(Native.POINT cursor, double grabX)
+    {
+        var k = Native.Monitors().FirstOrDefault(m => m.Bounds.Contains(cursor))?.Scale ?? 1;
+        if (!IsVisible) Show();
+        Native.MoveOnly(this, cursor.X - (int)((grabX + 8) * k), cursor.Y - (int)((15 + 8) * k));
     }
 }

@@ -251,6 +251,9 @@
                   </Grid>
                 </Border>
                 <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding IsDragged}" Value="True">
+                    <Setter TargetName="Root" Property="Opacity" Value="0.35"/>
+                  </DataTrigger>
                   <Trigger SourceName="Root" Property="IsMouseOver" Value="True">
                     <Setter TargetName="Pill" Property="Background" Value="{StaticResource TopHoverBrush}"/>
                     <Setter TargetName="TitleText" Property="Foreground" Value="{StaticResource TextBrush}"/>
