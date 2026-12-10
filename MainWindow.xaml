@@ -137,17 +137,20 @@
       <Border x:Name="FrameSolid" Panel.ZIndex="3" Background="{StaticResource BarBrush}" Opacity="1"/>
     </Grid>
 
-    <!-- Левый верхний угол, над боковой панелью: настройки -->
+    <!-- Левый верхний угол, над боковой панелью: профиль (аватарка; меню — выбрать профиль) -->
     <Grid x:Name="Corner" Grid.Row="0" Grid.Column="0">
-      <Button x:Name="SettingsButton" Style="{StaticResource WindowButton}" Width="34" Height="30" FontSize="15"
+      <Button x:Name="ProfileButton" Style="{StaticResource WindowButton}" Width="34" Height="30"
               Margin="0,3,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"
-              Foreground="{StaticResource TextBrush}" Content="&#xE713;" ToolTip="Настройки" Click="Settings_Click"/>
+              ToolTip="Профиль" Click="Profile_Click"/>
     </Grid>
 
     <!-- Боковая панель: приложения (см. словарь понятий в Models.cs) -->
     <Border x:Name="Sidebar" Grid.Row="1" Grid.RowSpan="3" Grid.Column="0" Width="64" Background="Transparent">
       <DockPanel>
         <StackPanel DockPanel.Dock="Top">
+          <!-- Настройки -->
+          <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" Width="38" Height="34" FontSize="15"
+                  Foreground="{StaticResource TextBrush}" Content="&#xE713;" ToolTip="Настройки" Click="Settings_Click"/>
           <!-- Уведомления: история и «не беспокоить» -->
           <Button x:Name="BellButton" Style="{StaticResource IconButton}" Width="38" Height="34"
                   ToolTip="Уведомления" Click="Bell_Click">
@@ -163,6 +166,9 @@
               </Viewbox>
             </Grid>
           </Button>
+          <!-- История просмотров профиля -->
+          <Button x:Name="HistoryButton" Style="{StaticResource IconButton}" Width="38" Height="34" FontSize="15"
+                  Foreground="{StaticResource TextBrush}" Content="&#xE81C;" ToolTip="История" Click="History_Click"/>
           <Rectangle Height="1" Width="26" Fill="{StaticResource LineBrush}" Margin="0,6,0,4"/>
         </StackPanel>
 
@@ -409,6 +415,68 @@
       <!-- Выглядит как попап «⋯» на всплывающей панели: её цвет, прозрачность и скругление, без обводки (задаётся в ApplySidebarScale) -->
       <Border x:Name="ExtraBox" Background="#1B1B1F" CornerRadius="14" Padding="0,4">
         <ItemsControl x:Name="ExtraList" ItemTemplate="{StaticResource SidebarAppTemplate}"/>
+      </Border>
+    </Popup>
+
+    <!-- История просмотров профиля: посещённые страницы по дням -->
+    <Popup x:Name="HistoryPopup" PlacementTarget="{Binding ElementName=HistoryButton}" Placement="Right"
+           AllowsTransparency="True" StaysOpen="False" HorizontalOffset="6" PopupAnimation="Fade">
+      <Border Width="420" MaxHeight="640" Background="#1A1A1A" BorderBrush="{StaticResource Line2Brush}" BorderThickness="1"
+              CornerRadius="12" Margin="0,0,14,14">
+        <Border.Effect>
+          <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.55" Color="Black"/>
+        </Border.Effect>
+        <DockPanel>
+          <Grid DockPanel.Dock="Top" Margin="16,12,10,6">
+            <TextBlock Text="ИСТОРИЯ" Foreground="{StaticResource MutedBrush}" FontSize="11.5" FontWeight="SemiBold"
+                       VerticalAlignment="Center"/>
+            <Button x:Name="ClearBrowseButton" Style="{StaticResource LinkButton}" Content="Очистить историю" HorizontalAlignment="Right"
+                    Click="ClearBrowse_Click"/>
+          </Grid>
+          <Rectangle DockPanel.Dock="Top" Height="1" Fill="{StaticResource LineBrush}"/>
+          <TextBlock x:Name="BrowseEmpty" DockPanel.Dock="Top" Text="История пуста" Foreground="{StaticResource MutedBrush}"
+                     FontSize="13" Margin="16,18,16,14"/>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,4,0,6">
+            <ItemsControl x:Name="BrowseList">
+              <ItemsControl.Resources>
+                <DataTemplate DataType="{x:Type local:HistoryDay}">
+                  <TextBlock Text="{Binding Text}" Foreground="{StaticResource MutedBrush}" FontSize="12" FontWeight="SemiBold"
+                             Margin="16,10,16,4"/>
+                </DataTemplate>
+                <DataTemplate DataType="{x:Type local:HistoryEntry}">
+                  <Border x:Name="Item" Margin="6,1" Padding="10,6" CornerRadius="8" Background="Transparent" Cursor="Hand"
+                          ToolTip="{Binding Url}" MouseLeftButtonUp="BrowseItem_Click">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <Grid Width="16" Height="16" Margin="0,0,10,0" VerticalAlignment="Center">
+                        <TextBlock Text="&#xE774;" FontFamily="{StaticResource IconFont}" FontSize="13" Foreground="{StaticResource MutedBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
+                      </Grid>
+                      <StackPanel Grid.Column="1">
+                        <TextBlock Text="{Binding DisplayTitle}" Foreground="{StaticResource TextBrush}" FontSize="13"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Host}" Foreground="{StaticResource SubtleBrush}" FontSize="11.5"
+                                   TextTrimming="CharacterEllipsis"/>
+                      </StackPanel>
+                      <TextBlock Grid.Column="2" Text="{Binding TimeText}" Foreground="{StaticResource SubtleBrush}" FontSize="12"
+                                 Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </Grid>
+                  </Border>
+                  <DataTemplate.Triggers>
+                    <Trigger SourceName="Item" Property="IsMouseOver" Value="True">
+                      <Setter TargetName="Item" Property="Background" Value="{StaticResource CardBrush}"/>
+                    </Trigger>
+                  </DataTemplate.Triggers>
+                </DataTemplate>
+              </ItemsControl.Resources>
+            </ItemsControl>
+          </ScrollViewer>
+        </DockPanel>
       </Border>
     </Popup>
 

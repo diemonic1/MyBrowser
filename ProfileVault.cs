@@ -1,0 +1,517 @@
+using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace MyBrowser;
+
+/// <summary>
+/// Шифрование профиля с паролем.
+///
+/// Ключи. У профиля пара ключей RSA-3072: открытым можно только зашифровать (он лежит в config.json),
+/// закрытым — расшифровать; закрытый ключ зашифрован AES-256-GCM ключом из пароля (PBKDF2-SHA256, 600 000 повторов).
+/// Поэтому запечатать данные можно без пароля (при уходе из профиля, при выходе, после падения), а открыть — только с паролем.
+///
+/// Файл-хранилище (vault): «MBV1», затем случайный ключ AES-256 и начало nonce, зашифрованные открытым ключом (RSA-OAEP-SHA256),
+/// затем блоки по 1 МБ, каждый — AES-256-GCM со своим nonce (начало + номер блока) и отметкой «последний» (защита от обрезки).
+/// Внутри — сжатый простой архив файлов. В конце — случайные байты до кратного размера, а даты файла ставятся
+/// на дату создания профиля: по размеру и датам не видно, когда профилем пользовались.
+/// </summary>
+public static class ProfileVault
+{
+    private const int Iterations = 600_000;
+    private const int ChunkSize = 1 << 20;
+    private static readonly byte[] Magic = "MBV1"u8.ToArray();
+    /// <summary>Запись с ключом шифрования cookie браузерного движка (сам ключ в профиле привязан к пользователю Windows).</summary>
+    private const string CookieKeyEntry = "\0cookie-key";
+    /// <summary>Маркер рабочей папки: по нему сторож и запуск узнают, чей это профиль.</summary>
+    public const string OwnerFile = "owner.json";
+
+    // ───────────────────────────── ключи ─────────────────────────────
+
+    /// <summary>Новая пара ключей под пароль. Возвращает закрытый ключ — его нужно затереть после использования.</summary>
+    public static (ProfileCrypto Crypto, byte[] PrivateKey) Create(string password)
+    {
+        using var rsa = RSA.Create(3072);
+        var priv = rsa.ExportPkcs8PrivateKey();
+        var crypto = new ProfileCrypto { PublicKey = Convert.ToBase64String(rsa.ExportSubjectPublicKeyInfo()) };
+        Rewrap(crypto, priv, password);
+        return (crypto, priv);
+    }
+
+    /// <summary>Зашифровать закрытый ключ новым паролем (смена пароля: сами данные не перешифровываются).</summary>
+    public static void Rewrap(ProfileCrypto crypto, byte[] privateKey, string password)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var key = Derive(password, salt, Iterations);
+        try
+        {
+            var nonce = RandomNumberGenerator.GetBytes(12);
+            var tag = new byte[16];
+            var cipher = new byte[privateKey.Length];
+            using (var gcm = new AesGcm(key, 16)) gcm.Encrypt(nonce, privateKey, cipher, tag);
+            crypto.Salt = Convert.ToBase64String(salt);
+            crypto.Iterations = Iterations;
+            crypto.WrappedPrivateKey = Convert.ToBase64String([.. nonce, .. tag, .. cipher]);
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    /// <summary>Закрытый ключ, если пароль верный; иначе null.</summary>
+    public static byte[]? Unlock(ProfileCrypto crypto, string password)
+    {
+        var blob = Convert.FromBase64String(crypto.WrappedPrivateKey);
+        if (blob.Length < 29) return null;
+        var key = Derive(password, Convert.FromBase64String(crypto.Salt), crypto.Iterations);
+        try
+        {
+            var plain = new byte[blob.Length - 28];
+            using var gcm = new AesGcm(key, 16);
+            gcm.Decrypt(blob.AsSpan(0, 12), blob.AsSpan(28), blob.AsSpan(12, 16), plain);
+            return plain;
+        }
+        catch (CryptographicException) { return null; }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    private static byte[] Derive(string password, byte[] salt, int iterations) =>
+        Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, iterations, HashAlgorithmName.SHA256, 32);
+
+    // ───────────────────────────── файлы профиля (data.vault) ─────────────────────────────
+
+    public static Dictionary<string, byte[]> ReadFiles(string vaultPath, byte[] privateKey)
+    {
+        var result = new Dictionary<string, byte[]>();
+        using var fs = File.OpenRead(vaultPath);
+        using var dec = new DecryptStream(fs, privateKey);
+        using var inflate = new DeflateStream(dec, CompressionMode.Decompress);
+        foreach (var (path, length, read) in ReadArchive(inflate))
+        {
+            var buffer = new byte[length];
+            read(new MemoryStream(buffer));
+            result[path] = buffer;
+        }
+        return result;
+    }
+
+    public static void WriteFiles(string vaultPath, IReadOnlyDictionary<string, byte[]> files, byte[] publicKey, DateTime stamp)
+    {
+        WriteVault(vaultPath, publicKey, stamp, 256 * 1024, archive =>
+        {
+            foreach (var (path, data) in files) WriteEntry(archive, path, data.Length, s => s.Write(data));
+        });
+    }
+
+    // ───────────────────────────── браузерный движок (рабочая папка) ─────────────────────────────
+
+    /// <summary>
+    /// Запечатывает рабочую папку браузерного движка в vault (без кэшей) и удаляет её. Ключ cookie, привязанный к пользователю
+    /// Windows, кладётся внутрь открытым — тогда профиль откроется и на другом компьютере (после импорта).
+    /// </summary>
+    public static void SealFolder(string folder, string vaultPath, byte[] publicKey, DateTime stamp)
+    {
+        var root = Path.GetFullPath(folder);
+        var cookieKey = CookieKey.Read(Path.Combine(root, "EBWebView", "Local State"));
+        WriteVault(vaultPath, publicKey, stamp, 4 * 1024 * 1024, archive =>
+        {
+            if (cookieKey != null) WriteEntry(archive, CookieKeyEntry, cookieKey.Length, s => s.Write(cookieKey));
+            var pending = new Stack<string>();
+            pending.Push(root);
+            while (pending.Count > 0)
+            {
+                var dir = pending.Pop();
+                foreach (var sub in Directory.GetDirectories(dir))
+                    if (!DataTransfer.SkipDirs.Contains(Path.GetFileName(sub))) pending.Push(sub);
+                foreach (var file in Directory.GetFiles(dir))
+                {
+                    var name = Path.GetFileName(file);
+                    if (DataTransfer.SkipFiles.Contains(name)) continue;
+                    if (dir == root && name == OwnerFile) continue;
+                    var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
+                    try
+                    {
+                        using var src = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        WriteEntry(archive, relative, src.Length, s => CopyExactly(src, s, src.Length));
+                    }
+                    catch (IOException ex) { App.Log(ex); }
+                }
+            }
+        });
+        if (cookieKey != null) CryptographicOperations.ZeroMemory(cookieKey);
+        DeleteFolder(root);
+    }
+
+    /// <summary>Распаковывает vault браузерного движка в новую рабочую папку (зашифрованную EFS, скрытую).</summary>
+    public static void UnsealFolder(string vaultPath, string folder, byte[] privateKey)
+    {
+        PrepareWorkFolder(folder);
+        var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        byte[]? cookieKey = null;
+        using (var fs = File.OpenRead(vaultPath))
+        using (var dec = new DecryptStream(fs, privateKey))
+        using (var inflate = new DeflateStream(dec, CompressionMode.Decompress))
+        {
+            foreach (var (path, length, read) in ReadArchive(inflate))
+            {
+                if (path == CookieKeyEntry)
+                {
+                    var ms = new MemoryStream();
+                    read(ms);
+                    cookieKey = ms.ToArray();
+                    continue;
+                }
+                var target = Path.GetFullPath(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar)));
+                if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { read(Stream.Null); continue; }
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                using var outFile = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
+                read(outFile);
+            }
+        }
+        // На другом компьютере (или у другого пользователя Windows) ключ cookie из профиля не открывается — шифруем его заново.
+        var localState = Path.Combine(root, "EBWebView", "Local State");
+        if (cookieKey != null)
+        {
+            if (!CookieKey.CanRead(localState)) CookieKey.Write(localState, cookieKey);
+            CryptographicOperations.ZeroMemory(cookieKey);
+        }
+    }
+
+    /// <summary>Рабочая папка: создаётся, шифруется EFS (новые файлы в ней шифруются Windows) и прячется.</summary>
+    public static void PrepareWorkFolder(string folder)
+    {
+        var info = Directory.CreateDirectory(folder);
+        try { File.Encrypt(folder); } catch (Exception ex) { App.Log(ex); } // EFS есть не во всех редакциях Windows
+        try { info.Attributes |= FileAttributes.Hidden | FileAttributes.NotContentIndexed; } catch { /* не важно */ }
+    }
+
+    public static void DeleteFolder(string folder)
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            try
+            {
+                if (!Directory.Exists(folder)) return;
+                foreach (var f in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+                    try { File.SetAttributes(f, FileAttributes.Normal); } catch { /* попробуем удалить так */ }
+                Directory.Delete(folder, recursive: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == 9) App.Log(ex);
+                Thread.Sleep(500);
+            }
+        }
+    }
+
+    /// <summary>Ставит файлу и папке даты создания профиля — по ним не видно, когда файл переписывали.</summary>
+    public static void Restamp(string path, DateTime stamp)
+    {
+        try
+        {
+            File.SetCreationTimeUtc(path, stamp);
+            File.SetLastWriteTimeUtc(path, stamp);
+            File.SetLastAccessTimeUtc(path, stamp);
+            if (Path.GetDirectoryName(path) is { } dir)
+            {
+                Directory.SetLastWriteTimeUtc(dir, stamp);
+                Directory.SetLastAccessTimeUtc(dir, stamp);
+            }
+        }
+        catch { /* не важно */ }
+    }
+
+    // ───────────────────────────── внутреннее ─────────────────────────────
+
+    private static void WriteVault(string vaultPath, byte[] publicKey, DateTime stamp, int padUnit, Action<Stream> writeArchive)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(vaultPath)!);
+        var tmp = vaultPath + ".tmp";
+        using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            using (var enc = new EncryptStream(fs, publicKey))
+            {
+                using (var deflate = new DeflateStream(enc, CompressionLevel.Fastest, leaveOpen: true))
+                {
+                    writeArchive(deflate);
+                    deflate.WriteByte(0); // конец архива
+                }
+                enc.Complete();
+            }
+            // Случайный «хвост» до кратного размера: по размеру файла не видно, сколько в нём данных.
+            var pad = (int)((padUnit - fs.Length % padUnit) % padUnit);
+            if (pad > 0) fs.Write(RandomNumberGenerator.GetBytes(pad));
+            fs.Flush(flushToDisk: true);
+        }
+        File.Move(tmp, vaultPath, overwrite: true);
+        Restamp(vaultPath, stamp);
+    }
+
+    private static void WriteEntry(Stream archive, string path, long length, Action<Stream> writeData)
+    {
+        var name = Encoding.UTF8.GetBytes(path);
+        var head = new byte[1 + 2 + name.Length + 8];
+        head[0] = 1;
+        BitConverter.TryWriteBytes(head.AsSpan(1, 2), (ushort)name.Length);
+        name.CopyTo(head, 3);
+        BitConverter.TryWriteBytes(head.AsSpan(3 + name.Length, 8), length);
+        archive.Write(head);
+        writeData(archive);
+    }
+
+    /// <summary>Записи архива по очереди: путь, длина и функция, которая перекладывает данные записи в поток.</summary>
+    private static IEnumerable<(string Path, long Length, Action<Stream> Read)> ReadArchive(Stream s)
+    {
+        while (true)
+        {
+            var type = s.ReadByte();
+            if (type <= 0) yield break;
+            var lenBuf = new byte[2];
+            s.ReadExactly(lenBuf);
+            var name = new byte[BitConverter.ToUInt16(lenBuf)];
+            s.ReadExactly(name);
+            var sizeBuf = new byte[8];
+            s.ReadExactly(sizeBuf);
+            var size = BitConverter.ToInt64(sizeBuf);
+            var consumed = false;
+            yield return (Encoding.UTF8.GetString(name), size, target => { CopyExactly(s, target, size); consumed = true; });
+            if (!consumed) CopyExactly(s, Stream.Null, size);
+        }
+    }
+
+    private static void CopyExactly(Stream from, Stream to, long count)
+    {
+        var buffer = new byte[81920];
+        while (count > 0)
+        {
+            var n = from.Read(buffer, 0, (int)Math.Min(buffer.Length, count));
+            if (n <= 0) throw new EndOfStreamException();
+            to.Write(buffer, 0, n);
+            count -= n;
+        }
+    }
+
+    /// <summary>Пишет зашифрованные блоки. Complete() обязателен: он пишет последний блок.</summary>
+    private sealed class EncryptStream : Stream
+    {
+        private readonly Stream _out;
+        private readonly AesGcm _gcm;
+        private readonly byte[] _key;
+        private readonly byte[] _prefix;
+        private readonly byte[] _buffer = new byte[ChunkSize];
+        private int _count;
+        private long _counter;
+        private bool _completed;
+
+        public EncryptStream(Stream output, byte[] publicKey)
+        {
+            _out = output;
+            _key = RandomNumberGenerator.GetBytes(32);
+            _prefix = RandomNumberGenerator.GetBytes(4);
+            using var rsa = RSA.Create();
+            rsa.ImportSubjectPublicKeyInfo(publicKey, out _);
+            var wrapped = rsa.Encrypt([.. _key, .. _prefix], RSAEncryptionPadding.OaepSHA256);
+            _out.Write(Magic);
+            _out.Write(BitConverter.GetBytes((ushort)wrapped.Length));
+            _out.Write(wrapped);
+            _gcm = new AesGcm(_key, 16);
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> data)
+        {
+            while (data.Length > 0)
+            {
+                var n = Math.Min(data.Length, ChunkSize - _count);
+                data[..n].CopyTo(_buffer.AsSpan(_count));
+                _count += n;
+                data = data[n..];
+                if (_count == ChunkSize) WriteChunk(last: false);
+            }
+        }
+
+        public void Complete()
+        {
+            if (_completed) return;
+            WriteChunk(last: true);
+            _completed = true;
+        }
+
+        private void WriteChunk(bool last)
+        {
+            var nonce = Nonce(_prefix, _counter++);
+            var cipher = new byte[_count];
+            var tag = new byte[16];
+            _gcm.Encrypt(nonce, _buffer.AsSpan(0, _count), cipher, tag, [last ? (byte)1 : (byte)0]);
+            _out.Write(BitConverter.GetBytes(_count | (last ? int.MinValue : 0)));
+            _out.Write(cipher);
+            _out.Write(tag);
+            Array.Clear(_buffer);
+            _count = 0;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _gcm.Dispose();
+                CryptographicOperations.ZeroMemory(_key);
+            }
+            base.Dispose(disposing);
+        }
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    /// <summary>Читает и проверяет зашифрованные блоки; обрезанный или испорченный файл — ошибка.</summary>
+    private sealed class DecryptStream : Stream
+    {
+        private readonly Stream _in;
+        private readonly AesGcm _gcm;
+        private readonly byte[] _prefix;
+        private byte[] _plain = [];
+        private int _pos;
+        private long _counter;
+        private bool _done;
+
+        public DecryptStream(Stream input, byte[] privateKey)
+        {
+            _in = input;
+            var magic = new byte[4];
+            input.ReadExactly(magic);
+            if (!magic.AsSpan().SequenceEqual(Magic)) throw new InvalidDataException("Это не файл профиля MyBrowser.");
+            var lenBuf = new byte[2];
+            input.ReadExactly(lenBuf);
+            var wrapped = new byte[BitConverter.ToUInt16(lenBuf)];
+            input.ReadExactly(wrapped);
+            using var rsa = RSA.Create();
+            rsa.ImportPkcs8PrivateKey(privateKey, out _);
+            var keyAndPrefix = rsa.Decrypt(wrapped, RSAEncryptionPadding.OaepSHA256);
+            _prefix = keyAndPrefix[32..36];
+            _gcm = new AesGcm(keyAndPrefix.AsSpan(0, 32), 16);
+            CryptographicOperations.ZeroMemory(keyAndPrefix);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            while (_pos >= _plain.Length)
+            {
+                if (_done) return 0;
+                NextChunk();
+            }
+            var n = Math.Min(buffer.Length, _plain.Length - _pos);
+            _plain.AsSpan(_pos, n).CopyTo(buffer);
+            _pos += n;
+            return n;
+        }
+
+        private void NextChunk()
+        {
+            var head = new byte[4];
+            _in.ReadExactly(head);
+            var raw = BitConverter.ToInt32(head);
+            var last = raw < 0;
+            var len = raw & int.MaxValue;
+            if (len > ChunkSize) throw new InvalidDataException("Файл профиля повреждён.");
+            var cipher = new byte[len];
+            _in.ReadExactly(cipher);
+            var tag = new byte[16];
+            _in.ReadExactly(tag);
+            var plain = new byte[len];
+            _gcm.Decrypt(Nonce(_prefix, _counter++), cipher, tag, plain, new byte[] { last ? (byte)1 : (byte)0 });
+            Array.Clear(_plain);
+            _plain = plain;
+            _pos = 0;
+            _done = last;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { _gcm.Dispose(); Array.Clear(_plain); }
+            base.Dispose(disposing);
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private static byte[] Nonce(byte[] prefix, long counter)
+    {
+        var nonce = new byte[12];
+        prefix.CopyTo(nonce, 0);
+        BitConverter.TryWriteBytes(nonce.AsSpan(4), counter);
+        return nonce;
+    }
+}
+
+/// <summary>
+/// Ключ, которым браузерный движок шифрует cookie: лежит в «Local State» как base64("DPAPI" + ключ, зашифрованный
+/// для пользователя Windows). На другом компьютере его нужно зашифровать заново.
+/// </summary>
+public static class CookieKey
+{
+    public static byte[]? Read(string localStatePath)
+    {
+        try
+        {
+            if (Blob(localStatePath) is not { } blob) return null;
+            return ProtectedData.Unprotect(blob, null, DataProtectionScope.CurrentUser);
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            return null;
+        }
+    }
+
+    public static bool CanRead(string localStatePath)
+    {
+        try
+        {
+            if (Blob(localStatePath) is not { } blob) return false;
+            ProtectedData.Unprotect(blob, null, DataProtectionScope.CurrentUser);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private static byte[]? Blob(string localStatePath)
+    {
+        if (!File.Exists(localStatePath)) return null;
+        var root = JsonNode.Parse(File.ReadAllText(localStatePath));
+        var encoded = root?["os_crypt"]?["encrypted_key"]?.GetValue<string>();
+        if (string.IsNullOrEmpty(encoded)) return null;
+        var blob = Convert.FromBase64String(encoded);
+        return blob.Length < 5 || Encoding.ASCII.GetString(blob, 0, 5) != "DPAPI" ? null : blob[5..];
+    }
+
+    public static void Write(string localStatePath, byte[] key)
+    {
+        if (!File.Exists(localStatePath)) return;
+        var root = JsonNode.Parse(File.ReadAllText(localStatePath)) as JsonObject ?? new JsonObject();
+        var protectedKey = ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser);
+        var os = root["os_crypt"] as JsonObject ?? new JsonObject();
+        os["encrypted_key"] = Convert.ToBase64String([.. "DPAPI"u8, .. protectedKey]);
+        root["os_crypt"] = os;
+        File.WriteAllText(localStatePath, root.ToJsonString());
+    }
+}

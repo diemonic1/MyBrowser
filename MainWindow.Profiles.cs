@@ -1,0 +1,890 @@
+using System.Diagnostics;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using Microsoft.Web.WebView2.Core;
+
+namespace MyBrowser;
+
+/// <summary>
+/// Профили (см. словарь в Models.cs): кнопка профиля и её меню, переключение, пароль и шифрование, история просмотров.
+///
+/// Переключение: данные открытого профиля сохраняются, все его страницы закрываются, его браузерный движок
+/// завершается (у профиля с паролем рабочая папка движка запечатывается в фоне), затем открывается новый профиль
+/// со своим движком, приложениями, закладками, историей и уведомлениями. Окна, панели и настройки интерфейса остаются.
+/// </summary>
+public partial class MainWindow
+{
+    /// <summary>Все профили (то же, что в config.json).</summary>
+    private static List<ProfileInfo> _profiles = new();
+    private static string? _lastPlainId;
+    /// <summary>Открытый профиль и его файлы. Пока профиль закрывается — _files == null (сохранять нечего).</summary>
+    private static ProfileInfo? _profile;
+    private static ProfileFiles? _files;
+    /// <summary>Рабочая папка браузерного движка открытого профиля с паролем.</summary>
+    private static string? _workFolder;
+    private static int _browserPid;
+    private static bool _switching;
+    /// <summary>Запечатывание профилей, из которых ушли (id → задача).</summary>
+    private static readonly Dictionary<string, Task> _sealing = new();
+    private static readonly Dictionary<string, ImageSource?> _avatars = new();
+    private static readonly BrowsingHistory _history = new();
+
+    private static ProfileInfo DefaultProfile => _profiles.First(p => p.IsDefault);
+
+    private static Hotkey? ProfileHotkey => Hotkey.Parse(_ui.ProfileHotkey);
+
+    // ───────────────────────────── сохранение ─────────────────────────────
+
+    private void SaveConfig()
+    {
+        SaveGlobal();
+        SaveProfile();
+    }
+
+    /// <summary>Общие настройки (config.json): интерфейс, окно, «не беспокоить», список профилей.</summary>
+    private static void SaveGlobal()
+    {
+        var ui = _ui.Clone();
+        // Синхронизация закладок у каждого профиля своя — в общий файл она не попадает.
+        ui.BookmarkSync = BookmarkSyncInterval.Off;
+        ui.BookmarkSyncFile = null;
+        ui.BookmarkLastImportUtc = null;
+        Store.Save(new AppConfig
+        {
+            Profiles = _profiles,
+            LastPlainProfileId = _lastPlainId,
+            DndUntilUtc = _dndUntilUtc,
+            Ui = ui,
+            MainWindow = _mainPlace,
+        });
+    }
+
+    /// <summary>Данные открытого профиля; <paramref name="withTabs"/> — запомнить открытые вкладки (при уходе из профиля).</summary>
+    private static void SaveProfile(bool withTabs = false)
+    {
+        if (_files == null) return;
+        var data = new ProfileData
+        {
+            Sites = AllSites.Select(s => new SiteConfig
+            {
+                Id = s.Id, Url = s.StartUrl, Name = s.Name, IconUrl = s.IconOverride,
+                Preload = s.Preload, KeepAlive = s.KeepAlive, Extra = s.IsExtra,
+                Popup = s.Popup, SidebarPopup = s.SidebarPopup, Window = s.Window,
+            }).ToList(),
+            Notifications = _notifier?.History.ToList() ?? new(),
+            BookmarkSync = _ui.BookmarkSync,
+            BookmarkSyncFile = _ui.BookmarkSyncFile,
+            BookmarkLastImportUtc = _ui.BookmarkLastImportUtc,
+        };
+        if (withTabs)
+        {
+            foreach (var w in AllWindows)
+                foreach (var t in w._tabs.Where(t => !t.IsNewTab && t.Url.StartsWith("http")))
+                {
+                    if (w == _primaryWindow && w._active == t) data.ActiveTab = data.Tabs.Count;
+                    data.Tabs.Add(new TabState { Url = t.Url, Title = t.Title });
+                }
+        }
+        ProfileStore.SaveData(_files, data);
+    }
+
+    // ───────────────────────────── открытие и закрытие профиля ─────────────────────────────
+
+    /// <summary>Запускает браузерный движок профиля и загружает его приложения, закладки, историю, уведомления и вкладки.</summary>
+    private async Task<bool> OpenProfileAsync(ProfileInfo profile, ProfileFiles files, string webDir)
+    {
+        try
+        {
+            var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = BrowserArgs };
+            _env = await CoreWebView2Environment.CreateAsync(null, webDir, options);
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            return false;
+        }
+
+        _profile = profile;
+        _files = files;
+        // Ошибки, пока открыт профиль с паролем, пишутся в его зашифрованные файлы, а не в общий журнал.
+        App.LogSink = profile.HasPassword
+            ? text => { try { files.WriteText("errors.log", (files.ReadText("errors.log") ?? "") + text); } catch { /* журнал не критичен */ } }
+            : null;
+
+        var data = ProfileStore.LoadData(files);
+        _ui.BookmarkSync = data.BookmarkSync;
+        _ui.BookmarkSyncFile = data.BookmarkSyncFile;
+        _ui.BookmarkLastImportUtc = data.BookmarkLastImportUtc;
+
+        foreach (var sc in data.Sites) AddSiteInternal(sc);
+        _notifier?.LoadHistory(data.Notifications);
+        if (_notifier != null) foreach (var r in _notifier.History) r.AppIcon = FindSite(r.SiteId)?.Icon;
+        _bookmarkIcons.Clear();
+        _bookmarks.Reload(files);
+        _history.Reload(files);
+        UpdateTrayBadge();
+
+        foreach (var w in AllWindows)
+        {
+            w.UpdateHistoryEmpty();
+            w.UpdateProfileButton();
+            w.HistoryPopup.IsOpen = false;
+        }
+
+        // Страницы: стартовая, затем вкладки, которые были открыты, когда из профиля уходили.
+        _frameLocked = false;
+        _startLoadedAt = null;
+        _framePixels = null;
+        _frameImage = null;
+        if (_ui.StartMode == StartTabMode.Single) ShowHome();
+        else await OpenStartTabAsync();
+        BrowserTab? active = null;
+        for (var i = 0; i < data.Tabs.Count; i++)
+        {
+            var tab = CreateTab();
+            tab.Title = data.Tabs[i].Title;
+            tab.Url = data.Tabs[i].Url;
+            _ = InitAsync(tab, data.Tabs[i].Url);
+            if (i == data.ActiveTab) active = tab;
+        }
+        if (active != null) Activate(active, focusView: false);
+        UpdateTabStrip();
+        LoadFrameCache();
+        if (_settingsWired && SettingsOpen) SettingsPage.Load(_ui);
+        _ = Dispatcher.BeginInvoke(async () => await SyncBookmarksAsync(), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        return true;
+    }
+
+    /// <summary>
+    /// Закрывает открытый профиль: сохраняет данные (с вкладками), закрывает страницы и дополнительные окна,
+    /// ждёт, пока браузерный движок завершится и отпустит файлы.
+    /// </summary>
+    private async Task CloseProfileAsync()
+    {
+        SaveProfile(withTabs: true);
+        _history.Flush();
+        var files = _files;
+        _files = null;
+
+        _edge?.CloseAll();
+        foreach (var w in AllWindows.Where(w => w != this).ToList()) w.Close();
+        foreach (var t in _tabs.ToList()) Detach(t);
+        _tabs.Clear();
+        _tabHistory.Clear();
+        if (_home != null) { Detach(_home); _home = null; }
+        _homeReady = false;
+        _active = null;
+
+        foreach (var site in AllSites.ToList())
+        {
+            site.PropertyChanged -= OnSitePropertyChanged;
+            if (site.IsAlive) Detach(site);
+            else _edge?.Release(site);
+        }
+        _sites.Clear();
+        _extra.Items.Clear();
+        _notifier?.CloseAll();
+        _notifier?.LoadHistory([]);
+        UpdateHistoryEmpty();
+        _badgeSeen.Clear();
+        _lastSiteNotice.Clear();
+        _bookmarkIcons.Clear();
+        _bookmarks.Reload(null);
+        _history.Reload(null);
+        UpdateTrayBadge();
+
+        _env = null;
+        var pid = _browserPid;
+        _browserPid = 0;
+        await WaitForProcessExitAsync(pid, TimeSpan.FromSeconds(30));
+        App.LogSink = null;
+        if (files is VaultFiles vault) vault.Close();
+        else files?.Flush();
+    }
+
+    private static async Task WaitForProcessExitAsync(int pid, TimeSpan timeout)
+    {
+        if (pid == 0) { await Task.Delay(500); return; }
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            using var cts = new CancellationTokenSource(timeout);
+            await p.WaitForExitAsync(cts.Token);
+        }
+        catch (ArgumentException) { /* уже завершился */ }
+        catch (OperationCanceledException) { App.Log(new TimeoutException("Браузерный движок профиля не завершился вовремя.")); }
+        catch (Exception ex) { App.Log(ex); }
+    }
+
+    /// <summary>Запечатывает рабочую папку профиля с паролем в фоне (без пароля — открытым ключом).</summary>
+    private static void StartSealing(ProfileInfo p, string work)
+    {
+        var publicKey = Convert.FromBase64String(p.Crypto!.PublicKey);
+        var task = Task.Run(() =>
+        {
+            using var lk = ProfileRecovery.Lock(work);
+            if (Directory.Exists(work)) ProfileVault.SealFolder(work, ProfileStore.WebVaultPath(p.Id), publicKey, p.CreatedUtc);
+        });
+        _sealing[p.Id] = task;
+        task.ContinueWith(t => { if (t.Exception != null) App.Log(t.Exception); }, TaskScheduler.Default);
+    }
+
+    private static async Task WaitSealedAsync(string id)
+    {
+        if (_sealing.TryGetValue(id, out var task))
+        {
+            try { await task; } catch { /* ошибка уже в журнале */ }
+            _sealing.Remove(id);
+        }
+    }
+
+    /// <summary>Переключение на профиль (с паролем — после ввода пароля).</summary>
+    private async Task SwitchProfileAsync(ProfileInfo target, byte[]? knownKey = null)
+    {
+        if (!_isPrimary) { if (_primaryWindow != null) await _primaryWindow.SwitchProfileAsync(target, knownKey); return; }
+        if (_switching || _env == null && _profile != null || target == _profile && knownKey == null) return;
+
+        byte[]? key = knownKey;
+        if (target.HasPassword && key == null)
+        {
+            var owner = AllWindows.FirstOrDefault(w => w.IsActive) ?? this;
+            if (PasswordDialog.Ask(owner, "Профиль «" + target.Name + "»", "Введите пароль профиля.",
+                    pw => (key = ProfileVault.Unlock(target.Crypto!, pw)) == null ? "Неверный пароль." : null) == null || key == null)
+                return;
+        }
+
+        _switching = true;
+        var wasShown = AllWindows.Any(w => w.IsVisible && w.WindowState != WindowState.Minimized);
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            var old = _profile;
+            if (old != null)
+            {
+                await CloseProfileAsync();
+                if (old.HasPassword && _workFolder != null) StartSealing(old, _workFolder);
+                _workFolder = null;
+            }
+            await BackgroundStopAsync(target.Id);
+
+            if (!await OpenAnyAsync(target, key))
+            {
+                MessageBox.Show(this, "Не удалось открыть профиль «" + target.Name + "». Открываю основной.\n\nПодробности — в errors.log.",
+                    "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Error);
+                if (target.IsDefault || !await OpenAnyAsync(DefaultProfile, null)) { ExitApp(); return; }
+            }
+            SaveGlobal();
+            BackgroundRefresh();
+            if (wasShown && !AllWindows.Any(w => w.IsVisible)) ShowFromTray(null);
+        }
+        finally
+        {
+            if (key != null) CryptographicOperations.ZeroMemory(key);
+            Mouse.OverrideCursor = null;
+            _switching = false;
+        }
+    }
+
+    /// <summary>Открывает профиль: без пароля — из его папок, с паролем — распаковав запечатанное закрытым ключом.</summary>
+    private async Task<bool> OpenAnyAsync(ProfileInfo p, byte[]? key)
+    {
+        if (!p.HasPassword)
+        {
+            var dir = ProfileStore.ProfileDir(p.Id);
+            Directory.CreateDirectory(dir);
+            if (!await OpenProfileAsync(p, new FolderFiles(dir), ProfileStore.PlainWebDir(p))) return false;
+            _lastPlainId = p.Id;
+            return true;
+        }
+        if (key == null) return false;
+
+        await WaitSealedAsync(p.Id);
+        var work = System.IO.Path.Combine(ProfileStore.WebRoot, ProfileStore.WorkPrefix + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant());
+        VaultFiles? files = null;
+        var recovered = false;
+        try
+        {
+            await Task.Run(() =>
+            {
+                var main = ProfileStore.WebVaultPath(p.Id);
+                var recovery = ProfileStore.RecoveryVaultPath(p.Id);
+                var source = File.Exists(recovery) ? recovery : main;
+                if (File.Exists(source)) ProfileVault.UnsealFolder(source, work, key);
+                else ProfileVault.PrepareWorkFolder(work);
+                File.WriteAllText(System.IO.Path.Combine(work, ProfileVault.OwnerFile), JsonSerializer.Serialize(new { Id = p.Id }));
+                if (source == recovery)
+                {
+                    // Свежая копия после падения становится основной.
+                    File.Move(recovery, main, overwrite: true);
+                    ProfileVault.Restamp(main, p.CreatedUtc);
+                    recovered = true;
+                }
+                files = VaultFiles.Open(p, key);
+            });
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            ProfileVault.DeleteFolder(work);
+            return false;
+        }
+
+        _workFolder = work;
+        ProfileRecovery.StartGuard(work);
+        if (!await OpenProfileAsync(p, files!, work))
+        {
+            files!.Close();
+            StartSealing(p, work);
+            _workFolder = null;
+            return false;
+        }
+        if (recovered)
+            MessageBox.Show(this, "В прошлый раз браузер закрылся с ошибкой, когда был открыт этот профиль. Данные того сеанса восстановлены.",
+                "Профиль «" + p.Name + "»", MessageBoxButton.OK, MessageBoxImage.Information);
+        return true;
+    }
+
+    /// <summary>Выход из программы: открытый профиль с паролем запечатывается, ждём все запечатывания.</summary>
+    private async Task CloseForExitAsync()
+    {
+        var p = _profile;
+        if (p is { HasPassword: true })
+        {
+            foreach (var w in AllWindows) w.Hide();
+            _edge?.Shutdown();
+            await CloseProfileAsync();
+            if (_workFolder != null) StartSealing(p, _workFolder);
+            _workFolder = null;
+            _profile = null;
+        }
+        else SaveProfile();
+        await BackgroundStopAsync(null);
+        foreach (var id in _sealing.Keys.ToList()) await WaitSealedAsync(id);
+    }
+
+    // ───────────────────────────── кнопка и меню профиля ─────────────────────────────
+
+    /// <summary>Аватарка профиля (из его папки) или null — тогда рисуется буква.</summary>
+    private static ImageSource? AvatarOf(ProfileInfo p)
+    {
+        if (_avatars.TryGetValue(p.Id, out var cached)) return cached;
+        ImageSource? image = null;
+        try
+        {
+            var path = ProfileStore.AvatarPath(p.Id);
+            if (File.Exists(path)) image = IconService.Decode(File.ReadAllBytes(path));
+        }
+        catch (Exception ex) { App.Log(ex); }
+        return _avatars[p.Id] = image;
+    }
+
+    /// <summary>Круглая аватарка профиля размером <paramref name="size"/>.</summary>
+    public static FrameworkElement ProfileBadge(ProfileInfo p, double size)
+    {
+        if (AvatarOf(p) is { } image)
+        {
+            var e = new Ellipse { Width = size, Height = size, Fill = new ImageBrush(image) { Stretch = Stretch.UniformToFill } };
+            RenderOptions.SetBitmapScalingMode(e, BitmapScalingMode.HighQuality);
+            return e;
+        }
+        var name = p.Name.Trim();
+        return new Border
+        {
+            Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = BrandBrush.For(name),
+            Child = new TextBlock
+            {
+                Text = name.Length > 0 ? name[..1].ToUpperInvariant() : "?", Foreground = Brushes.White,
+                FontWeight = FontWeights.SemiBold, FontSize = Math.Max(8, size * 0.5),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+    }
+
+    private void UpdateProfileButton()
+    {
+        if (_profile == null) return;
+        ProfileButton.Content = ProfileBadge(_profile, 22);
+        ProfileButton.ToolTip = "Профиль: " + _profile.Name + (_profiles.Count > 1 ? "" : " (профили создаются в настройках)");
+    }
+
+    /// <summary>Список профилей изменился: кнопки профиля и открытые страницы настроек.</summary>
+    private static void ProfilesChanged()
+    {
+        foreach (var w in AllWindows)
+        {
+            w.UpdateProfileButton();
+            if (w.SettingsOpen) w.SettingsPage.RefreshPage();
+        }
+    }
+
+    private void Profile_Click(object sender, RoutedEventArgs e) => ShowProfileMenu();
+
+    private void ShowProfileMenu()
+    {
+        var menu = new ContextMenu
+        {
+            Style = (Style)FindResource("BookmarkMenu"),
+            PlacementTarget = ProfileButton,
+            Placement = PlacementMode.Bottom,
+            VerticalOffset = 2,
+        };
+        foreach (var p in _profiles)
+        {
+            var header = new DockPanel { LastChildFill = true };
+            void Mark(string glyph, Brush brush, string tip)
+            {
+                var t = new TextBlock
+                {
+                    Text = glyph, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 12, Foreground = brush,
+                    Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = tip,
+                };
+                DockPanel.SetDock(t, Dock.Right);
+                header.Children.Add(t);
+            }
+            if (p == _profile) Mark("", (Brush)FindResource("AccentBrush"), "Открыт сейчас");
+            if (p.HasPassword) Mark("", (Brush)FindResource("MutedBrush"), "С паролем");
+            var title = p.Name;
+            if (_sealing.ContainsKey(p.Id) && !_sealing[p.Id].IsCompleted) title += " — сохраняется…";
+            header.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            var item = new MenuItem
+            {
+                Style = (Style)FindResource("BookmarkMenuItem"), Header = header, Cursor = Cursors.Hand, Icon = ProfileBadge(p, 16),
+            };
+            var target = p;
+            item.Click += async (_, _) => await SwitchProfileAsync(target);
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var manage = new MenuItem
+        {
+            Style = (Style)FindResource("BookmarkMenuItem"), Header = "Управление профилями…", Cursor = Cursors.Hand,
+            Icon = new TextBlock
+            {
+                Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13,
+                Foreground = (Brush)FindResource("MutedBrush"), HorizontalAlignment = HorizontalAlignment.Center,
+            },
+        };
+        manage.Click += (_, _) => { OpenSettings(); SettingsPage.ShowProfilesPage(); };
+        menu.Items.Add(manage);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Горячая клавиша «на основной профиль» (по умолчанию Alt+S) — из окна браузера, попапа или отдельного окна приложения.</summary>
+    public static bool TryProfileHotkey(Hotkey? pressed)
+    {
+        if (pressed == null || pressed != ProfileHotkey || _primaryWindow == null) return false;
+        if (_profile?.IsDefault == true) return true;
+        _primaryWindow.Dispatcher.BeginInvoke(async () => await _primaryWindow.SwitchProfileAsync(DefaultProfile));
+        return true;
+    }
+
+    public static void ProfileHotkeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (TryProfileHotkey(Hotkey.FromEvent(e))) e.Handled = true;
+    }
+
+    // ───────────────────────────── ISettingsHost: управление профилями ─────────────────────────────
+
+    public IReadOnlyList<ProfileInfo> Profiles => _profiles;
+    public ProfileInfo? CurrentProfile => _profile;
+    public bool IsProfileBusy(ProfileInfo p) => _sealing.TryGetValue(p.Id, out var t) && !t.IsCompleted;
+
+    public void AddProfile()
+    {
+        var dialog = new BookmarkDialog(this, "Новый профиль", "Профиль " + (_profiles.Count + 1), null, isFolder: true);
+        if (dialog.ShowDialog() != true || dialog.BookmarkTitle.Length == 0) return;
+        var p = new ProfileInfo { Name = dialog.BookmarkTitle, CreatedUtc = DateTime.UtcNow };
+        Directory.CreateDirectory(ProfileStore.ProfileDir(p.Id));
+        _profiles.Add(p);
+        SaveGlobal();
+        ProfilesChanged();
+    }
+
+    public void RenameProfile(ProfileInfo p, string name)
+    {
+        p.Name = name;
+        _avatars.Remove(p.Id);
+        SaveGlobal();
+        ProfilesChanged();
+    }
+
+    public void ChangeProfileAvatar(ProfileInfo p)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Аватарка профиля «" + p.Name + "»",
+            Filter = "Картинки|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.ico|Все файлы|*.*",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            var bi = new BitmapImage();
+            bi.BeginInit();
+            bi.CacheOption = BitmapCacheOption.OnLoad;
+            bi.UriSource = new Uri(dialog.FileName);
+            bi.EndInit();
+            // Квадрат из середины картинки, 128×128.
+            var side = Math.Min(bi.PixelWidth, bi.PixelHeight);
+            var crop = new CroppedBitmap(bi, new Int32Rect((bi.PixelWidth - side) / 2, (bi.PixelHeight - side) / 2, side, side));
+            var scaled = new TransformedBitmap(crop, new ScaleTransform(128.0 / side, 128.0 / side));
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(scaled));
+            Directory.CreateDirectory(ProfileStore.ProfileDir(p.Id));
+            using (var fs = File.Create(ProfileStore.AvatarPath(p.Id))) encoder.Save(fs);
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            MessageBox.Show(this, "Не удалось открыть картинку:\n\n" + ex.Message, "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        _avatars.Remove(p.Id);
+        ProfilesChanged();
+    }
+
+    public void RemoveProfileAvatar(ProfileInfo p)
+    {
+        try { File.Delete(ProfileStore.AvatarPath(p.Id)); } catch { /* не важно */ }
+        _avatars.Remove(p.Id);
+        ProfilesChanged();
+    }
+
+    public void SetProfileBackgroundNotify(ProfileInfo p, bool on)
+    {
+        p.NotifyInBackground = on && !p.HasPassword;
+        SaveGlobal();
+        BackgroundRefresh();
+    }
+
+    public void SwitchProfile(ProfileInfo p) => _ = SwitchProfileAsync(p);
+
+    /// <summary>Спросить пароль профиля; возвращает закрытый ключ (затереть после использования) или null.</summary>
+    private byte[]? AskKey(ProfileInfo p, string heading, string hint)
+    {
+        byte[]? key = null;
+        return PasswordDialog.Ask(this, heading, hint,
+            pw => (key = ProfileVault.Unlock(p.Crypto!, pw)) == null ? "Неверный пароль." : null) == null ? null : key;
+    }
+
+    /// <summary>Задать пароль профилю без пароля: все его данные шифруются, открытые файлы удаляются.</summary>
+    public async void SetProfilePassword(ProfileInfo p)
+    {
+        if (p.IsDefault || _switching) return;
+        if (p.HasPassword) { ChangeProfilePassword(p); return; }
+        var password = PasswordDialog.AskNew(this, "Пароль для профиля «" + p.Name + "»",
+            "Все данные профиля — приложения, входы в аккаунты, закладки, история — будут храниться зашифрованными. " +
+            "Без пароля их не открыть: если вы его забудете, данные профиля пропадут.");
+        if (password == null) return;
+
+        _switching = true;
+        Mouse.OverrideCursor = Cursors.Wait;
+        byte[]? key = null;
+        try
+        {
+            var current = p == _profile;
+            if (current) await CloseProfileAsync();
+            await BackgroundStopAsync(p.Id);
+            var (crypto, priv) = ProfileVault.Create(password);
+            key = priv;
+            var dir = ProfileStore.ProfileDir(p.Id);
+            await Task.Run(() =>
+            {
+                // Свои файлы профиля → data.vault (аватарка остаётся открытой).
+                var plain = new FolderFiles(dir);
+                var files = new Dictionary<string, byte[]>();
+                foreach (var f in plain.List(""))
+                {
+                    if (f == "avatar.png" || f.EndsWith(".tmp") || f.EndsWith(".bak")) continue;
+                    if (plain.Read(f) is { } b) files[f] = b;
+                }
+                var probe = new ProfileInfo { Id = p.Id, CreatedUtc = p.CreatedUtc, Crypto = crypto };
+                VaultFiles.Create(probe, files).Close();
+                foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                    if (System.IO.Path.GetFileName(f) is not ("avatar.png" or "data.vault")) File.Delete(f);
+                foreach (var d in Directory.GetDirectories(dir)) ProfileVault.DeleteFolder(d);
+                // Браузерный движок → vault.
+                var web = ProfileStore.PlainWebDir(p);
+                if (Directory.Exists(web))
+                    ProfileVault.SealFolder(web, ProfileStore.WebVaultPath(p.Id), Convert.FromBase64String(crypto.PublicKey), p.CreatedUtc);
+                ProfileVault.DeleteFolder(System.IO.Path.Combine(ProfileStore.WebRoot, p.Id));
+            });
+            p.Crypto = crypto;
+            p.NotifyInBackground = false;
+            if (_lastPlainId == p.Id) _lastPlainId = DefaultProfile.Id;
+            SaveGlobal();
+            if (current)
+            {
+                _switching = false;
+                if (!await OpenAnyAsync(p, key)) await OpenAnyAsync(DefaultProfile, null);
+                SaveGlobal();
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            MessageBox.Show(this, "Не удалось зашифровать профиль:\n\n" + ex.Message, "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Error);
+            if (_profile == null || _files == null) await OpenAnyAsync(DefaultProfile, null);
+        }
+        finally
+        {
+            if (key != null) CryptographicOperations.ZeroMemory(key);
+            Mouse.OverrideCursor = null;
+            _switching = false;
+            ProfilesChanged();
+        }
+    }
+
+    private void ChangeProfilePassword(ProfileInfo p)
+    {
+        var key = AskKey(p, "Сменить пароль профиля «" + p.Name + "»", "Сначала введите текущий пароль.");
+        if (key == null) return;
+        try
+        {
+            var password = PasswordDialog.AskNew(this, "Новый пароль профиля «" + p.Name + "»", "");
+            if (password == null) return;
+            ProfileVault.Rewrap(p.Crypto!, key, password);
+            SaveGlobal();
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    /// <summary>Снять пароль: данные профиля расшифровываются в обычные папки.</summary>
+    public async void RemoveProfilePassword(ProfileInfo p)
+    {
+        if (!p.HasPassword || _switching) return;
+        var key = AskKey(p, "Снять пароль с профиля «" + p.Name + "»",
+            "Данные профиля будут храниться открыто, как у профиля без пароля. Введите текущий пароль.");
+        if (key == null) return;
+        _switching = true;
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            var current = p == _profile;
+            if (current)
+            {
+                await CloseProfileAsync();
+                if (_workFolder != null) StartSealing(p, _workFolder);
+                _workFolder = null;
+            }
+            await WaitSealedAsync(p.Id);
+            await Task.Run(() =>
+            {
+                var dir = ProfileStore.ProfileDir(p.Id);
+                var vault = VaultFiles.Open(p, key);
+                var plain = new FolderFiles(dir);
+                foreach (var (path, data) in vault.Snapshot()) plain.Write(path, data);
+                vault.Close();
+                var main = ProfileStore.WebVaultPath(p.Id);
+                var recovery = ProfileStore.RecoveryVaultPath(p.Id);
+                var source = File.Exists(recovery) ? recovery : main;
+                if (File.Exists(source)) ProfileVault.UnsealFolder(source, ProfileStore.PlainWebDir(p), key);
+                // Папка движка без пароля — обычная: снимаем EFS и скрытость, которые ставит распаковка.
+                try
+                {
+                    var info = new DirectoryInfo(ProfileStore.PlainWebDir(p));
+                    if (info.Exists) info.Attributes &= ~FileAttributes.Hidden;
+                }
+                catch { /* не важно */ }
+                File.Delete(ProfileStore.DataVaultPath(p.Id));
+                if (File.Exists(main)) File.Delete(main);
+                if (File.Exists(recovery)) File.Delete(recovery);
+            });
+            p.Crypto = null;
+            SaveGlobal();
+            if (current)
+            {
+                _switching = false;
+                await OpenAnyAsync(p, null);
+                SaveGlobal();
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            MessageBox.Show(this, "Не удалось снять пароль:\n\n" + ex.Message, "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Error);
+            if (_profile == null || _files == null) { _switching = false; await OpenAnyAsync(DefaultProfile, null); }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+            Mouse.OverrideCursor = null;
+            _switching = false;
+            ProfilesChanged();
+        }
+    }
+
+    public async void DeleteProfile(ProfileInfo p)
+    {
+        if (p.IsDefault || _switching) return;
+        if (p.HasPassword)
+        {
+            var key = AskKey(p, "Удалить профиль «" + p.Name + "»", "Чтобы удалить профиль с паролем, введите его пароль.");
+            if (key == null) return;
+            CryptographicOperations.ZeroMemory(key);
+        }
+        if (MessageBox.Show(this, "Удалить профиль «" + p.Name + "» со всеми его приложениями, входами в аккаунты, закладками и историей?\n\nЭто нельзя отменить.",
+                "Удаление профиля", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+        if (p == _profile) await SwitchProfileAsync(DefaultProfile);
+        if (p == _profile) return;
+        await BackgroundStopAsync(p.Id);
+        await WaitSealedAsync(p.Id);
+        _profiles.Remove(p);
+        if (_lastPlainId == p.Id) _lastPlainId = _profile?.Id;
+        SaveGlobal();
+        await Task.Run(() => ProfileStore.DeleteAll(p));
+        _avatars.Remove(p.Id);
+        ProfilesChanged();
+    }
+
+    // ───────────────────────────── история просмотров ─────────────────────────────
+
+    /// <summary>Открыли страницу во вкладке или в приложении — в историю профиля (стартовые страницы не записываются).</summary>
+    private void RecordHistory(PageHost host, string url)
+    {
+        if (_files == null || host == _home || host is BrowserTab { IsNewTab: true }) return;
+        if (host is PinnedSite site && !AllSites.Contains(site)) return;
+        if (host is BrowserTab tab && WindowOf(tab) == null) return;
+        if (UrlUtil.IsStartPage(url, _ui.StartUrl)) return;
+        _history.Record(url, host.Title, (host as PinnedSite)?.Id);
+    }
+
+    private void History_Click(object sender, RoutedEventArgs e)
+    {
+        if (HistoryPopup.IsOpen) { HistoryPopup.IsOpen = false; return; }
+        FillHistory();
+        HistoryPopup.IsOpen = true;
+    }
+
+    private void FillHistory()
+    {
+        var items = new List<object>();
+        string? day = null;
+        foreach (var entry in _history.Items.Take(500))
+        {
+            var d = BrowsingHistory.DayText(entry.TimeUtc);
+            if (d != day) { items.Add(new HistoryDay(d)); day = d; }
+            entry.Icon ??= (entry.SiteId != null ? FindSite(entry.SiteId)?.Icon : null) ?? IconFor(IconKey(entry.Url));
+            items.Add(entry);
+        }
+        BrowseList.ItemsSource = items;
+        BrowseEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearBrowseButton.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void BrowseItem_Click(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not HistoryEntry entry) return;
+        HistoryPopup.IsOpen = false;
+        CloseSettings();
+        if (!IsVisible || _inTray || WindowState == WindowState.Minimized) ShowThisWindow();
+        OpenUrlInNewTab(entry.Url);
+    }
+
+    private void ClearBrowse_Click(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this, "Очистить историю просмотров профиля «" + _profile?.Name + "»?", "История",
+                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        _history.Clear();
+        FillHistory();
+    }
+}
+
+/// <summary>
+/// Защита данных профиля с паролем при падении программы. Пока профиль открыт, его браузерный движок работает в рабочей
+/// папке. Если программа завершилась не штатно, папку запечатывает в recovery.vault сторож (отдельный процесс
+/// «MyBrowser.exe --guard»), а если не успел (выключили питание) — следующий запуск, до всего остального.
+/// При следующем входе в профиль recovery.vault становится основной копией — данные сеанса не теряются.
+/// </summary>
+public static class ProfileRecovery
+{
+    /// <summary>Запечатывать одну папку может только один процесс (сторож или запуск).</summary>
+    public static IDisposable Lock(string work)
+    {
+        var m = new Mutex(false, @"Local\MyBrowser.Seal." + System.IO.Path.GetFileName(work));
+        try { m.WaitOne(); } catch (AbandonedMutexException) { /* прежний владелец упал — мьютекс наш */ }
+        return new Releaser(m);
+    }
+
+    private sealed class Releaser(Mutex m) : IDisposable
+    {
+        public void Dispose() { try { m.ReleaseMutex(); } catch { /* не наш */ } m.Dispose(); }
+    }
+
+    public static void StartGuard(string work)
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (exe == null) return;
+            Process.Start(new ProcessStartInfo(exe)
+            {
+                ArgumentList = { "--guard", Environment.ProcessId.ToString(), work },
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+        }
+        catch (Exception ex) { App.Log(ex); }
+    }
+
+    /// <summary>Сторож: ждёт, пока программа завершится; осталась рабочая папка — запечатывает её.</summary>
+    public static void RunGuard(int pid, string work)
+    {
+        Process? main = null;
+        try { main = Process.GetProcessById(pid); } catch { /* уже завершилась */ }
+        while (Directory.Exists(work))
+        {
+            if (main == null || main.WaitForExit(1000)) break;
+        }
+        if (!Directory.Exists(work)) return;
+        // Программа завершилась, а папка осталась: штатный выход её бы запечатал. Ждём, пока движок отпустит файлы.
+        if (main != null)
+        {
+            // Штатный выход мог как раз запечатывать её — даём ему закончить.
+            Thread.Sleep(1500);
+            if (!Directory.Exists(work)) return;
+        }
+        SealOrphan(work);
+    }
+
+    /// <summary>Запуск программы: запечатать рабочие папки, оставшиеся после падения.</summary>
+    public static void SealOrphans()
+    {
+        try
+        {
+            if (!Directory.Exists(ProfileStore.WebRoot)) return;
+            foreach (var dir in Directory.GetDirectories(ProfileStore.WebRoot, ProfileStore.WorkPrefix + "*")) SealOrphan(dir);
+            foreach (var f in Directory.GetFiles(ProfileStore.WebRoot, "*.vault.tmp")) File.Delete(f);
+        }
+        catch (Exception ex) { App.Log(ex); }
+    }
+
+    private static void SealOrphan(string work)
+    {
+        try
+        {
+            using var lk = Lock(work);
+            if (!Directory.Exists(work)) return;
+            DataTransfer.WaitForBrowserExit(System.IO.Path.Combine(work, "EBWebView", "lockfile"), TimeSpan.FromSeconds(60));
+            string? id = null;
+            try
+            {
+                var owner = System.IO.Path.Combine(work, ProfileVault.OwnerFile);
+                if (File.Exists(owner)) id = JsonDocument.Parse(File.ReadAllText(owner)).RootElement.GetProperty("Id").GetString();
+            }
+            catch { /* маркер испорчен */ }
+            var profile = Store.Load().Profiles.FirstOrDefault(p => p.Id == id && p.HasPassword);
+            if (profile == null) { ProfileVault.DeleteFolder(work); return; } // профиль удалили или сняли пароль
+            ProfileVault.SealFolder(work, ProfileStore.RecoveryVaultPath(profile.Id),
+                Convert.FromBase64String(profile.Crypto!.PublicKey), profile.CreatedUtc);
+        }
+        catch (Exception ex) { App.Log(ex); }
+    }
+}

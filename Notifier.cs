@@ -18,6 +18,9 @@ public sealed class Notifier
     private readonly Func<bool> _dnd;
     private readonly Action<DateTime?> _setDnd;
     private readonly List<ToastWindow> _toasts = new();
+    /// <summary>Во время трансляции экрана уведомление (без подробностей) показывается не чаще, чем раз в столько.</summary>
+    private static readonly TimeSpan SharingInterval = TimeSpan.FromMinutes(3);
+    private DateTime _lastHiddenUtc = DateTime.MinValue;
 
     public ObservableCollection<NotificationRecord> History { get; } = new();
 
@@ -54,14 +57,24 @@ public sealed class Notifier
 
         if (_dnd()) return;
         var s = _settings();
-        // Идёт трансляция или демонстрация экрана — уведомление только в историю: без окна и без звука.
-        if (s.QuietWhileSharing && ScreenShare.IsActive()) return;
+        // Идёт трансляция или демонстрация экрана: в окне только название сервиса, без текста, отправителя и аватарки
+        // (их не должны увидеть зрители), и не чаще раза в 3 минуты. Полное уведомление — в истории.
+        var hidden = s.QuietWhileSharing && ScreenShare.IsActive();
+        if (hidden)
+        {
+            if (DateTime.UtcNow - _lastHiddenUtc < SharingInterval) return;
+            _lastHiddenUtc = DateTime.UtcNow;
+        }
+        else _lastHiddenUtc = DateTime.MinValue; // трансляция закончилась — ограничение снято
         PlaySound(s.NotifyVolume);
 
         var m = Native.Primary();
         if (m == null) return;
-        var toast = new ToastWindow(record.App, appIcon, record.Title, record.Body, record.AvatarImage,
-            TimeSpan.FromSeconds(Math.Clamp(s.NotifySeconds, 1, 10)));
+        var toast = hidden
+            ? new ToastWindow(record.App, appIcon, record.App, "Новое уведомление", null,
+                TimeSpan.FromSeconds(Math.Clamp(s.NotifySeconds, 1, 10)))
+            : new ToastWindow(record.App, appIcon, record.Title, record.Body, record.AvatarImage,
+                TimeSpan.FromSeconds(Math.Clamp(s.NotifySeconds, 1, 10)));
         toast.Clicked += onClick;
         toast.DndChosen += until => _setDnd(until);
         toast.Gone += t =>

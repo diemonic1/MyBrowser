@@ -28,6 +28,8 @@ public partial class MainWindow : Window, ISettingsHost
         (function () {
           if (window.top !== window) return;
           window.addEventListener('keydown', function (e) {
+            if ((e.altKey || e.ctrlKey) && /^(Key[A-Z]|Digit\d|F\d{1,2})$/.test(e.code || ''))
+              window.chrome.webview.postMessage('hk|' + (e.ctrlKey ? 1 : 0) + '|' + (e.altKey ? 1 : 0) + '|' + (e.shiftKey ? 1 : 0) + '|' + e.code);
             if (!(e.ctrlKey || e.metaKey)) return;
             var k = (e.key || '').toLowerCase();
             if (k === 't' || k === 'w' || k === 'l' || k === 'd' || k === 'n' || k === 'tab') {
@@ -293,6 +295,17 @@ public partial class MainWindow : Window, ISettingsHost
             _firstRun = !Store.Exists;
             _startConfig = _firstRun ? DefaultConfig() : Store.Load();
             _ui = _startConfig.Ui ?? new UiSettings();
+            _startConfig.Ui = _ui;
+            if (ProfileStore.Migrate(_startConfig) || _firstRun)
+            {
+                // Синхронизация закладок переехала в профиль — в общем файле её больше нет.
+                _ui.BookmarkSync = BookmarkSyncInterval.Off;
+                _ui.BookmarkSyncFile = null;
+                _ui.BookmarkLastImportUtc = null;
+                Store.Save(_startConfig);
+            }
+            _profiles = _startConfig.Profiles;
+            _lastPlainId = _startConfig.LastPlainProfileId;
             _mainPlace = _startConfig.MainWindow;
             Theme.Apply(_ui);
 
@@ -388,34 +401,15 @@ public partial class MainWindow : Window, ISettingsHost
 
     private async Task StartAsync()
     {
-        try
-        {
-            var userData = Path.Combine(Store.WebDataDir, "WebView2");
-            var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = BrowserArgs };
-            _env = await CoreWebView2Environment.CreateAsync(null, userData, options);
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show("Не удалось запустить WebView2 (нужен Microsoft Edge WebView2 Runtime).\n\n" + ex.Message,
-                "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Error);
-            Close();
-            return;
-        }
-
         var config = _startConfig;
-        if (_firstRun) Store.Save(config);
 
         if (config.DndUntilUtc is { } until && until > DateTime.UtcNow) _dndUntilUtc = until;
         ApplySidebarScale();
         _dndTimer.Start();
         UpdateBell();
 
-        foreach (var sc in config.Sites) AddSiteInternal(sc);
-
         _notifier = new Notifier(() => _ui, () => IsDnd, SetDnd);
-        _notifier.LoadHistory(config.Notifications ?? new());
-        foreach (var r in _notifier.History) r.AppIcon = FindSite(r.SiteId)?.Icon;
-        _notifier.HistoryChanged += () => { foreach (var w in AllWindows) w.UpdateHistoryEmpty(); SaveConfig(); };
+        _notifier.HistoryChanged += () => { foreach (var w in AllWindows) w.UpdateHistoryEmpty(); SaveProfile(); };
         HistoryList.ItemsSource = _notifier.History;
         UpdateHistoryEmpty();
 
@@ -432,6 +426,18 @@ public partial class MainWindow : Window, ISettingsHost
             ShowInTaskbar = true;
             ShowActivated = true;
         }
+
+        // Стартует последний профиль без пароля (профили с паролем не запоминаются — иначе было бы видно, где вы были).
+        var start = _profiles.FirstOrDefault(p => p.Id == _lastPlainId && !p.HasPassword) ?? DefaultProfile;
+        if (!await OpenAnyAsync(start, null) && (start.IsDefault || !await OpenAnyAsync(DefaultProfile, null)))
+        {
+            MessageBox.Show("Не удалось запустить WebView2 (нужен Microsoft Edge WebView2 Runtime).\n\nПодробности — в errors.log.",
+                "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Error);
+            _exiting = true;
+            Close();
+            return;
+        }
+        BackgroundRefresh();
 
         if (Environment.GetCommandLineArgs().Contains("--selftest") && _sites.FirstOrDefault() is { } testSite)
             _ = Dispatcher.BeginInvoke(async () =>
@@ -455,10 +461,6 @@ public partial class MainWindow : Window, ISettingsHost
                 catch (Exception ex) { File.AppendAllText(log, "ОШИБКА настроек: " + ex + Environment.NewLine); }
             });
 
-        if (_ui.StartMode == StartTabMode.Single) ShowHome();
-        else await OpenStartTabAsync();
-        UpdateTabStrip();
-        LoadFrameCache();
         _tintTimer.Start();
         WatchNetwork();
         ApplyLaunchArgsAfterStart();
@@ -467,11 +469,11 @@ public partial class MainWindow : Window, ISettingsHost
     private static AppConfig DefaultConfig()
     {
         string[] names = { "ChatGPT", "Telegram", "VK", "Discord", "Gmail" };
-        var config = new AppConfig();
+        var config = new AppConfig { Sites = new() };
         foreach (var name in names)
         {
             var entry = Catalog.All.First(e => e.Name == name);
-            config.Sites.Add(new SiteConfig
+            config.Sites!.Add(new SiteConfig
             {
                 Id = Guid.NewGuid().ToString("N"),
                 Url = entry.Url,
@@ -481,20 +483,6 @@ public partial class MainWindow : Window, ISettingsHost
         }
         return config;
     }
-
-    private void SaveConfig() => Store.Save(new AppConfig
-    {
-        Sites = AllSites.Select(s => new SiteConfig
-        {
-            Id = s.Id, Url = s.StartUrl, Name = s.Name, IconUrl = s.IconOverride,
-            Preload = s.Preload, KeepAlive = s.KeepAlive, Extra = s.IsExtra,
-            Popup = s.Popup, SidebarPopup = s.SidebarPopup, Window = s.Window,
-        }).ToList(),
-        DndUntilUtc = _dndUntilUtc,
-        Ui = _ui,
-        MainWindow = _mainPlace,
-        Notifications = _notifier?.History.ToList() ?? _startConfig.Notifications,
-    });
 
     private PinnedSite? FindSite(string? id) => id == null ? null : AllSites.FirstOrDefault(s => s.Id == id);
 
@@ -534,6 +522,7 @@ public partial class MainWindow : Window, ISettingsHost
     private async Task WireAsync(PageHost host)
     {
         var cw = host.View.CoreWebView2;
+        try { _browserPid = (int)cw.BrowserProcessId; } catch { /* не важно */ }
 
         // User-Agent без «Edg/»: иначе Google на главной предлагает «Выбирайте Chrome», а часть сайтов ведёт себя иначе.
         cw.Settings.UserAgent = System.Text.RegularExpressions.Regex.Replace(cw.Settings.UserAgent, @"\s+Edg/[\d.]+", "");
@@ -541,6 +530,7 @@ public partial class MainWindow : Window, ISettingsHost
         cw.DocumentTitleChanged += (_, _) =>
         {
             host.Title = cw.DocumentTitle;
+            _history.UpdateTitle(host.Url, cw.DocumentTitle);
             if (host is PinnedSite site)
             {
                 site.TitleBadge = BadgeParser.Parse(cw.DocumentTitle);
@@ -600,6 +590,7 @@ public partial class MainWindow : Window, ISettingsHost
         if (host is BrowserTab { IsNewTab: true } && e.IsSuccess) _startLoadedAt = DateTime.UtcNow;
         if (host == _active) { UpdateNav(); QueueTint(); }
         if (host is PinnedSite site && e.IsSuccess) _ = RefreshSiteIconAsync(site);
+        if (e.IsSuccess) RecordHistory(host, host.Url);
     }
 
     private void OnSource(PageHost host, string uri)
@@ -615,6 +606,8 @@ public partial class MainWindow : Window, ISettingsHost
         }
 
         if (host == _active) UpdateAddress();
+        // Одностраничные сайты меняют адрес без новой загрузки — во вкладках это тоже посещение.
+        if (host is BrowserTab && host != _home) RecordHistory(host, uri);
     }
 
     private async Task OnFaviconAsync(PageHost host, CoreWebView2 cw)
@@ -629,6 +622,8 @@ public partial class MainWindow : Window, ISettingsHost
             var bytes = ms.ToArray();
             if (bytes.Length == 0) return;
 
+            // Пока иконка грузилась, профиль могли сменить — в чужие файлы её не пишем.
+            if (host is PinnedSite owner && !AllSites.Contains(owner) || host is BrowserTab t && WindowOf(t) == null) return;
             var image = IconService.Decode(bytes);
             // Логотип получше, найденный Nexus-способом, не затираем маленьким favicon.
             if (host is PinnedSite && image.PixelWidth <= host.IconWidth) return;
@@ -636,7 +631,7 @@ public partial class MainWindow : Window, ISettingsHost
             host.Icon = image;
             host.IconWidth = image.PixelWidth;
             RememberBookmarkIcon(host.Url, bytes);
-            if (host is PinnedSite site) File.WriteAllBytes(Store.IconPath(site.Id), bytes);
+            if (host is PinnedSite site) _files?.Write(Store.IconFile(site.Id), bytes);
         }
         catch { /* иконка необязательна */ }
     }
@@ -668,11 +663,11 @@ public partial class MainWindow : Window, ISettingsHost
             }
 
             var result = await IconService.FetchBestAsync(site.StartUrl, declared, site.IconOverride);
-            if (result == null || result.Width <= site.IconWidth) return;
+            if (result == null || result.Width <= site.IconWidth || !AllSites.Contains(site)) return;
 
             site.Icon = IconService.Decode(result.Png);
             site.IconWidth = result.Width;
-            File.WriteAllBytes(Store.IconPath(site.Id), result.Png);
+            _files?.Write(Store.IconFile(site.Id), result.Png);
         }
         catch { /* логотип не нашёлся — останется то, что есть */ }
     }
@@ -1015,12 +1010,11 @@ public partial class MainWindow : Window, ISettingsHost
             IsExtra = sc.Extra,
         };
 
-        var iconPath = Store.IconPath(sc.Id);
-        if (File.Exists(iconPath))
+        if (_files?.Read(Store.IconFile(sc.Id)) is { } iconBytes)
         {
             try
             {
-                var image = IconService.Decode(File.ReadAllBytes(iconPath));
+                var image = IconService.Decode(iconBytes);
                 site.Icon = image;
                 site.IconWidth = image.PixelWidth;
             }
@@ -1088,7 +1082,7 @@ public partial class MainWindow : Window, ISettingsHost
 
         if (dialog.ResultIconPng != null)
         {
-            try { File.WriteAllBytes(Store.IconPath(sc.Id), dialog.ResultIconPng); } catch { /* не критично */ }
+            _files?.Write(Store.IconFile(sc.Id), dialog.ResultIconPng);
         }
 
         AddSiteInternal(sc);
@@ -1104,7 +1098,7 @@ public partial class MainWindow : Window, ISettingsHost
         UpdateTrayBadge();
         if (site.IsAlive) Detach(site);
         else _edge?.Release(site);
-        try { File.Delete(Store.IconPath(site.Id)); } catch { /* не критично */ }
+        _files?.Delete(Store.IconFile(site.Id));
         SaveConfig();
     }
 
@@ -1269,13 +1263,22 @@ public partial class MainWindow : Window, ISettingsHost
     public void BringToFront() => ShowFromTray(null);
 
     /// <summary>Штатный выход (команда «MyBrowser.exe --exit»): как пункт «Выход» в трее, страницы успевают сохранить данные.</summary>
-    public void ExitApp()
+    public async void ExitApp()
     {
         if (!_isPrimary) { _primaryWindow?.ExitApp(); return; }
+        if (_exitStarted) return;
+        _exitStarted = true;
+        RememberPlace(save: false);
+        SaveGlobal();
+        try { await CloseForExitAsync(); }
+        catch (Exception ex) { App.Log(ex); }
         _exiting = true;
         foreach (var w in AllWindows.Where(w => w != this).ToList()) w.Close();
         Close();
     }
+
+    /// <summary>Выход начался (идёт сохранение и запечатывание профилей).</summary>
+    private bool _exitStarted;
 
     /// <summary>Крестик окна (и Alt+F4): по настройке закрывает программу или сворачивает её в трей.</summary>
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
@@ -1291,6 +1294,13 @@ public partial class MainWindow : Window, ISettingsHost
             e.Cancel = true;
             if (_fullscreen && _active != null) OnFullScreen(_active, false);
             MinimizeToTray();
+            return;
+        }
+        // Закрытие программы идёт через ExitApp: профиль с паролем должен успеть запечататься.
+        if (!_exiting && _env != null)
+        {
+            e.Cancel = true;
+            ExitApp();
             return;
         }
         base.OnClosing(e);
@@ -1752,7 +1762,7 @@ public partial class MainWindow : Window, ISettingsHost
     private async Task SampleTintAsync()
     {
         // Фон рамки берётся только со стартовой вкладки и один раз: когда она загрузилась и дорисовалась, снимок фиксируется
-        // и больше не меняется при переключении вкладок. Последний снимок хранится в Store.Dirrame.png — с ним рамка
+        // и больше не меняется при переключении вкладок. Последний снимок хранится в frame.png в файлах профиля — с ним рамка
         // окрашена сразу при запуске, а за сеанс он один раз обновляется (вдруг сменились обои стартовой страницы).
         if (_frameLocked || _ui.SidebarTint <= 0.001 || _sampling || !IsVisible || WindowState == WindowState.Minimized || SettingsOpen || _fullscreen) return;
         if (_active is not BrowserTab { IsNewTab: true } || _startLoadedAt == null) return;
@@ -1821,17 +1831,17 @@ public partial class MainWindow : Window, ISettingsHost
     private bool _frameLocked;
     private DateTime? _startLoadedAt;
 
-    private static string FrameCachePath => Path.Combine(Store.Dir, "frame.png");
+    private const string FrameCacheFile = "frame.png";
 
     private void LoadFrameCache()
     {
         try
         {
-            if (!File.Exists(FrameCachePath)) return;
+            if (_files?.Read(FrameCacheFile) is not { } bytes) return;
             var bi = new BitmapImage();
             bi.BeginInit();
             bi.CacheOption = BitmapCacheOption.OnLoad;
-            bi.UriSource = new Uri(FrameCachePath);
+            bi.StreamSource = new MemoryStream(bytes);
             bi.EndInit();
             bi.Freeze();
             _frameImage = bi;
@@ -1846,12 +1856,13 @@ public partial class MainWindow : Window, ISettingsHost
     {
         try
         {
-            if (_frameLight) { File.Delete(FrameCachePath); return; }
-            Directory.CreateDirectory(Store.Dir);
+            if (_files == null) return;
+            if (_frameLight) { _files.Delete(FrameCacheFile); return; }
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(image));
-            using var fs = File.Create(FrameCachePath);
-            encoder.Save(fs);
+            using var ms = new MemoryStream();
+            encoder.Save(ms);
+            _files.Write(FrameCacheFile, ms.ToArray());
         }
         catch (Exception ex) { App.Log(ex); }
     }
@@ -2003,6 +2014,7 @@ public partial class MainWindow : Window, ISettingsHost
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (TryProfileHotkey(Hotkey.FromEvent(e))) { e.Handled = true; return; }
         if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
         var shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
 
@@ -2043,6 +2055,13 @@ public partial class MainWindow : Window, ISettingsHost
         if (message.StartsWith("notify|"))
         {
             if (host is PinnedSite site) OnAppNotification(site, message[7..]);
+            return;
+        }
+
+        if (message.StartsWith("hk|"))
+        {
+            var p = message.Split('|');
+            if (p.Length == 5) TryProfileHotkey(Hotkey.FromPage(p[1] == "1", p[2] == "1", p[3] == "1", p[4]));
             return;
         }
 

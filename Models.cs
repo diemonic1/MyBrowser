@@ -29,6 +29,10 @@ namespace MyBrowser;
 //    Режим «одна» (StartTabMode.Single): одна страница, не рисуется как вкладка и никогда не выгружается.
 //    Режим «сколько угодно» (StartTabMode.Multiple): как в Chrome, каждая — отдельная вкладка.
 //  • Уведомление — сообщение сайта (Notification API); показывается своим окном (ToastWindow) у угла экрана.
+//  • Профиль (класс ProfileInfo, Profiles.cs) — свой набор приложений, вкладок, закладок, истории, уведомлений и входов
+//    в аккаунты (свой браузерный движок). Настройки интерфейса общие. Основной профиль — IsDefault. Профилю, кроме основного,
+//    можно задать пароль: тогда все его данные, кроме имени и аватарки, хранятся только зашифрованными (ProfileVault).
+//  • История — посещённые страницы профиля (BrowsingHistory), кнопка с часами на боковой панели.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 public abstract class Notify : INotifyPropertyChanged
@@ -297,15 +301,24 @@ public sealed class PopupPlace
 
 public sealed class AppConfig
 {
-    public List<SiteConfig> Sites { get; set; } = new();
+    /// <summary>Приложения из версии без профилей: при запуске переезжают в профиль «Основной» (ProfileStore.Migrate).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<SiteConfig>? Sites { get; set; }
+
+    /// <summary>Профили: имя, аватарка (в папке профиля), ключи профиля с паролем. Сами данные профилей — в их папках.</summary>
+    public List<ProfileInfo> Profiles { get; set; } = new();
+
+    /// <summary>Последний открытый профиль без пароля — с него программа стартует (профили с паролем тут не запоминаются).</summary>
+    public string? LastPlainProfileId { get; set; }
 
     /// <summary>До какого момента (UTC) включён режим «не беспокоить».</summary>
     public DateTime? DndUntilUtc { get; set; }
 
     public UiSettings Ui { get; set; } = new();
 
-    /// <summary>Последние уведомления (история под кнопкой с колокольчиком), новые — первыми.</summary>
-    public List<NotificationRecord> Notifications { get; set; } = new();
+    /// <summary>Уведомления из версии без профилей (переезжают в профиль «Основной»).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<NotificationRecord>? Notifications { get; set; }
 
     /// <summary>Где было основное окно браузера при закрытии (для «открывать там, где закрыли»).</summary>
     public WindowPlace? MainWindow { get; set; }
@@ -476,11 +489,19 @@ public sealed class UiSettings
     public bool QuietWhileSharing { get; set; } = true;
 
     public BookmarksBarMode BookmarksBar { get; set; } = BookmarksBarMode.StartPage;
+    // Синхронизация закладок у каждого профиля своя: здесь — значения открытого профиля (их пишет и читает ProfileData),
+    // в общий config.json они не попадают (там они бывали только в версии без профилей).
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public BookmarkSyncInterval BookmarkSync { get; set; } = BookmarkSyncInterval.Off;
     /// <summary>Файл закладок браузера, из которого идёт автоимпорт (BookmarkTransfer.Source.File).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public string? BookmarkSyncFile { get; set; }
     /// <summary>Когда закладки последний раз импортировались из BookmarkSyncFile (пишет только программа).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public DateTime? BookmarkLastImportUtc { get; set; }
+
+    /// <summary>Сочетание клавиш, которое мгновенно переключает на основной профиль (работает в окнах браузера).</summary>
+    public string ProfileHotkey { get; set; } = Hotkey.DefaultProfileSwitch;
 
     public TabCloseTarget TabCloseTarget { get; set; } = TabCloseTarget.Previous;
 
@@ -635,12 +656,8 @@ public static class Store
         catch (Exception ex) { App.Log(ex); }  // раньше ошибка сохранения молча терялась
     }
 
-    public static string IconPath(string id)
-    {
-        var dir = Path.Combine(Dir, "icons");
-        Directory.CreateDirectory(dir);
-        return Path.Combine(dir, id + ".png");
-    }
+    /// <summary>Иконка приложения в файлах профиля.</summary>
+    public static string IconFile(string id) => "icons/" + id + ".png";
 
     public static string CatalogIconPath(string key)
     {

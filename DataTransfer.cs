@@ -25,17 +25,17 @@ public static class DataTransfer
     private const string RoamingPrefix = "roaming/";
     private const string LocalPrefix = "local/";
     private const string ManifestName = "manifest.json";
-    private const int Format = 1;
+    private const int Format = 2;
 
     /// <summary>Папки и файлы браузера, которые не нужны в архиве: кэши, отчёты о сбоях, служебные блокировки.</summary>
-    private static readonly HashSet<string> SkipDirs = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> SkipDirs = new(StringComparer.OrdinalIgnoreCase)
     {
         "Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "GraphiteDawnCache", "DawnCache",
         "DawnGraphiteCache", "DawnWebGPUCache", "GPUPersistentCache", "Crashpad", "component_crx_cache",
         "extensions_crx_cache", "Local Traces", "Safe Browsing", "optimization_guide_model_store",
     };
 
-    private static readonly HashSet<string> SkipFiles = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> SkipFiles = new(StringComparer.OrdinalIgnoreCase)
     {
         "lockfile", "BrowserMetrics-spare.pma",
     };
@@ -47,12 +47,40 @@ public static class DataTransfer
         public DateTime ExportedUtc { get; set; }
         /// <summary>Ключ шифрования cookie (base64), уже расшифрованный из DPAPI.</summary>
         public string? CookieKey { get; set; }
+        /// <summary>Формат 2: ключи cookie профилей без пароля — «папка движка относительно Store.WebDataDir» → ключ.
+        /// У профилей с паролем ключ лежит внутри их зашифрованного файла.</summary>
+        public Dictionary<string, string>? CookieKeys { get; set; }
     }
 
-    /// <summary>Ждёт, пока браузерный движок прежнего запуска отпустит профиль (до <paramref name="timeout"/>).</summary>
+    /// <summary>Папки браузерного движка профилей без пароля (относительно Store.WebDataDir).</summary>
+    private static IEnumerable<string> PlainWebDirs()
+    {
+        yield return "WebView2";
+        var root = Path.Combine(Store.WebDataDir, "Profiles");
+        if (!Directory.Exists(root)) yield break;
+        foreach (var d in Directory.GetDirectories(root))
+            if (Directory.Exists(Path.Combine(d, "WebView2"))) yield return "Profiles/" + Path.GetFileName(d) + "/WebView2";
+    }
+
+    private static string LocalStateOf(string relativeDir) =>
+        Path.Combine(Store.WebDataDir, relativeDir.Replace('/', Path.DirectorySeparatorChar), "EBWebView", "Local State");
+
+    /// <summary>Ждёт, пока браузерные движки всех профилей прежнего запуска отпустят свои папки (до <paramref name="timeout"/>).</summary>
     public static bool WaitForBrowserExit(TimeSpan timeout)
     {
-        var lockFile = Path.Combine(Store.WebDataDir, "WebView2", "EBWebView", "lockfile");
+        var until = DateTime.UtcNow + timeout;
+        var locks = PlainWebDirs().Select(d => Path.Combine(Store.WebDataDir, d.Replace('/', Path.DirectorySeparatorChar), "EBWebView", "lockfile")).ToList();
+        var root = Path.Combine(Store.WebDataDir, "Profiles");
+        if (Directory.Exists(root))
+            locks.AddRange(Directory.GetDirectories(root, ProfileStore.WorkPrefix + "*").Select(d => Path.Combine(d, "EBWebView", "lockfile")));
+        foreach (var l in locks)
+            if (!WaitForBrowserExit(l, until - DateTime.UtcNow)) return false;
+        return true;
+    }
+
+    /// <summary>Ждёт, пока браузерный движок отпустит файл блокировки своей папки.</summary>
+    public static bool WaitForBrowserExit(string lockFile, TimeSpan timeout)
+    {
         var until = DateTime.UtcNow + timeout;
         while (true)
         {
@@ -76,7 +104,10 @@ public static class DataTransfer
         {
             AddFolder(zip, Store.Dir, RoamingPrefix, browser: false);
             AddFolder(zip, Store.WebDataDir, LocalPrefix, browser: true);
-            var manifest = new Manifest { Format = Format, ExportedUtc = DateTime.UtcNow, CookieKey = ReadCookieKey() };
+            var keys = new Dictionary<string, string>();
+            foreach (var d in PlainWebDirs())
+                if (CookieKey.Read(LocalStateOf(d)) is { } k) keys[d] = Convert.ToBase64String(k);
+            var manifest = new Manifest { Format = Format, ExportedUtc = DateTime.UtcNow, CookieKeys = keys };
             var entry = zip.CreateEntry(ManifestName);
             using var w = new StreamWriter(entry.Open(), new UTF8Encoding(false));
             w.Write(JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
@@ -117,7 +148,9 @@ public static class DataTransfer
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 entry.ExtractToFile(target, overwrite: true);
             }
-            if (manifest.CookieKey is { Length: > 0 } key) WriteCookieKey(Convert.FromBase64String(key));
+            if (manifest.CookieKey is { Length: > 0 } key) CookieKey.Write(LocalStateOf("WebView2"), Convert.FromBase64String(key));
+            foreach (var (dir, k) in manifest.CookieKeys ?? new())
+                if (!dir.Contains("..")) CookieKey.Write(LocalStateOf(dir), Convert.FromBase64String(k));
         }
         catch
         {
@@ -150,6 +183,8 @@ public static class DataTransfer
                 if (browser && name.StartsWith("WV2Profile_s_", StringComparison.OrdinalIgnoreCase)) continue;
                 // Копии данных, отложенные прошлым импортом.
                 if (name.Contains(".before-import-")) continue;
+                // Рабочие папки открытых профилей с паролем: при экспорте программа закрыта, и они уже запечатаны.
+                if (browser && name.StartsWith(ProfileStore.WorkPrefix) && Path.GetFileName(dir) == "Profiles") continue;
                 pending.Push(sub);
             }
             foreach (var file in Directory.GetFiles(dir))
@@ -168,40 +203,6 @@ public static class DataTransfer
                 catch (IOException ex) { App.Log(ex); }   // занятый файл пропускаем, остальное сохраняем
             }
         }
-    }
-
-    private static string LocalStatePath => Path.Combine(Store.WebDataDir, "WebView2", "EBWebView", "Local State");
-
-    /// <summary>Ключ шифрования cookie из «Local State»: base64("DPAPI" + зашифрованный для пользователя Windows ключ).</summary>
-    private static string? ReadCookieKey()
-    {
-        try
-        {
-            if (!File.Exists(LocalStatePath)) return null;
-            var root = JsonNode.Parse(File.ReadAllText(LocalStatePath));
-            var encoded = root?["os_crypt"]?["encrypted_key"]?.GetValue<string>();
-            if (string.IsNullOrEmpty(encoded)) return null;
-            var blob = Convert.FromBase64String(encoded);
-            if (blob.Length < 5 || Encoding.ASCII.GetString(blob, 0, 5) != "DPAPI") return null;
-            var key = ProtectedData.Unprotect(blob[5..], null, DataProtectionScope.CurrentUser);
-            return Convert.ToBase64String(key);
-        }
-        catch (Exception ex)
-        {
-            App.Log(ex);
-            return null;
-        }
-    }
-
-    private static void WriteCookieKey(byte[] key)
-    {
-        if (!File.Exists(LocalStatePath)) return;
-        var root = JsonNode.Parse(File.ReadAllText(LocalStatePath)) as JsonObject ?? new JsonObject();
-        var protectedKey = ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser);
-        var os = root["os_crypt"] as JsonObject ?? new JsonObject();
-        os["encrypted_key"] = Convert.ToBase64String([.. "DPAPI"u8, .. protectedKey]);
-        root["os_crypt"] = os;
-        File.WriteAllText(LocalStatePath, root.ToJsonString());
     }
 
     private static string? SafeCombine(string root, string relative)

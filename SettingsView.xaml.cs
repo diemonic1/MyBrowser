@@ -32,6 +32,18 @@ public interface ISettingsHost
     void ImportBookmarks(BookmarkTransfer.Source source);
     void ImportBookmarksHtml();
     void ExportBookmarks();
+    IReadOnlyList<ProfileInfo> Profiles { get; }
+    ProfileInfo? CurrentProfile { get; }
+    bool IsProfileBusy(ProfileInfo p);
+    void AddProfile();
+    void RenameProfile(ProfileInfo p, string name);
+    void ChangeProfileAvatar(ProfileInfo p);
+    void RemoveProfileAvatar(ProfileInfo p);
+    void SetProfilePassword(ProfileInfo p);
+    void RemoveProfilePassword(ProfileInfo p);
+    void SetProfileBackgroundNotify(ProfileInfo p, bool on);
+    void DeleteProfile(ProfileInfo p);
+    void SwitchProfile(ProfileInfo p);
 }
 
 /// <summary>
@@ -65,6 +77,7 @@ public partial class SettingsView : UserControl
         _pages =
         [
             ("", "Общие", "Запуск браузера и стартовая вкладка.", false, BuildGeneral),
+            ("\uE77B", "Профили", "У каждого профиля свои приложения, входы в аккаунты, закладки, вкладки, уведомления и история. Настройки интерфейса и панелей — общие.", false, BuildProfiles),
             ("", "Оформление", "Акцентный цвет, окрашивание панелей и вид загруженных приложений.", false, BuildLook),
             ("", "Приложения", "Сайты, закреплённые на боковой и всплывающей панелях. Дополнительные приложения спрятаны за кнопкой «⋯».", false, BuildApps),
             ("", "Боковая панель", "Полоса с приложениями слева в окне браузера.", false, BuildSidebar),
@@ -103,6 +116,17 @@ public partial class SettingsView : UserControl
     {
         var index = Array.FindIndex(_pages, p => p.Build == BuildBookmarks);
         if (index >= 0 && Nav.Children[index] is RadioButton item) item.IsChecked = true;
+    }
+
+    /// <summary>Переходит на страницу «Профили» (из меню кнопки профиля).</summary>
+    public void ShowProfilesPage()
+    {
+        var index = Array.FindIndex(_pages, p => p.Build == BuildProfiles);
+        if (index >= 0 && Nav.Children[index] is RadioButton item)
+        {
+            if (item.IsChecked == true) Rebuild();
+            else item.IsChecked = true;
+        }
     }
 
     /// <summary>Перерисовывает открытую страницу (например, «не беспокоить» включили с уведомления).</summary>
@@ -261,6 +285,172 @@ public partial class SettingsView : UserControl
             Slider("Размер подложки", "Относительно круга подсветки под курсором.",
                 50, 160, 1, s.ActiveBackdropSize, v => s.ActiveBackdropSize = v, v => $"{v:0}%");
         }
+    }
+
+    private void BuildProfiles()
+    {
+        if (Host == null) return;
+        var s = _settings;
+
+        var add = new Button { Style = (Style)FindResource("PrimaryButton"), Content = "Добавить профиль" };
+        add.Click += (_, _) => { Host.AddProfile(); Rebuild(); };
+        Row("Новый профиль", "Пустой профиль: без приложений, закладок и входов в аккаунты.", add);
+
+        Group("Профили");
+        foreach (var p in Host.Profiles.ToList()) ProfileRow(p);
+        Note("Профиль с паролем хранит все свои данные зашифрованными — без пароля не видно ни приложений, ни истории, " +
+             "ни того, что им вообще пользовались. Открыты только его имя и аватарка. При каждом входе в него спрашивается пароль.");
+
+        Group("Быстрое переключение");
+        HotkeyRow("На основной профиль", "Сочетание клавиш в окне браузера, попапе или отдельном окне приложения — сразу открывает основной профиль.",
+            s.ProfileHotkey, Hotkey.DefaultProfileSwitch, v => { s.ProfileHotkey = v; Notify(); });
+    }
+
+    /// <summary>Строка профиля: аватарка, имя (щёлкнуть — переименовать), отметки и меню «⋯».</summary>
+    private void ProfileRow(ProfileInfo p)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var avatar = MainWindow.ProfileBadge(p, 30);
+        avatar.Margin = new Thickness(0, 0, 14, 0);
+        avatar.VerticalAlignment = VerticalAlignment.Center;
+        avatar.Cursor = Cursors.Hand;
+        avatar.ToolTip = "Сменить аватарку";
+        avatar.MouseLeftButtonUp += (_, _) => { Host!.ChangeProfileAvatar(p); Rebuild(); };
+        grid.Children.Add(avatar);
+
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var title = new TextBlock { Text = p.Name, Style = (Style)FindResource("RowTitle"), Cursor = Cursors.IBeam, ToolTip = "Щёлкните, чтобы переименовать" };
+        title.MouseLeftButtonUp += (_, _) => StartTextEdit(text, title, p.Name, name => Host!.RenameProfile(p, name));
+        text.Children.Add(title);
+        var flags = new List<string>();
+        if (p.IsDefault) flags.Add("основной");
+        if (p == Host!.CurrentProfile) flags.Add("открыт сейчас");
+        if (p.HasPassword) flags.Add("с паролем, зашифрован");
+        if (p.NotifyInBackground) flags.Add("уведомления в фоне");
+        if (Host.IsProfileBusy(p)) flags.Add("сохраняется…");
+        text.Children.Add(new TextBlock { Text = flags.Count > 0 ? string.Join(" · ", flags) : "без пароля", Style = (Style)FindResource("RowHint") });
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (p != Host.CurrentProfile)
+        {
+            var open = new Button { Style = (Style)FindResource("DialogButton"), Content = "Открыть", Margin = new Thickness(0, 0, 6, 0) };
+            open.Click += (_, _) => Host.SwitchProfile(p);
+            buttons.Children.Add(open);
+        }
+        var more = new Button { Style = (Style)FindResource("IconButton"), Content = "\uE712", ToolTip = "Ещё", FontSize = 12, Width = 32, Height = 30 };
+        more.Click += (_, _) =>
+        {
+            var menu = new ContextMenu { PlacementTarget = more, Placement = PlacementMode.Bottom };
+            MenuItem Item(string header, Action click, bool enabled = true)
+            {
+                var m = new MenuItem { Header = header, IsEnabled = enabled };
+                m.Click += (_, _) => { click(); Rebuild(); };
+                menu.Items.Add(m);
+                return m;
+            }
+            Item("Переименовать", () => StartTextEdit(text, title, p.Name, name => Host.RenameProfile(p, name)));
+            Item("Сменить аватарку…", () => Host.ChangeProfileAvatar(p));
+            if (System.IO.File.Exists(ProfileStore.AvatarPath(p.Id))) Item("Убрать аватарку", () => Host.RemoveProfileAvatar(p));
+            if (!p.IsDefault)
+            {
+                menu.Items.Add(new Separator());
+                if (p.HasPassword)
+                {
+                    Item("Сменить пароль…", () => Host.SetProfilePassword(p));
+                    Item("Снять пароль…", () => Host.RemoveProfilePassword(p));
+                }
+                else Item("Задать пароль…", () => Host.SetProfilePassword(p));
+                if (!p.HasPassword)
+                {
+                    var bg = Item("Уведомления, когда открыт другой профиль", () => Host.SetProfileBackgroundNotify(p, !p.NotifyInBackground));
+                    bg.IsCheckable = true;
+                    bg.IsChecked = p.NotifyInBackground;
+                    bg.ToolTip = "Приложения этого профиля, которые загружаются сразу или держатся в памяти, работают в фоне и присылают уведомления.";
+                }
+                menu.Items.Add(new Separator());
+                Item("Удалить профиль…", () => Host.DeleteProfile(p));
+            }
+            menu.IsOpen = true;
+        };
+        buttons.Children.Add(more);
+        Grid.SetColumn(buttons, 2);
+        grid.Children.Add(buttons);
+
+        Body.Children.Add(new Border { Style = (Style)FindResource("Row"), Child = grid, Padding = new Thickness(16, 10, 10, 10) });
+    }
+
+    /// <summary>Поле «нажмите сочетание»: запоминает сочетание с Ctrl или Alt.</summary>
+    private void HotkeyRow(string title, string hint, string value, string reset, Action<string> set)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        var box = new TextBox
+        {
+            Width = 180, Text = value, IsReadOnly = true, IsReadOnlyCaretVisible = false, VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(8, 5, 8, 5), FontSize = 13, Cursor = Cursors.Hand, ToolTip = "Щёлкните и нажмите сочетание",
+            Background = (Brush)FindResource("BarBrush"), Foreground = (Brush)FindResource("TextBrush"),
+            BorderBrush = (Brush)FindResource("LineBrush"), CaretBrush = Brushes.Transparent,
+            SelectionBrush = (Brush)FindResource("AccentBrush"),
+        };
+        var current = value;
+        box.GotKeyboardFocus += (_, _) => { box.Text = "Нажмите сочетание…"; box.BorderBrush = (Brush)FindResource("AccentBrush"); };
+        box.LostKeyboardFocus += (_, _) => { box.Text = current; box.BorderBrush = (Brush)FindResource("LineBrush"); };
+        box.PreviewKeyDown += (_, e) =>
+        {
+            e.Handled = true;
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key == Key.Escape) { Keyboard.ClearFocus(); Focus(); return; }
+            if (Hotkey.FromEvent(e) is not { } hk) return; // ждём основную клавишу
+            if ((hk.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) == 0) { box.Text = "Нужен Ctrl или Alt"; return; }
+            current = hk.ToString();
+            set(current);
+            Keyboard.ClearFocus();
+            Focus();
+        };
+        var def = new Button { Style = (Style)FindResource("DialogButton"), Content = "По умолчанию", Margin = new Thickness(8, 0, 0, 0) };
+        def.Click += (_, _) => { current = reset; box.Text = reset; set(reset); };
+        panel.Children.Add(box);
+        panel.Children.Add(def);
+        Row(title, hint, panel);
+    }
+
+    /// <summary>Правка текста прямо в строке: Enter или уход из поля — сохранить, Esc — отменить.</summary>
+    private void StartTextEdit(StackPanel text, TextBlock title, string value, Action<string> save)
+    {
+        if (text.Children.OfType<TextBox>().Any()) return;
+        var box = new TextBox
+        {
+            Text = value, FontSize = 14, Padding = new Thickness(6, 3, 6, 3), Width = 260,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Background = (Brush)FindResource("BarBrush"), Foreground = (Brush)FindResource("TextBrush"),
+            BorderBrush = (Brush)FindResource("AccentBrush"), CaretBrush = (Brush)FindResource("TextBrush"),
+            SelectionBrush = (Brush)FindResource("AccentBrush"),
+        };
+        var index = text.Children.IndexOf(title);
+        text.Children.RemoveAt(index);
+        text.Children.Insert(index, box);
+        var done = false;
+        void Finish(bool ok)
+        {
+            if (done) return;
+            done = true;
+            var name = box.Text.Trim();
+            if (ok && name.Length > 0 && name != value) { save(name); title.Text = name; }
+            text.Children.Remove(box);
+            text.Children.Insert(index, title);
+        }
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { Finish(true); e.Handled = true; }
+            else if (e.Key == Key.Escape) { Finish(false); e.Handled = true; }
+        };
+        box.LostKeyboardFocus += (_, _) => Finish(true);
+        box.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
     }
 
     private void BuildApps()
@@ -468,8 +658,9 @@ public partial class SettingsView : UserControl
         Row("Не беспокоить", "На какое время отключить показ уведомлений и звук приложений (" + status + "). " +
             "Уведомления при этом всё равно попадают в историю, счётчики продолжают считать.", dnd);
 
-        Switch("Тишина во время трансляции", "Пока экран транслируют, записывают или показывают в звонке (OBS, Discord, Zoom, Telegram, " +
-            "демонстрация из браузера и т. п.), уведомления не появляются и не звучат — только попадают в историю.",
+        Switch("Скрывать уведомления во время трансляции", "Пока экран транслируют, записывают или показывают в звонке (OBS, Discord, Zoom, Telegram, " +
+            "демонстрация из браузера и т. п.), в уведомлении видно только, из какого сервиса оно пришло — без текста и отправителя, " +
+            "и не чаще раза в 3 минуты. Полный текст — в истории уведомлений.",
             s.QuietWhileSharing, v => s.QuietWhileSharing = v);
         Slider("Громкость звука", "Звук нового уведомления. 0 — без звука.",
             0, 100, 1, s.NotifyVolume * 100, v => s.NotifyVolume = v / 100, v => v < 1 ? "без звука" : $"{v:0}%");

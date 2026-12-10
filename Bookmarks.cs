@@ -28,12 +28,12 @@ public sealed class BookmarkNode
 }
 
 /// <summary>
-/// Закладки — панель закладок под строкой адреса. Хранятся в Store.Dir\bookmarks.json
-/// (значит, попадают и в общий экспорт/импорт данных).
+/// Закладки — панель закладок под строкой адреса. У каждого профиля свои: bookmarks.json в файлах профиля
+/// (у профиля с паролем — только зашифрованными). При переключении профиля хранилище перезагружается (Reload).
 /// </summary>
 public sealed class BookmarkStore
 {
-    private static string FilePath => Path.Combine(Store.Dir, "bookmarks.json");
+    private const string FileName = "bookmarks.json";
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -42,48 +42,31 @@ public sealed class BookmarkStore
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    private ProfileFiles? _files;
+
     /// <summary>Закладки и папки на панели — по порядку слева направо.</summary>
     public List<BookmarkNode> Bar { get; private set; } = new();
 
     public event Action? Changed;
 
-    public static BookmarkStore Load()
+    /// <summary>Читает закладки профиля (вызывается при открытии профиля).</summary>
+    public void Reload(ProfileFiles? files)
     {
-        var store = new BookmarkStore();
-        foreach (var path in new[] { FilePath, FilePath + ".bak" })
-        {
-            try
-            {
-                if (File.Exists(path) && JsonSerializer.Deserialize<List<BookmarkNode>>(File.ReadAllText(path), Json) is { } list)
-                {
-                    store.Bar = list;
-                    break;
-                }
-            }
-            catch (Exception ex) { App.Log(ex); }
-        }
-        return store;
-    }
-
-    /// <summary>Сохраняет (так же надёжно, как настройки: через временный файл и резервную копию) и сообщает об изменении.</summary>
-    public void Save()
-    {
+        _files = files;
+        Bar = new();
         try
         {
-            Directory.CreateDirectory(Store.Dir);
-            var tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(Bar, Json), new UTF8Encoding(false));
-            if (!File.Exists(FilePath)) File.Move(tmp, FilePath);
-            else
-            {
-                try { File.Replace(tmp, FilePath, FilePath + ".bak", ignoreMetadataErrors: true); }
-                catch (IOException)
-                {
-                    File.Copy(tmp, FilePath, overwrite: true);
-                    File.Delete(tmp);
-                }
-            }
+            if (files?.ReadText(FileName) is { } text && JsonSerializer.Deserialize<List<BookmarkNode>>(text, Json) is { } list)
+                Bar = list;
         }
+        catch (Exception ex) { App.Log(ex); }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Сохраняет в файлы профиля и сообщает об изменении.</summary>
+    public void Save()
+    {
+        try { _files?.WriteText(FileName, JsonSerializer.Serialize(Bar, Json)); }
         catch (Exception ex) { App.Log(ex); }
         Changed?.Invoke();
     }

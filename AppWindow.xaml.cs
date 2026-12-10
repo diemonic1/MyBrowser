@@ -31,6 +31,7 @@ public partial class AppWindow : Window
     public AppWindow(PinnedSite site)
     {
         InitializeComponent();
+        PreviewKeyDown += MainWindow.ProfileHotkeyKeyDown;
         Dwm.Dark(this);
         MaximizeFix.Attach(this, RootGrid);
         Site = site;

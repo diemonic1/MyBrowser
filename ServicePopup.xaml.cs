@@ -70,6 +70,7 @@ public partial class ServicePopup : Window
     public ServicePopup()
     {
         InitializeComponent();
+        PreviewKeyDown += MainWindow.ProfileHotkeyKeyDown;
         _grips = new ResizeGrips(this, () => _k);
         _grips.Resizing += r =>
         {

@@ -15,23 +15,19 @@ namespace MyBrowser;
 /// </summary>
 public partial class MainWindow
 {
-    private static BookmarkStore _bookmarks = null!;
+    private static readonly BookmarkStore _bookmarks = new();
     private readonly List<BookmarkNode> _bookmarkOverflow = new();
     private static readonly Dictionary<string, ImageSource> _bookmarkIcons = new(StringComparer.OrdinalIgnoreCase);
     private Point _bookmarkPress;
     private BookmarkNode? _bookmarkPressed;
     private bool _bookmarkDragging;
 
-    private static string BookmarkIconDir => Path.Combine(Store.Dir, "bookmark-icons");
+    /// <summary>Иконки закладок — в файлах профиля (у каждого профиля свои).</summary>
+    private const string BookmarkIconDir = "bookmark-icons/";
     private const string BookmarkFormat = "MyBrowser.Bookmark";
 
     private void InitBookmarks()
     {
-        if (_isPrimary)
-        {
-            _bookmarks = BookmarkStore.Load();
-            CleanOldBookmarkIcons();
-        }
         Action changed = () => { RenderBookmarks(); UpdateStar(); };
         _bookmarks.Changed += changed;
         Closed += (_, _) => _bookmarks.Changed -= changed;
@@ -45,7 +41,6 @@ public partial class MainWindow
         if (!_isPrimary) return;
         _bookmarkSyncTimer.Tick += async (_, _) => await SyncBookmarksAsync();
         _bookmarkSyncTimer.Start();
-        Dispatcher.BeginInvoke(async () => await SyncBookmarksAsync(), DispatcherPriority.ApplicationIdle);
     }
 
     private readonly DispatcherTimer _bookmarkSyncTimer = new() { Interval = TimeSpan.FromMinutes(10) };
@@ -86,7 +81,7 @@ public partial class MainWindow
     {
         if (!string.Equals(source.File, _ui.BookmarkSyncFile, StringComparison.OrdinalIgnoreCase)) return;
         _ui.BookmarkLastImportUtc = DateTime.UtcNow;
-        SaveConfig();
+        SaveProfile();
     }
 
     // ───────────────────────────── шапка без вкладок ─────────────────────────────
@@ -320,7 +315,7 @@ public partial class MainWindow
     private static string IconFile(string key)
     {
         var digest = System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(key));
-        return Path.Combine(BookmarkIconDir, "p_" + Convert.ToHexString(digest).ToLowerInvariant() + ".png");
+        return BookmarkIconDir + "p_" + Convert.ToHexString(digest).ToLowerInvariant() + ".png";
     }
 
     private ImageSource? IconFor(string key)
@@ -329,8 +324,7 @@ public partial class MainWindow
         if (_bookmarkIcons.TryGetValue(key, out var cached)) return cached;
         try
         {
-            var file = IconFile(key);
-            if (File.Exists(file)) return _bookmarkIcons[key] = IconService.Decode(File.ReadAllBytes(file));
+            if (_files?.Read(IconFile(key)) is { } bytes) return _bookmarkIcons[key] = IconService.Decode(bytes);
         }
         catch { /* испорченный файл — скачаем заново */ }
         return null;
@@ -340,8 +334,8 @@ public partial class MainWindow
     {
         try
         {
-            Directory.CreateDirectory(BookmarkIconDir);
-            File.WriteAllBytes(IconFile(key), png);
+            if (_files == null) return;
+            _files.Write(IconFile(key), png);
             _bookmarkIcons[key] = IconService.Decode(png);
         }
         catch (Exception ex) { App.Log(ex); }
@@ -354,18 +348,6 @@ public partial class MainWindow
         var key = IconKey(bookmark.Url!);
         SaveBookmarkIcon(key, png);
         IconArrived(key);
-    }
-
-    /// <summary>Иконки старого вида (одна на весь сайт) больше не нужны.</summary>
-    private static void CleanOldBookmarkIcons()
-    {
-        try
-        {
-            if (!Directory.Exists(BookmarkIconDir)) return;
-            foreach (var file in Directory.GetFiles(BookmarkIconDir, "*.png"))
-                if (!Path.GetFileName(file).StartsWith("p_")) File.Delete(file);
-        }
-        catch { /* необязательно */ }
     }
 
     private void OpenBookmark(string url, bool newTab)

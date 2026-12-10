@@ -22,7 +22,7 @@ function Get-AppProcesses {
 if (Get-Process MyBrowser -ErrorAction SilentlyContinue) {
     Write-Host 'Закрываю запущенную программу штатно (--exit)...'
     if (Test-Path $exe) { & $exe --exit | Out-Null }
-    $deadline = (Get-Date).AddSeconds(45)
+    $deadline = (Get-Date).AddSeconds(120)  # профиль с паролем запечатывается при выходе
     while ((Get-Process MyBrowser -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
     if (Get-Process MyBrowser -ErrorAction SilentlyContinue) {
         Write-Error 'Программа не закрылась сама. Закройте её через «Выход» в трее и запустите скрипт снова. Принудительно не закрываю.'

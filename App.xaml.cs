@@ -38,6 +38,16 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // «--guard pid папка»: сторож профиля с паролем (см. ProfileRecovery) — без окон.
+        if (e.Args.Length >= 3 && e.Args[0] == "--guard" && int.TryParse(e.Args[1], out var guardPid))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            ProfileRecovery.RunGuard(guardPid, e.Args[2]);
+            Shutdown();
+            return;
+        }
+
         var exit = e.Args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase));
 
         // «--export путь» / «--import путь»: прежняя копия закрывается, эта ждёт её и переносит данные, потом работает как обычно.
@@ -73,6 +83,8 @@ public partial class App : Application
     private void StartNormally()
     {
         ShutdownMode = ShutdownMode.OnMainWindowClose;
+        // Рабочие папки профилей с паролем, оставшиеся после падения, — запечатать до всего остального.
+        ProfileRecovery.SealOrphans();
         MainWindow window;
         try { window = new MainWindow(); }
         catch (Exception ex)
@@ -268,13 +280,13 @@ public partial class App : Application
         catch { /* копия как раз закрывается */ }
     }
 
-    /// <summary>«--exit»: ждём, пока запущенная копия закроется сама (до 30 секунд), — чтобы после команды exe был свободен.</summary>
+    /// <summary>«--exit»: ждём, пока запущенная копия закроется сама (до 2 минут — профиль с паролем запечатывается), — чтобы после команды exe был свободен.</summary>
     private static void WaitForExit()
     {
         try
         {
             using var m = Mutex.OpenExisting(MutexName);
-            if (m.WaitOne(TimeSpan.FromSeconds(30))) m.ReleaseMutex();
+            if (m.WaitOne(TimeSpan.FromSeconds(120))) m.ReleaseMutex();
         }
         catch (AbandonedMutexException) { }
         catch { /* копии уже нет */ }
@@ -288,12 +300,17 @@ public partial class App : Application
         Shutdown(1);
     }
 
+    /// <summary>Пока открыт профиль с паролем, ошибки пишутся в его зашифрованные файлы, а не в общий errors.log.</summary>
+    public static Action<string>? LogSink;
+
     public static void Log(Exception? ex)
     {
         try
         {
+            var text = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {ex}\n\n";
+            if (LogSink is { } sink) { sink(text); return; }
             Directory.CreateDirectory(Store.Dir);
-            File.AppendAllText(Path.Combine(Store.Dir, "errors.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {ex}\n\n");
+            File.AppendAllText(Path.Combine(Store.Dir, "errors.log"), text);
         }
         catch { /* журнал не критичен */ }
     }
