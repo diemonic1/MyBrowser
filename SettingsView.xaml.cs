@@ -88,6 +88,7 @@ public partial class SettingsView : UserControl
             ("", "Уведомления", "Уведомления сайтов: «не беспокоить», звук и сколько они видны на экране.", false, BuildNotifications),
             ("", "Закладки", "Панель закладок под строкой адреса: когда она видна, импорт из других браузеров и экспорт.", false, BuildBookmarks),
             ("\uE721", "Поиск", "Чем ищет строка адреса и кнопки поиска справа в ней — как на стартовой странице.", false, BuildSearch),
+            ("\uE765", "Сочетания клавиш", "Сочетания клавиш браузера — как в Chrome, Edge и Яндексе. Работают и в строке адреса, и на странице.", false, BuildShortcuts),
         ];
 
         for (var i = 0; i < _pages.Length; i++)
@@ -713,6 +714,32 @@ public partial class SettingsView : UserControl
         grid.Children.Add(buttons);
 
         Body.Children.Add(new Border { Style = (Style)FindResource("Row"), Child = grid, Padding = new Thickness(16, 10, 10, 10) });
+    }
+
+    private void BuildShortcuts()
+    {
+        foreach (var group in BrowserShortcut.All.GroupBy(x => x.Group))
+        {
+            Group(group.Key);
+            foreach (var sc in group) Row(sc.Title, sc.Hint, KeyChips(sc.Keys));
+        }
+        Group("Профили");
+        Row("На основной профиль", "Своё сочетание — в разделе «Профили».", KeyChips(_settings.ProfileHotkey));
+    }
+
+    /// <summary>Сочетания в виде «клавиш»: «Ctrl+W  ·  Ctrl+F4» — две плашки.</summary>
+    private FrameworkElement KeyChips(string keys)
+    {
+        var panel = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, MaxWidth = 360 };
+        foreach (var k in keys.Split('·', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            panel.Children.Add(new Border
+            {
+                Background = (Brush)FindResource("CardHoverBrush"), BorderBrush = (Brush)FindResource("Line2Brush"),
+                BorderThickness = new Thickness(1, 1, 1, 2), CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(9, 3, 9, 3), Margin = new Thickness(6, 3, 0, 3),
+                Child = new TextBlock { Text = k, FontSize = 12.5, Foreground = (Brush)FindResource("TextBrush") },
+            });
+        return panel;
     }
 
     private void BuildNotifications()

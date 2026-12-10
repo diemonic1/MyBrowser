@@ -236,6 +236,7 @@
                       <ColumnDefinition Width="Auto"/>
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <Grid Width="15" Height="15" Margin="0,0,8,0">
                       <Image x:Name="TabIcon" Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -250,7 +251,13 @@
                     </Grid>
                     <TextBlock x:Name="TitleText" Grid.Column="1" Text="{Binding DisplayTitle}" Foreground="{StaticResource MutedBrush}"
                                FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                    <Button x:Name="CloseBtn" Grid.Column="2" Style="{StaticResource IconButton}"
+                    <!-- Динамик: со вкладки идёт звук (или он выключен). Щелчок — выключить/включить, правой — «насовсем» (MainWindow.Audio.cs) -->
+                    <Button x:Name="AudioBtn" Grid.Column="2" Style="{StaticResource IconButton}" Width="22" Height="22" FontSize="11.5"
+                            Content="&#xE767;" Opacity="0.5" Click="TabAudio_Click" MouseRightButtonUp="TabAudio_RightClick"
+                            Foreground="{StaticResource TextBrush}" WindowChrome.IsHitTestVisibleInChrome="True" Margin="2,0,0,0"
+                            ToolTip="Выключить звук вкладки (Ctrl+M). Правой кнопкой — отключить насовсем"
+                            Visibility="{Binding AudioVisible, Converter={StaticResource BoolToVis}}"/>
+                    <Button x:Name="CloseBtn" Grid.Column="3" Style="{StaticResource IconButton}"
                             Width="22" Height="22" FontSize="8.5" Content="&#xE8BB;" Opacity="0" Click="TabClose_Click"
                             Foreground="{StaticResource MutedBrush}" WindowChrome.IsHitTestVisibleInChrome="True"/>
                   </Grid>
@@ -264,7 +271,12 @@
                     <Setter TargetName="Pill" Property="Background" Value="{StaticResource TopHoverBrush}"/>
                     <Setter TargetName="TitleText" Property="Foreground" Value="{StaticResource TextBrush}"/>
                     <Setter TargetName="CloseBtn" Property="Opacity" Value="1"/>
+                    <Setter TargetName="AudioBtn" Property="Opacity" Value="1"/>
                   </Trigger>
+                  <DataTrigger Binding="{Binding IsMuted}" Value="True">
+                    <Setter TargetName="AudioBtn" Property="Content" Value="&#xE74F;"/>
+                    <Setter TargetName="AudioBtn" Property="ToolTip" Value="Включить звук вкладки (Ctrl+M). Правой кнопкой — отключить насовсем"/>
+                  </DataTrigger>
                   <DataTrigger Binding="{Binding IsActive}" Value="True">
                     <Setter TargetName="Pill" Property="Background" Value="{StaticResource TabActiveBrush}"/>
                     <Setter TargetName="TitleText" Property="Foreground" Value="White"/>

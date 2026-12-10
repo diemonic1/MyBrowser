@@ -230,6 +230,22 @@ public sealed class BrowserTab : PageHost
         get => _showDivider;
         set => Set(ref _showDivider, value);
     }
+
+    // ── звук вкладки (MainWindow.Audio.cs) ──
+
+    private bool _audioVisible;
+    /// <summary>Значок динамика слева от крестика: пока со вкладки идёт звук, ещё 2 секунды после и всё время, пока звук выключен.</summary>
+    public bool AudioVisible { get => _audioVisible; set => Set(ref _audioVisible, value); }
+
+    private bool _isMuted;
+    /// <summary>Звук вкладки выключен (значок — перечёркнутый динамик).</summary>
+    public bool IsMuted { get => _isMuted; set => Set(ref _isMuted, value); }
+
+    /// <summary>Звук выключен правилом «отключить звук насовсем» для сайта, а не вручную на этой вкладке.</summary>
+    public bool MutedBySite { get; set; }
+
+    /// <summary>Когда звук со вкладки перестал идти (значок держится ещё 2 секунды).</summary>
+    public DateTime AudioStoppedUtc { get; set; }
 }
 
 public static class BrandBrush
@@ -530,6 +546,8 @@ public sealed class UiSettings
 
     public BookmarksBarMode BookmarksBar { get; set; } = BookmarksBarMode.StartPage;
     public SearchEngine SearchEngine { get; set; } = SearchEngine.Google;
+    /// <summary>Сайты, у которых звук отключён насовсем (домен вместе с поддоменами: vk.com — и m.vk.com, и vk.com/mail).</summary>
+    public List<string> MutedSites { get; set; } = new();
     /// <summary>Кнопки поиска в строке адреса, по порядку слева направо (null — набор по умолчанию).</summary>
     public List<SearchButton>? SearchButtons { get; set; }
     /// <summary>Подсказку на пустой панели закладок («добавляйте звёздочкой или импортируйте») закрыли крестиком.</summary>
@@ -630,6 +648,7 @@ public sealed class UiSettings
     {
         var c = (UiSettings)MemberwiseClone();
         c.SearchButtons = (SearchButtons ?? SearchButton.Defaults()).Select(b => b.Copy()).ToList();
+        c.MutedSites = new List<string>(MutedSites ?? new());
         return c;
     }
 }

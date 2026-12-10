@@ -23,23 +23,6 @@ namespace MyBrowser;
 /// </summary>
 public partial class MainWindow : Window, ISettingsHost
 {
-    // Сочетания клавиш внутри страницы: WebView2 забирает клавиатуру себе, поэтому ловим их скриптом.
-    private const string KeyScript = """
-        (function () {
-          if (window.top !== window) return;
-          window.addEventListener('keydown', function (e) {
-            if ((e.altKey || e.ctrlKey) && /^(Key[A-Z]|Digit\d|F\d{1,2})$/.test(e.code || ''))
-              window.chrome.webview.postMessage('hk|' + (e.ctrlKey ? 1 : 0) + '|' + (e.altKey ? 1 : 0) + '|' + (e.shiftKey ? 1 : 0) + '|' + e.code);
-            if (!(e.ctrlKey || e.metaKey)) return;
-            var k = (e.key || '').toLowerCase();
-            if (k === 't' || k === 'w' || k === 'l' || k === 'd' || k === 'n' || k === 'tab') {
-              e.preventDefault(); e.stopPropagation();
-              window.chrome.webview.postMessage(k + '|' + (e.shiftKey ? 1 : 0));
-            }
-          }, true);
-        })();
-        """;
-
     // Иконки, которые страница объявляет сама: <link rel="icon">, apple-touch-icon.
     private const string IconScript = """
         (function () {
@@ -555,6 +538,7 @@ public partial class MainWindow : Window, ISettingsHost
         cw.NewWindowRequested += (_, e) => W().OnNewWindow(host, e);
         cw.ContainsFullScreenElementChanged += (_, _) => W().OnFullScreen(host, cw.ContainsFullScreenElement);
         cw.WebMessageReceived += (_, e) => W().OnWebMessage(host, e);
+        if (host is BrowserTab audioTab) W().WireAudio(audioTab, cw); // динамик на вкладке, «отключить звук насовсем»
 
         // Уведомления обычных вкладок (у приложений Notification API подменён скриптом, см. NotifyScript).
         cw.NotificationReceived += (_, e) => W().OnTabNotification(host, e);
@@ -784,7 +768,11 @@ public partial class MainWindow : Window, ISettingsHost
     /// <summary>Вкладки в порядке, в котором их открывали (последняя — открытая сейчас).</summary>
     private readonly List<BrowserTab> _tabHistory = new();
 
-    private void CloseTab(BrowserTab tab) => RemoveTab(tab, dispose: true);
+    private void CloseTab(BrowserTab tab)
+    {
+        RememberClosedTab(tab); // для Ctrl+Shift+T
+        RemoveTab(tab, dispose: true);
+    }
 
     /// <summary>Убирает вкладку из окна: закрывает её (dispose) или отдаёт другому окну (страница остаётся жива).</summary>
     private void RemoveTab(BrowserTab tab, bool dispose)
@@ -1524,6 +1512,7 @@ public partial class MainWindow : Window, ISettingsHost
             var old = _ui;
             ui.BookmarkLastImportUtc = old.BookmarkLastImportUtc; // время импорта пишет только программа
             ui.BookmarksHintHidden = old.BookmarksHintHidden; // подсказку закрывают крестиком на панели, не в настройках
+            ui.MutedSites = old.MutedSites; // «отключить звук насовсем» меняется в меню динамика на вкладке
             _ui = ui;
             if (old.BookmarkSync != ui.BookmarkSync || old.BookmarkSyncFile != ui.BookmarkSyncFile) _ = SyncBookmarksAsync();
             Theme.Apply(_ui);
@@ -2080,28 +2069,6 @@ public partial class MainWindow : Window, ISettingsHost
 
     // ───────────────────────────── клавиатура ─────────────────────────────
 
-    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (TryProfileHotkey(Hotkey.FromEvent(e))) { e.Handled = true; return; }
-        if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
-        var shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
-
-        string? key = e.Key switch
-        {
-            Key.T => "t",
-            Key.W => "w",
-            Key.L => "l",
-            Key.D => "d",
-            Key.N => "n",
-            Key.Tab => "tab",
-            _ => null,
-        };
-        if (key == null) return;
-
-        e.Handled = true;
-        Shortcut(key, shift);
-    }
-
     private void OnWebMessage(PageHost host, CoreWebView2WebMessageReceivedEventArgs e)
     {
         string? message;
@@ -2134,22 +2101,7 @@ public partial class MainWindow : Window, ISettingsHost
         }
 
         if (host != _active) return;
-
-        var parts = message.Split('|');
-        Shortcut(parts[0], parts.Length > 1 && parts[1] == "1");
-    }
-
-    private void Shortcut(string key, bool shift)
-    {
-        switch (key)
-        {
-            case "t": _ = OpenStartAsync(); break;
-            case "w": if (_active is BrowserTab tab && tab != _home) CloseTab(tab); break;
-            case "l": FocusAddress(); break;
-            case "tab": CycleTab(shift ? -1 : 1); break;
-            case "d": ToggleBookmark(); break;
-            case "n": OpenWindow(from: this); break;
-        }
+        if (message.StartsWith("sc|")) OnPageShortcut(message[3..]);
     }
 
     // ───────────────────────────── полноэкранное видео ─────────────────────────────
