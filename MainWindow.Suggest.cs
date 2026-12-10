@@ -16,7 +16,7 @@ namespace MyBrowser;
 /// Запросы к поисковику уходят только из набранного вами текста.
 ///
 /// Справа в строке — кнопки поиска (как на стартовой): обычный поиск, Claude, ChatGPT, YouTube и свои
-/// (настраиваются там же). Видны на стартовой вкладке и пока курсор в строке адреса.
+/// (настраиваются там же). Видны, только пока курсор в строке адреса.
 /// </summary>
 public partial class MainWindow
 {
@@ -237,8 +237,7 @@ public partial class MainWindow
     }
 
     private void UpdateSearchButtonsVisibility() =>
-        SearchButtonsPanel.Visibility = AddressBox.IsKeyboardFocusWithin || _active is null or BrowserTab { IsNewTab: true }
-            ? Visibility.Visible : Visibility.Collapsed;
+        SearchButtonsPanel.Visibility = AddressBox.IsKeyboardFocusWithin ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Кнопка поиска: набранный текст — в её сервис (встроенная — выбранным поисковиком). Ctrl или колёсико — в новой вкладке.</summary>
     private void RunSearchButton(SearchButton b, bool newTab)

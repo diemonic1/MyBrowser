@@ -644,7 +644,7 @@ public partial class SettingsView : UserControl
             (SearchEngine.Google, "Google"), (SearchEngine.Yandex, "Яндекс"));
 
         Group("Кнопки в строке адреса");
-        Note("Кнопки справа в строке адреса ищут набранный текст на своём сайте. Видны на стартовой вкладке и пока курсор в строке адреса. " +
+        Note("Кнопки справа в строке адреса ищут набранный текст на своём сайте. Видны, только пока курсор в строке адреса. " +
              "Ctrl или колёсико — открыть в новой вкладке.");
         var list = s.SearchButtons ??= SearchButton.Defaults();
         void Commit() { Notify(); Rebuild(); }

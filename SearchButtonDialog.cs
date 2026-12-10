@@ -12,14 +12,14 @@ public static class SearchIcons
 {
     private static readonly Dictionary<string, ImageSource?> Cache = new();
 
-    /// <summary>Иконка кнопки размером <paramref name="size"/>: встроенный поиск — стрелка, иначе картинка или буква.</summary>
+    /// <summary>Иконка кнопки размером <paramref name="size"/>: встроенный поиск — лупа, иначе картинка или буква.</summary>
     public static FrameworkElement Create(SearchButton b, double size)
     {
         if (b.Builtin)
         {
             var arrow = new TextBlock
             {
-                Text = "", FontSize = size * 0.85, HorizontalAlignment = HorizontalAlignment.Center,
+                Text = "", FontSize = size * 0.85, HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };
             arrow.SetResourceReference(TextBlock.FontFamilyProperty, "IconFont");
