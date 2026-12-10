@@ -590,6 +590,9 @@ public partial class MainWindow
 
             item.PreviewMouseUp += (_, e) =>
             {
+                // PreviewMouseUp идёт сверху вниз: щелчок по закладке во вложенной папке сначала приходит пунктам
+                // папок над ней. Отвечает только пункт, по которому щёлкнули (ближайший к курсору).
+                if (NearestMenuItem(e.OriginalSource as DependencyObject) != item) return;
                 if (e.ChangedButton == MouseButton.Middle)
                 {
                     e.Handled = true;
@@ -617,6 +620,13 @@ public partial class MainWindow
             };
             items.Add(item);
         }
+    }
+
+    private static MenuItem? NearestMenuItem(DependencyObject? d)
+    {
+        for (var x = d; x != null; x = x is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(x) ?? LogicalTreeHelper.GetParent(x) : LogicalTreeHelper.GetParent(x))
+            if (x is MenuItem m) return m;
+        return null;
     }
 
     private FrameworkElement MenuIcon(BookmarkNode node) => node.IsFolder ? FolderIcon() : SiteIcon(node.Url!);
