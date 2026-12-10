@@ -212,26 +212,31 @@ public partial class MainWindow
             });
 
         // У закладок без подсветки при наведении — только курсор-рука. У папки под курсором плавно проступает
-        // еле заметная белая рамка (рамка в 1 пиксель есть всегда, прозрачная, — чтобы кнопка не прыгала).
+        // еле заметная белая рамка: отдельный слой поверх кнопки (мышь его не видит), меняется только его прозрачность.
+        row.Margin = new Thickness(9, 0, 9, 0);
+        var body = new Grid();
+        body.Children.Add(row);
         var item = new Border
         {
-            Child = row, Height = 24, Padding = new Thickness(9, 0, 9, 0), Margin = new Thickness(0, 0, 2, 0),
+            Child = body, Height = 24, Margin = new Thickness(0, 0, 2, 0),
             CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Tag = node, Cursor = Cursors.Hand,
             ToolTip = node.IsFolder ? null : $"{text}\n{node.Url}",
         };
         if (node.IsFolder)
         {
-            var frame = new SolidColorBrush(Colors.White) { Opacity = 0 };
-            item.BorderBrush = frame;
-            item.BorderThickness = new Thickness(1);
-            item.Padding = new Thickness(8, 0, 8, 0);
-            void Fade(double to, int ms) => frame.BeginAnimation(Brush.OpacityProperty,
+            var frame = new Border
+            {
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6), Opacity = 0, IsHitTestVisible = false, SnapsToDevicePixels = true,
+            };
+            body.Children.Add(frame);
+            void Fade(double to, int ms) => frame.BeginAnimation(OpacityProperty,
                 new System.Windows.Media.Animation.DoubleAnimation(to, TimeSpan.FromMilliseconds(ms))
                 {
                     EasingFunction = new System.Windows.Media.Animation.QuadraticEase(),
                 });
-            item.MouseEnter += (_, _) => Fade(0.18, 180);
-            item.MouseLeave += (_, _) => Fade(0, 260);
+            item.MouseEnter += (_, _) => { HoverLog("enter " + text); Fade(1, 180); };
+            item.MouseLeave += (_, _) => { HoverLog("leave " + text); Fade(0, 260); };
         }
         item.MouseLeftButtonDown += (_, e) =>
         {
@@ -261,6 +266,19 @@ public partial class MainWindow
         };
         item.MouseRightButtonUp += (_, e) => { e.Handled = true; ShowBookmarkMenu(node); };
         return item;
+    }
+
+    // ВРЕМЕННО: журнал наведения на папки (hover-debug.log), чтобы найти, что гасит рамку. Убрать после проверки.
+    private static void HoverLog(string what)
+    {
+        try
+        {
+            var over = Mouse.DirectlyOver?.GetType().Name ?? "null";
+            var cap = Mouse.Captured?.GetType().Name ?? "null";
+            File.AppendAllText(Path.Combine(Store.Dir, "hover-debug.log"),
+                $"{DateTime.Now:HH:mm:ss.fff}  {what}  over={over} captured={cap}\n");
+        }
+        catch { }
     }
 
     private FrameworkElement BookmarkIcon(BookmarkNode node)
