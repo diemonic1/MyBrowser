@@ -563,8 +563,18 @@ public partial class MainWindow : Window, ISettingsHost
                 Dispatcher.BeginInvoke(() => OpenUrlInNewTab(target));
                 return;
             }
+            // chrome://settings/siteData и edge://… — наши настройки, а не страница движка.
+            if (UrlUtil.IsSettings(e.Uri))
+            {
+                e.Cancel = true;
+                var target = e.Uri;
+                Dispatcher.BeginInvoke(() => OpenSettings(target));
+                return;
+            }
             host.IsLoading = true;
             if (host == _active) UpdateNav();
+            // Сами перешли куда-то ещё (не перенаправление сайта) — вкладка больше не «открыта с закладки».
+            if (e.IsUserInitiated && !e.IsRedirected) _openedFromBookmark.Remove(host);
         }
     }
 
@@ -645,7 +655,7 @@ public partial class MainWindow : Window, ISettingsHost
 
             host.Icon = image;
             host.IconWidth = image.PixelWidth;
-            RememberBookmarkIcon(host.Url, bytes);
+            RememberBookmarkIcon(host, host.Url, bytes);
             if (host is PinnedSite site) _files?.Write(Store.IconFile(site.Id), bytes);
         }
         catch { /* иконка необязательна */ }
@@ -787,7 +797,7 @@ public partial class MainWindow : Window, ISettingsHost
 
     private void OpenUrlInNewTab(string url)
     {
-        if (UrlUtil.IsSettings(url)) { OpenSettings(); return; }
+        if (UrlUtil.IsSettings(url)) { OpenSettings(url); return; }
         var tab = CreateTab(insertAfter: _active as BrowserTab);
         Activate(tab);
         _ = InitAsync(tab, url);
@@ -994,7 +1004,7 @@ public partial class MainWindow : Window, ISettingsHost
     /// <summary>Открывает адрес из строки адреса: в открытой вкладке, а на стартовой или в приложении — в новой.</summary>
     private void OpenFromAddress(string url, bool newTab = false)
     {
-        if (UrlUtil.IsSettings(url)) { OpenSettings(); return; }
+        if (UrlUtil.IsSettings(url)) { OpenSettings(url); return; }
 
         if (!newTab && _active is BrowserTab tab && tab != _home && tab.View.CoreWebView2 != null)
         {
@@ -1476,11 +1486,14 @@ public partial class MainWindow : Window, ISettingsHost
     private void Settings_Click(object sender, RoutedEventArgs e) => OpenSettings();
 
     /// <summary>Настройки — обычная вкладка (адрес mybrowser://settings): уже открыта в этом окне — переходим на неё.</summary>
-    private void OpenSettings()
+    private void OpenSettings() => OpenSettings(null);
+
+    private void OpenSettings(string? url)
     {
         if (!IsVisible || WindowState == WindowState.Minimized) ShowFromTray(null);
         var tab = _tabs.FirstOrDefault(t => t.IsSettings) ?? CreateSettingsTab(_active as BrowserTab);
         Activate(tab);
+        if (UrlUtil.IsSiteData(url)) SettingsPage.ShowSiteDataPage(); // chrome://settings/siteData и т. п.
     }
 
     private BrowserTab CreateSettingsTab(BrowserTab? insertAfter = null)

@@ -1,0 +1,233 @@
+using System.IO;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Web.WebView2.Core;
+
+namespace MyBrowser;
+
+/// <summary>Cookie сайта (обёртка над cookie движка, чтобы удалить именно его).</summary>
+public sealed class SiteCookie
+{
+    public required CoreWebView2Cookie Raw { get; init; }
+    public string Name => Raw.Name;
+    public string Value => Raw.Value;
+    public string Domain => Raw.Domain;
+    public string Path => Raw.Path;
+    public DateTime? Expires => Raw.IsSession ? null : Raw.Expires;
+    public long Size => Name.Length + Value.Length;
+}
+
+/// <summary>Хранилище одного источника (https://vk.com): сколько занято и чем (IndexedDB, кэш, service worker…).</summary>
+public sealed class SiteStorage
+{
+    public required string Origin { get; init; }
+    public long Usage { get; set; }
+    public List<(string Type, long Usage)> Parts { get; set; } = new();
+    /// <summary>Есть записи в localStorage (их размер движок не считает).</summary>
+    public bool LocalStorage { get; set; }
+}
+
+/// <summary>Сайт (vk.com — вместе с m.vk.com, api.vk.com…): его cookie и хранилища.</summary>
+public sealed class SiteData
+{
+    public required string Site { get; init; }
+    public List<SiteCookie> Cookies { get; } = new();
+    public List<SiteStorage> Storages { get; } = new();
+    public long Size => Cookies.Sum(c => c.Size) + Storages.Sum(s => s.Usage);
+}
+
+/// <summary>
+/// Данные сайтов профиля браузерного движка. Cookie — из движка (CookieManager); список источников с хранилищами —
+/// из папки профиля (IndexedDB, localStorage, service worker, учёт квот), размеры и удаление — через DevTools Protocol
+/// (Storage.getUsageAndQuota / Storage.clearDataForOrigin). Сайты по сети не запрашиваются.
+/// </summary>
+public static class SiteDataService
+{
+    public static readonly Dictionary<string, string> TypeNames = new()
+    {
+        ["indexeddb"] = "IndexedDB",
+        ["cache_storage"] = "Кэш (Cache Storage)",
+        ["service_workers"] = "Service Worker",
+        ["file_systems"] = "Файловая система",
+        ["websql"] = "WebSQL",
+        ["shader_cache"] = "Кэш шейдеров",
+        ["local_storage"] = "Локальное хранилище",
+        ["shared_storage"] = "Общее хранилище",
+        ["storage_buckets"] = "Корзины хранилища",
+        ["interest_groups"] = "Группы интересов",
+        ["other"] = "Другое",
+    };
+
+    public static string TypeName(string type) => TypeNames.TryGetValue(type, out var n) ? n : type;
+
+    /// <summary>Сайт для группировки: последние две части имени (три — для co.uk, com.ru…); IP и localhost — как есть.</summary>
+    public static string SiteOf(string host)
+    {
+        host = host.Trim().TrimStart('.').ToLowerInvariant();
+        if (host.StartsWith('[') || IPAddress.TryParse(host, out _) || !host.Contains('.')) return host;
+        return MainWindow.SiteKey("https://" + host + "/") ?? host;
+    }
+
+    private static readonly Regex OriginInText = new(@"(https?)://([a-z0-9][a-z0-9\-\.]*[a-z0-9](?::\d{1,5})?)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex IndexedDbDir = new(@"^(https?)_(.+)_(\d+)\.indexeddb\.(leveldb|blob)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    public static async Task<List<SiteData>> LoadAsync(CoreWebView2 cw)
+    {
+        var sites = new Dictionary<string, SiteData>(StringComparer.OrdinalIgnoreCase);
+        SiteData SiteFor(string host)
+        {
+            var key = SiteOf(host);
+            if (!sites.TryGetValue(key, out var s)) sites[key] = s = new SiteData { Site = key };
+            return s;
+        }
+
+        // Cookie — все cookie профиля.
+        var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in await cw.CookieManager.GetCookiesAsync(""))
+        {
+            var host = c.Domain.TrimStart('.');
+            if (host.Length == 0) continue;
+            SiteFor(host).Cookies.Add(new SiteCookie { Raw = c });
+            candidates.Add((c.IsSecure ? "https://" : "http://") + host);
+        }
+
+        // Источники с хранилищами — по папке профиля (файлы движка читаем, не мешая ему).
+        var localStorage = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var profileDir = cw.Profile.ProfilePath;
+        await Task.Run(() => ScanProfile(profileDir, candidates, localStorage));
+
+        // Размеры — у движка; пустые источники без localStorage пропускаем.
+        var tasks = candidates.Select(async origin =>
+        {
+            var storage = new SiteStorage { Origin = origin, LocalStorage = localStorage.Contains(origin) };
+            await RefreshUsageAsync(cw, storage);
+            return storage;
+        }).ToList();
+        foreach (var storage in await Task.WhenAll(tasks))
+        {
+            if (storage.Usage <= 0 && !storage.LocalStorage) continue;
+            if (!Uri.TryCreate(storage.Origin, UriKind.Absolute, out var u)) continue;
+            SiteFor(u.Host).Storages.Add(storage);
+        }
+
+        foreach (var s in sites.Values)
+        {
+            s.Cookies.Sort((a, b) => string.Compare(a.Domain + a.Name, b.Domain + b.Name, StringComparison.OrdinalIgnoreCase));
+            s.Storages.Sort((a, b) => b.Usage.CompareTo(a.Usage));
+        }
+        return sites.Values.ToList();
+    }
+
+    private static void ScanProfile(string dir, HashSet<string> origins, HashSet<string> localStorage)
+    {
+        try
+        {
+            var idb = Path.Combine(dir, "IndexedDB");
+            if (Directory.Exists(idb))
+                foreach (var d in Directory.EnumerateFileSystemEntries(idb))
+                    if (IndexedDbDir.Match(System.IO.Path.GetFileName(d)) is { Success: true } m)
+                    {
+                        var port = m.Groups[3].Value == "0" ? "" : ":" + m.Groups[3].Value;
+                        origins.Add($"{m.Groups[1].Value}://{m.Groups[2].Value}{port}".ToLowerInvariant());
+                    }
+
+            var ls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            ScrapeOrigins(Path.Combine(dir, "Local Storage", "leveldb"), ls);
+            localStorage.UnionWith(ls);
+            origins.UnionWith(ls);
+            ScrapeOrigins(Path.Combine(dir, "Service Worker", "Database"), origins);
+            ScrapeOrigins(Path.Combine(dir, "WebStorage"), origins, topOnly: true);
+        }
+        catch (Exception ex) { App.Log(ex); }
+    }
+
+    /// <summary>Ищет адреса источников прямо в файлах баз движка (ключи вида «_https://vk.com», «META:https://vk.com»).</summary>
+    private static void ScrapeOrigins(string dir, HashSet<string> into, bool topOnly = false)
+    {
+        if (!Directory.Exists(dir)) return;
+        foreach (var file in Directory.EnumerateFiles(dir, "*", topOnly ? SearchOption.TopDirectoryOnly : SearchOption.AllDirectories))
+        {
+            try
+            {
+                var info = new FileInfo(file);
+                if (info.Length == 0 || info.Length > 64 * 1024 * 1024) continue;
+                using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                var bytes = new byte[info.Length];
+                var read = fs.Read(bytes, 0, bytes.Length);
+                var text = Encoding.Latin1.GetString(bytes, 0, read);
+                foreach (Match m in OriginInText.Matches(text))
+                {
+                    var host = m.Groups[2].Value.ToLowerInvariant();
+                    var bare = host.Split(':')[0];
+                    if (!bare.Contains('.') && bare != "localhost") continue;
+                    if (bare.EndsWith('.') || bare.Contains("..")) continue;
+                    into.Add(m.Groups[1].Value.ToLowerInvariant() + "://" + host);
+                }
+            }
+            catch { /* файл занят или исчез — пропускаем */ }
+        }
+    }
+
+    /// <summary>Сколько занимает источник и чем (по учёту квот движка).</summary>
+    public static async Task RefreshUsageAsync(CoreWebView2 cw, SiteStorage storage)
+    {
+        try
+        {
+            var json = await cw.CallDevToolsProtocolMethodAsync("Storage.getUsageAndQuota",
+                JsonSerializer.Serialize(new { origin = storage.Origin }));
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            storage.Usage = (long)root.GetProperty("usage").GetDouble();
+            storage.Parts = root.TryGetProperty("usageBreakdown", out var parts)
+                ? parts.EnumerateArray()
+                    .Select(p => (p.GetProperty("storageType").GetString() ?? "other", (long)p.GetProperty("usage").GetDouble()))
+                    .Where(p => p.Item2 > 0)
+                    .OrderByDescending(p => p.Item2)
+                    .ToList()
+                : new();
+        }
+        catch
+        {
+            storage.Usage = 0;
+            storage.Parts = new();
+        }
+    }
+
+    /// <summary>Удаляет данные источника: всё (types = "all") или один вид («indexeddb», «local_storage»…).</summary>
+    public static Task ClearOriginAsync(CoreWebView2 cw, string origin, string types) =>
+        cw.CallDevToolsProtocolMethodAsync("Storage.clearDataForOrigin", JsonSerializer.Serialize(new { origin, storageTypes = types }));
+
+    public static void DeleteCookie(CoreWebView2 cw, SiteCookie cookie) => cw.CookieManager.DeleteCookie(cookie.Raw);
+
+    /// <summary>Удаляет всё о сайте: cookie, хранилища всех его источников (http и https, с www и без).</summary>
+    public static async Task DeleteSiteAsync(CoreWebView2 cw, SiteData site)
+    {
+        foreach (var c in site.Cookies) DeleteCookie(cw, c);
+        var origins = new HashSet<string>(site.Storages.Select(s => s.Origin), StringComparer.OrdinalIgnoreCase);
+        foreach (var host in site.Cookies.Select(c => c.Domain.TrimStart('.')).Append(site.Site).Append("www." + site.Site))
+        {
+            origins.Add("https://" + host);
+            origins.Add("http://" + host);
+        }
+        foreach (var origin in origins)
+        {
+            try { await ClearOriginAsync(cw, origin, "all"); }
+            catch { /* источник уже пуст */ }
+        }
+        site.Cookies.Clear();
+        site.Storages.Clear();
+    }
+
+    public static string FormatSize(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} Б",
+        < 1024 * 1024 => $"{bytes / 1024.0:0.#} КБ",
+        < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024:0.#} МБ",
+        _ => $"{bytes / 1024.0 / 1024 / 1024:0.##} ГБ",
+    };
+
+    public static string Plural(int n, string one, string few, string many) =>
+        (n % 10 == 1 && n % 100 != 11) ? one : (n % 10 is >= 2 and <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? few : many;
+}

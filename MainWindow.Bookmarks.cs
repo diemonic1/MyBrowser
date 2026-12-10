@@ -272,7 +272,10 @@ public partial class MainWindow
         };
         item.MouseUp += (_, e) =>
         {
-            if (e.ChangedButton == MouseButton.Middle && !node.IsFolder) { e.Handled = true; OpenBookmark(node.Url!, newTab: true); }
+            if (e.ChangedButton != MouseButton.Middle) return;
+            e.Handled = true;
+            if (node.IsFolder) OpenFolderInBackground(node);
+            else OpenBookmarkInBackground(node.Url!);
         };
         item.MouseRightButtonUp += (_, e) => { e.Handled = true; ShowBookmarkMenu(node); };
         return item;
@@ -386,38 +389,90 @@ public partial class MainWindow
         catch (Exception ex) { App.Log(ex); }
     }
 
+    /// <summary>Вкладка, открытая с закладки, — адрес этой закладки: сайт мог перенаправить на другой (onedrive → login.live.com).</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PageHost, string> _openedFromBookmark = new();
+
+    /// <summary>
+    /// Иконки закладок, взятые со страницы другого сайта после перенаправления (вход Microsoft вместо OneDrive):
+    /// иконка самого сайта, когда он откроется, их заменит. Хранится в данных профиля, рядом с иконками.
+    /// </summary>
+    private const string BorrowedIconsFile = BookmarkIconDir + "borrowed.txt";
+
+    private HashSet<string> BorrowedIcons() =>
+        new((_files?.ReadText(BorrowedIconsFile) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    private void SetBorrowed(string key, bool borrowed)
+    {
+        var set = BorrowedIcons();
+        if (borrowed ? set.Add(key) : set.Remove(key)) _files?.WriteText(BorrowedIconsFile, string.Join('\n', set));
+    }
+
     /// <summary>Favicon открытой страницы — самая точная иконка для её закладки: заменяет скачанную.</summary>
-    private void RememberBookmarkIcon(string? url, byte[] png)
+    private void RememberBookmarkIcon(PageHost page, string? url, byte[] png)
     {
         if (_bookmarks == null || !IsWebUrl(url)) return;
-        if (_bookmarks.FindByUrl(url) is { } bookmark)
+        var borrowed = BorrowedIcons();
+        void Save(string key, bool isBorrowed)
         {
-            var key = IconKey(bookmark.Url!);
             SaveBookmarkIcon(key, png);
+            if (borrowed.Contains(key) != isBorrowed) SetBorrowed(key, isBorrowed);
             IconArrived(key);
         }
-        // Закладки того же сайта, у которых иконки ещё нет: адрес закладки часто не совпадает с открывшимся
-        // (сайт перенаправил: store.epicgames.com → store.epicgames.com/?lang=ru). Своя иконка закладки главнее.
+
+        if (_bookmarks.FindByUrl(url) is { } bookmark) Save(IconKey(bookmark.Url!), false);
+        // Закладки того же сайта без иконки (или с чужой): адрес закладки часто не совпадает с открывшимся
+        // (store.epicgames.com → store.epicgames.com/?lang=ru). Своя иконка закладки главнее.
         var host = HostOf(url!);
         foreach (var other in _bookmarks.AllLinks())
         {
             if (!IsWebUrl(other.Url) || HostOf(other.Url!) != host) continue;
             var key = IconKey(other.Url!);
-            if (IconFor(key) != null) continue;
-            SaveBookmarkIcon(key, png);
-            IconArrived(key);
+            if (IconFor(key) == null || borrowed.Contains(key)) Save(key, false);
+        }
+        // Вкладку открыли с закладки, а сайт перенаправил на другой (вход): иконка пока отсюда, до своей.
+        if (_openedFromBookmark.TryGetValue(page, out var from) && IsWebUrl(from) && HostOf(from) != host
+            && _bookmarks.FindByUrl(from) is { } source)
+        {
+            var key = IconKey(source.Url!);
+            if (IconFor(key) == null || borrowed.Contains(key)) Save(key, true);
         }
     }
 
     private void OpenBookmark(string url, bool newTab)
     {
-        if (UrlUtil.IsSettings(url)) { OpenSettings(); return; }
+        if (UrlUtil.IsSettings(url)) { OpenSettings(url); return; }
         if (!newTab && _active is BrowserTab tab && tab != _home && tab.View.CoreWebView2 != null)
         {
             tab.View.CoreWebView2.Navigate(url);
             tab.View.Focus();
         }
         else OpenUrlInNewTab(url);
+        if (_active is BrowserTab opened) _openedFromBookmark.AddOrUpdate(opened, url);
+    }
+
+    /// <summary>Последняя вкладка, открытая в фоне средней кнопкой, и вкладка, из которой её открыли: следующие встают за ней по порядку.</summary>
+    private BrowserTab? _backgroundTail;
+    private PageHost? _backgroundFrom;
+
+    /// <summary>Средняя кнопка по закладке: новая вкладка в фоне, открытая сейчас остаётся на месте (как в Chrome).</summary>
+    private void OpenBookmarkInBackground(string url)
+    {
+        if (UrlUtil.IsSettings(url)) { OpenSettings(url); return; }
+        var after = _backgroundFrom == _active && _backgroundTail != null && _tabs.Contains(_backgroundTail)
+            ? _backgroundTail
+            : _active as BrowserTab;
+        var tab = CreateTab(insertAfter: after);
+        _backgroundTail = tab;
+        _backgroundFrom = _active;
+        _openedFromBookmark.AddOrUpdate(tab, url);
+        _ = InitAsync(tab, url);
+    }
+
+    /// <summary>Средняя кнопка по папке: все её закладки — каждая в своей фоновой вкладке, по порядку.</summary>
+    private void OpenFolderInBackground(BookmarkNode folder)
+    {
+        foreach (var link in (folder.Children ?? new()).Where(n => !n.IsFolder && !string.IsNullOrEmpty(n.Url)))
+            OpenBookmarkInBackground(link.Url!);
     }
 
     // ───────────────────────────── меню папок ─────────────────────────────
@@ -535,11 +590,12 @@ public partial class MainWindow
 
             item.PreviewMouseUp += (_, e) =>
             {
-                if (e.ChangedButton == MouseButton.Middle && !node.IsFolder)
+                if (e.ChangedButton == MouseButton.Middle)
                 {
                     e.Handled = true;
                     root.IsOpen = false;
-                    OpenBookmark(node.Url!, newTab: true);
+                    if (node.IsFolder) OpenFolderInBackground(node);
+                    else OpenBookmarkInBackground(node.Url!);
                 }
                 else if (e.ChangedButton == MouseButton.Right)
                 {
@@ -599,10 +655,7 @@ public partial class MainWindow
         }
         else if (node != null)
         {
-            Add("Открыть все в новых вкладках", () =>
-            {
-                foreach (var link in (node.Children ?? new()).Where(n => !n.IsFolder).Take(30)) OpenUrlInNewTab(link.Url!);
-            });
+            Add("Открыть все в новых вкладках", () => OpenFolderInBackground(node));
             Add("Переименовать…", () => EditBookmark(node));
             Add("Удалить папку", () => DeleteFolder(node));
             menu.Items.Add(new Separator());

@@ -44,6 +44,8 @@ public interface ISettingsHost
     void SetProfileBackgroundNotify(ProfileInfo p, bool on);
     void DeleteProfile(ProfileInfo p);
     void SwitchProfile(ProfileInfo p);
+    /// <summary>Браузерный движок текущего профиля — для страницы «Данные сайтов».</summary>
+    Task<Microsoft.Web.WebView2.Core.CoreWebView2?> SiteDataViewAsync();
 }
 
 /// <summary>
@@ -89,6 +91,7 @@ public partial class SettingsView : UserControl
             ("", "Закладки", "Панель закладок под строкой адреса: когда она видна, импорт из других браузеров и экспорт.", false, BuildBookmarks),
             ("\uE721", "Поиск", "Чем ищет строка адреса и кнопки поиска справа в ней — как на стартовой странице.", false, BuildSearch),
             ("\uE765", "Сочетания клавиш", "Сочетания клавиш браузера — как в Chrome, Edge и Яндексе. Работают и в строке адреса, и на странице.", false, BuildShortcuts),
+            ("\uEDA2", "Данные сайтов", "Cookie и хранилища сайтов текущего профиля: сколько и чего сохранено. Удаление сайта выходит из его аккаунтов.", false, BuildSiteData),
         ];
 
         for (var i = 0; i < _pages.Length; i++)
@@ -117,6 +120,13 @@ public partial class SettingsView : UserControl
     public void ShowBookmarksPage()
     {
         var index = Array.FindIndex(_pages, p => p.Build == BuildBookmarks);
+        if (index >= 0 && Nav.Children[index] is RadioButton item) item.IsChecked = true;
+    }
+
+    /// <summary>Переходит на страницу «Данные сайтов» (chrome://settings/siteData).</summary>
+    public void ShowSiteDataPage()
+    {
+        var index = Array.FindIndex(_pages, p => p.Build == BuildSiteData);
         if (index >= 0 && Nav.Children[index] is RadioButton item) item.IsChecked = true;
     }
 

@@ -768,12 +768,37 @@ public static class UrlUtil
     /// <summary>Адрес вкладки настроек: его можно открыть из строки адреса и добавить в закладки.</summary>
     public const string SettingsUrl = "mybrowser://settings";
 
-    public static bool IsSettings(string? url) =>
-        url != null && url.Trim().TrimEnd('/').Equals(SettingsUrl, StringComparison.OrdinalIgnoreCase);
+    /// <summary>Страница «Данные сайтов» в настройках; открывается и по привычным адресам Chrome и Edge.</summary>
+    public const string SiteDataUrl = "mybrowser://settings/siteData";
+
+    private static readonly HashSet<string> SiteDataAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "mybrowser://settings/siteData", "chrome://settings/siteData", "edge://settings/siteData", "browser://settings/siteData",
+        "chrome://settings/content/all", "edge://settings/content/all", "chrome://settings/cookies", "edge://settings/content/cookies",
+        "edge://settings/content/cookies/siteData", "chrome://settings/clearBrowserData", "edge://settings/clearBrowserData",
+    };
+
+    private static readonly HashSet<string> SettingsAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        SettingsUrl, "chrome://settings", "edge://settings", "browser://settings",
+    };
+
+    private static string Bare(string url)
+    {
+        var u = url.Trim();
+        var q = u.IndexOfAny(['?', '#']);
+        if (q >= 0) u = u[..q];
+        return u.TrimEnd('/');
+    }
+
+    public static bool IsSiteData(string? url) => url != null && SiteDataAliases.Contains(Bare(url));
+
+    /// <summary>Адрес настроек (в том числе chrome://settings и страница данных сайтов).</summary>
+    public static bool IsSettings(string? url) => url != null && (SettingsAliases.Contains(Bare(url)) || IsSiteData(url));
 
     /// <summary>Адрес или поисковый запрос из адресной строки.</summary>
     public static string NormalizeAddress(string text, SearchEngine engine = SearchEngine.Google) =>
-        IsSettings(text) ? SettingsUrl : TryNormalizeSite(text) ?? SearchUrl(engine, text);
+        IsSiteData(text) ? SiteDataUrl : IsSettings(text) ? SettingsUrl : TryNormalizeSite(text) ?? SearchUrl(engine, text);
 
     /// <summary>Адрес поиска текста выбранной поисковой системой.</summary>
     public static string SearchUrl(SearchEngine engine, string text) =>
