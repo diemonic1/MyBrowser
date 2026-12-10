@@ -594,25 +594,78 @@ public partial class MainWindow : Window, ISettingsHost
     }
 
     /// <summary>
-    /// Иконка основного домена для страниц без своей (как в Яндекс Браузере): store.epicgames.com — иконка epicgames.com.
-    /// Скрипт в самой странице проверяет, есть ли рабочая иконка (объявленная или /favicon.ico); если нет —
-    /// пробует favicon.ico у основного домена и его www и подключает первый рабочий как &lt;link rel=icon&gt;.
-    /// Иконку тогда грузит сам движок (с cookie и как обычный браузер), и она приходит через FaviconChanged.
+    /// Иконка для страниц без своей (как в Яндекс Браузере). Скрипт в самой странице проверяет, есть ли рабочая иконка
+    /// (объявленная или /favicon.ico); если нет — favicon.ico основного домена и его www (store.epicgames.com → epicgames.com),
+    /// а если и их нет — первая картинка-логотип на странице (вход CreativeTree, AssetVault). Найденное подключается
+    /// как &lt;link rel=icon&gt;, и иконка приходит через FaviconChanged, как обычная.
     /// </summary>
     private const string DomainIconScript = """
         (function (key) {
           if (window.top !== window || window.__mbIcon) return;
           window.__mbIcon = 1;
-          function load(u, ok, bad) { var i = new Image(); i.onload = function () { i.naturalWidth > 0 ? ok(u) : bad(); }; i.onerror = bad; i.src = u; }
-          function attach(u) { var l = document.createElement('link'); l.rel = 'icon'; l.href = u; document.head.appendChild(l); }
+          // Картинка по адресу: адрес, если загрузилась за 4 секунды, иначе null (сайт может не отвечать вовсе).
+          function load(u) {
+            return new Promise(function (res) {
+              var done = false, i = new Image();
+              function end(v) { if (!done) { done = true; clearTimeout(t); res(v); } }
+              var t = setTimeout(function () { end(null); }, 4000);
+              i.onload = function () { end(i.naturalWidth > 0 ? u : null); };
+              i.onerror = function () { end(null); };
+              i.src = u;
+            });
+          }
+          function attach(u) {
+            document.querySelectorAll('link[rel~="icon" i]').forEach(function (l) { l.remove(); });
+            var l = document.createElement('link'); l.rel = 'icon'; l.href = u;
+            (document.head || document.documentElement).appendChild(l);
+          }
+          // Первая картинка на странице, похожая на логотип (как берёт Яндекс): видимая, почти квадратная, 12–256 px.
+          function pageLogo() {
+            return new Promise(function (res) {
+              var els = document.querySelectorAll('svg, img');
+              for (var n = 0; n < els.length; n++) {
+                var el = els[n], r = el.getBoundingClientRect();
+                if (r.width < 12 || r.height < 12 || r.width > 256 || r.height > 256) continue;
+                var k = r.width / r.height;
+                if (k < 0.6 || k > 1.7) continue;
+                var src;
+                if (el.tagName.toLowerCase() === 'svg') {
+                  var c = el.cloneNode(true);
+                  c.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+                  if (!c.getAttribute('viewBox')) c.setAttribute('viewBox', '0 0 ' + r.width + ' ' + r.height);
+                  c.setAttribute('width', '64'); c.setAttribute('height', '64');
+                  c.style.color = getComputedStyle(el).color;
+                  src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(c));
+                } else {
+                  if (!el.complete || !el.naturalWidth) continue;
+                  src = el.currentSrc || el.src;
+                }
+                var img = new Image();
+                img.onload = function () {
+                  try {
+                    var cv = document.createElement('canvas'); cv.width = cv.height = 64;
+                    cv.getContext('2d').drawImage(img, 0, 0, 64, 64);
+                    res(cv.toDataURL('image/png'));
+                  } catch (e) { res(src); } // картинка с другого сайта — ссылкой на неё
+                };
+                img.onerror = function () { res(null); };
+                img.src = src;
+                return;
+              }
+              res(null);
+            });
+          }
           setTimeout(function () {
             var own = document.querySelector('link[rel~="icon" i]');
-            var first = own ? own.href : location.origin + '/favicon.ico';
-            var list = ['https://' + key + '/favicon.ico', 'https://www.' + key + '/favicon.ico']
-              .filter(function (u) { return u.indexOf('https://' + location.host + '/') !== 0; });
-            load(first, function () {}, function next() {
-              var u = list.shift();
-              if (u) load(u, attach, next);
+            load(own ? own.href : location.origin + '/favicon.ico').then(function (ok) {
+              if (ok) return;
+              var list = ['https://' + key + '/favicon.ico', 'https://www.' + key + '/favicon.ico']
+                .filter(function (u) { return u.indexOf('https://' + location.host + '/') !== 0; });
+              Promise.all(list.map(load)).then(function (found) {
+                var u = found.filter(Boolean)[0];
+                if (u) { attach(u); return; }
+                pageLogo().then(function (d) { if (d) attach(d); });
+              });
             });
           }, 800);
         })

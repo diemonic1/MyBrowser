@@ -14,7 +14,7 @@ async function tryIcon(url) {
   if (cache.has(url)) return cache.get(url);
   let result = null;
   try {
-    const r = await fetch(url, { credentials: 'include', redirect: 'follow' });
+    const r = await fetch(url, { credentials: 'include', redirect: 'follow', signal: AbortSignal.timeout(4000) }); // сайт может не отвечать вовсе
     const type = (r.headers.get('content-type') || '').toLowerCase();
     if (r.ok && r.status !== 204 && !type.includes('html') && !type.includes('json')) {
       const buffer = await r.arrayBuffer();
@@ -28,7 +28,7 @@ async function tryIcon(url) {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
-    for (const url of msg.own || []) if (await tryIcon(url)) return reply({ icon: null }); // своя иконка рабочая
+    for (const url of msg.own || []) if (await tryIcon(url)) return reply({ icon: null, own: true }); // своя иконка рабочая
     for (const url of msg.candidates || []) {
       const icon = await tryIcon(url);
       if (icon) return reply({ icon });

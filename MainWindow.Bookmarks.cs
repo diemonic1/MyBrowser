@@ -602,8 +602,8 @@ public partial class MainWindow
                 if (NearestMenuItem(e.OriginalSource as DependencyObject) != item) return;
                 if (e.ChangedButton == MouseButton.Middle)
                 {
+                    // Меню остаётся открытым: можно открыть ещё закладки и папки подряд, как в Chrome.
                     e.Handled = true;
-                    root.IsOpen = false;
                     if (node.IsFolder) OpenFolderInBackground(node);
                     else OpenBookmarkInBackground(node.Url!);
                 }

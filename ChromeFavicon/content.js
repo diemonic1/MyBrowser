@@ -15,6 +15,48 @@
     return parts.slice(-Math.min(take, parts.length)).join('.');
   }
 
+  function attach(href) {
+    // Нерабочие объявленные иконки убираем, чтобы браузер взял нашу.
+    document.querySelectorAll('link[rel~="icon" i]').forEach(function (l) { l.remove(); });
+    var link = document.createElement('link');
+    link.rel = 'icon';
+    link.href = href;
+    (document.head || document.documentElement).appendChild(link);
+  }
+
+  // Первая картинка на странице, похожая на логотип: видимая, почти квадратная, 12–256 px.
+  function pageLogo() {
+    var els = document.querySelectorAll('svg, img');
+    for (var n = 0; n < els.length; n++) {
+      var el = els[n], r = el.getBoundingClientRect();
+      if (r.width < 12 || r.height < 12 || r.width > 256 || r.height > 256) continue;
+      var k = r.width / r.height;
+      if (k < 0.6 || k > 1.7) continue;
+      var src;
+      if (el.tagName.toLowerCase() === 'svg') {
+        var c = el.cloneNode(true);
+        c.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        if (!c.getAttribute('viewBox')) c.setAttribute('viewBox', '0 0 ' + r.width + ' ' + r.height);
+        c.setAttribute('width', '64'); c.setAttribute('height', '64');
+        c.style.color = getComputedStyle(el).color;
+        src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(c));
+      } else {
+        if (!el.complete || !el.naturalWidth) continue;
+        src = el.currentSrc || el.src;
+      }
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var cv = document.createElement('canvas'); cv.width = cv.height = 64;
+          cv.getContext('2d').drawImage(img, 0, 0, 64, 64);
+          attach(cv.toDataURL('image/png'));
+        } catch (e) { attach(src); }
+      };
+      img.src = src;
+      return;
+    }
+  }
+
   function check() {
     var key = siteKey(location.hostname);
     if (!key) return;
@@ -25,13 +67,9 @@
     if (candidates.length === 0) return;
 
     chrome.runtime.sendMessage({ own: own, candidates: candidates }, function (reply) {
-      if (chrome.runtime.lastError || !reply || !reply.icon) return;
-      // Нерабочие объявленные иконки убираем, чтобы браузер взял нашу.
-      document.querySelectorAll('link[rel~="icon" i]').forEach(function (l) { l.remove(); });
-      var link = document.createElement('link');
-      link.rel = 'icon';
-      link.href = reply.icon;
-      (document.head || document.documentElement).appendChild(link);
+      if (chrome.runtime.lastError || !reply || reply.own) return;
+      if (reply.icon) attach(reply.icon);
+      else pageLogo(); // ни своей, ни у основного домена — логотип со страницы, как в Яндексе
     });
   }
 
