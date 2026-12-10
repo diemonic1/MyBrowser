@@ -84,6 +84,9 @@ public sealed class HoverFlyout
         return _popup.Child is FrameworkElement c && Native.ElementRect(c) is { } r && r.Inflate(2).Contains(p);
     }
 
+    /// <summary>Курсор над кнопкой «⋯» (в пикселях экрана).</summary>
+    public bool AnchorContains(Native.POINT p) => Native.ElementRect(_anchor) is { } a && a.Contains(p);
+
     /// <summary>Курсор над списком (в пикселях экрана).</summary>
     public bool Contains(Native.POINT p) =>
         _popup.IsOpen && _popup.Child is FrameworkElement c && Native.ElementRect(c) is { } r && r.Inflate(4).Contains(p);
@@ -99,5 +102,35 @@ public sealed class HoverFlyout
     {
         _popup.IsOpen = false;
         _timer.Stop();
+    }
+}
+
+/// <summary>
+/// Перетаскивание файлов над панелями: пока что-то тащат, событий мыши у окон нет, поэтому приложение под курсором
+/// ищем по координатам, а подсветку под ним ставим сами.
+/// </summary>
+public static class DragHit
+{
+    /// <summary>Приложение списка (боковой или всплывающей панели), над иконкой которого курсор.</summary>
+    public static PinnedSite? SiteAt(System.Windows.Controls.ItemsControl list, Native.POINT p)
+    {
+        if (!list.IsVisible) return null;
+        foreach (var item in list.Items)
+            if (item is PinnedSite site && list.ItemContainerGenerator.ContainerFromItem(item) is FrameworkElement cell
+                && Native.ElementRect(cell) is { } r && r.Contains(p))
+                return site;
+        return null;
+    }
+
+    /// <summary>Подсвечивает иконку приложения так же, как при наведении курсора (null — снять подсветку).</summary>
+    public static void Highlight(System.Windows.Controls.ItemsControl list, PinnedSite? site, System.Windows.Media.Brush brush)
+    {
+        foreach (var item in list.Items)
+        {
+            if (list.ItemContainerGenerator.ContainerFromItem(item) is not System.Windows.Controls.ContentPresenter cell) continue;
+            if (cell.ContentTemplate?.FindName("Highlight", cell) is not System.Windows.Controls.Border b) continue;
+            if (item == site && site != null) b.Background = brush;
+            else b.ClearValue(System.Windows.Controls.Border.BackgroundProperty); // вернуть подсветку из шаблона (наведение мышью)
+        }
     }
 }

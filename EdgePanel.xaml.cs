@@ -308,6 +308,23 @@ public partial class EdgePanel : Window
 
     public void CloseFlyout() => _flyout.Close();
 
+    /// <summary>Приложение под курсором, пока над панелью тащат файлы (с учётом открытого списка «⋯»).</summary>
+    public PinnedSite? DragSiteAt(Native.POINT p) =>
+        DragHit.SiteAt(SitesList, p) ?? (_flyout.IsOpen ? DragHit.SiteAt(ExtraList, p) : null);
+
+    /// <summary>Курсор над кнопкой «⋯».</summary>
+    public bool MoreAt(Native.POINT p) => MoreCell.IsVisible && _flyout.AnchorContains(p);
+
+    public void OpenFlyout() => _flyout.Open();
+
+    /// <summary>Подсветка иконки, над которой держат файлы (событий наведения во время перетаскивания нет).</summary>
+    public void DragHighlight(PinnedSite? site)
+    {
+        var brush = (Brush)Resources["TileHoverBrush"];
+        DragHit.Highlight(SitesList, site, brush);
+        DragHit.Highlight(ExtraList, site, brush);
+    }
+
     /// <summary>Иконка приложения на панели, в пикселях экрана.</summary>
     public Native.RECT? TileRect(PinnedSite site)
     {

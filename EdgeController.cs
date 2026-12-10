@@ -16,6 +16,15 @@ public sealed record PopupAnchor(PopupSource Source, Native.Monitor Monitor, Nat
 /// </summary>
 public sealed class EdgeController
 {
+    /// <summary>
+    /// Куда можно «занести» перетаскиваемые файлы: иконка приложения или «⋯» на панели. Задержались над ней — Open
+    /// (открыть приложение или список); Highlight — подсветить, пока над ней.
+    /// </summary>
+    public sealed record DragTarget(object Key, Action Open, Action<bool>? Highlight = null);
+
+    /// <summary>Сколько держать файлы над иконкой, чтобы открылось приложение.</summary>
+    private static readonly TimeSpan DragOpenDelay = TimeSpan.FromMilliseconds(450);
+
     /// <summary>Край экрана общий с соседним монитором: курсор часто просто проходит мимо — ждём дольше.</summary>
     private static readonly TimeSpan SharedEdgeExtra = TimeSpan.FromMilliseconds(230);
     private static readonly TimeSpan LeaveDelay = TimeSpan.FromMilliseconds(260);
@@ -30,6 +39,10 @@ public sealed class EdgeController
     private readonly Action<PinnedSite?> _openInBrowser;
     private readonly Func<PopupAnchor?> _sidebarAnchor;
     private readonly Func<Native.POINT, bool> _sidebarContains;
+    private readonly Func<Native.POINT, DragTarget?> _sidebarDragTarget;
+    private DragTarget? _dragTarget;
+    private DateTime _dragSince;
+    private bool _dragFired;
 
     /// <summary>Панель, от которой открыт попап сейчас.</summary>
     private PopupAnchor? _anchor;
@@ -69,8 +82,10 @@ public sealed class EdgeController
         Action<PinnedSite> closedByCross,
         Action<PinnedSite?> openInBrowser,
         Func<PopupAnchor?> sidebarAnchor,
-        Func<Native.POINT, bool> sidebarContains)
+        Func<Native.POINT, bool> sidebarContains,
+        Func<Native.POINT, DragTarget?> sidebarDragTarget)
     {
+        _sidebarDragTarget = sidebarDragTarget;
         _isInTray = isInTray;
         _takeView = takeView;
         _closedByCross = closedByCross;
@@ -177,6 +192,11 @@ public sealed class EdgeController
         var now = DateTime.UtcNow;
         var previewing = now < _previewUntil;
 
+        // Тащат файлы (из проводника и т. п.): панель выезжает и при зажатой кнопке, а задержка над иконкой открывает приложение.
+        var dragging = Native.DragInProgress();
+        if (dragging) DragTick(now, Native.Cursor());
+        else if (_dragTarget != null) EndDrag();
+
         if (!Enabled && !previewing)
         {
             // Сначала даём панели плавно задвинуться, потом убираем окно совсем.
@@ -213,7 +233,7 @@ public sealed class EdgeController
         var fullscreen = Native.FullscreenOn(host);
         _panel.SetHandleVisible(!fullscreen);
 
-        if (fullscreen || m?.Handle != host.Handle || Native.MouseButtonDown() || !InTriggerZone(host, p))
+        if (fullscreen || m?.Handle != host.Handle || (Native.MouseButtonDown() && !dragging) || !InTriggerZone(host, p))
         {
             _hoverSince = null;
             return;
@@ -226,6 +246,48 @@ public sealed class EdgeController
 
         _hoverSince = null;
         _panel.Expand();
+    }
+
+    /// <summary>
+    /// Перетаскивание над панелями: курсор задержался над иконкой приложения — оно открывается (попап с ним остаётся
+    /// открытым, файлы кладут прямо в страницу); над «⋯» — открывается список дополнительных приложений.
+    /// </summary>
+    private void DragTick(DateTime now, Native.POINT p)
+    {
+        DragTarget? target = null;
+        if (_panel.IsVisible && _panel.IsOpen)
+        {
+            if (_panel.DragSiteAt(p) is { } site)
+                target = new DragTarget(site, () =>
+                {
+                    if (_popup.IsOpen && _popup.Site == site && _anchor?.Source == PopupSource.Edge) return;
+                    OpenFromEdge(site);
+                }, on => _panel.DragHighlight(on ? site : null));
+            else if (_panel.MoreAt(p))
+                target = new DragTarget("edge-more", _panel.OpenFlyout);
+        }
+        target ??= _sidebarDragTarget(p);
+
+        if (!Equals(target?.Key, _dragTarget?.Key))
+        {
+            _dragTarget?.Highlight?.Invoke(false);
+            _dragTarget = target;
+            _dragSince = now;
+            _dragFired = false;
+            target?.Highlight?.Invoke(true);
+            return;
+        }
+        if (target != null && !_dragFired && now - _dragSince >= DragOpenDelay)
+        {
+            _dragFired = true;
+            target.Open();
+        }
+    }
+
+    private void EndDrag()
+    {
+        _dragTarget?.Highlight?.Invoke(false);
+        _dragTarget = null;
     }
 
     /// <summary>Курсор у края напротив панели: не дальше заданного расстояния и в пределах её длины.</summary>

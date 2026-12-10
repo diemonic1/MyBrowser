@@ -399,7 +399,8 @@ public partial class MainWindow : Window, ISettingsHost
 
         _edge = new EdgeController(_sites, _extra, () => _inTray, TakeView, ClosedByCross, ShowFromTray,
             () => (_sidebarWindow is { IsLoaded: true } sw && AllWindows.Contains(sw) ? sw : this).SidebarAnchor(),
-            p => AllWindows.Any(w => w.SidebarContains(p)));
+            p => AllWindows.Any(w => w.SidebarContains(p)),
+            p => AllWindows.Select(w => w.SidebarDragTarget(p)).FirstOrDefault(t => t != null));
         _edge.PopupPlaceChanged += SaveConfig;
         _edge.Apply(_ui);
 
@@ -1353,6 +1354,36 @@ public partial class MainWindow : Window, ISettingsHost
         if (Native.ElementRect(Sidebar) is not { } r) return null;
         var m = Native.MonitorOf(Native.Handle(this));
         return m == null ? null : new PopupAnchor(PopupSource.Sidebar, m, r, EdgeSide.Left);
+    }
+
+    /// <summary>
+    /// Файлы тащат над боковой панелью этого окна: иконка приложения под курсором (задержка — открыть его попап,
+    /// чтобы положить файлы в страницу) или «⋯» (открыть список дополнительных).
+    /// </summary>
+    private EdgeController.DragTarget? SidebarDragTarget(Native.POINT p)
+    {
+        if (!_ui.ShowSidebar || !IsVisible || _inTray || WindowState == WindowState.Minimized || _fullscreen) return null;
+        var inFlyout = _sidebarFlyout.Contains(p);
+        // Окно браузера может быть закрыто другими окнами: считаем, только если под курсором именно оно (или его список «⋯»).
+        if (!inFlyout && Native.RootWindowAt(p) != Native.Handle(this)) return null;
+
+        var site = DragHit.SiteAt(SitesList, p) ?? (inFlyout ? DragHit.SiteAt(ExtraList, p) : null);
+        if (site != null)
+        {
+            var brush = (Brush)FindResource("SidebarHoverBrush");
+            return new EdgeController.DragTarget(site, () =>
+            {
+                if (_edge == null || (_edge.IsShowing(site) && _edge.SourceOf(site) == PopupSource.Sidebar)) return;
+                _sidebarWindow = this;
+                _edge.OpenFromSidebar(site);
+            }, on =>
+            {
+                DragHit.Highlight(SitesList, on ? site : null, brush);
+                DragHit.Highlight(ExtraList, on ? site : null, brush);
+            });
+        }
+        if (_extra.HasAny && _sidebarFlyout.AnchorContains(p)) return new EdgeController.DragTarget(MoreCell, _sidebarFlyout.Open);
+        return null;
     }
 
     private bool SidebarContains(Native.POINT p)

@@ -102,6 +102,41 @@ public static class Native
     public static bool MouseButtonDown() =>
         (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0;
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CURSORINFO { public int cbSize; public int flags; public IntPtr hCursor; public POINT pt; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GUITHREADINFO
+    {
+        public int cbSize; public int flags;
+        public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret;
+        public RECT rcCaret;
+    }
+
+    [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CURSORINFO info);
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+    [DllImport("user32.dll")] private static extern IntPtr LoadCursor(IntPtr instance, IntPtr name);
+
+    /// <summary>Обычные курсоры Windows (стрелка, текст, руки, размеры…): с ними кнопку держат не для перетаскивания файлов.</summary>
+    private static readonly HashSet<IntPtr> StandardCursors = new[]
+    {
+        32512, 32513, 32514, 32515, 32516, 32631, 32640, 32641, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651,
+    }.Select(id => LoadCursor(IntPtr.Zero, (IntPtr)id)).Where(h => h != IntPtr.Zero).ToHashSet();
+
+    /// <summary>
+    /// Что-то перетаскивают (файлы из проводника, текст, ссылку): зажата левая кнопка, курсор — курсор перетаскивания
+    /// (не стрелка и не другой обычный), и при этом не двигают и не растягивают окно и не открыто меню.
+    /// </summary>
+    public static bool DragInProgress()
+    {
+        if ((GetAsyncKeyState(0x01) & 0x8000) == 0) return false;
+        var gti = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        if (GetGUIThreadInfo(0, ref gti) && (gti.flags & (0x2 | 0x4 | 0x10)) != 0) return false; // окно двигают, меню, всплывающее меню
+        var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+        if (!GetCursorInfo(ref ci) || (ci.flags & 1) == 0 || ci.hCursor == IntPtr.Zero) return false;
+        return !StandardCursors.Contains(ci.hCursor);
+    }
+
     public static IntPtr Handle(Window w) => new WindowInteropHelper(w).EnsureHandle();
 
     public static RECT WindowRect(Window w) => GetWindowRect(Handle(w), out var r) ? r : default;
