@@ -576,53 +576,35 @@ public partial class MainWindow : Window, ISettingsHost
         if (host is BrowserTab { IsNewTab: true } && e.IsSuccess) _startLoadedAt = DateTime.UtcNow;
         if (host == _active) { UpdateNav(); QueueTint(); }
         if (host is PinnedSite site && e.IsSuccess) _ = RefreshSiteIconAsync(site);
-        if (host is BrowserTab { IsNewTab: false } tab) _ = CheckTabIconAsync(tab);
+        if (host is BrowserTab { IsNewTab: false } && e.IsSuccess && SiteKey(host.View.CoreWebView2?.Source) is { } key)
+            _ = host.View.CoreWebView2.ExecuteScriptAsync(DomainIconScript + "('" + key + "')");
         if (e.IsSuccess) RecordHistory(host, host.Url);
     }
 
-    /// <summary>Для какого сайта (SiteKey) сейчас иконка у вкладки — чтобы не оставалась иконка прошлого сайта.</summary>
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BrowserTab, string?> _tabIconSite = new();
-    /// <summary>Иконки основных доменов (epicgames.com…), уже найденные или не найденные (null), — не спрашивать сайт заново.</summary>
-    private static readonly Dictionary<string, byte[]?> _domainIcons = new();
-
     /// <summary>
-    /// Страница загрузилась, а иконка за полторы секунды так и не пришла (или осталась от прошлого сайта) —
-    /// берём иконку основного домена. Так у store.epicgames.com (своей иконки нет) будет иконка epicgames.com.
+    /// Иконка основного домена для страниц без своей (как в Яндекс Браузере): store.epicgames.com — иконка epicgames.com.
+    /// Скрипт в самой странице проверяет, есть ли рабочая иконка (объявленная или /favicon.ico); если нет —
+    /// пробует favicon.ico у основного домена и его www и подключает первый рабочий как &lt;link rel=icon&gt;.
+    /// Иконку тогда грузит сам движок (с cookie и как обычный браузер), и она приходит через FaviconChanged.
     /// </summary>
-    private async Task CheckTabIconAsync(BrowserTab tab)
-    {
-        await Task.Delay(1500);
-        var key = SiteKey(tab.View.CoreWebView2?.Source);
-        if (key == null || tab.Icon != null && _tabIconSite.TryGetValue(tab, out var site) && site == key) return;
-        await FallbackTabIconAsync(tab);
-    }
-
-    private async Task FallbackTabIconAsync(BrowserTab tab)
-    {
-        var source = tab.View.CoreWebView2?.Source;
-        if (SiteKey(source) is not { } key || !Uri.TryCreate(source, UriKind.Absolute, out var page)) return;
-        if (!_domainIcons.TryGetValue(key, out var png))
-        {
-            png = null;
-            foreach (var host in new[] { key, "www." + key })
-            {
-                if (host.Equals(page.Host, StringComparison.OrdinalIgnoreCase)) continue; // свой favicon у страницы браузер уже спрашивал
-                if (await IconService.FetchAsync($"https://{host}/favicon.ico") is { } found) { png = found.Png; break; }
-            }
-            _domainIcons[key] = png;
-        }
-        if (SiteKey(tab.View.CoreWebView2?.Source) != key) return; // пока искали, вкладка ушла на другой сайт
-        if (png == null)
-        {
-            // Иконки нет нигде: не показываем чужую, оставшуюся от прошлого сайта.
-            if (_tabIconSite.TryGetValue(tab, out var was) && was != key) { tab.Icon = null; _tabIconSite.AddOrUpdate(tab, null); }
-            return;
-        }
-        var decoded = IconService.Decode(png);
-        tab.Icon = decoded;
-        tab.IconWidth = decoded.PixelWidth;
-        _tabIconSite.AddOrUpdate(tab, key);
-    }
+    private const string DomainIconScript = """
+        (function (key) {
+          if (window.top !== window || window.__mbIcon) return;
+          window.__mbIcon = 1;
+          function load(u, ok, bad) { var i = new Image(); i.onload = function () { i.naturalWidth > 0 ? ok(u) : bad(); }; i.onerror = bad; i.src = u; }
+          function attach(u) { var l = document.createElement('link'); l.rel = 'icon'; l.href = u; document.head.appendChild(l); }
+          setTimeout(function () {
+            var own = document.querySelector('link[rel~="icon" i]');
+            var first = own ? own.href : location.origin + '/favicon.ico';
+            var list = ['https://' + key + '/favicon.ico', 'https://www.' + key + '/favicon.ico']
+              .filter(function (u) { return u.indexOf('https://' + location.host + '/') !== 0; });
+            load(first, function () {}, function next() {
+              var u = list.shift();
+              if (u) load(u, attach, next);
+            });
+          }, 800);
+        })
+        """;
 
     private void OnSource(PageHost host, string uri)
     {
@@ -645,13 +627,13 @@ public partial class MainWindow : Window, ISettingsHost
     {
         try
         {
-            // Своей иконки у страницы нет (или её адрес отдаёт ошибку) — у вкладки берём иконку основного домена сайта.
-            if (string.IsNullOrEmpty(cw.FaviconUri)) { if (host is BrowserTab noIcon) await FallbackTabIconAsync(noIcon); return; }
+            if (string.IsNullOrEmpty(cw.FaviconUri)) return;
             using var stream = await cw.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
+            if (stream == null) return;
             using var ms = new MemoryStream();
-            if (stream != null) await stream.CopyToAsync(ms);
+            await stream.CopyToAsync(ms);
             var bytes = ms.ToArray();
-            if (bytes.Length == 0) { if (host is BrowserTab emptyIcon) await FallbackTabIconAsync(emptyIcon); return; }
+            if (bytes.Length == 0) return;
 
             // Пока иконка грузилась, профиль могли сменить — в чужие файлы её не пишем.
             if (host is PinnedSite owner && !AllSites.Contains(owner) || host is BrowserTab t && WindowOf(t) == null) return;
@@ -661,7 +643,6 @@ public partial class MainWindow : Window, ISettingsHost
 
             host.Icon = image;
             host.IconWidth = image.PixelWidth;
-            if (host is BrowserTab iconTab) _tabIconSite.AddOrUpdate(iconTab, SiteKey(cw.Source));
             RememberBookmarkIcon(host.Url, bytes);
             if (host is PinnedSite site) _files?.Write(Store.IconFile(site.Id), bytes);
         }

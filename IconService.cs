@@ -95,9 +95,6 @@ public static class IconService
         return found.OrderByDescending(f => f.Size).Select(f => f.Url).Distinct().Take(6).ToList();
     }
 
-    /// <summary>Картинка по адресу (обычно favicon.ico), приведённая к PNG; null — нет или не картинка.</summary>
-    public static Task<Result?> FetchAsync(string url) => TryAsync(url);
-
     private static async Task<Result?> TryAsync(string url)
     {
         try
