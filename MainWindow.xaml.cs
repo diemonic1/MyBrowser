@@ -573,8 +573,8 @@ public partial class MainWindow : Window, ISettingsHost
             }
             host.IsLoading = true;
             if (host == _active) UpdateNav();
-            // Сами перешли куда-то ещё (не перенаправление сайта) — вкладка больше не «открыта с закладки».
-            if (e.IsUserInitiated && !e.IsRedirected) _openedFromBookmark.Remove(host);
+            // Сами перешли по ссылке — загрузка начинается отсюда (перенаправления и переходы скриптом сайта не в счёт).
+            if (e.IsUserInitiated && !e.IsRedirected) _openedFromBookmark.AddOrUpdate(host, e.Uri);
         }
     }
 
@@ -800,6 +800,7 @@ public partial class MainWindow : Window, ISettingsHost
         if (UrlUtil.IsSettings(url)) { OpenSettings(url); return; }
         var tab = CreateTab(insertAfter: _active as BrowserTab);
         Activate(tab);
+        _openedFromBookmark.AddOrUpdate(tab, url);
         _ = InitAsync(tab, url);
     }
 
@@ -1009,6 +1010,7 @@ public partial class MainWindow : Window, ISettingsHost
         if (!newTab && _active is BrowserTab tab && tab != _home && tab.View.CoreWebView2 != null)
         {
             tab.View.CoreWebView2.Navigate(url);
+            _openedFromBookmark.AddOrUpdate(tab, url);
             tab.View.Focus();
         }
         else

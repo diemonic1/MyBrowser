@@ -389,7 +389,10 @@ public partial class MainWindow
         catch (Exception ex) { App.Log(ex); }
     }
 
-    /// <summary>Вкладка, открытая с закладки, — адрес этой закладки: сайт мог перенаправить на другой (onedrive → login.live.com).</summary>
+    /// <summary>
+    /// С какого адреса началась загрузка во вкладке (закладка, строка адреса, щелчок по ссылке): сайт мог перекинуть
+    /// на другой (onedrive → login.live.com, zelenka.guru → lolz.team). Переходы, начатые самим сайтом, его не меняют.
+    /// </summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PageHost, string> _openedFromBookmark = new();
 
     /// <summary>
@@ -429,12 +432,16 @@ public partial class MainWindow
             var key = IconKey(other.Url!);
             if (IconFor(key) == null || borrowed.Contains(key)) Save(key, false);
         }
-        // Вкладку открыли с закладки, а сайт перенаправил на другой (вход): иконка пока отсюда, до своей.
-        if (_openedFromBookmark.TryGetValue(page, out var from) && IsWebUrl(from) && HostOf(from) != host
-            && _bookmarks.FindByUrl(from) is { } source)
+        // Загрузка началась с другого сайта, а он перекинул сюда (вход Microsoft, zelenka.guru → lolz.team, в том числе
+        // скриптом): закладкам того сайта без своей иконки — иконка отсюда, пока не появится своя.
+        if (_openedFromBookmark.TryGetValue(page, out var from) && IsWebUrl(from) && HostOf(from) is var fromHost && fromHost != host)
         {
-            var key = IconKey(source.Url!);
-            if (IconFor(key) == null || borrowed.Contains(key)) Save(key, true);
+            foreach (var source in _bookmarks.AllLinks())
+            {
+                if (!IsWebUrl(source.Url) || HostOf(source.Url!) != fromHost) continue;
+                var key = IconKey(source.Url!);
+                if (IconFor(key) == null || borrowed.Contains(key)) Save(key, true);
+            }
         }
     }
 
