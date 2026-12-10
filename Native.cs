@@ -117,24 +117,49 @@ public static class Native
     [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
     [DllImport("user32.dll")] private static extern IntPtr LoadCursor(IntPtr instance, IntPtr name);
 
-    /// <summary>Обычные курсоры Windows (стрелка, текст, руки, размеры…): с ними кнопку держат не для перетаскивания файлов.</summary>
+    /// <summary>Курсоры, с которыми кнопку держат точно не для перетаскивания: текст, размеры, перекрестие.</summary>
+    private static readonly HashSet<IntPtr> NotDragCursors = new[]
+    {
+        32513 /* текст */, 32515 /* перекрестие */, 32642, 32643, 32644, 32645, 32646 /* размеры */,
+    }.Select(id => LoadCursor(IntPtr.Zero, (IntPtr)id)).Where(h => h != IntPtr.Zero).ToHashSet();
+
     private static readonly HashSet<IntPtr> StandardCursors = new[]
     {
         32512, 32513, 32514, 32515, 32516, 32631, 32640, 32641, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651,
     }.Select(id => LoadCursor(IntPtr.Zero, (IntPtr)id)).Where(h => h != IntPtr.Zero).ToHashSet();
 
+    /// <summary>Подробности для журнала проверки: что видно, пока держат левую кнопку.</summary>
+    public static string DragDebug()
+    {
+        var gti = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        var ok = GetGUIThreadInfo(0, ref gti);
+        var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+        GetCursorInfo(ref ci);
+        var cls = new System.Text.StringBuilder(128);
+        if (gti.hwndCapture != IntPtr.Zero) GetClassName(gti.hwndCapture, cls, cls.Capacity);
+        var fg = GetForegroundWindow();
+        GetWindowThreadProcessId(fg, out var pid);
+        string proc;
+        try { proc = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { proc = "?"; }
+        return $"gti={ok} flags=0x{gti.flags:X} capture={gti.hwndCapture} class={cls} cursor=0x{ci.hCursor:X} standard={StandardCursors.Contains(ci.hCursor)} " +
+               $"notDrag={NotDragCursors.Contains(ci.hCursor)} fg={proc} drag={DragInProgress()}";
+    }
+
     /// <summary>
-    /// Что-то перетаскивают (файлы из проводника, текст, ссылку): зажата левая кнопка, курсор — курсор перетаскивания
-    /// (не стрелка и не другой обычный), и при этом не двигают и не растягивают окно и не открыто меню.
+    /// Что-то перетаскивают (файлы из проводника, текст, ссылку): зажата левая кнопка, окно не двигают и не растягивают,
+    /// меню не открыто, и либо курсор — курсор перетаскивания (не обычный), либо программа под мышью захватила её
+    /// для перетаскивания (так делает проводник, курсор при этом может оставаться обычной стрелкой).
     /// </summary>
     public static bool DragInProgress()
     {
         if ((GetAsyncKeyState(0x01) & 0x8000) == 0) return false;
         var gti = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
-        if (GetGUIThreadInfo(0, ref gti) && (gti.flags & (0x2 | 0x4 | 0x10)) != 0) return false; // окно двигают, меню, всплывающее меню
+        var hasInfo = GetGUIThreadInfo(0, ref gti);
+        if (hasInfo && (gti.flags & (0x2 | 0x4 | 0x10)) != 0) return false; // окно двигают, меню, всплывающее меню
         var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
-        if (!GetCursorInfo(ref ci) || (ci.flags & 1) == 0 || ci.hCursor == IntPtr.Zero) return false;
-        return !StandardCursors.Contains(ci.hCursor);
+        if (!GetCursorInfo(ref ci) || ci.hCursor == IntPtr.Zero) return hasInfo && gti.hwndCapture != IntPtr.Zero;
+        if (NotDragCursors.Contains(ci.hCursor)) return false;
+        return !StandardCursors.Contains(ci.hCursor) || (hasInfo && gti.hwndCapture != IntPtr.Zero);
     }
 
     public static IntPtr Handle(Window w) => new WindowInteropHelper(w).EnsureHandle();

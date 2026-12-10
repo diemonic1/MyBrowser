@@ -194,6 +194,7 @@ public sealed class EdgeController
 
         // Тащат файлы (из проводника и т. п.): панель выезжает и при зажатой кнопке, а задержка над иконкой открывает приложение.
         var dragging = Native.DragInProgress();
+        LogDrag(now);
         if (dragging) DragTick(now, Native.Cursor());
         else if (_dragTarget != null) EndDrag();
 
@@ -282,6 +283,22 @@ public sealed class EdgeController
             _dragFired = true;
             target.Open();
         }
+    }
+
+    // ВРЕМЕННО: журнал для проверки перетаскивания (drag-debug.log в папке данных), пока держат левую кнопку — раз в 300 мс.
+    private DateTime _dragLogAt;
+    private void LogDrag(DateTime now)
+    {
+        if (!Native.MouseButtonDown() || now - _dragLogAt < TimeSpan.FromMilliseconds(300)) return;
+        _dragLogAt = now;
+        try
+        {
+            var p = Native.Cursor();
+            var zone = _panel.Monitor is { } m && InTriggerZone(m, p);
+            System.IO.File.AppendAllText(System.IO.Path.Combine(Store.Dir, "drag-debug.log"),
+                $"{DateTime.Now:HH:mm:ss.fff} p={p.X},{p.Y} zone={zone} enabled={Enabled} panelOpen={_panel.IsOpen} {Native.DragDebug()}" + Environment.NewLine);
+        }
+        catch { /* журнал необязателен */ }
     }
 
     private void EndDrag()
