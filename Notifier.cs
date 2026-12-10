@@ -54,7 +54,12 @@ public sealed class Notifier
         History.Insert(0, record);
         while (History.Count > HistorySize) History.RemoveAt(History.Count - 1);
         HistoryChanged?.Invoke();
+        ShowToast(record, appIcon, onClick);
+    }
 
+    /// <summary>Только окно уведомления (со звуком), без записи в историю — например, уведомление другого профиля.</summary>
+    public void ShowToast(NotificationRecord record, ImageSource? appIcon, Action onClick)
+    {
         if (_dnd()) return;
         var s = _settings();
         // Идёт трансляция или демонстрация экрана: в окне только название сервиса, без текста, отправителя и аватарки
