@@ -301,12 +301,12 @@
         <Button Style="{StaticResource WindowButton}" ToolTip="Свернуть в трей (останется всплывающая панель у края экрана)"
                 Click="Tray_Click">
           <!-- Скруглённый квадрат со стрелкой вниз: размер и толщина линий — как у значков «Свернуть» и «Закрыть» -->
-          <Canvas Width="10" Height="10" SnapsToDevicePixels="True">
-            <Rectangle Width="10" Height="10" RadiusX="2.2" RadiusY="2.2" StrokeThickness="1"
+          <Canvas Width="11" Height="11" SnapsToDevicePixels="True">
+            <Rectangle Width="11" Height="11" RadiusX="2.4" RadiusY="2.4" StrokeThickness="1"
                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
             <Path StrokeThickness="1" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                  Data="M2.5,4 L5,6.5 L7.5,4"/>
+                  Data="M2.75,4.4 L5.5,7.15 L8.25,4.4"/>
           </Canvas>
         </Button>
         <Button Style="{StaticResource WindowButton}" Content="&#xE921;" ToolTip="Свернуть" Click="Minimize_Click"/>
