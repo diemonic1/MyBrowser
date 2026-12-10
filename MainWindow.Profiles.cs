@@ -87,7 +87,7 @@ public partial class MainWindow
         if (withTabs)
         {
             foreach (var w in AllWindows)
-                foreach (var t in w._tabs.Where(t => !t.IsNewTab && t.Url.StartsWith("http")))
+                foreach (var t in w._tabs.Where(t => !t.IsNewTab && (t.Url.StartsWith("http") || t.IsSettings)))
                 {
                     if (w == _primaryWindow && w._active == t) data.ActiveTab = data.Tabs.Count;
                     data.Tabs.Add(new TabState { Url = t.Url, Title = t.Title });
@@ -149,6 +149,12 @@ public partial class MainWindow
         BrowserTab? active = null;
         for (var i = 0; i < data.Tabs.Count; i++)
         {
+            if (UrlUtil.IsSettings(data.Tabs[i].Url))
+            {
+                var st = _tabs.FirstOrDefault(t => t.IsSettings) ?? CreateSettingsTab();
+                if (i == data.ActiveTab) active = st;
+                continue;
+            }
             var tab = CreateTab();
             tab.Title = data.Tabs[i].Title;
             tab.Url = data.Tabs[i].Url;
@@ -158,7 +164,6 @@ public partial class MainWindow
         if (active != null) Activate(active, focusView: false);
         UpdateTabStrip();
         LoadFrameCache();
-        if (_settingsWired && SettingsOpen) SettingsPage.Load(_ui);
         _ = Dispatcher.BeginInvoke(async () => await SyncBookmarksAsync(), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         return true;
     }
@@ -783,7 +788,6 @@ public partial class MainWindow
     {
         if ((sender as FrameworkElement)?.DataContext is not HistoryEntry entry) return;
         HistoryPopup.IsOpen = false;
-        CloseSettings();
         if (!IsVisible || _inTray || WindowState == WindowState.Minimized) ShowThisWindow();
         OpenUrlInNewTab(entry.Url);
     }

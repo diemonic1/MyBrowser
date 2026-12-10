@@ -119,11 +119,14 @@ public partial class MainWindow
     private static bool IsWebUrl(string? url) =>
         url != null && (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>В закладки можно добавить сайт или вкладку настроек.</summary>
+    private static bool CanBookmark(string? url) => IsWebUrl(url) || UrlUtil.IsSettings(url);
+
     private void UpdateStar()
     {
         if (_bookmarks == null) return;
         var url = _active is null or BrowserTab { IsNewTab: true } ? null : _active.Url;
-        if (!IsWebUrl(url))
+        if (!CanBookmark(url))
         {
             StarButton.Visibility = Visibility.Collapsed;
             return;
@@ -140,14 +143,14 @@ public partial class MainWindow
     /// <summary>Звёздочка и Ctrl+D: добавляет открытую страницу на панель закладок, а уже добавленную — даёт изменить или удалить.</summary>
     private void ToggleBookmark()
     {
-        if (_active is null or BrowserTab { IsNewTab: true } || !IsWebUrl(_active.Url)) return;
+        if (_active is null or BrowserTab { IsNewTab: true } || !CanBookmark(_active.Url)) return;
         var url = _active.Url;
         if (_bookmarks.FindByUrl(url) is { } existing)
         {
             EditBookmark(existing);
             return;
         }
-        var title = _active.View.CoreWebView2?.DocumentTitle;
+        var title = _active.View.CoreWebView2?.DocumentTitle ?? _active.Title;
         _bookmarks.Bar.Add(BookmarkNode.Link(string.IsNullOrWhiteSpace(title) ? HostOf(url) : title.Trim(), url));
         if (_active.Icon is { } icon) _bookmarkIcons[IconKey(url)] = icon;
         _bookmarks.Save();
@@ -321,6 +324,7 @@ public partial class MainWindow
     private ImageSource? IconFor(string key)
     {
         if (key.Length == 0) return null;
+        if (UrlUtil.IsSettings(key)) return SettingsIcon;
         if (_bookmarkIcons.TryGetValue(key, out var cached)) return cached;
         try
         {
@@ -352,7 +356,7 @@ public partial class MainWindow
 
     private void OpenBookmark(string url, bool newTab)
     {
-        CloseSettings();
+        if (UrlUtil.IsSettings(url)) { OpenSettings(); return; }
         if (!newTab && _active is BrowserTab tab && tab != _home && tab.View.CoreWebView2 != null)
         {
             tab.View.CoreWebView2.Navigate(url);
@@ -539,8 +543,8 @@ public partial class MainWindow
 
     private void AddBookmark(List<BookmarkNode> list, int index, bool folder)
     {
-        var url = _active is null or BrowserTab { IsNewTab: true } || !IsWebUrl(_active.Url) ? "" : _active.Url;
-        var title = folder ? "Новая папка" : url.Length > 0 ? _active?.View.CoreWebView2?.DocumentTitle ?? "" : "";
+        var url = _active is null or BrowserTab { IsNewTab: true } || !CanBookmark(_active.Url) ? "" : _active.Url;
+        var title = folder ? "Новая папка" : url.Length > 0 ? _active?.View.CoreWebView2?.DocumentTitle ?? _active?.Title ?? "" : "";
         var dialog = new BookmarkDialog(this, folder ? "Новая папка" : "Новая закладка", title, folder ? null : url, folder);
         if (dialog.ShowDialog() != true) return;
         var node = folder
@@ -628,7 +632,7 @@ public partial class MainWindow
     {
         var text = data.GetDataPresent(DataFormats.UnicodeText) ? data.GetData(DataFormats.UnicodeText) as string : null;
         text = text?.Trim();
-        return IsWebUrl(text) && !text!.Contains('\n') ? text : null;
+        return CanBookmark(text) && !text!.Contains('\n') ? text : null;
     }
 
     private void Bookmarks_DragOver(object sender, DragEventArgs e)

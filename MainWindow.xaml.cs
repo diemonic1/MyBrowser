@@ -762,6 +762,7 @@ public partial class MainWindow : Window, ISettingsHost
 
     private void OpenUrlInNewTab(string url)
     {
+        if (UrlUtil.IsSettings(url)) { OpenSettings(); return; }
         var tab = CreateTab(insertAfter: _active as BrowserTab);
         Activate(tab);
         _ = InitAsync(tab, url);
@@ -888,7 +889,6 @@ public partial class MainWindow : Window, ISettingsHost
             _tabHistory.Remove(opened);
             _tabHistory.Add(opened);
         }
-        if (focusView) CloseSettings(); // выбрали страницу — настройки закрываются
         if (host is PinnedSite site)
         {
             EnsureLoaded(site);
@@ -906,6 +906,8 @@ public partial class MainWindow : Window, ISettingsHost
             }
         }
         _active = host;
+        var settings = host is BrowserTab { IsSettings: true };
+        ShowSettingsView(settings);
         if (_isPrimary || host is PinnedSite) foreach (var s in AllSites) s.IsActive = s == host;
         foreach (var t in _tabs) t.IsActive = t == host;
         UpdateTabDividers();
@@ -920,7 +922,8 @@ public partial class MainWindow : Window, ISettingsHost
             var view = host.View;
             Dispatcher.BeginInvoke(() => { if (ContentHost.Children.Contains(view)) ApplyContentCorner(view); }, DispatcherPriority.Loaded);
         }
-        if (host != null && focusView) host.View.Focus();
+        if (settings) SettingsPage.Focus();
+        else if (host != null && focusView) host.View.Focus();
     }
 
     /// <summary>Открытую страницу забрали (в попап): показываем вкладку или стартовую.</summary>
@@ -955,6 +958,7 @@ public partial class MainWindow : Window, ISettingsHost
         var text = AddressBox.Text.Trim();
         if (text.Length == 0) return;
         var url = UrlUtil.NormalizeAddress(text);
+        if (UrlUtil.IsSettings(url)) { OpenSettings(); return; }
 
         if (_active is BrowserTab tab && tab != _home && tab.View.CoreWebView2 != null)
         {
@@ -1425,53 +1429,88 @@ public partial class MainWindow : Window, ISettingsHost
 
     private bool SettingsOpen => SettingsPage.Visibility == Visibility.Visible;
 
-    private void Settings_Click(object sender, RoutedEventArgs e)
-    {
-        if (SettingsOpen) CloseSettings(); else OpenSettings();
-    }
+    private void Settings_Click(object sender, RoutedEventArgs e) => OpenSettings();
 
-    /// <summary>Открывает настройки страницей внутри окна браузера.</summary>
+    /// <summary>Настройки — обычная вкладка (адрес mybrowser://settings): уже открыта в этом окне — переходим на неё.</summary>
     private void OpenSettings()
     {
-        if (!_settingsWired)
-        {
-            _settingsWired = true;
-            SettingsPage.Host = this;
-            SettingsPage.Changed += (ui, previewEdge) =>
-            {
-                var old = _ui;
-                ui.BookmarkLastImportUtc = old.BookmarkLastImportUtc; // время импорта пишет только программа
-                _ui = ui;
-                if (old.BookmarkSync != ui.BookmarkSync || old.BookmarkSyncFile != ui.BookmarkSyncFile) _ = SyncBookmarksAsync();
-                Theme.Apply(_ui);
-                _edge?.Apply(_ui, preview: previewEdge);
-                _tray.SetVisible(!_ui.HideTrayIcon);
-                foreach (var w in AllWindows)
-                {
-                    w.ApplySidebarScale();
-                    w.ApplyStartMode(old);
-                    if (old.StartUrl != _ui.StartUrl) { w._frameLocked = false; w._startLoadedAt = null; w._tintTimer.Start(); }
-                    w.UpdateBookmarksBar();
-                }
-                SaveConfig();
-            };
-            SettingsPage.CloseRequested += CloseSettings;
-        }
-
         if (!IsVisible || WindowState == WindowState.Minimized) ShowFromTray(null);
-        SettingsPage.Load(_ui);
-        // Страницы — отдельные окна поверх интерфейса: на время настроек их прячем.
-        ContentHost.Visibility = Visibility.Hidden;
-        SettingsPage.Visibility = Visibility.Visible;
-        SettingsPage.Focus();
+        var tab = _tabs.FirstOrDefault(t => t.IsSettings) ?? CreateSettingsTab(_active as BrowserTab);
+        Activate(tab);
     }
 
+    private BrowserTab CreateSettingsTab(BrowserTab? insertAfter = null)
+    {
+        // Страницы у вкладки настроек нет: её WebView2 не создаётся, вместо него показывается SettingsPage.
+        var tab = new BrowserTab { ProfileName = MainProfile, IsSettings = true, Title = "Настройки", Url = UrlUtil.SettingsUrl, Icon = SettingsIcon };
+        Attach(tab);
+        var index = insertAfter != null ? _tabs.IndexOf(insertAfter) : -1;
+        if (index >= 0) _tabs.Insert(index + 1, tab);
+        else _tabs.Add(tab);
+        return tab;
+    }
+
+    /// <summary>Закрывает вкладку настроек этого окна.</summary>
     private void CloseSettings()
     {
-        if (!SettingsOpen) return;
-        SettingsPage.Visibility = Visibility.Collapsed;
-        ContentHost.Visibility = Visibility.Visible;
-        _active?.View.Focus();
+        if (_tabs.FirstOrDefault(t => t.IsSettings) is { } tab) CloseTab(tab);
+    }
+
+    /// <summary>Шестерёнка — иконка вкладки и закладки настроек.</summary>
+    private static readonly ImageSource SettingsIcon = GlyphIcon("\uE713", Color.FromRgb(0xE6, 0xE6, 0xE6));
+
+    private static ImageSource GlyphIcon(string glyph, Color color)
+    {
+        var text = new FormattedText(glyph, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
+            32, new SolidColorBrush(color), 1.0);
+        var image = new DrawingImage(new GeometryDrawing(new SolidColorBrush(color), null, text.BuildGeometry(new Point(0, 0))));
+        image.Freeze();
+        return image;
+    }
+
+    /// <summary>Открыта вкладка настроек — страницы (отдельные окна поверх интерфейса) прячутся, видны настройки.</summary>
+    private void ShowSettingsView(bool show)
+    {
+        if (show == SettingsOpen) return;
+        if (show)
+        {
+            WireSettings();
+            SettingsPage.Load(_ui);
+            ContentHost.Visibility = Visibility.Hidden;
+            SettingsPage.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            SettingsPage.Visibility = Visibility.Collapsed;
+            ContentHost.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void WireSettings()
+    {
+        if (_settingsWired) return;
+        _settingsWired = true;
+        SettingsPage.Host = this;
+        SettingsPage.Changed += (ui, previewEdge) =>
+        {
+            var old = _ui;
+            ui.BookmarkLastImportUtc = old.BookmarkLastImportUtc; // время импорта пишет только программа
+            _ui = ui;
+            if (old.BookmarkSync != ui.BookmarkSync || old.BookmarkSyncFile != ui.BookmarkSyncFile) _ = SyncBookmarksAsync();
+            Theme.Apply(_ui);
+            _edge?.Apply(_ui, preview: previewEdge);
+            _tray.SetVisible(!_ui.HideTrayIcon);
+            foreach (var w in AllWindows)
+            {
+                w.ApplySidebarScale();
+                w.ApplyStartMode(old);
+                if (old.StartUrl != _ui.StartUrl) { w._frameLocked = false; w._startLoadedAt = null; w._tintTimer.Start(); }
+                w.UpdateBookmarksBar();
+            }
+            SaveConfig();
+        };
+        SettingsPage.CloseRequested += CloseSettings;
     }
 
     // ───────────────────────────── ISettingsHost ─────────────────────────────

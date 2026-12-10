@@ -216,6 +216,9 @@ public sealed class BrowserTab : PageHost
 
     public override string DisplayTitle => IsNewTab ? "Новая вкладка" : base.DisplayTitle;
 
+    /// <summary>Вкладка настроек (адрес mybrowser://settings): вместо страницы в ней показываются настройки.</summary>
+    public bool IsSettings { get; init; }
+
     private bool _isDragged;
     /// <summary>Вкладку тащат мышью: её место в полосе полупрозрачное, за курсором едет её копия (TabGhost).</summary>
     public bool IsDragged { get => _isDragged; set => Set(ref _isDragged, value); }
@@ -696,9 +699,15 @@ public static class UrlUtil
             : null;
     }
 
+    /// <summary>Адрес вкладки настроек: его можно открыть из строки адреса и добавить в закладки.</summary>
+    public const string SettingsUrl = "mybrowser://settings";
+
+    public static bool IsSettings(string? url) =>
+        url != null && url.Trim().TrimEnd('/').Equals(SettingsUrl, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Адрес или поисковый запрос из адресной строки.</summary>
     public static string NormalizeAddress(string text) =>
-        TryNormalizeSite(text) ?? "https://www.google.com/search?q=" + Uri.EscapeDataString(text.Trim());
+        IsSettings(text) ? SettingsUrl : TryNormalizeSite(text) ?? "https://www.google.com/search?q=" + Uri.EscapeDataString(text.Trim());
 
     private static readonly Regex GoogleHost = new(@"^(www\.)?google\.[a-z.]+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 

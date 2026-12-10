@@ -331,7 +331,7 @@ public partial class MainWindow
 
         foreach (var w in AllWindows)
         {
-            if (w == this || !w.IsVisible || w.WindowState == WindowState.Minimized || w.SettingsOpen) continue;
+            if (w == this || !w.IsVisible || w.WindowState == WindowState.Minimized) continue;
             if (Native.ElementRect(w.TitleBar) is not { } r || !r.Inflate(10).Contains(p)) continue;
             var index = -1;
             if (Native.ElementRect(w.TabsList) is { } list && w.TabsList.ActualWidth > 0)
