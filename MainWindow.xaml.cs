@@ -370,6 +370,7 @@ public partial class MainWindow : Window, ISettingsHost
             if (e.Key == Key.Enter) { e.Handled = true; NavigateFromAddress(); }
             else if (e.Key == Key.Escape) { e.Handled = true; UpdateAddress(true); _active?.View.Focus(); }
         };
+        InitSuggest();
 
         _dndTimer.Tick += (_, _) =>
         {
@@ -956,6 +957,7 @@ public partial class MainWindow : Window, ISettingsHost
 
     private void NavigateFromAddress()
     {
+        HideSuggestions();
         var text = AddressBox.Text.Trim();
         if (text.Length == 0) return;
         var url = UrlUtil.NormalizeAddress(text);

@@ -368,6 +368,20 @@
             </Grid>
           </Grid>
         </Border>
+
+        <!-- Поисковые подсказки под строкой адреса (код — MainWindow.Suggest.cs) -->
+        <Popup x:Name="SuggestPopup" Grid.Column="3" PlacementTarget="{Binding ElementName=AddressFrame}" Placement="Custom"
+               AllowsTransparency="True" StaysOpen="True" Focusable="False" PopupAnimation="Fade">
+          <Border Margin="0,0,14,14">
+            <Border x:Name="SuggestBox" Background="#1E1E1E" BorderBrush="{StaticResource Line2Brush}" BorderThickness="1"
+                    CornerRadius="10" Padding="4">
+              <Border.Effect>
+                <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.55" Color="Black"/>
+              </Border.Effect>
+              <StackPanel x:Name="SuggestList"/>
+            </Border>
+          </Border>
+        </Popup>
       </Grid>
     </Border>
 
