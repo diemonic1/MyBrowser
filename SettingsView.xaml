@@ -165,6 +165,23 @@
       <DockPanel Margin="14,20,14,16">
         <TextBlock DockPanel.Dock="Top" Text="НАСТРОЙКИ" Foreground="{StaticResource MutedBrush}" FontSize="12"
                    FontWeight="SemiBold" Margin="12,0,0,14"/>
+        <!-- Поиск сразу по всем разделам -->
+        <Border DockPanel.Dock="Top" Background="#1B1B1B" BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
+                CornerRadius="10" Padding="10,0,4,0" Height="36" Margin="0,0,0,12" Cursor="IBeam"
+                MouseLeftButtonDown="SearchBox_MouseDown">
+          <Grid>
+            <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="13" Foreground="{StaticResource MutedBrush}"
+                       VerticalAlignment="Center" Margin="2,0,0,0" IsHitTestVisible="False"/>
+            <TextBlock x:Name="SearchPlaceholder" Text="Поиск настроек" Foreground="{StaticResource MutedBrush}" FontSize="13.5"
+                       VerticalAlignment="Center" Margin="32,0,0,0" IsHitTestVisible="False"/>
+            <TextBox x:Name="SearchInput" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextBrush}"
+                     CaretBrush="{StaticResource TextBrush}" FontSize="13.5" VerticalContentAlignment="Center" Margin="30,0,26,0"
+                     TextChanged="SearchInput_TextChanged" PreviewKeyDown="SearchInput_KeyDown"/>
+            <Button x:Name="SearchClear" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="9" Content="&#xE711;"
+                    HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="Очистить"
+                    Click="SearchClear_Click"/>
+          </Grid>
+        </Border>
         <Button DockPanel.Dock="Bottom" Style="{StaticResource DialogButton}" Content="Вернуть всё по умолчанию"
                 HorizontalAlignment="Stretch" Click="ResetAll_Click"/>
         <StackPanel x:Name="Nav"/>

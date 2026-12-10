@@ -44,6 +44,59 @@ public sealed class TrayIcon : IDisposable
         return frame;
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    /// <summary>
+    /// Ставит окну значок программы напрямую, в точных размерах под масштаб экрана (большой — панель задач и Alt+Tab,
+    /// маленький — заголовок): так панель задач не показывает пустую плашку.
+    /// </summary>
+    public static void ApplyWindowIcon(Window window)
+    {
+        void Set()
+        {
+            var hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            var dpi = GetDpiForWindow(hwnd);
+            if (dpi == 0) dpi = 96;
+            SendMessage(hwnd, 0x0080 /* WM_SETICON */, (IntPtr)1 /* ICON_BIG */, IconHandle(GetSystemMetricsForDpi(11 /* SM_CXICON */, dpi)));
+            SendMessage(hwnd, 0x0080, IntPtr.Zero /* ICON_SMALL */, IconHandle(GetSystemMetricsForDpi(49 /* SM_CXSMICON */, dpi)));
+        }
+        if (new WindowInteropHelper(window).Handle != IntPtr.Zero) Set();
+        else window.SourceInitialized += (_, _) => Set();
+        window.DpiChanged += (_, _) => Set();
+    }
+
+    private static readonly Dictionary<int, Icon> WindowIcons = new();
+
+    /// <summary>Значок нужного размера из Assets/app.ico (живёт до конца работы программы, окна держат его handle).</summary>
+    private static IntPtr IconHandle(int size)
+    {
+        if (size <= 0) size = 32;
+        if (!WindowIcons.TryGetValue(size, out var icon))
+        {
+            var info = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"));
+            using (var stream = info.Stream) icon = new Icon(stream, size, size);
+            if (icon.Width != size)
+            {
+                // В .ico нет точного размера — рисуем из PNG.
+                using var png = LoadPng();
+                using var bmp = new Bitmap(size, size);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.DrawImage(png, 0, 0, size, size);
+                }
+                icon.Dispose();
+                icon = Icon.FromHandle(bmp.GetHicon());
+            }
+            WindowIcons[size] = icon;
+        }
+        return icon.Handle;
+    }
+
     /// <summary>Показывает или прячет значок; программа при этом продолжает работать.</summary>
     public void SetVisible(bool visible)
     {

@@ -270,6 +270,7 @@ public partial class MainWindow : Window, ISettingsHost
         Dwm.Dark(this);
         MaximizeFix.Attach(this, RootGrid);
         Icon = TrayIcon.WindowIcon();
+        TrayIcon.ApplyWindowIcon(this);
         AllWindows.Add(this);
 
         if (primary)

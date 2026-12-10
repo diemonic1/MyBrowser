@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -104,7 +105,9 @@ public partial class SettingsView : UserControl
                 Tag = _pages[i].Icon,
                 IsChecked = i == 0,
             };
-            item.Checked += (_, _) => ShowPage(index);
+            item.Checked += (_, _) => { ClearSearch(); ShowPage(index); };
+            // Щелчок по уже выбранному разделу во время поиска — вернуться в раздел.
+            item.Click += (_, _) => { if (Searching) { ClearSearch(); ShowPage(index); } };
             Nav.Children.Add(item);
         }
 
@@ -151,7 +154,8 @@ public partial class SettingsView : UserControl
     public void Load(UiSettings settings)
     {
         _settings = settings.Clone();
-        ShowPage(_page);
+        if (Searching) ShowSearch();
+        else ShowPage(_page);
     }
 
     private void ShowPage(int index, bool keepScroll = false)
@@ -169,7 +173,164 @@ public partial class SettingsView : UserControl
         _ready = true;
     }
 
-    private void Rebuild() => ShowPage(_page, keepScroll: true);
+    private void Rebuild()
+    {
+        if (Searching) ShowSearch(keepScroll: true);
+        else ShowPage(_page, keepScroll: true);
+    }
+
+    // ───────────────────────────── поиск по всем разделам ─────────────────────────────
+
+    private string _query = "";
+    private bool _settingQuery;
+    private bool Searching => _query.Length > 0;
+
+    private void SearchBox_MouseDown(object sender, MouseButtonEventArgs e) => SearchInput.Focus();
+
+    private void SearchClear_Click(object sender, RoutedEventArgs e)
+    {
+        SearchInput.Clear();
+        SearchInput.Focus();
+    }
+
+    private void SearchInput_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || SearchInput.Text.Length == 0) return;
+        e.Handled = true;
+        SearchInput.Clear();
+    }
+
+    private void SearchInput_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        SearchPlaceholder.Visibility = SearchInput.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SearchClear.Visibility = SearchInput.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (_settingQuery) return;
+        _query = SearchInput.Text.Trim();
+        if (Searching) ShowSearch();
+        else ShowPage(_page);
+    }
+
+    /// <summary>Сбрасывает поиск без перерисовки (дальше откроется раздел).</summary>
+    private void ClearSearch()
+    {
+        if (!Searching && SearchInput.Text.Length == 0) return;
+        _settingQuery = true;
+        SearchInput.Clear();
+        _settingQuery = false;
+        _query = "";
+    }
+
+    private static string Fold(string s) => s.ToLowerInvariant().Replace('ё', 'е');
+
+    /// <summary>Весь текст элемента: названия, описания, подписи кнопок и вариантов.</summary>
+    private static void CollectText(object node, System.Text.StringBuilder sb)
+    {
+        switch (node)
+        {
+            case TextBlock tb: sb.Append(tb.Text).Append(' '); break;
+            case TextBox box: sb.Append(box.Text).Append(' '); break;
+            case ContentControl { Content: string str }: sb.Append(str).Append(' '); break;
+        }
+        if (node is DependencyObject d)
+            foreach (var child in LogicalTreeHelper.GetChildren(d)) CollectText(child, sb);
+    }
+
+    private static bool Matches(string text, string[] words)
+    {
+        var t = Fold(text);
+        return words.All(t.Contains);
+    }
+
+    /// <summary>
+    /// Ищет сразу во всех разделах: строит каждый раздел и оставляет строки, где есть все слова запроса
+    /// (в названии, описании или вариантах), под заголовком раздела; заголовок ведёт в раздел целиком.
+    /// Регуляторы в найденном работают как обычно.
+    /// </summary>
+    private void ShowSearch(bool keepScroll = false)
+    {
+        var words = Fold(_query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        PageTitle.Text = "Поиск: " + _query;
+        var offset = Scroller.VerticalOffset;
+        _ready = false;
+        Body.Children.Clear();
+        var groupStyle = (Style)FindResource("Group");
+        var found = 0;
+
+        for (var i = 0; i < _pages.Length; i++)
+        {
+            var page = _pages[i];
+            var pageMatch = Matches(page.Title + " " + page.Hint, words);
+            var kept = new List<UIElement>();
+            // «Данные сайтов» строятся долго и ищут сами по себе — только ссылка на раздел.
+            if (page.Build != BuildSiteData)
+            {
+                var start = Body.Children.Count;
+                try { page.Build(); } catch { /* раздел не построился — просто пропускаем */ }
+                var items = Body.Children.Cast<UIElement>().Skip(start).ToList();
+                Body.Children.RemoveRange(start, items.Count);
+
+                TextBlock? group = null;
+                var groupMatch = false;
+                TextBlock? groupShown = null;
+                foreach (var el in items)
+                {
+                    if (el is TextBlock tb && tb.Style == groupStyle)
+                    {
+                        group = tb;
+                        groupMatch = Matches(tb.Text, words);
+                        continue;
+                    }
+                    var sb = new System.Text.StringBuilder();
+                    CollectText(el, sb);
+                    if (!groupMatch && !Matches(sb.ToString(), words)) continue;
+                    if (group != null && groupShown != group) { kept.Add(group); groupShown = group; }
+                    kept.Add(el);
+                }
+            }
+            if (kept.Count == 0 && !pageMatch) continue;
+
+            Body.Children.Add(SearchSectionHeader(i));
+            foreach (var el in kept) Body.Children.Add(el);
+            found += kept.Count(e => e is not TextBlock t || t.Style != groupStyle);
+            if (kept.Count == 0) found++;
+        }
+
+        PageHint.Text = found == 0 ? "Ничего не нашлось. Попробуйте другое слово." : "Найденное во всех разделах. Щёлкните название раздела, чтобы открыть его целиком.";
+        if (keepScroll) Dispatcher.BeginInvoke(() => Scroller.ScrollToVerticalOffset(offset), System.Windows.Threading.DispatcherPriority.Loaded);
+        else Scroller.ScrollToTop();
+        _ready = true;
+    }
+
+    /// <summary>Заголовок раздела в результатах поиска: значок, название, стрелка; щелчок — открыть раздел.</summary>
+    private FrameworkElement SearchSectionHeader(int index)
+    {
+        var page = _pages[index];
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(new TextBlock
+        {
+            Text = page.Icon, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 15, Width = 24,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        panel.Children.Add(new TextBlock { Text = page.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        panel.Children.Add(new TextBlock
+        {
+            Text = "\uE76C", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 11, Margin = new Thickness(8, 2, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        var header = new Border
+        {
+            Child = panel, Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(0, 22, 0, 4),
+            HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "Открыть раздел «" + page.Title + "»",
+        };
+        header.SetResourceReference(TextElement.ForegroundProperty, "AccentBrush");
+        header.MouseLeftButtonUp += (_, _) =>
+        {
+            ClearSearch();
+            if (Nav.Children[index] is RadioButton item && item.IsChecked != true) item.IsChecked = true;
+            else ShowPage(index);
+        };
+        return header;
+    }
 
     private void Notify()
     {
