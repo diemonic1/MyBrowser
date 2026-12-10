@@ -386,11 +386,14 @@
         <!-- Куда встанет перетаскиваемая закладка -->
         <Rectangle x:Name="DropMarker" Width="2" Height="20" RadiusX="1" RadiusY="1" HorizontalAlignment="Left"
                    VerticalAlignment="Center" Fill="{DynamicResource AccentBrush}" IsHitTestVisible="False" Visibility="Collapsed"/>
-        <TextBlock x:Name="BookmarksEmpty" Foreground="{StaticResource SubtleBrush}" FontSize="12" VerticalAlignment="Center" Margin="6,0"
-                   Visibility="Collapsed">
-          <Run Text="Чтобы быстро открывать страницы, добавляйте их сюда звёздочкой в строке адреса или"/>
-          <Hyperlink Foreground="{DynamicResource AccentBrush}" Click="ImportBookmarksLink_Click">импортируйте закладки</Hyperlink>
-        </TextBlock>
+        <StackPanel x:Name="BookmarksEmpty" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+          <TextBlock Foreground="{StaticResource SubtleBrush}" FontSize="12" VerticalAlignment="Center" Margin="6,0,4,0">
+            <Run Text="Чтобы быстро открывать страницы, добавляйте их сюда звёздочкой в строке адреса или"/>
+            <Hyperlink Foreground="{DynamicResource AccentBrush}" Click="ImportBookmarksLink_Click">импортируйте закладки</Hyperlink>
+          </TextBlock>
+          <Button Style="{StaticResource IconButton}" Width="20" Height="20" FontSize="8" Foreground="{StaticResource MutedBrush}"
+                  Content="&#xE711;" ToolTip="Больше не показывать" Click="HideBookmarksHint_Click"/>
+        </StackPanel>
         <Button x:Name="BookmarksMore" Grid.Column="1" Style="{StaticResource IconButton}" Width="28" Height="24" FontSize="12"
                 Content="&#xE76C;&#xE76C;" ToolTip="Остальные закладки" Click="BookmarksMore_Click" Visibility="Collapsed"/>
       </Grid>

@@ -492,6 +492,8 @@ public sealed class UiSettings
     public bool QuietWhileSharing { get; set; } = true;
 
     public BookmarksBarMode BookmarksBar { get; set; } = BookmarksBarMode.StartPage;
+    /// <summary>Подсказку на пустой панели закладок («добавляйте звёздочкой или импортируйте») закрыли крестиком.</summary>
+    public bool BookmarksHintHidden { get; set; }
     // Синхронизация закладок у каждого профиля своя: здесь — значения открытого профиля (их пишет и читает ProfileData),
     // в общий config.json они не попадают (там они бывали только в версии без профилей).
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]

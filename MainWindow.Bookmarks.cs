@@ -162,7 +162,7 @@ public partial class MainWindow
     {
         BookmarkItems.Children.Clear();
         foreach (var node in _bookmarks.Bar) BookmarkItems.Children.Add(BookmarkButton(node));
-        BookmarksEmpty.Visibility = _bookmarks.Bar.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        BookmarksEmpty.Visibility = _bookmarks.Bar.Count == 0 && !_ui.BookmarksHintHidden ? Visibility.Visible : Visibility.Collapsed;
         Dispatcher.BeginInvoke(LayoutBookmarks, DispatcherPriority.Loaded);
     }
 
@@ -211,13 +211,28 @@ public partial class MainWindow
                 Foreground = (Brush)FindResource("MutedBrush"), VerticalAlignment = VerticalAlignment.Center,
             });
 
-        // Без подсветки при наведении — только курсор-рука.
+        // У закладок без подсветки при наведении — только курсор-рука. У папки под курсором плавно проступает
+        // еле заметная белая рамка (рамка в 1 пиксель есть всегда, прозрачная, — чтобы кнопка не прыгала).
         var item = new Border
         {
             Child = row, Height = 24, Padding = new Thickness(9, 0, 9, 0), Margin = new Thickness(0, 0, 2, 0),
             CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Tag = node, Cursor = Cursors.Hand,
             ToolTip = node.IsFolder ? null : $"{text}\n{node.Url}",
         };
+        if (node.IsFolder)
+        {
+            var frame = new SolidColorBrush(Colors.White) { Opacity = 0 };
+            item.BorderBrush = frame;
+            item.BorderThickness = new Thickness(1);
+            item.Padding = new Thickness(8, 0, 8, 0);
+            void Fade(double to, int ms) => frame.BeginAnimation(Brush.OpacityProperty,
+                new System.Windows.Media.Animation.DoubleAnimation(to, TimeSpan.FromMilliseconds(ms))
+                {
+                    EasingFunction = new System.Windows.Media.Animation.QuadraticEase(),
+                });
+            item.MouseEnter += (_, _) => Fade(0.18, 180);
+            item.MouseLeave += (_, _) => Fade(0, 260);
+        }
         item.MouseLeftButtonDown += (_, e) =>
         {
             _bookmarkPress = e.GetPosition(this);
@@ -579,6 +594,14 @@ public partial class MainWindow
     }
 
     private void ImportBookmarksLink_Click(object sender, RoutedEventArgs e) => OpenBookmarkSettings();
+
+    /// <summary>Крестик у подсказки на пустой панели закладок: больше её не показывать (во всех окнах и профилях).</summary>
+    private void HideBookmarksHint_Click(object sender, RoutedEventArgs e)
+    {
+        _ui.BookmarksHintHidden = true;
+        foreach (var w in AllWindows) w.BookmarksEmpty.Visibility = Visibility.Collapsed;
+        SaveConfig();
+    }
 
     private void OpenBookmarkSettings()
     {

@@ -1504,6 +1504,7 @@ public partial class MainWindow : Window, ISettingsHost
         {
             var old = _ui;
             ui.BookmarkLastImportUtc = old.BookmarkLastImportUtc; // время импорта пишет только программа
+            ui.BookmarksHintHidden = old.BookmarksHintHidden; // подсказку закрывают крестиком на панели, не в настройках
             _ui = ui;
             if (old.BookmarkSync != ui.BookmarkSync || old.BookmarkSyncFile != ui.BookmarkSyncFile) _ = SyncBookmarksAsync();
             Theme.Apply(_ui);
