@@ -685,6 +685,8 @@ public partial class MainWindow : Window, ISettingsHost
         if (source is PinnedSite app && OpensExternally(app, e))
         {
             e.Handled = true;
+            // Попап закрываем, чтобы он не заслонял внешний браузер (отдельное окно приложения остаётся).
+            _edge?.CloseAll();
             OpenExternally(e.Uri);
             return;
         }

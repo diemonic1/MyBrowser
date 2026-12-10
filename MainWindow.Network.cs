@@ -109,9 +109,12 @@ public partial class MainWindow
         return target == LinkTarget.External;
     }
 
-    /// <summary>Открывает адрес в браузере, выбранном в Windows по умолчанию.</summary>
+    /// <summary>Открывает адрес в браузере, выбранном в Windows по умолчанию, и даёт ему забрать фокус.</summary>
     private static void OpenExternally(string url)
     {
+        // Щелчок по ссылке был у нас, поэтому право вывести окно вперёд сейчас у нас: передаём его любому процессу —
+        // иначе Windows может оставить уже запущенный браузер позади и только мигнуть его кнопкой на панели задач.
+        try { Native.AllowSetForegroundWindow(-1 /* ASFW_ANY */); } catch { /* не критично */ }
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception ex) { App.Log(ex); }
     }
