@@ -33,6 +33,9 @@
     <Resource Include="Assets/vk.png" />
     <Resource Include="Assets/feedly.png" />
     <Resource Include="Assets/yandexmail.png" />
+    <Resource Include="Assets/search-claude.png" />
+    <Resource Include="Assets/search-chatgpt.png" />
+    <Resource Include="Assets/search-youtube.png" />
     <!-- Звук уведомления: лежит рядом с программой, его играет MediaPlayer -->
     <EmbeddedResource Include="Assets/notify.wav" LogicalName="notify.wav" />
   </ItemGroup>

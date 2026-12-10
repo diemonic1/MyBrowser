@@ -11,9 +11,12 @@ namespace MyBrowser;
 
 /// <summary>
 /// Поисковые подсказки под строкой адреса: пока набирают текст (не адрес), список подсказок той же поисковой системы,
-/// которой ищет строка адреса (Google, см. UrlUtil.NormalizeAddress). Как на стартовой странице: стрелки выбирают
+/// которой ищет строка адреса (Google или Яндекс — в настройках «Поиск»). Как на стартовой странице: стрелки выбирают
 /// подсказку и подставляют её в строку, Enter — искать, Esc — закрыть список, щелчок — искать выбранное.
 /// Запросы к поисковику уходят только из набранного вами текста.
+///
+/// Справа в строке — кнопки поиска (как на стартовой): обычный поиск, Claude, ChatGPT, YouTube и свои
+/// (настраиваются там же). Видны на стартовой вкладке и пока курсор в строке адреса.
 /// </summary>
 public partial class MainWindow
 {
@@ -45,7 +48,9 @@ public partial class MainWindow
             await LoadSuggestionsAsync();
         };
         AddressBox.PreviewKeyDown += AddressSuggest_KeyDown;
-        AddressBox.LostKeyboardFocus += (_, _) => HideSuggestions();
+        AddressBox.LostKeyboardFocus += (_, _) => { HideSuggestions(); UpdateSearchButtonsVisibility(); };
+        AddressBox.GotKeyboardFocus += (_, _) => UpdateSearchButtonsVisibility();
+        RenderSearchButtons();
         Deactivated += (_, _) => HideSuggestions();
         LocationChanged += (_, _) => HideSuggestions();
         SizeChanged += (_, _) => HideSuggestions();
@@ -72,7 +77,7 @@ public partial class MainWindow
         var cts = _suggestCts = new CancellationTokenSource();
         try
         {
-            var list = await FetchSuggestionsAsync(q, cts.Token);
+            var list = await FetchSuggestionsAsync(_ui.SearchEngine, q, cts.Token);
             if (cts.IsCancellationRequested || !AddressBox.IsKeyboardFocusWithin || AddressBox.Text.Trim() != q) return;
             ShowSuggestions(q, list);
         }
@@ -80,11 +85,13 @@ public partial class MainWindow
         catch { HideSuggestions(); } // нет сети и т. п. — просто без подсказок
     }
 
-    /// <summary>Подсказки Google для запроса (тот же поисковик, что у строки адреса).</summary>
-    private static async Task<List<string>> FetchSuggestionsAsync(string q, CancellationToken ct)
+    /// <summary>Подсказки для запроса от поисковика строки адреса. Оба отвечают в одном виде: ["запрос", ["подсказка", …]].</summary>
+    private static async Task<List<string>> FetchSuggestionsAsync(SearchEngine engine, string q, CancellationToken ct)
     {
-        var url = "https://suggestqueries.google.com/complete/search?client=firefox&hl=ru&ie=utf-8&oe=utf-8&q="
-                  + Uri.EscapeDataString(q);
+        var url = (engine == SearchEngine.Yandex
+            ? "https://suggest.yandex.ru/suggest-ff.cgi?uil=ru&part="
+            : "https://suggestqueries.google.com/complete/search?client=firefox&hl=ru&ie=utf-8&oe=utf-8&q=")
+            + Uri.EscapeDataString(q);
         using var resp = await SuggestHttp.GetAsync(url, ct);
         resp.EnsureSuccessStatusCode();
         var json = await resp.Content.ReadAsStringAsync(ct);
@@ -201,5 +208,44 @@ public partial class MainWindow
                 HideSuggestions(); // дальше Enter обработает строка адреса: искать то, что в ней
                 break;
         }
+    }
+
+    // ───────────────────────────── кнопки поиска ─────────────────────────────
+
+    /// <summary>Перерисовывает кнопки поиска по настройкам (при запуске и после изменения настроек).</summary>
+    private void RenderSearchButtons()
+    {
+        SearchButtonsPanel.Children.Clear();
+        foreach (var b in (_ui.SearchButtons ?? SearchButton.Defaults()).Where(b => b.On))
+        {
+            var button = new Button
+            {
+                Style = (Style)FindResource("IconButton"), Width = 30, Height = 26,
+                Content = SearchIcons.Create(b, 16), ToolTip = b.Hint.Length > 0 ? b.Hint : b.Name,
+            };
+            var target = b;
+            button.Click += (_, _) => RunSearchButton(target, Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
+            button.MouseUp += (_, e) =>
+            {
+                if (e.ChangedButton != MouseButton.Middle) return;
+                e.Handled = true;
+                RunSearchButton(target, newTab: true);
+            };
+            SearchButtonsPanel.Children.Add(button);
+        }
+        UpdateSearchButtonsVisibility();
+    }
+
+    private void UpdateSearchButtonsVisibility() =>
+        SearchButtonsPanel.Visibility = AddressBox.IsKeyboardFocusWithin || _active is null or BrowserTab { IsNewTab: true }
+            ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Кнопка поиска: набранный текст — в её сервис (встроенная — выбранным поисковиком). Ctrl или колёсико — в новой вкладке.</summary>
+    private void RunSearchButton(SearchButton b, bool newTab)
+    {
+        var q = AddressBox.Text.Trim();
+        if (q.Length == 0) { FocusAddress(); return; }
+        HideSuggestions();
+        OpenFromAddress(b.Builtin ? UrlUtil.NormalizeAddress(q, _ui.SearchEngine) : b.UrlFor(q), newTab);
     }
 }

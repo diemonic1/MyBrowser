@@ -941,6 +941,7 @@ public partial class MainWindow : Window, ISettingsHost
     {
         UpdateStar();
         UpdateBookmarksBar();
+        UpdateSearchButtonsVisibility();
         if (!force && AddressBox.IsKeyboardFocusWithin) return;
         AddressBox.Text = _active is null or BrowserTab { IsNewTab: true } ? "" : _active.Url;
     }
@@ -960,10 +961,15 @@ public partial class MainWindow : Window, ISettingsHost
         HideSuggestions();
         var text = AddressBox.Text.Trim();
         if (text.Length == 0) return;
-        var url = UrlUtil.NormalizeAddress(text);
+        OpenFromAddress(UrlUtil.NormalizeAddress(text, _ui.SearchEngine));
+    }
+
+    /// <summary>Открывает адрес из строки адреса: в открытой вкладке, а на стартовой или в приложении — в новой.</summary>
+    private void OpenFromAddress(string url, bool newTab = false)
+    {
         if (UrlUtil.IsSettings(url)) { OpenSettings(); return; }
 
-        if (_active is BrowserTab tab && tab != _home && tab.View.CoreWebView2 != null)
+        if (!newTab && _active is BrowserTab tab && tab != _home && tab.View.CoreWebView2 != null)
         {
             tab.View.CoreWebView2.Navigate(url);
             tab.View.Focus();
@@ -1519,6 +1525,7 @@ public partial class MainWindow : Window, ISettingsHost
                 w.ApplyStartMode(old);
                 if (old.StartUrl != _ui.StartUrl) { w._frameLocked = false; w._startLoadedAt = null; w._tintTimer.Start(); }
                 w.UpdateBookmarksBar();
+                w.RenderSearchButtons();
             }
             SaveConfig();
         };

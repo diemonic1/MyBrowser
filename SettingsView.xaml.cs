@@ -87,6 +87,7 @@ public partial class SettingsView : UserControl
             ("", "Иконки приложений", "Размер иконок и счётчики непрочитанных — одинаково на боковой и всплывающей панелях.", true, BuildIcons),
             ("", "Уведомления", "Уведомления сайтов: «не беспокоить», звук и сколько они видны на экране.", false, BuildNotifications),
             ("", "Закладки", "Панель закладок под строкой адреса: когда она видна, импорт из других браузеров и экспорт.", false, BuildBookmarks),
+            ("\uE721", "Поиск", "Чем ищет строка адреса и кнопки поиска справа в ней — как на стартовой странице.", false, BuildSearch),
         ];
 
         for (var i = 0; i < _pages.Length; i++)
@@ -633,6 +634,85 @@ public partial class SettingsView : UserControl
             "Выбрать файл…", () => Host?.ImportBookmarksHtml());
         ButtonRow("Экспорт в файл", "Сохраняет все закладки в HTML-файл — его можно импортировать в любой браузер.",
             "Сохранить…", () => Host?.ExportBookmarks());
+    }
+
+    private void BuildSearch()
+    {
+        var s = _settings;
+        Chips("Поисковая система", "Ею ищется текст, набранный в строке адреса, и от неё же подсказки под строкой.",
+            s.SearchEngine, v => s.SearchEngine = v,
+            (SearchEngine.Google, "Google"), (SearchEngine.Yandex, "Яндекс"));
+
+        Group("Кнопки в строке адреса");
+        Note("Кнопки справа в строке адреса ищут набранный текст на своём сайте. Видны на стартовой вкладке и пока курсор в строке адреса. " +
+             "Ctrl или колёсико — открыть в новой вкладке.");
+        var list = s.SearchButtons ??= SearchButton.Defaults();
+        void Commit() { Notify(); Rebuild(); }
+        for (var i = 0; i < list.Count; i++) SearchButtonRow(list, i, Commit);
+
+        var add = new Button { Style = (Style)FindResource("DialogButton"), Content = "Добавить кнопку…" };
+        add.Click += (_, _) =>
+        {
+            var dialog = new SearchButtonDialog(Window.GetWindow(this), new SearchButton(), isNew: true);
+            if (dialog.ShowDialog() != true) return;
+            list.Add(dialog.Result);
+            Commit();
+        };
+        var reset = new Button { Style = (Style)FindResource("DialogButton"), Content = "Как было", Margin = new Thickness(8, 0, 0, 0) };
+        reset.Click += (_, _) => { s.SearchButtons = SearchButton.Defaults(); Commit(); };
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(add);
+        panel.Children.Add(reset);
+        Row("Своя кнопка", "Любой сайт с поиском: укажите адрес поиска, где {q} — запрос. «Как было» — вернуть набор по умолчанию.", panel);
+    }
+
+    /// <summary>Строка кнопки поиска: иконка, название и адрес; показывать, порядок, изменить, удалить.</summary>
+    private void SearchButtonRow(List<SearchButton> list, int index, Action commit)
+    {
+        var b = list[index];
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var icon = new Border { Width = 26, Height = 26, Margin = new Thickness(0, 0, 14, 0), Child = SearchIcons.Create(b, 22) };
+        grid.Children.Add(icon);
+
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock { Text = b.Hint.Length > 0 ? b.Hint : b.Name, Style = (Style)FindResource("RowTitle") });
+        text.Children.Add(new TextBlock
+        {
+            Text = b.Builtin ? "Обычный поиск — выбранной выше поисковой системой" : b.Url,
+            Style = (Style)FindResource("RowHint"), TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var on = new CheckBox { Style = (Style)FindResource("Switch"), IsChecked = b.On, ToolTip = "Показывать", Margin = new Thickness(0, 0, 10, 0) };
+        on.Click += (_, _) => { b.On = on.IsChecked == true; commit(); };
+        buttons.Children.Add(on);
+        Button Icon(string glyph, string tip, Action click)
+        {
+            var x = new Button { Style = (Style)FindResource("IconButton"), Content = glyph, ToolTip = tip, FontSize = 12, Width = 32, Height = 30 };
+            x.Click += (_, _) => click();
+            buttons.Children.Add(x);
+            return x;
+        }
+        Icon("\uE76B", "Левее", () => { (list[index - 1], list[index]) = (list[index], list[index - 1]); commit(); }).IsEnabled = index > 0;
+        Icon("\uE76C", "Правее", () => { (list[index + 1], list[index]) = (list[index], list[index + 1]); commit(); }).IsEnabled = index < list.Count - 1;
+        Icon("\uE70F", "Изменить", () =>
+        {
+            var dialog = new SearchButtonDialog(Window.GetWindow(this), b, isNew: false);
+            if (dialog.ShowDialog() != true) return;
+            list[index] = dialog.Result;
+            commit();
+        });
+        Icon("\uE74D", "Удалить", () => { list.RemoveAt(index); commit(); }).IsEnabled = !b.Builtin;
+        Grid.SetColumn(buttons, 2);
+        grid.Children.Add(buttons);
+
+        Body.Children.Add(new Border { Style = (Style)FindResource("Row"), Child = grid, Padding = new Thickness(16, 10, 10, 10) });
     }
 
     private void BuildNotifications()

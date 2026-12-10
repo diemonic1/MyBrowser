@@ -369,6 +369,43 @@ public enum ActiveStyle { Bar, Backdrop, None }
 /// <summary>Когда видна панель закладок: только на стартовой вкладке, на всех страницах или никогда.</summary>
 public enum BookmarksBarMode { StartPage, Always, Never }
 
+/// <summary>Поисковая система строки адреса: ею ищется набранный текст и из неё берутся подсказки.</summary>
+public enum SearchEngine { Google, Yandex }
+
+/// <summary>
+/// Кнопка поиска справа в строке адреса (как на стартовой странице): ищет набранный текст на своём сайте.
+/// Встроенная (<see cref="Builtin"/>) — обычный поиск выбранной поисковой системой, её нельзя удалить.
+/// </summary>
+public sealed class SearchButton
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public bool On { get; set; } = true;
+    public bool Builtin { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>Подсказка при наведении.</summary>
+    public string Hint { get; set; } = "";
+    /// <summary>Адрес поиска; {q} заменяется запросом (нет {q} — запрос дописывается в конец).</summary>
+    public string Url { get; set; } = "";
+    /// <summary>Иконка: "res:имя" — из программы (Assets/search-имя.png), "data:…;base64,…" — своя картинка, пусто — буква.</summary>
+    public string? Icon { get; set; }
+
+    public SearchButton Copy() => (SearchButton)MemberwiseClone();
+
+    public string UrlFor(string query)
+    {
+        var q = Uri.EscapeDataString(query);
+        return Url.Contains("{q}") ? Url.Replace("{q}", q) : Url + q;
+    }
+
+    public static List<SearchButton> Defaults() =>
+    [
+        new() { Id = "search", Builtin = true, Name = "Поиск", Hint = "Найти" },
+        new() { Id = "claude", Name = "Claude", Hint = "Спросить у Claude", Url = "https://claude.ai/new?q={q}", Icon = "res:claude" },
+        new() { Id = "chatgpt", Name = "ChatGPT", Hint = "Спросить ChatGPT", Url = "https://chatgpt.com/?prompt={q}", Icon = "res:chatgpt" },
+        new() { Id = "youtube", Name = "YouTube", Hint = "Поиск на YouTube", Url = "https://www.youtube.com/results?search_query={q}", Icon = "res:youtube" },
+    ];
+}
+
 /// <summary>Как часто закладки сами подтягиваются из выбранного браузера.</summary>
 public enum BookmarkSyncInterval { Off, Hours6, Hours12, Day, Week }
 
@@ -492,6 +529,9 @@ public sealed class UiSettings
     public bool QuietWhileSharing { get; set; } = true;
 
     public BookmarksBarMode BookmarksBar { get; set; } = BookmarksBarMode.StartPage;
+    public SearchEngine SearchEngine { get; set; } = SearchEngine.Google;
+    /// <summary>Кнопки поиска в строке адреса, по порядку слева направо (null — набор по умолчанию).</summary>
+    public List<SearchButton>? SearchButtons { get; set; }
     /// <summary>Подсказку на пустой панели закладок («добавляйте звёздочкой или импортируйте») закрыли крестиком.</summary>
     public bool BookmarksHintHidden { get; set; }
     // Синхронизация закладок у каждого профиля своя: здесь — значения открытого профиля (их пишет и читает ProfileData),
@@ -586,7 +626,12 @@ public sealed class UiSettings
     public double PanelShadowOpacity { get; set; } = 0.45;
     public double PanelShadowSize { get; set; } = 18;
 
-    public UiSettings Clone() => (UiSettings)MemberwiseClone();
+    public UiSettings Clone()
+    {
+        var c = (UiSettings)MemberwiseClone();
+        c.SearchButtons = (SearchButtons ?? SearchButton.Defaults()).Select(b => b.Copy()).ToList();
+        return c;
+    }
 }
 
 public static class Store
@@ -708,8 +753,13 @@ public static class UrlUtil
         url != null && url.Trim().TrimEnd('/').Equals(SettingsUrl, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Адрес или поисковый запрос из адресной строки.</summary>
-    public static string NormalizeAddress(string text) =>
-        IsSettings(text) ? SettingsUrl : TryNormalizeSite(text) ?? "https://www.google.com/search?q=" + Uri.EscapeDataString(text.Trim());
+    public static string NormalizeAddress(string text, SearchEngine engine = SearchEngine.Google) =>
+        IsSettings(text) ? SettingsUrl : TryNormalizeSite(text) ?? SearchUrl(engine, text);
+
+    /// <summary>Адрес поиска текста выбранной поисковой системой.</summary>
+    public static string SearchUrl(SearchEngine engine, string text) =>
+        (engine == SearchEngine.Yandex ? "https://yandex.ru/search/?text=" : "https://www.google.com/search?q=")
+        + Uri.EscapeDataString(text.Trim());
 
     private static readonly Regex GoogleHost = new(@"^(www\.)?google\.[a-z.]+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
