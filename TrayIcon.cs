@@ -24,7 +24,7 @@ public sealed class TrayIcon : IDisposable
     {
         _icon.Icon = _plain;
         _icon.Text = "MyBrowser";
-        _icon.Visible = true;
+        // Виден ли значок, решает настройка «Не показывать значок в трее» (см. SetVisible).
         _icon.MouseClick += (_, e) =>
         {
             if (e.Button == Forms.MouseButtons.Left) OpenRequested?.Invoke();
@@ -37,6 +37,12 @@ public sealed class TrayIcon : IDisposable
     {
         using var icon = Draw(false);
         return Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+    }
+
+    /// <summary>Показывает или прячет значок; программа при этом продолжает работать.</summary>
+    public void SetVisible(bool visible)
+    {
+        if (_icon.Visible != visible) _icon.Visible = visible;
     }
 
     public void SetUnread(int total)

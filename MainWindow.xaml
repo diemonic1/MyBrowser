@@ -166,7 +166,7 @@
           <Rectangle Height="1" Width="26" Fill="{StaticResource LineBrush}" Margin="0,6,0,4"/>
         </StackPanel>
 
-        <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="SidebarApps" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
           <StackPanel x:Name="SidebarStack" VerticalAlignment="{DynamicResource SidebarAlign}" Margin="0,0,0,8">
             <ItemsControl x:Name="SitesList" ItemTemplate="{StaticResource SidebarAppTemplate}"/>
 

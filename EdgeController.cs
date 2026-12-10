@@ -315,6 +315,13 @@ public sealed class EdgeController
     /// <summary>Приложение сейчас видно в попапе или в окне на весь экран.</summary>
     public bool IsShowing(PinnedSite site) => (_popup.IsOpen && _popup.Site == site) || _windows.ContainsKey(site);
 
+    /// <summary>С какой панели открыто приложение, которое сейчас в попапе или в отдельном окне (null — нигде из них).</summary>
+    public PopupSource? SourceOf(PinnedSite site)
+    {
+        if (_popup.IsOpen && _popup.Site == site) return _anchor?.Source;
+        return _windows.TryGetValue(site, out var w) ? w.Source : null;
+    }
+
     private void Open(PinnedSite site, PopupAnchor anchor)
     {
         if (site.PlaceFor(anchor.Source)?.Layout == PopupLayout.Fullscreen)

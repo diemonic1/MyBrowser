@@ -9,15 +9,21 @@ namespace MyBrowser;
 /// <summary>
 /// Окно одного уведомления у правого нижнего угла экрана. Не забирает фокус, само закрывается через заданное время
 /// (пока курсор над ним — ждёт). Щелчок — открыть приложение, крестик — просто закрыть.
+/// Шестерёнка открывает меню «не беспокоить» (те же варианты, что под колокольчиком и в настройках): пока меню открыто,
+/// уведомление не уходит, а щелчок мимо уведомления и меню сразу убирает его.
 /// </summary>
 public partial class ToastWindow : Window
 {
     private readonly DispatcherTimer _life = new();
     private bool _closing;
+    private System.Windows.Controls.ContextMenu? _menu;
+    private Native.MouseClickWatcher? _clicks;
 
     public event Action? Clicked;
     /// <summary>Уведомление ушло с экрана (по времени, крестиком или щелчком).</summary>
     public event Action<ToastWindow>? Gone;
+    /// <summary>В меню шестерёнки выбрали, до какого времени не беспокоить.</summary>
+    public event Action<DateTime?>? DndChosen;
 
     public ToastWindow(string app, ImageSource? appIcon, string title, string body, ImageSource? avatar, TimeSpan life)
     {
@@ -34,7 +40,7 @@ public partial class ToastWindow : Window
 
         SourceInitialized += (_, _) => Native.MakeNoActivate(this);
         _life.Interval = life;
-        _life.Tick += (_, _) => { if (!IsMouseOver) Dismiss(); };
+        _life.Tick += (_, _) => { if (!IsMouseOver && _menu == null) Dismiss(); };
         MouseLeave += (_, _) => { _life.Stop(); _life.Interval = TimeSpan.FromSeconds(1.5); _life.Start(); };
     }
 
@@ -75,6 +81,7 @@ public partial class ToastWindow : Window
         if (_closing) return;
         _closing = true;
         _life.Stop();
+        CloseMenu();
         Animate(0, 24, 180, () =>
         {
             Close();
@@ -97,4 +104,58 @@ public partial class ToastWindow : Window
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Dismiss();
+
+    private void Gear_Click(object sender, RoutedEventArgs e)
+    {
+        if (_menu != null) { CloseMenu(); return; }
+        var menu = new System.Windows.Controls.ContextMenu
+        {
+            PlacementTarget = GearButton,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+        };
+        menu.Items.Add(new System.Windows.Controls.MenuItem { Header = "Не беспокоить:", IsEnabled = false });
+        foreach (var (text, until) in MainWindow.DndOptions())
+        {
+            if (until() == null) continue; // «Выкл.»: раз уведомление видно, режим и так выключен
+            var item = new System.Windows.Controls.MenuItem { Header = text };
+            item.Click += (_, _) =>
+            {
+                DndChosen?.Invoke(until());
+                Dismiss();
+            };
+            menu.Items.Add(item);
+        }
+        menu.Closed += (_, _) =>
+        {
+            if (_menu != menu) return;
+            _menu = null;
+            StopWatchingClicks();
+            // Меню закрыли (Esc или выбором) — уведомление снова уходит само, как после ухода курсора.
+            if (!_closing) { _life.Stop(); _life.Interval = TimeSpan.FromSeconds(1.5); _life.Start(); }
+        };
+        _menu = menu;
+        menu.IsOpen = true;
+        // Щелчок за пределами уведомления и меню — уведомление сразу уходит.
+        // Меню может закрыться само раньше, чем сюда дойдёт этот щелчок, — поэтому смотрим на само меню, а не на _menu.
+        _clicks = new Native.MouseClickWatcher(_ =>
+        {
+            if (IsMouseOver || menu.IsMouseOver) return;
+            Dismiss();
+        });
+    }
+
+    private void CloseMenu()
+    {
+        StopWatchingClicks();
+        if (_menu == null) return;
+        var menu = _menu;
+        _menu = null;
+        menu.IsOpen = false;
+    }
+
+    private void StopWatchingClicks()
+    {
+        _clicks?.Dispose();
+        _clicks = null;
+    }
 }

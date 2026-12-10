@@ -16,6 +16,7 @@ public sealed class Notifier
 
     private readonly Func<UiSettings> _settings;
     private readonly Func<bool> _dnd;
+    private readonly Action<DateTime?> _setDnd;
     private readonly List<ToastWindow> _toasts = new();
 
     public ObservableCollection<NotificationRecord> History { get; } = new();
@@ -23,10 +24,12 @@ public sealed class Notifier
     /// <summary>История изменилась (её нужно сохранить).</summary>
     public event Action? HistoryChanged;
 
-    public Notifier(Func<UiSettings> settings, Func<bool> dnd)
+    /// <param name="setDnd">Включить «не беспокоить» до заданного времени — из меню-шестерёнки на самом уведомлении.</param>
+    public Notifier(Func<UiSettings> settings, Func<bool> dnd, Action<DateTime?> setDnd)
     {
         _settings = settings;
         _dnd = dnd;
+        _setDnd = setDnd;
     }
 
     public void LoadHistory(IEnumerable<NotificationRecord> items)
@@ -60,6 +63,7 @@ public sealed class Notifier
         var toast = new ToastWindow(record.App, appIcon, record.Title, record.Body, record.AvatarImage,
             TimeSpan.FromSeconds(Math.Clamp(s.NotifySeconds, 1, 10)));
         toast.Clicked += onClick;
+        toast.DndChosen += until => _setDnd(until);
         toast.Gone += t =>
         {
             _toasts.Remove(t);

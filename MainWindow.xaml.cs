@@ -372,6 +372,7 @@ public partial class MainWindow : Window, ISettingsHost
             Closed += (_, _) => OnSecondaryClosed();
             return;
         }
+        _tray.SetVisible(!_ui.HideTrayIcon);
         _tray.OpenRequested += () => ShowFromTray(null);
         _tray.SettingsRequested += OpenSettings;
         _tray.ExitRequested += ExitApp;
@@ -411,7 +412,7 @@ public partial class MainWindow : Window, ISettingsHost
 
         foreach (var sc in config.Sites) AddSiteInternal(sc);
 
-        _notifier = new Notifier(() => _ui, () => IsDnd);
+        _notifier = new Notifier(() => _ui, () => IsDnd, SetDnd);
         _notifier.LoadHistory(config.Notifications ?? new());
         foreach (var r in _notifier.History) r.AppIcon = FindSite(r.SiteId)?.Icon;
         _notifier.HistoryChanged += () => { foreach (var w in AllWindows) w.UpdateHistoryEmpty(); SaveConfig(); };
@@ -459,6 +460,7 @@ public partial class MainWindow : Window, ISettingsHost
         UpdateTabStrip();
         LoadFrameCache();
         _tintTimer.Start();
+        WatchNetwork();
         ApplyLaunchArgsAfterStart();
     }
 
@@ -593,6 +595,7 @@ public partial class MainWindow : Window, ISettingsHost
     private void OnNavigationCompleted(PageHost host, CoreWebView2NavigationCompletedEventArgs e)
     {
         host.IsLoading = false;
+        host.LoadFailed = !e.IsSuccess && IsNetworkError(e.WebErrorStatus);
         if (host == _home && e.IsSuccess) _homeReady = true;
         if (host is BrowserTab { IsNewTab: true } && e.IsSuccess) _startLoadedAt = DateTime.UtcNow;
         if (host == _active) { UpdateNav(); QueueTint(); }
@@ -678,6 +681,14 @@ public partial class MainWindow : Window, ISettingsHost
     {
         // Ссылки target=_blank и window.open открываем во вкладке; профиль общий, поэтому вход через
         // всплывающее окно (OAuth) доходит до страницы-родителя.
+        // Ссылка из приложения — во внешний браузер, если так выбрано в настройках для панели, с которой оно открыто.
+        if (source is PinnedSite app && OpensExternally(app, e))
+        {
+            e.Handled = true;
+            OpenExternally(e.Uri);
+            return;
+        }
+
         var deferral = e.GetDeferral();
         try
         {
@@ -1229,7 +1240,7 @@ public partial class MainWindow : Window, ISettingsHost
     /// <summary>Где боковая панель на экране — от неё открывается попап приложения.</summary>
     private PopupAnchor? SidebarAnchor()
     {
-        if (!IsVisible || _inTray || WindowState == WindowState.Minimized || _fullscreen) return null;
+        if (!_ui.ShowSidebar || !IsVisible || _inTray || WindowState == WindowState.Minimized || _fullscreen) return null;
         if (Native.ElementRect(Sidebar) is not { } r) return null;
         var m = Native.MonitorOf(Native.Handle(this));
         return m == null ? null : new PopupAnchor(PopupSource.Sidebar, m, r, EdgeSide.Left);
@@ -1384,7 +1395,9 @@ public partial class MainWindow : Window, ISettingsHost
         Resources["BadgeV"] = bv;
         Resources["BadgeMargin"] = bm;
 
-        Sidebar.Width = Math.Clamp(_ui.SidebarWidth, 44, 120);
+        // Боковая панель выключена: от неё остаётся узкая полоса с кнопками настроек и уведомлений.
+        SidebarApps.Visibility = _ui.ShowSidebar ? Visibility.Visible : Visibility.Collapsed;
+        Sidebar.Width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) : 44;
         var k = Math.Clamp(_ui.SidebarScale, 0.5, 3);
         var scale = Math.Abs(k - 1) < 0.001 ? Transform.Identity : new ScaleTransform(k, k);
         Sidebar.LayoutTransform = scale;
@@ -1420,6 +1433,7 @@ public partial class MainWindow : Window, ISettingsHost
                 if (old.BookmarkSync != ui.BookmarkSync || old.BookmarkSyncFile != ui.BookmarkSyncFile) _ = SyncBookmarksAsync();
                 Theme.Apply(_ui);
                 _edge?.Apply(_ui, preview: previewEdge);
+                _tray.SetVisible(!_ui.HideTrayIcon);
                 foreach (var w in AllWindows)
                 {
                     w.ApplySidebarScale();
@@ -1545,7 +1559,11 @@ public partial class MainWindow : Window, ISettingsHost
         {
             if (s.View.CoreWebView2 != null) s.View.CoreWebView2.IsMuted = IsDnd;
         }
-        foreach (var w in AllWindows) w.UpdateBell();
+        foreach (var w in AllWindows)
+        {
+            w.UpdateBell();
+            if (w.SettingsOpen) w.SettingsPage.RefreshPage();
+        }
     }
 
     private void UpdateBell()

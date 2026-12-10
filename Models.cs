@@ -97,6 +97,9 @@ public abstract class PageHost : Notify
     private bool _isActive;
     public bool IsActive { get => _isActive; set => Set(ref _isActive, value); }
 
+    /// <summary>Последняя загрузка страницы не удалась из-за сети: когда связь вернётся, страницу перезагрузим.</summary>
+    public bool LoadFailed { get; set; }
+
     public virtual string DisplayTitle
     {
         get
@@ -412,6 +415,9 @@ public enum PopupSource { Edge, Sidebar }
 /// <summary>Как на панелях видно, что приложение загружено в память: полоской рядом или затемнением незагруженных.</summary>
 public enum LoadedStyle { Bar, Dim }
 
+/// <summary>Где открывать ссылки из приложения: во вкладке этого браузера или во внешнем браузере (заданном в Windows).</summary>
+public enum LinkTarget { Internal, External }
+
 /// <summary>Стартовая вкладка: одна на весь браузер (не выгружается) или сколько угодно, как в Chrome.</summary>
 public enum StartTabMode { Single, Multiple }
 
@@ -428,6 +434,17 @@ public sealed class UiSettings
     /// <summary>Адрес стартовой вкладки.</summary>
     public string StartUrl { get; set; } = DefaultStartUrl;
     public StartTabMode StartMode { get; set; } = StartTabMode.Single;
+
+    /// <summary>Не показывать значок в трее: программа работает в фоне без значка (вернуть окно — запустить её снова).</summary>
+    public bool HideTrayIcon { get; set; }
+
+    /// <summary>Боковая панель с приложениями в окне браузера включена.</summary>
+    public bool ShowSidebar { get; set; } = true;
+
+    /// <summary>Где открываются ссылки из приложения, открытого с боковой панели (или в самом браузере).</summary>
+    public LinkTarget SidebarLinks { get; set; } = LinkTarget.Internal;
+    /// <summary>Где открываются ссылки из приложения, открытого со всплывающей панели.</summary>
+    public LinkTarget EdgeLinks { get; set; } = LinkTarget.External;
 
     // ── оформление ──
     /// <summary>Акцентный цвет интерфейса.</summary>
