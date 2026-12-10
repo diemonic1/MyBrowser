@@ -7,6 +7,8 @@
     <!-- Только ради значка в трее (NotifyIcon) -->
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Значок программы: exe, ярлыки, панель задач -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- Манифест с PerMonitorV2 нужен WPF; совет WinForms задавать DPI через API тут не подходит -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <Nullable>enable</Nullable>
@@ -29,6 +31,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Resource Include="Assets/app.ico" />
+    <Resource Include="Assets/app.png" />
     <Resource Include="Assets/telegram.png" />
     <Resource Include="Assets/vk.png" />
     <Resource Include="Assets/feedly.png" />

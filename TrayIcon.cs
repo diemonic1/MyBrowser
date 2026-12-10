@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using Image = System.Drawing.Image;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -32,11 +33,15 @@ public sealed class TrayIcon : IDisposable
         };
     }
 
-    /// <summary>Значок окна в том же стиле, что и в трее.</summary>
-    public static BitmapSource WindowIcon()
+    /// <summary>Значок программы (Assets/app.ico) для окон и уведомлений: WPF сам берёт нужный размер.</summary>
+    public static BitmapSource WindowIcon() => _windowIcon ??= LoadWindowIcon();
+    private static BitmapSource? _windowIcon;
+
+    private static BitmapSource LoadWindowIcon()
     {
-        using var icon = Draw(false);
-        return Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+        var frame = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/app.ico"));
+        frame.Freeze();
+        return frame;
     }
 
     /// <summary>Показывает или прячет значок; программа при этом продолжает работать.</summary>
@@ -76,31 +81,27 @@ public sealed class TrayIcon : IDisposable
         menu.IsOpen = true;
     }
 
-    /// <summary>Рисует значок: голубая плашка с окном и боковой панелью; для непрочитанных — красная точка.</summary>
+    /// <summary>Значок для трея из Assets/app.png под размер значков трея; для непрочитанных — красная точка.</summary>
     private static Icon Draw(bool unread)
     {
-        using var bmp = new Bitmap(32, 32);
+        var size = Math.Max(16, Forms.SystemInformation.SmallIconSize.Width);
+        using var source = LoadPng();
+        using var bmp = new Bitmap(size, size);
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.Clear(Color.Transparent);
-
-            using (var bg = Rounded(new RectangleF(1, 1, 30, 30), 8))
-            using (var accent = new SolidBrush(Color.FromArgb(0x7C, 0x9C, 0xFF)))
-                g.FillPath(accent, bg);
-
-            using (var window = Rounded(new RectangleF(7, 8, 18, 16), 3.5f))
-            using (var pen = new Pen(Color.FromArgb(0x10, 0x13, 0x1C), 2.4f))
-                g.DrawPath(pen, window);
-            using (var dark = new SolidBrush(Color.FromArgb(0x10, 0x13, 0x1C)))
-                g.FillRectangle(dark, 8, 9, 5, 14);
+            g.DrawImage(source, 0, 0, size, size);
 
             if (unread)
             {
+                float k = size / 32f;
                 using var border = new SolidBrush(Color.FromArgb(0x1B, 0x1B, 0x1F));
                 using var red = new SolidBrush(Color.FromArgb(0xE5, 0x48, 0x4D));
-                g.FillEllipse(border, 18, 0, 14, 14);
-                g.FillEllipse(red, 20, 2, 10, 10);
+                g.FillEllipse(border, 18 * k, 0, 14 * k, 14 * k);
+                g.FillEllipse(red, 20 * k, 2 * k, 10 * k, 10 * k);
             }
         }
 
@@ -110,16 +111,13 @@ public sealed class TrayIcon : IDisposable
         return icon;
     }
 
-    private static GraphicsPath Rounded(RectangleF r, float radius)
+    private static Bitmap LoadPng()
     {
-        var d = radius * 2;
-        var path = new GraphicsPath();
-        path.AddArc(r.X, r.Y, d, d, 180, 90);
-        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
+        var info = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.png"))
+                   ?? throw new InvalidOperationException("Нет Assets/app.png");
+        using var stream = info.Stream;
+        using var image = Image.FromStream(stream);
+        return new Bitmap(image);
     }
 
     public void Dispose()
