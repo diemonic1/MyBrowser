@@ -747,8 +747,9 @@ public partial class MainWindow : Window, ISettingsHost
             Attach(_home);
             _ = InitAsync(_home, StartUrl);
         }
+        // Строка адреса фокус не забирает: он у стартовой страницы (у неё может быть своё поле поиска).
         Activate(_home, focusView: false);
-        FocusAddress(select: false);
+        FocusStartPage(_home);
     }
 
     /// <summary>Режим «сколько угодно»: новая стартовая вкладка, как в Chrome.</summary>
@@ -756,8 +757,17 @@ public partial class MainWindow : Window, ISettingsHost
     {
         var tab = CreateTab(isNew: true);
         Activate(tab, focusView: false);
-        FocusAddress(select: false);
+        FocusStartPage(tab);
         await InitAsync(tab, StartUrl);
+        FocusStartPage(tab);
+    }
+
+    /// <summary>Фокус — открытой стартовой странице, а не строке адреса (страница ещё грузится — просто убрать его из строки).</summary>
+    private void FocusStartPage(BrowserTab tab)
+    {
+        if (_active != tab) return;
+        if (tab.View.CoreWebView2 != null) tab.View.Focus();
+        else if (AddressBox.IsKeyboardFocusWithin) Keyboard.ClearFocus();
     }
 
     private string StartUrl => UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl;
