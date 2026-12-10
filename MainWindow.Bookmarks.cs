@@ -430,6 +430,8 @@ public partial class MainWindow
         menu.PreviewMouseMove += (_, e) =>
         {
             if (!menu.IsOpen) return;
+            // Курсор при открытом меню задаёт меню: над закладками панели — рука, как без меню.
+            menu.Cursor = BookmarkButtonAt(e) != null ? Cursors.Hand : null;
             var other = FolderButtonAt(e);
             HighlightFolder(other ?? target);
             if (other == null || other.Tag == folder) return;
@@ -451,11 +453,15 @@ public partial class MainWindow
     }
 
     /// <summary>Кнопка папки на панели закладок под курсором (или null).</summary>
-    private FrameworkElement? FolderButtonAt(MouseEventArgs e)
+    private FrameworkElement? FolderButtonAt(MouseEventArgs e) =>
+        BookmarkButtonAt(e) is { Tag: BookmarkNode { IsFolder: true } } el ? el : null;
+
+    /// <summary>Кнопка закладки или папки на панели под курсором (или null).</summary>
+    private FrameworkElement? BookmarkButtonAt(MouseEventArgs e)
     {
         foreach (FrameworkElement el in BookmarkItems.Children)
         {
-            if (el.Visibility != Visibility.Visible || el.Tag is not BookmarkNode { IsFolder: true }) continue;
+            if (el.Visibility != Visibility.Visible || el.Tag is not BookmarkNode) continue;
             var p = e.GetPosition(el);
             if (p.X >= 0 && p.Y >= 0 && p.X < el.ActualWidth && p.Y < el.ActualHeight) return el;
         }
