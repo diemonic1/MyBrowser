@@ -161,6 +161,7 @@ public partial class MainWindow
     private void RenderBookmarks()
     {
         BookmarkItems.Children.Clear();
+        _folderFrames.Clear();
         foreach (var node in _bookmarks.Bar) BookmarkItems.Children.Add(BookmarkButton(node));
         BookmarksEmpty.Visibility = _bookmarks.Bar.Count == 0 && !_ui.BookmarksHintHidden ? Visibility.Visible : Visibility.Collapsed;
         Dispatcher.BeginInvoke(LayoutBookmarks, DispatcherPriority.Loaded);
@@ -235,8 +236,17 @@ public partial class MainWindow
                 {
                     EasingFunction = new System.Windows.Media.Animation.QuadraticEase(),
                 });
-            item.MouseEnter += (_, _) => { HoverLog("enter " + text); Fade(1, 180); };
-            item.MouseLeave += (_, _) => { HoverLog("leave " + text); Fade(0, 260); };
+            var lit = false;
+            void Light(bool on)
+            {
+                if (on == lit) return;
+                lit = on;
+                Fade(on ? 1 : 0, on ? 180 : 260);
+            }
+            _folderFrames[item] = Light;
+            // Пока открыто меню папки, мышь у меню и эти события не приходят — подсветку ведёт ShowFolderMenu.
+            item.MouseEnter += (_, _) => { if (_openFolderMenu == null) Light(true); };
+            item.MouseLeave += (_, _) => { if (_openFolderMenu == null) Light(false); };
         }
         item.MouseLeftButtonDown += (_, e) =>
         {
@@ -268,17 +278,15 @@ public partial class MainWindow
         return item;
     }
 
-    // ВРЕМЕННО: журнал наведения на папки (hover-debug.log), чтобы найти, что гасит рамку. Убрать после проверки.
-    private static void HoverLog(string what)
+    /// <summary>Рамки папок на панели: включить/выключить подсветку каждой (заполняет BookmarkButton).</summary>
+    private readonly Dictionary<FrameworkElement, Action<bool>> _folderFrames = new();
+    /// <summary>Открытое сейчас меню папки с панели (или null).</summary>
+    private ContextMenu? _openFolderMenu;
+
+    /// <summary>Подсветить рамкой только эту папку на панели (null — ни одну).</summary>
+    private void HighlightFolder(FrameworkElement? target)
     {
-        try
-        {
-            var over = Mouse.DirectlyOver?.GetType().Name ?? "null";
-            var cap = Mouse.Captured?.GetType().Name ?? "null";
-            File.AppendAllText(Path.Combine(Store.Dir, "hover-debug.log"),
-                $"{DateTime.Now:HH:mm:ss.fff}  {what}  over={over} captured={cap}\n");
-        }
-        catch { }
+        foreach (var (el, light) in _folderFrames) light(el == target);
     }
 
     private FrameworkElement BookmarkIcon(BookmarkNode node)
@@ -418,12 +426,27 @@ public partial class MainWindow
         FillMenu(menu.Items, folder.Children ?? new(), menu);
         // Пока меню открыто, оно забирает себе мышь: следим за курсором над панелью сами и, если он над другой папкой,
         // сразу открываем её — как в меню программ и в Яндексе.
+        // Рамка у открытой папки горит, пока открыто её меню (события наведения в это время не приходят).
         menu.PreviewMouseMove += (_, e) =>
         {
-            if (!menu.IsOpen || FolderButtonAt(e) is not { } other || other.Tag == folder) return;
+            if (!menu.IsOpen) return;
+            var other = FolderButtonAt(e);
+            HighlightFolder(other ?? target);
+            if (other == null || other.Tag == folder) return;
             menu.IsOpen = false;
             Dispatcher.BeginInvoke(() => ShowFolderMenu((BookmarkNode)other.Tag, other), DispatcherPriority.Input);
         };
+        menu.Closed += (_, _) =>
+        {
+            if (_openFolderMenu == menu) _openFolderMenu = null;
+            // Меню закрылось насовсем (а не сменилось меню другой папки: оно откроется раньше, с приоритетом Input) — рамка остаётся только у папки под курсором.
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_openFolderMenu == null) HighlightFolder(_folderFrames.Keys.FirstOrDefault(k => k.IsMouseOver));
+            }, DispatcherPriority.Background);
+        };
+        _openFolderMenu = menu;
+        HighlightFolder(target);
         menu.IsOpen = true;
     }
 
