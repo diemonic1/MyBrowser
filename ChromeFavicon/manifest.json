@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Иконка сайта по основному домену",
+  "version": "1.0",
+  "description": "Если у страницы нет своей иконки (store.epicgames.com), показывает иконку основного домена (epicgames.com) — как Яндекс Браузер.",
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}
