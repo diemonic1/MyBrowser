@@ -23,7 +23,7 @@ public sealed class EdgeController
     public sealed record DragTarget(object Key, Action Open, Action<bool>? Highlight = null);
 
     /// <summary>Сколько держать файлы над иконкой, чтобы открылось приложение.</summary>
-    private static readonly TimeSpan DragOpenDelay = TimeSpan.FromMilliseconds(450);
+    private static readonly TimeSpan DragOpenDelay = TimeSpan.FromSeconds(1);
 
     /// <summary>Край экрана общий с соседним монитором: курсор часто просто проходит мимо — ждём дольше.</summary>
     private static readonly TimeSpan SharedEdgeExtra = TimeSpan.FromMilliseconds(230);
