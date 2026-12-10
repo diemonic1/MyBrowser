@@ -576,8 +576,10 @@ public partial class MainWindow : Window, ISettingsHost
         if (host is BrowserTab { IsNewTab: true } && e.IsSuccess) _startLoadedAt = DateTime.UtcNow;
         if (host == _active) { UpdateNav(); QueueTint(); }
         if (host is PinnedSite site && e.IsSuccess) _ = RefreshSiteIconAsync(site);
-        if (host is BrowserTab { IsNewTab: false } && e.IsSuccess && SiteKey(host.View.CoreWebView2?.Source) is { } key)
-            _ = host.View.CoreWebView2.ExecuteScriptAsync(DomainIconScript + "('" + key + "')");
+        // И для страниц с ответом-ошибкой (403 у страницы входа CreativeTree): страница показана, а иконки у неё нет.
+        if (host is BrowserTab { IsNewTab: false } && (e.IsSuccess || e.HttpStatusCode > 0)
+            && host.View.CoreWebView2 is { } iconView && SiteKey(iconView.Source) is { } key)
+            _ = iconView.ExecuteScriptAsync(DomainIconScript + "('" + key + "')");
         if (e.IsSuccess) RecordHistory(host, host.Url);
     }
 

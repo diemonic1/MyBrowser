@@ -389,10 +389,24 @@ public partial class MainWindow
     /// <summary>Favicon открытой страницы — самая точная иконка для её закладки: заменяет скачанную.</summary>
     private void RememberBookmarkIcon(string? url, byte[] png)
     {
-        if (_bookmarks == null || !IsWebUrl(url) || _bookmarks.FindByUrl(url) is not { } bookmark) return;
-        var key = IconKey(bookmark.Url!);
-        SaveBookmarkIcon(key, png);
-        IconArrived(key);
+        if (_bookmarks == null || !IsWebUrl(url)) return;
+        if (_bookmarks.FindByUrl(url) is { } bookmark)
+        {
+            var key = IconKey(bookmark.Url!);
+            SaveBookmarkIcon(key, png);
+            IconArrived(key);
+        }
+        // Закладки того же сайта, у которых иконки ещё нет: адрес закладки часто не совпадает с открывшимся
+        // (сайт перенаправил: store.epicgames.com → store.epicgames.com/?lang=ru). Своя иконка закладки главнее.
+        var host = HostOf(url!);
+        foreach (var other in _bookmarks.AllLinks())
+        {
+            if (!IsWebUrl(other.Url) || HostOf(other.Url!) != host) continue;
+            var key = IconKey(other.Url!);
+            if (IconFor(key) != null) continue;
+            SaveBookmarkIcon(key, png);
+            IconArrived(key);
+        }
     }
 
     private void OpenBookmark(string url, bool newTab)
