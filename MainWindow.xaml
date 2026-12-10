@@ -420,32 +420,32 @@
     </Popup>
 
     <!-- История просмотров профиля: посещённые страницы по дням -->
-    <Popup x:Name="HistoryPopup" PlacementTarget="{Binding ElementName=HistoryButton}" Placement="Right"
-           AllowsTransparency="True" StaysOpen="False" HorizontalOffset="6" PopupAnimation="Fade">
-      <Border Width="420" MaxHeight="640" Background="#1A1A1A" BorderBrush="{StaticResource Line2Brush}" BorderThickness="1"
+    <Popup x:Name="HistoryPopup" PlacementTarget="{Binding ElementName=RootGrid}" Placement="Relative"
+           AllowsTransparency="True" StaysOpen="False" PopupAnimation="Fade">
+      <Border x:Name="HistoryBox" Width="480" Background="#1A1A1A" BorderBrush="{StaticResource Line2Brush}" BorderThickness="1"
               CornerRadius="12" Margin="0,0,14,14">
         <Border.Effect>
           <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.55" Color="Black"/>
         </Border.Effect>
         <DockPanel>
-          <Grid DockPanel.Dock="Top" Margin="16,12,10,6">
-            <TextBlock Text="ИСТОРИЯ" Foreground="{StaticResource MutedBrush}" FontSize="11.5" FontWeight="SemiBold"
+          <Grid DockPanel.Dock="Top" Margin="19,14,12,7">
+            <TextBlock Text="ИСТОРИЯ" Foreground="{StaticResource MutedBrush}" FontSize="13.8" FontWeight="SemiBold"
                        VerticalAlignment="Center"/>
             <Button x:Name="ClearBrowseButton" Style="{StaticResource LinkButton}" Content="Очистить историю" HorizontalAlignment="Right"
-                    Click="ClearBrowse_Click"/>
+                    FontSize="14.4" Click="ClearBrowse_Click"/>
           </Grid>
           <Rectangle DockPanel.Dock="Top" Height="1" Fill="{StaticResource LineBrush}"/>
           <TextBlock x:Name="BrowseEmpty" DockPanel.Dock="Top" Text="История пуста" Foreground="{StaticResource MutedBrush}"
-                     FontSize="13" Margin="16,18,16,14"/>
+                     FontSize="15.6" Margin="19,22,19,17"/>
           <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,4,0,6">
             <ItemsControl x:Name="BrowseList">
               <ItemsControl.Resources>
                 <DataTemplate DataType="{x:Type local:HistoryDay}">
-                  <TextBlock Text="{Binding Text}" Foreground="{StaticResource MutedBrush}" FontSize="12" FontWeight="SemiBold"
-                             Margin="16,10,16,4"/>
+                  <TextBlock Text="{Binding Text}" Foreground="{StaticResource MutedBrush}" FontSize="14.4" FontWeight="SemiBold"
+                             Margin="19,12,19,5"/>
                 </DataTemplate>
                 <DataTemplate DataType="{x:Type local:HistoryEntry}">
-                  <Border x:Name="Item" Margin="6,1" Padding="10,6" CornerRadius="8" Background="Transparent" Cursor="Hand"
+                  <Border x:Name="Item" Margin="7,1" Padding="12,7" CornerRadius="10" Background="Transparent" Cursor="Hand"
                           ToolTip="{Binding Url}" MouseLeftButtonUp="BrowseItem_Click">
                     <Grid>
                       <Grid.ColumnDefinitions>
@@ -453,19 +453,19 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                       </Grid.ColumnDefinitions>
-                      <Grid Width="16" Height="16" Margin="0,0,10,0" VerticalAlignment="Center">
-                        <TextBlock Text="&#xE774;" FontFamily="{StaticResource IconFont}" FontSize="13" Foreground="{StaticResource MutedBrush}"
+                      <Grid Width="19" Height="19" Margin="0,0,12,0" VerticalAlignment="Center">
+                        <TextBlock Text="&#xE774;" FontFamily="{StaticResource IconFont}" FontSize="15.6" Foreground="{StaticResource MutedBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
                       </Grid>
                       <StackPanel Grid.Column="1">
-                        <TextBlock Text="{Binding DisplayTitle}" Foreground="{StaticResource TextBrush}" FontSize="13"
+                        <TextBlock Text="{Binding DisplayTitle}" Foreground="{StaticResource TextBrush}" FontSize="15.6"
                                    TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding Host}" Foreground="{StaticResource SubtleBrush}" FontSize="11.5"
+                        <TextBlock Text="{Binding Host}" Foreground="{StaticResource SubtleBrush}" FontSize="13.8"
                                    TextTrimming="CharacterEllipsis"/>
                       </StackPanel>
-                      <TextBlock Grid.Column="2" Text="{Binding TimeText}" Foreground="{StaticResource SubtleBrush}" FontSize="12"
-                                 Margin="10,0,0,0" VerticalAlignment="Center"/>
+                      <TextBlock Grid.Column="2" Text="{Binding TimeText}" Foreground="{StaticResource SubtleBrush}" FontSize="14.4"
+                                 Margin="12,0,0,0" VerticalAlignment="Center"/>
                     </Grid>
                   </Border>
                   <DataTemplate.Triggers>

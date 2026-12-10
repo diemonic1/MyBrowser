@@ -765,6 +765,12 @@ public partial class MainWindow
     {
         if (HistoryPopup.IsOpen) { HistoryPopup.IsOpen = false; return; }
         FillHistory();
+        // Попап на всю высоту окна, справа от боковой панели, с отступом 8 сверху и снизу.
+        const double gap = 8;
+        var x = HistoryButton.TranslatePoint(new Point(HistoryButton.ActualWidth, 0), RootGrid).X + 6;
+        HistoryPopup.HorizontalOffset = x;
+        HistoryPopup.VerticalOffset = gap;
+        HistoryBox.Height = Math.Max(200, RootGrid.ActualHeight - gap * 2);
         HistoryPopup.IsOpen = true;
     }
 
