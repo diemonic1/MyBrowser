@@ -101,6 +101,10 @@ public partial class MainWindow
               window.chrome.webview.postMessage('sc|' + id);
             }
           }, true);
+          // Средний щелчок и Ctrl+щелчок: новая вкладка откроется в фоне, как в Chrome (см. OnNewWindow).
+          window.addEventListener('mousedown', function (e) {
+            if (e.button === 1 || (e.button === 0 && (e.ctrlKey || e.metaKey))) window.chrome.webview.postMessage('bgopen');
+          }, true);
         })();
         """.Replace("{COMBOS}", "{" + string.Join(",", BrowserShortcut.PageCombos().Distinct().Select(c => $"'{c}':1")) + "}");
 

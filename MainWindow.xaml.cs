@@ -775,8 +775,24 @@ public partial class MainWindow : Window, ISettingsHost
                 if (!IsVisible || _inTray || WindowState == WindowState.Minimized) ShowFromTray(null);
             }
 
-            var tab = CreateTab(insertAfter: _active as BrowserTab);
-            if (e.IsUserInitiated) Activate(tab);
+            // Средний щелчок или Ctrl+щелчок по ссылке во вкладке — новая вкладка в фоне, открытая остаётся на месте.
+            var background = source is BrowserTab && _backgroundOpenHost == source && DateTime.UtcNow < _backgroundOpenUntil;
+            if (background) _backgroundOpenHost = null;
+            BrowserTab tab;
+            if (background)
+            {
+                var after = _backgroundFrom == _active && _backgroundTail != null && _tabs.Contains(_backgroundTail)
+                    ? _backgroundTail
+                    : _active as BrowserTab;
+                tab = CreateTab(insertAfter: after);
+                _backgroundTail = tab;
+                _backgroundFrom = _active;
+            }
+            else
+            {
+                tab = CreateTab(insertAfter: _active as BrowserTab);
+                if (e.IsUserInitiated) Activate(tab);
+            }
 
             var options = _env!.CreateCoreWebView2ControllerOptions();
             options.ProfileName = tab.ProfileName;
@@ -2197,11 +2213,22 @@ public partial class MainWindow : Window, ISettingsHost
 
     // ───────────────────────────── клавиатура ─────────────────────────────
 
+    /// <summary>Во вкладке только что нажали среднюю кнопку или Ctrl+щелчок: новое окно от неё открывается в фоне.</summary>
+    private static PageHost? _backgroundOpenHost;
+    private static DateTime _backgroundOpenUntil;
+
     private void OnWebMessage(PageHost host, CoreWebView2WebMessageReceivedEventArgs e)
     {
         string? message;
         try { message = e.TryGetWebMessageAsString(); } catch { return; }
         if (message == null) return;
+
+        if (message == "bgopen")
+        {
+            _backgroundOpenHost = host;
+            _backgroundOpenUntil = DateTime.UtcNow.AddSeconds(3);
+            return;
+        }
 
         if (message.StartsWith("badge|"))
         {
