@@ -66,32 +66,28 @@ public sealed class TrayIcon : IDisposable
         if (new WindowInteropHelper(window).Handle != IntPtr.Zero) Set();
         else window.SourceInitialized += (_, _) => Set();
         window.DpiChanged += (_, _) => Set();
+        window.Loaded += (_, _) => Set(); // WPF ставит свой значок при создании окна — наш поверх
     }
 
     private static readonly Dictionary<int, Icon> WindowIcons = new();
 
-    /// <summary>Значок нужного размера из Assets/app.ico (живёт до конца работы программы, окна держат его handle).</summary>
+    /// <summary>Значок нужного размера из Assets/app.png (живёт до конца работы программы, окна держат его handle).</summary>
     private static IntPtr IconHandle(int size)
     {
         if (size <= 0) size = 32;
         if (!WindowIcons.TryGetValue(size, out var icon))
         {
-            var info = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"));
-            using (var stream = info.Stream) icon = new Icon(stream, size, size);
-            if (icon.Width != size)
+            // Рисуем из PNG тем же способом, что и значок в трее (32 бита с прозрачностью).
+            using var png = LoadPng();
+            using var bmp = new Bitmap(size, size);
+            using (var g = Graphics.FromImage(bmp))
             {
-                // В .ico нет точного размера — рисуем из PNG.
-                using var png = LoadPng();
-                using var bmp = new Bitmap(size, size);
-                using (var g = Graphics.FromImage(bmp))
-                {
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.DrawImage(png, 0, 0, size, size);
-                }
-                icon.Dispose();
-                icon = Icon.FromHandle(bmp.GetHicon());
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.Clear(Color.Transparent);
+                g.DrawImage(png, 0, 0, size, size);
             }
+            icon = Icon.FromHandle(bmp.GetHicon());
             WindowIcons[size] = icon;
         }
         return icon.Handle;
