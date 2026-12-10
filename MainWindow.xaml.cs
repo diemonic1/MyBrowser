@@ -991,7 +991,15 @@ public partial class MainWindow : Window, ISettingsHost
     {
         var cw = _active?.View.CoreWebView2;
         if (cw == null) return;
-        if (_active!.IsLoading) cw.Stop(); else cw.Reload();
+        if (_active!.IsLoading) { cw.Stop(); return; }
+        // Стартовую страницу браузер отдаёт из кэша, и обычное обновление её не меняет — обновляем мимо кэша, как Ctrl+F5.
+        if (_active is BrowserTab { IsNewTab: true })
+        {
+            _active.IsLoading = true;
+            UpdateNav();
+            _ = cw.CallDevToolsProtocolMethodAsync("Page.reload", "{\"ignoreCache\":true}");
+        }
+        else cw.Reload();
     }
 
     // ───────────────────────────── приложения ─────────────────────────────
