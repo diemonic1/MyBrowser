@@ -729,6 +729,7 @@ public partial class MainWindow : Window, ISettingsHost
             host.Icon = image;
             host.IconWidth = image.PixelWidth;
             RememberBookmarkIcon(host, host.Url, bytes);
+            if (image.PixelWidth < 48) _ = SharperBookmarkIconAsync(host, cw);
             if (host is PinnedSite site) _files?.Write(Store.IconFile(site.Id), bytes);
         }
         catch { /* иконка необязательна */ }
@@ -1717,7 +1718,7 @@ public partial class MainWindow : Window, ISettingsHost
                 w.UpdateBookmarksBar();
                 w.RenderSearchButtons();
                 w.RenderExtensionsBar();
-                if (old.BookmarkFontSize != _ui.BookmarkFontSize || old.BookmarkIconSize != _ui.BookmarkIconSize) w.RenderBookmarks();
+                if (old.BookmarkTextSize != _ui.BookmarkTextSize || old.BookmarkFaviconSize != _ui.BookmarkFaviconSize) w.RenderBookmarks();
                 w.UpdateDownloadsButton();
             }
             SaveConfig();

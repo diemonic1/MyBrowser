@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using System.Windows.Threading;
 
@@ -159,7 +160,7 @@ public partial class MainWindow
     // ───────────────────────────── панель ─────────────────────────────
 
     /// <summary>Высота закладки на панели — по шрифту и иконкам из настроек.</summary>
-    private double BookmarkItemHeight => Math.Max(24, Math.Max(_ui.BookmarkFontSize + 11, _ui.BookmarkIconSize + 8));
+    private double BookmarkItemHeight => Math.Max(26, Math.Max(_ui.BookmarkTextSize + 12, _ui.BookmarkFaviconSize + 10));
 
     private void RenderBookmarks()
     {
@@ -206,7 +207,7 @@ public partial class MainWindow
         var text = node.Title.Length > 0 ? node.Title : node.IsFolder ? "Папка" : HostOf(node.Url!);
         row.Children.Add(new TextBlock
         {
-            Text = text, FontSize = _ui.BookmarkFontSize, MaxWidth = 160 * _ui.BookmarkFontSize / 13, TextTrimming = TextTrimming.CharacterEllipsis,
+            Text = text, FontSize = _ui.BookmarkTextSize, MaxWidth = 160 * _ui.BookmarkTextSize / 13, TextTrimming = TextTrimming.CharacterEllipsis,
             Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
         });
         if (node.IsFolder)
@@ -305,7 +306,7 @@ public partial class MainWindow
 
     private FrameworkElement FolderIcon() => new TextBlock
     {
-        Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 14 * _ui.BookmarkIconSize / 16,
+        Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 14 * _ui.BookmarkFaviconSize / 16,
         Foreground = (Brush)FindResource("MutedBrush"), VerticalAlignment = VerticalAlignment.Center,
     };
 
@@ -316,10 +317,11 @@ public partial class MainWindow
     private FrameworkElement SiteIcon(string url)
     {
         var key = IconKey(url);
-        var size = _ui.BookmarkIconSize;
+        var size = _ui.BookmarkFaviconSize;
         var image = new Image { Width = size, Height = size };
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-        var cell = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+        image.Stretch = Stretch.Uniform;
+        var cell = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, UseLayoutRounding = true };
         cell.Children.Add(image);
         if (IconFor(key) is { } icon)
         {
@@ -420,8 +422,13 @@ public partial class MainWindow
     {
         if (_bookmarks == null || !IsWebUrl(url)) return;
         var borrowed = BorrowedIcons();
+        int width;
+        try { width = IconService.Decode(png).PixelWidth; } catch { return; }
+        // Крупная иконка (найденная SharperBookmarkIconAsync) не меняется на мелкий favicon того же сайта.
+        bool Smaller(string key) => !borrowed.Contains(key) && IconFor(key) is BitmapSource old && old.PixelWidth > width;
         void Save(string key, bool isBorrowed)
         {
+            if (!isBorrowed && Smaller(key)) return;
             SaveBookmarkIcon(key, png);
             if (borrowed.Contains(key) != isBorrowed) SetBorrowed(key, isBorrowed);
             IconArrived(key);
@@ -435,7 +442,7 @@ public partial class MainWindow
         {
             if (!IsWebUrl(other.Url) || HostOf(other.Url!) != host) continue;
             var key = IconKey(other.Url!);
-            if (IconFor(key) == null || borrowed.Contains(key)) Save(key, false);
+            if (IconFor(key) == null || borrowed.Contains(key) || IconFor(key) is BitmapSource cur && cur.PixelWidth < width) Save(key, false);
         }
         // Загрузка началась с другого сайта, а он перекинул сюда (вход Microsoft, zelenka.guru → lolz.team, в том числе
         // скриптом): закладкам того сайта без своей иконки — иконка отсюда, пока не появится своя.
@@ -464,6 +471,39 @@ public partial class MainWindow
             .ToList();
         var page = pages.FirstOrDefault(p => IconKey(p.Url) == key) ?? pages.FirstOrDefault(p => HostOf(p.Url) == host);
         if (page != null) _ = OnFaviconAsync(page, page.View.CoreWebView2);
+    }
+
+    /// <summary>Сайты, для закладок которых уже искали иконку крупнее favicon (в этом запуске).</summary>
+    private static readonly HashSet<string> _sharpIconHosts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Favicon обычно 16 px — на панели он мылится. Если у сайта открытой страницы есть закладки, берём самую крупную
+    /// иконку из тех, что объявила сама страница (&lt;link rel=icon sizes&gt;, apple-touch-icon), и она заменяет favicon.
+    /// </summary>
+    private async Task SharperBookmarkIconAsync(PageHost page, Microsoft.Web.WebView2.Core.CoreWebView2 cw)
+    {
+        var url = page.Url;
+        if (!IsWebUrl(url)) return;
+        var host = HostOf(url);
+        if (!_bookmarks.AllLinks().Any(b => IsWebUrl(b.Url) && HostOf(b.Url!) == host) || !_sharpIconHosts.Add(host)) return;
+        try
+        {
+            var raw = await cw.ExecuteScriptAsync(IconScript);
+            var json = System.Text.Json.JsonSerializer.Deserialize<string>(raw);
+            var declared = new List<string>();
+            if (!string.IsNullOrEmpty(json))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                declared = doc.RootElement.EnumerateArray()
+                    .Select(el => (Url: el.GetProperty("h").GetString() ?? "", Size: el.GetProperty("s").GetInt32()))
+                    .Where(x => x.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(x => x.Size).Select(x => x.Url).ToList();
+            }
+            var best = await IconService.FetchDeclaredAsync(url, declared);
+            if (best == null || best.Width < 24 || page.Url != url) { _sharpIconHosts.Remove(host); return; }
+            RememberBookmarkIcon(page, url, best.Png);
+        }
+        catch { _sharpIconHosts.Remove(host); }
     }
 
     private void OpenBookmark(string url, bool newTab)

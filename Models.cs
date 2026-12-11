@@ -686,10 +686,10 @@ public sealed class UiSettings
     /// <remarks>Новое имя — чтобы у всех применилось новое значение по умолчанию (18).</remarks>
     public double AddressBarIconSize { get; set; } = 18;
     /// <summary>Промежуток между этими значками.</summary>
-    public double AddressBarIconGap { get; set; } = 1;
+    public double AddressBarIconSpacing { get; set; } = 7;
     /// <summary>Шрифт и иконки сайтов на панели закладок.</summary>
-    public double BookmarkFontSize { get; set; } = 13;
-    public double BookmarkIconSize { get; set; } = 16;
+    public double BookmarkTextSize { get; set; } = 13.5;
+    public double BookmarkFaviconSize { get; set; } = 18;
     /// <summary>Когда видна кнопка менеджера загрузок у строки адреса.</summary>
     public DownloadButtonMode DownloadButton { get; set; } = DownloadButtonMode.Always;
     /// <summary>Куда скачиваются файлы (null — папка «Загрузки» Windows).</summary>

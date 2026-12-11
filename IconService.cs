@@ -63,6 +63,24 @@ public static class IconService
         return best;
     }
 
+    /// <summary>
+    /// Самая крупная из иконок, которые объявила открытая страница (и apple-touch-icon сайта). Запрашиваются только сами
+    /// картинки — не страницы.
+    /// </summary>
+    public static async Task<Result?> FetchDeclaredAsync(string pageUrl, IEnumerable<string> declared)
+    {
+        var candidates = declared.ToList();
+        if (Uri.TryCreate(pageUrl, UriKind.Absolute, out var page)) candidates.Add(new Uri(page, "/apple-touch-icon.png").ToString());
+        Result? best = null;
+        foreach (var url in candidates.Distinct().Take(6))
+        {
+            var r = await TryAsync(url);
+            if (r != null && (best == null || r.Width > best.Width)) best = r;
+            if (best != null && best.Width >= 64) break;
+        }
+        return best;
+    }
+
     private static readonly Regex LinkTag = new(@"<link\b[^>]*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex RelAttr = new(@"\brel\s*=\s*[""']([^""']*)[""']", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex HrefAttr = new(@"\bhref\s*=\s*[""']([^""']*)[""']", RegexOptions.Compiled | RegexOptions.IgnoreCase);

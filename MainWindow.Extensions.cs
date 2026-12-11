@@ -125,7 +125,7 @@ public partial class MainWindow
         var grid = new Grid { Width = size, Height = size };
         grid.Children.Add(img);
         grid.Children.Add(badge);
-        var b = new Button { Style = (Style)FindResource("IconButton"), Width = Math.Max(30, size + 14), Height = Math.Max(30, size + 14), Content = grid, Tag = e.Id, Margin = new Thickness(0, 0, _ui.AddressBarIconGap, 0) };
+        var b = new Button { Style = (Style)FindResource("IconButton"), Width = Math.Max(30, size + 14), Height = Math.Max(30, size + 14), Content = grid, Tag = e.Id, Margin = new Thickness(0, 0, _ui.AddressBarIconSpacing, 0) };
         b.Click += (_, _) =>
         {
             if (_extDragged) { _extDragged = false; return; }

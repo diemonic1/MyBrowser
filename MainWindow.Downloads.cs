@@ -64,7 +64,7 @@ public partial class MainWindow
         DownloadsGlyph.FontSize = size;
         DownloadsButton.Width = Math.Max(32, size + 16);
         DownloadsButton.Height = Math.Max(30, size + 14);
-        DownloadsButton.Margin = new Thickness(_ui.AddressBarIconGap, 0, 0, 0);
+        DownloadsButton.Margin = new Thickness(_ui.AddressBarIconSpacing, 0, 0, 0);
     }
 
     private void Downloads_Click(object sender, RoutedEventArgs e) => DownloadsPopup.Toggle(DownloadsButton, this);

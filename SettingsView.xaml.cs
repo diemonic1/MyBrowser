@@ -788,9 +788,9 @@ public partial class SettingsView : UserControl
             s.BookmarksBar, v => s.BookmarksBar = v,
             (BookmarksBarMode.StartPage, "Только на стартовой"), (BookmarksBarMode.Always, "На всех страницах"), (BookmarksBarMode.Never, "Не показывать"));
         Slider("Размер шрифта", "Названия закладок и папок на панели закладок.",
-            10, 20, 0.5, s.BookmarkFontSize, v => s.BookmarkFontSize = v, v => v.ToString("0.#"));
+            10, 20, 0.5, s.BookmarkTextSize, v => s.BookmarkTextSize = v, v => v.ToString("0.#"));
         Slider("Размер иконок сайтов", "Иконки закладок на панели и в папках.",
-            12, 28, 1, s.BookmarkIconSize, v => s.BookmarkIconSize = v, v => v.ToString("0"));
+            12, 28, 1, s.BookmarkFaviconSize, v => s.BookmarkFaviconSize = v, v => v.ToString("0"));
 
         Group("Импорт из браузера");
         var sources = Host?.BookmarkSources() ?? [];

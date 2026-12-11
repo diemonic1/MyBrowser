@@ -99,7 +99,7 @@ public partial class SettingsView
         Slider("Размер значков у строки адреса", "Закреплённые расширения, кнопки менеджера расширений и менеджера загрузок.",
             12, 28, 1, _settings.AddressBarIconSize, v => _settings.AddressBarIconSize = v, v => v.ToString("0"));
         Slider("Отступ между значками у строки адреса", "Промежуток между закреплёнными расширениями и кнопками менеджеров.",
-            0, 16, 1, _settings.AddressBarIconGap, v => _settings.AddressBarIconGap = v, v => v.ToString("0"));
+            0, 16, 1, _settings.AddressBarIconSpacing, v => _settings.AddressBarIconSpacing = v, v => v.ToString("0"));
         Chips("Вид попапа", "Профессиональный — подробный список с кнопками. Компактный — короткий, как в Яндекс Браузере.",
             _settings.ExtPopupMode, v => _settings.ExtPopupMode = v,
             (ExtPopupMode.Professional, "Профессиональный"), (ExtPopupMode.Compact, "Компактный"));
