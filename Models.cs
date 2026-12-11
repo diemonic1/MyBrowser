@@ -685,6 +685,8 @@ public sealed class UiSettings
     /// <summary>Размер значков справа от строки адреса (закреплённые расширения, менеджеры расширений и загрузок).</summary>
     /// <remarks>Новое имя — чтобы у всех применилось новое значение по умолчанию (18).</remarks>
     public double AddressBarIconSize { get; set; } = 18;
+    /// <summary>Промежуток между этими значками.</summary>
+    public double AddressBarIconGap { get; set; } = 1;
     /// <summary>Шрифт и иконки сайтов на панели закладок.</summary>
     public double BookmarkFontSize { get; set; } = 13;
     public double BookmarkIconSize { get; set; } = 16;
