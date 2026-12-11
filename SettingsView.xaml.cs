@@ -790,7 +790,7 @@ public partial class SettingsView : UserControl
         Slider("Размер шрифта", "Названия закладок и папок на панели закладок.",
             10, 20, 0.5, s.BookmarkTextSize, v => s.BookmarkTextSize = v, v => v.ToString("0.#"));
         Slider("Размер иконок сайтов", "Иконки закладок на панели и в папках.",
-            12, 28, 1, s.BookmarkIconPixels, v => s.BookmarkIconPixels = v, v => v.ToString("0"));
+            12, 28, 1, s.BookmarkIconPx, v => s.BookmarkIconPx = v, v => v.ToString("0"));
 
         Group("Импорт из браузера");
         var sources = Host?.BookmarkSources() ?? [];

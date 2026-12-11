@@ -160,7 +160,7 @@ public partial class MainWindow
     // ───────────────────────────── панель ─────────────────────────────
 
     /// <summary>Высота закладки на панели — по шрифту и иконкам из настроек.</summary>
-    private double BookmarkItemHeight => Math.Max(26, Math.Max(_ui.BookmarkTextSize + 12, _ui.BookmarkIconPixels + 10));
+    private double BookmarkItemHeight => Math.Max(26, Math.Max(_ui.BookmarkTextSize + 12, _ui.BookmarkIconPx + 10));
 
     private void RenderBookmarks()
     {
@@ -306,7 +306,7 @@ public partial class MainWindow
 
     private FrameworkElement FolderIcon() => new TextBlock
     {
-        Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 14 * _ui.BookmarkIconPixels / 16,
+        Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 14 * _ui.BookmarkIconPx / 16,
         Foreground = (Brush)FindResource("MutedBrush"), VerticalAlignment = VerticalAlignment.Center,
     };
 
@@ -317,7 +317,7 @@ public partial class MainWindow
     private FrameworkElement SiteIcon(string url)
     {
         var key = IconKey(url);
-        var size = _ui.BookmarkIconPixels;
+        var size = _ui.BookmarkIconPx;
         var image = new Image { Width = size, Height = size };
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
         image.Stretch = Stretch.Uniform;

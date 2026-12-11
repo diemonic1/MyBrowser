@@ -1740,7 +1740,7 @@ public partial class MainWindow : Window, ISettingsHost
                 w.UpdateBookmarksBar();
                 w.RenderSearchButtons();
                 w.RenderExtensionsBar();
-                if (old.BookmarkTextSize != _ui.BookmarkTextSize || old.BookmarkIconPixels != _ui.BookmarkIconPixels) w.RenderBookmarks();
+                if (old.BookmarkTextSize != _ui.BookmarkTextSize || old.BookmarkIconPx != _ui.BookmarkIconPx) w.RenderBookmarks();
                 w.UpdateDownloadsButton();
             }
             SaveConfig();
