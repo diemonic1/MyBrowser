@@ -270,7 +270,7 @@
             <Grid>
               <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="10,6" MinWidth="220" MaxWidth="380">
                 <DockPanel>
-                  <ContentPresenter ContentSource="Icon" Width="16" Height="16" Margin="0,0,10,0" DockPanel.Dock="Left"
+                  <ContentPresenter ContentSource="Icon" MinWidth="16" MinHeight="16" Margin="0,0,10,0" DockPanel.Dock="Left"
                                     VerticalAlignment="Center"/>
                   <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="&#xE76C;" Margin="14,0,0,0" FontSize="10"
                              FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center"

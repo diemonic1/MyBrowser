@@ -575,16 +575,10 @@ public partial class MainWindow
             menu.IsOpen = false;
             Dispatcher.BeginInvoke(() => ShowFolderMenu((BookmarkNode)other.Tag, other), DispatcherPriority.Input);
         };
-        // Меню забирает мышь: средняя кнопка по закладке на самой панели пришла бы меню и пропала. Открываем её в фоне
-        // и закрываем меню.
-        menu.PreviewMouseDown += (_, e) =>
-        {
-            if (e.ChangedButton != MouseButton.Middle || BookmarkButtonAt(e) is not { Tag: BookmarkNode node }) return;
-            e.Handled = true;
-            menu.IsOpen = false;
-            if (node.IsFolder) OpenFolderInBackground(node);
-            else OpenBookmarkInBackground(node.Url!);
-        };
+        // Средняя кнопка, пока меню открыто: по закладке в меню (в том числе во вложенной папке) или на самой панели —
+        // открыть в фоновой вкладке и закрыть меню. Ловим нажатие до того, как его разберут меню и пункты (они
+        // средней кнопкой не пользуются, а захват мыши меню его поглощает).
+        WireMiddleClick(menu);
         menu.Closed += (_, _) =>
         {
             if (_openFolderMenu == menu) _openFolderMenu = null;
@@ -615,6 +609,26 @@ public partial class MainWindow
         return null;
     }
 
+    private void WireMiddleClick(ContextMenu menu)
+    {
+        PreProcessInputEventHandler middle = (_, args) =>
+        {
+            if (!menu.IsOpen || args.StagingItem.Input is not MouseButtonEventArgs mb
+                || mb.RoutedEvent != Mouse.PreviewMouseDownEvent || mb.ChangedButton != MouseButton.Middle) return;
+            var node = (HoveredMenuItem(menu.Items)?.Tag as BookmarkNode) ?? (BookmarkButtonAt(mb)?.Tag as BookmarkNode);
+            if (node == null) return;
+            args.Cancel();
+            menu.IsOpen = false;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (node.IsFolder) OpenFolderInBackground(node);
+                else OpenBookmarkInBackground(node.Url!);
+            });
+        };
+        InputManager.Current.PreProcessInput += middle;
+        menu.Closed += (_, _) => InputManager.Current.PreProcessInput -= middle;
+    }
+
     private void BookmarksMore_Click(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu
@@ -625,6 +639,7 @@ public partial class MainWindow
             VerticalOffset = 4,
         };
         FillMenu(menu.Items, _bookmarkOverflow, menu);
+        WireMiddleClick(menu);
         menu.IsOpen = true;
     }
 
@@ -648,6 +663,7 @@ public partial class MainWindow
                 Icon = MenuIcon(node),
                 ToolTip = node.IsFolder ? null : node.Url,
                 Cursor = Cursors.Hand,
+                Tag = node,
             };
             if (node.IsFolder)
             {
@@ -666,16 +682,6 @@ public partial class MainWindow
             }
             else item.Click += (_, _) => OpenBookmark(node.Url!, newTab: Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
 
-            // Средняя кнопка: пункт меню сам её не обрабатывает, и до отпускания событие может не дойти (мышь
-            // захвачена меню) — открываем по нажатию. Закладка открывается в фоновой вкладке, меню закрывается.
-            item.PreviewMouseDown += (_, e) =>
-            {
-                if (e.ChangedButton != MouseButton.Middle || NearestMenuItem(e.OriginalSource as DependencyObject) != item) return;
-                e.Handled = true;
-                root.IsOpen = false;
-                if (node.IsFolder) OpenFolderInBackground(node);
-                else OpenBookmarkInBackground(node.Url!);
-            };
             item.PreviewMouseUp += (_, e) =>
             {
                 // PreviewMouseUp идёт сверху вниз: щелчок по закладке во вложенной папке сначала приходит пунктам
@@ -702,6 +708,18 @@ public partial class MainWindow
             };
             items.Add(item);
         }
+    }
+
+    /// <summary>Самый глубокий пункт меню под курсором (во вложенных папках — их пункт).</summary>
+    private static MenuItem? HoveredMenuItem(ItemCollection items)
+    {
+        foreach (var x in items)
+        {
+            if (x is not MenuItem mi) continue;
+            if (mi.IsSubmenuOpen && HoveredMenuItem(mi.Items) is { } deeper) return deeper;
+            if (mi.IsMouseOver || mi.IsHighlighted && !mi.IsSubmenuOpen) return mi;
+        }
+        return null;
     }
 
     private static MenuItem? NearestMenuItem(DependencyObject? d)
