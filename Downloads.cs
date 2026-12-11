@@ -111,6 +111,9 @@ public static class Downloads
     /// <summary>Что-то поменялось: число идущих загрузок, новые файлы, список.</summary>
     public static event Action? Changed;
 
+    /// <summary>Загрузка началась (false) или закончилась — успешно или нет (true): для короткого сообщения в окне.</summary>
+    public static event Action<DownloadRecord, bool>? Notice;
+
     public static Func<UiSettings> Ui { get; set; } = () => new UiSettings();
     /// <summary>Скачать снова: открыть адрес в фоновой вкладке (она закроется сама, когда начнётся загрузка).</summary>
     public static Action<string> Retry { get; set; } = _ => { };
@@ -232,6 +235,7 @@ public static class Downloads
             Items.Insert(0, record);
             while (Items.Count > Max) Items.RemoveAt(Items.Count - 1);
             RaiseChanged();
+            Notice?.Invoke(record, false);
             if (retryTab()) closePage();
         };
     }
@@ -255,6 +259,7 @@ public static class Downloads
                     record.FinishedUtc = DateTime.UtcNow;
                     record.IsNew = true;
                     record.Operation = null;
+                    Notice?.Invoke(record, true);
                     break;
                 case CoreWebView2DownloadState.Interrupted:
                     if (op.CanResume && (record.State == DownloadState.Paused || op.InterruptReason is CoreWebView2DownloadInterruptReason.UserPaused or CoreWebView2DownloadInterruptReason.None))
@@ -266,6 +271,7 @@ public static class Downloads
                     record.Error = Reason(op.InterruptReason);
                     record.FinishedUtc = DateTime.UtcNow;
                     record.Operation = null;
+                    if (record.State == DownloadState.Failed) Notice?.Invoke(record, true);
                     break;
                 default:
                     if (record.State != DownloadState.Paused) record.State = DownloadState.InProgress;
