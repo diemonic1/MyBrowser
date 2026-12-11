@@ -168,28 +168,12 @@ public static class ExtensionsHub
         catch { return null; /* svg и прочее, что WPF не читает */ }
     }
 
-    private static ImageSource? _outline;
-
-    /// <summary>Контур пазла, как у кнопки расширений в Chrome (значок шрифта Segoe, белый).</summary>
-    private static ImageSource Outline()
-    {
-        if (_outline != null) return _outline;
-        var text = new FormattedText("\uEA86", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            new Typeface(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
-            32, Brushes.White, 1.0);
-        var brush = new SolidColorBrush(Color.FromRgb(0xE8, 0xE8, 0xE8));
-        var image = new DrawingImage(new GeometryDrawing(brush, null, text.BuildGeometry(new Point(0, 0))));
-        image.Freeze();
-        return _outline = image;
-    }
-
     /// <summary>Значок кнопки менеджера: контур пазла или вариант v1–v11.</summary>
     public static ImageSource ManagerIcon(string? variant)
     {
-        if (variant is null or "" or "outline") return Outline();
-        var v = variant;
+        var v = variant is { Length: > 0 } ? variant : "outline";
         try { return new BitmapImage(new Uri($"pack://application:,,,/Assets/ext-icons/{v}.png")); }
-        catch { return new BitmapImage(new Uri("pack://application:,,,/Assets/ext-icons/v11.png")); }
+        catch { return new BitmapImage(new Uri("pack://application:,,,/Assets/ext-icons/outline.png")); }
     }
 
     public static IReadOnlyList<string> ManagerIconVariants { get; } = new[] { "outline" }.Concat(Enumerable.Range(1, 11).Select(i => "v" + i)).ToList();
