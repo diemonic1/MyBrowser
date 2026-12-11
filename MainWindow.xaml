@@ -337,7 +337,17 @@
           <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
+        <!-- Закреплённые расширения и кнопка менеджера расширений (MainWindow.Extensions.cs) -->
+        <StackPanel x:Name="ExtBar" Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0"
+                    WindowChrome.IsHitTestVisibleInChrome="True">
+          <StackPanel x:Name="PinnedExtPanel" Orientation="Horizontal" Background="Transparent"/>
+          <Button x:Name="ExtManagerButton" Style="{StaticResource IconButton}" Width="32" Height="30" ToolTip="Расширения"
+                  Click="ExtManager_Click">
+            <Image x:Name="ExtManagerIcon" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality"/>
+          </Button>
+        </StackPanel>
         <Button x:Name="BackButton" WindowChrome.IsHitTestVisibleInChrome="True" Grid.Column="0" Style="{StaticResource IconButton}" Width="32" Height="30" FontSize="13"
                 Content="&#xE72B;" ToolTip="Назад" Click="Back_Click"/>
         <Button x:Name="ForwardButton" WindowChrome.IsHitTestVisibleInChrome="True" Grid.Column="1" Style="{StaticResource IconButton}" Width="32" Height="30" FontSize="13"

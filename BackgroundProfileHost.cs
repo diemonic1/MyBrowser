@@ -47,7 +47,7 @@ internal sealed class BackgroundProfileHost
         if (sites.Count == 0) return;
 
         var env = await CoreWebView2Environment.CreateAsync(null, ProfileStore.PlainWebDir(Profile),
-            new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = browserArgs });
+            new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = browserArgs, AreBrowserExtensionsEnabled = true });
         _window.Show();
         foreach (var sc in sites)
         {

@@ -302,6 +302,17 @@ public static class Native
 
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr hIcon);
 
+    [DllImport("shell32.dll")]
+    private static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid rfid, uint flags, IntPtr token, out IntPtr path);
+
+    /// <summary>Папка Windows по её Known Folder ID (например, «Загрузки»), null — не нашлась.</summary>
+    public static string? KnownFolder(Guid id)
+    {
+        if (SHGetKnownFolderPath(id, 0, IntPtr.Zero, out var p) != 0) return null;
+        try { return Marshal.PtrToStringUni(p); }
+        finally { Marshal.FreeCoTaskMem(p); }
+    }
+
     // ───────── что под курсором ─────────
 
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT p);

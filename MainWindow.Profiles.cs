@@ -83,6 +83,8 @@ public partial class MainWindow
             BookmarkSync = _ui.BookmarkSync,
             BookmarkSyncFile = _ui.BookmarkSyncFile,
             BookmarkLastImportUtc = _ui.BookmarkLastImportUtc,
+            Extensions = _extStates,
+            PinnedExtensions = _pinnedExt,
         };
         if (withTabs)
         {
@@ -103,7 +105,7 @@ public partial class MainWindow
     {
         try
         {
-            var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = BrowserArgs };
+            var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = BrowserArgs, AreBrowserExtensionsEnabled = true };
             _env = await CoreWebView2Environment.CreateAsync(null, webDir, options);
         }
         catch (Exception ex)
@@ -120,6 +122,9 @@ public partial class MainWindow
             : null;
 
         var data = ProfileStore.LoadData(files);
+        _extStates = data.Extensions ?? new();
+        _pinnedExt = data.PinnedExtensions ?? new();
+        ExtensionsHub.Pinned = _pinnedExt;
         _ui.BookmarkSync = data.BookmarkSync;
         _ui.BookmarkSyncFile = data.BookmarkSyncFile;
         _ui.BookmarkLastImportUtc = data.BookmarkLastImportUtc;
@@ -165,6 +170,7 @@ public partial class MainWindow
         UpdateTabStrip();
         LoadFrameCache();
         _ = Dispatcher.BeginInvoke(async () => await SyncBookmarksAsync(), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        _ = StartExtensionsAsync(); // не задерживает открытие профиля: расширения догружаются следом
         return true;
     }
 
@@ -206,6 +212,10 @@ public partial class MainWindow
         _history.Reload(null);
         UpdateTrayBadge();
 
+        StopExtensions();
+        _extStates = new();
+        _pinnedExt = new();
+        ExtensionsHub.Pinned = _pinnedExt;
         _env = null;
         var pid = _browserPid;
         _browserPid = 0;

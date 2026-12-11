@@ -1,0 +1,47 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>MyBrowser extensions</title></head>
+<body>
+<script>
+// MyBrowser: скрытая страница с мостами расширений (по iframe на расширение).
+(() => {
+  'use strict';
+  const token = new URLSearchParams(location.search).get('token') || '';
+  const frames = new Map();
+  const origin = (id) => 'chrome-extension://' + id;
+
+  function add(id) {
+    remove(id);
+    const f = document.createElement('iframe');
+    f.src = origin(id) + '/mybrowser-shim/bridge.html#' + token;
+    document.body.appendChild(f);
+    frames.set(id, f);
+  }
+  function remove(id) {
+    const f = frames.get(id);
+    if (f) { f.remove(); frames.delete(id); }
+  }
+  function send(id, m) {
+    const f = frames.get(id);
+    if (f && f.contentWindow) f.contentWindow.postMessage({ token, m }, origin(id));
+  }
+
+  window.chrome.webview.addEventListener('message', (e) => {
+    const d = e.data || {};
+    if (d.cmd === 'add') add(d.id);
+    else if (d.cmd === 'remove') remove(d.id);
+    else if (d.cmd === 'to') send(d.id, d.m);
+    else if (d.cmd === 'all') for (const id of frames.keys()) send(id, d.m);
+  });
+
+  window.addEventListener('message', (e) => {
+    if (typeof e.origin !== 'string' || !e.origin.startsWith('chrome-extension://')) return;
+    const id = e.origin.slice('chrome-extension://'.length);
+    const f = frames.get(id);
+    if (!f || e.source !== f.contentWindow || !e.data || e.data.token !== token) return;
+    window.chrome.webview.postMessage({ ext: id, m: e.data.m });
+  });
+
+  window.chrome.webview.postMessage({ host: 'ready' });
+})();
+</script>
+</body></html>

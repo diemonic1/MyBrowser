@@ -42,5 +42,9 @@
     <Resource Include="Assets/search-youtube.png" />
     <!-- Звук уведомления: лежит рядом с программой, его играет MediaPlayer -->
     <EmbeddedResource Include="Assets/notify.wav" LogicalName="notify.wav" />
+    <!-- Мост расширений: кладётся в копию каждого расширения (папка mybrowser-shim) -->
+    <EmbeddedResource Include="Extensions/Bridge/*.*" LogicalName="ext-bridge/%(Filename)%(Extension)" />
+    <!-- Значки кнопки менеджера расширений (варианты из D!EMONIC Extension Manager) -->
+    <Resource Include="Assets/ext-icons/*.png" />
   </ItemGroup>
 </Project>

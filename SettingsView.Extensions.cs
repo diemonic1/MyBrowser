@@ -1,0 +1,175 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace MyBrowser;
+
+/// <summary>Раздел настроек «Расширения»: менеджер расширений (значок, вид попапа, группы), установка и весь список.</summary>
+public partial class SettingsView
+{
+    private bool _extSubscribed;
+
+    private void BuildExtensions()
+    {
+        if (!_extSubscribed)
+        {
+            _extSubscribed = true;
+            ExtensionsHub.Changed += () => Dispatcher.BeginInvoke(() =>
+            {
+                if (IsVisible && !Searching && _pages[_page].Build == BuildExtensions && !Body.IsKeyboardFocusWithin) Rebuild();
+            });
+        }
+        var owner = Window.GetWindow(this);
+
+        Group("Менеджер расширений");
+        Row("Значок кнопки", "Кнопка менеджера справа от строки адреса.", ManagerIconPicker());
+        Chips("Вид попапа", "Профессиональный — подробный список с кнопками. Компактный — короткий, как в Яндекс Браузере.",
+            _settings.ExtPopupMode, v => _settings.ExtPopupMode = v,
+            (ExtPopupMode.Professional, "Профессиональный"), (ExtPopupMode.Compact, "Компактный"));
+        GroupsEditor();
+
+        Group("Установка");
+        ButtonRow("Chrome Web Store", "На странице расширения появится кнопка «Установить в MyBrowser».", "Открыть магазин",
+            () => ExtensionsHub.OpenUrl("https://chromewebstore.google.com/"));
+        ButtonRow("Загрузить распакованное", "Папка с manifest.json. Расширение помечается dev, правки в его папке подхватываются сами.",
+            "Выбрать папку…", () => _ = ExtensionsHub.LoadUnpackedAsync(owner));
+        ImportRow(owner);
+        Switch("Обновлять автоматически", "Раз в 6 часов проверять обновления расширений из Chrome Web Store.",
+            _settings.ExtAutoUpdate, v => _settings.ExtAutoUpdate = v);
+        var check = new Button { Style = (Style)FindResource("DialogButton"), Content = "Проверить сейчас" };
+        check.Click += async (_, _) =>
+        {
+            check.IsEnabled = false;
+            check.Content = "Проверяется…";
+            var updated = await ExtensionsHub.CheckUpdatesAsync();
+            check.Content = updated.Count == 0 ? "Всё обновлено" : "Обновлено: " + updated.Count;
+            check.IsEnabled = true;
+        };
+        Row("Проверить обновления", "Обновления берутся только с сервера Chrome Web Store.", check);
+
+        var visible = ExtensionsHub.Visible;
+        Group("Расширения (" + visible.Count + ")");
+        if (ExtensionsHub.Runtime == null)
+        {
+            Note("Расширения ещё загружаются…");
+            return;
+        }
+        Body.Children.Add(new Border
+        {
+            Background = ExtensionList.Bg, CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 10, 10, 4),
+            Child = ExtensionList.Build(true, new ExtensionList.Context { Owner = owner }),
+        });
+        Note("Включено, закреплено и данные расширений — свои в каждом профиле. Файлы расширений общие: поставили один раз — " +
+             "в другом профиле расширение появится выключенным.");
+    }
+
+    private FrameworkElement ManagerIconPicker()
+    {
+        var panel = new WrapPanel { MaxWidth = 430, HorizontalAlignment = HorizontalAlignment.Right };
+        foreach (var v in ExtensionsHub.ManagerIconVariants)
+        {
+            var selected = string.Equals(v, _settings.ExtManagerIcon, StringComparison.OrdinalIgnoreCase);
+            var img = new Image { Source = ExtensionsHub.ManagerIcon(v), Width = 22, Height = 22 };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            var tile = new Border
+            {
+                Width = 36, Height = 36, CornerRadius = new CornerRadius(8), Margin = new Thickness(3), Cursor = Cursors.Hand,
+                Background = (Brush)FindResource(selected ? "ActiveCardBrush" : "BarBrush"),
+                BorderBrush = selected ? (Brush)FindResource("AccentBrush") : Brushes.Transparent, BorderThickness = new Thickness(1.5),
+                Child = img, ToolTip = v == "v11" ? "Белый (по умолчанию)" : "Вариант " + v[1..],
+            };
+            var value = v;
+            tile.MouseLeftButtonUp += (_, _) =>
+            {
+                _settings.ExtManagerIcon = value;
+                Notify();
+                Rebuild();
+            };
+            panel.Children.Add(tile);
+        }
+        return panel;
+    }
+
+    /// <summary>Группы: имена с одним из ключевых слов идут своим разделом (по порядку групп), остальные — в конце.</summary>
+    private void GroupsEditor()
+    {
+        _settings.ExtGroups ??= new();
+        var list = new StackPanel { Width = 430 };
+        for (var i = 0; i < _settings.ExtGroups.Count; i++)
+        {
+            var index = i;
+            var g = _settings.ExtGroups[i];
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+            Button Icon(string glyph, string tip, Action click, bool enabled = true)
+            {
+                var b = new Button { Style = (Style)FindResource("IconButton"), Content = glyph, ToolTip = tip, FontSize = 11, Width = 28, Height = 28, IsEnabled = enabled };
+                b.Click += (_, _) => click();
+                buttons.Children.Add(b);
+                return b;
+            }
+            Icon("", "Выше", () => MoveGroup(index, -1), index > 0);
+            Icon("", "Ниже", () => MoveGroup(index, 1), index < _settings.ExtGroups.Count - 1);
+            Icon("", "Удалить группу", () => { _settings.ExtGroups.RemoveAt(index); GroupsChanged(); });
+            DockPanel.SetDock(buttons, Dock.Right);
+            row.Children.Add(buttons);
+            var box = new TextBox
+            {
+                Text = g.Keywords, Padding = new Thickness(8, 5, 8, 5), FontSize = 13, VerticalContentAlignment = VerticalAlignment.Center,
+                Background = (Brush)FindResource("BarBrush"), Foreground = (Brush)FindResource("TextBrush"),
+                BorderBrush = (Brush)FindResource("LineBrush"), CaretBrush = (Brush)FindResource("TextBrush"),
+                SelectionBrush = (Brush)FindResource("AccentBrush"), ToolTip = "Ключевые слова через запятую, например: D!EMONIC, YouTube",
+            };
+            void Commit()
+            {
+                if (box.Text.Trim() == g.Keywords) return;
+                g.Keywords = box.Text.Trim();
+                GroupsChanged(rebuild: false);
+            }
+            box.LostKeyboardFocus += (_, _) => Commit();
+            box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Commit(); Keyboard.ClearFocus(); e.Handled = true; } };
+            row.Children.Add(box);
+            list.Children.Add(row);
+        }
+        var add = new Button { Style = (Style)FindResource("DialogButton"), Content = "Добавить группу", HorizontalAlignment = HorizontalAlignment.Left };
+        add.Click += (_, _) => { _settings.ExtGroups.Add(new ExtGroup()); GroupsChanged(); };
+        list.Children.Add(add);
+        Row("Группы", "Расширения, в названии которых есть одно из ключевых слов, идут своим разделом. Порядок групп — порядок разделов.", list);
+    }
+
+    private void MoveGroup(int index, int delta)
+    {
+        var to = index + delta;
+        if (to < 0 || to >= _settings.ExtGroups.Count) return;
+        (_settings.ExtGroups[index], _settings.ExtGroups[to]) = (_settings.ExtGroups[to], _settings.ExtGroups[index]);
+        GroupsChanged();
+    }
+
+    private void GroupsChanged(bool rebuild = true)
+    {
+        Notify();
+        ExtensionsHub.RaiseChanged();
+        if (rebuild) Rebuild();
+    }
+
+    private void ImportRow(Window? owner)
+    {
+        var b = new Button { Style = (Style)FindResource("DialogButton"), Content = "Выбрать браузер…" };
+        b.Click += (_, _) =>
+        {
+            var sources = ExtensionImport.FindSources();
+            var menu = new ContextMenu { PlacementTarget = b, Placement = PlacementMode.Bottom };
+            if (sources.Count == 0) menu.Items.Add(new MenuItem { Header = "Яндекс Браузер и Google Chrome не найдены", IsEnabled = false });
+            foreach (var s in sources)
+            {
+                var item = new MenuItem { Header = s.Title };
+                item.Click += (_, _) => ExtensionImportDialog.Show(s, owner);
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
+        };
+        Row("Импорт из другого браузера", "Расширения из Яндекс Браузера или Google Chrome (их настройки не переносятся).", b);
+    }
+}

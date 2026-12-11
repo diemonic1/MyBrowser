@@ -56,6 +56,10 @@ public sealed class ProfileData
     public BookmarkSyncInterval BookmarkSync { get; set; } = BookmarkSyncInterval.Off;
     public string? BookmarkSyncFile { get; set; }
     public DateTime? BookmarkLastImportUtc { get; set; }
+    /// <summary>Расширения в этом профиле: включено ли, какая копия загружена, удалено ли отсюда.</summary>
+    public Dictionary<string, ExtensionProfileState> Extensions { get; set; } = new();
+    /// <summary>Закреплённые расширения у строки адреса, по порядку (до 10).</summary>
+    public List<string> PinnedExtensions { get; set; } = new();
 }
 
 /// <summary>Где лежат данные профилей и как старые данные (до профилей) переезжают в основной профиль.</summary>

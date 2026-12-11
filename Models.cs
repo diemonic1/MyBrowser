@@ -33,6 +33,11 @@ namespace MyBrowser;
 //    в аккаунты (свой браузерный движок). Настройки интерфейса общие. Основной профиль — IsDefault. Профилю, кроме основного,
 //    можно задать пароль: тогда все его данные, кроме имени и аватарки, хранятся только зашифрованными (ProfileVault).
 //  • История — посещённые страницы профиля (BrowsingHistory), кнопка с часами на боковой панели.
+//  • Расширение — расширение Chrome (ExtensionLibrary, папка Extensions). Файлы общие для всех профилей
+//    (библиотека %APPDATA%\MyBrowser\extensions), а вкл/выкл, закреплённые и данные расширений — свои у каждого профиля.
+//  • Менеджер расширений — встроенный список расширений (ExtensionsManagerPopup) за кнопкой справа от строки адреса.
+//    Сам не расширение. Два вида: «Профессиональный» и «Компактный».
+//  • Закреплённые расширения — значки расширений слева от кнопки менеджера (до 10, порядок перетаскиванием).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 public abstract class Notify : INotifyPropertyChanged
@@ -100,6 +105,9 @@ public abstract class PageHost : Notify
 
     private ImageSource? _icon;
     public ImageSource? Icon { get => _icon; set => Set(ref _icon, value); }
+
+    /// <summary>Окно движка этой страницы (для расширений: chrome.tabs видит страницу как вкладку), 0 — неизвестно.</summary>
+    public int EngineWindow { get; set; }
 
     /// <summary>Ширина текущей иконки в пикселях: лучшую иконку не заменяем худшей.</summary>
     public int IconWidth { get; set; }
@@ -496,6 +504,15 @@ public enum LinkTarget { Internal, External }
 /// <summary>Стартовая вкладка: одна на весь браузер (не выгружается) или сколько угодно, как в Chrome.</summary>
 public enum StartTabMode { Single, Multiple }
 
+/// <summary>Вид попапа менеджера расширений: список как в D!EMONIC Extension Manager или короткий, как в Яндекс Браузере.</summary>
+public enum ExtPopupMode { Professional, Compact }
+
+/// <summary>Группа расширений в менеджере: имена, в которых есть одно из ключевых слов, идут своим разделом.</summary>
+public sealed class ExtGroup
+{
+    public string Keywords { get; set; } = "";
+}
+
 /// <summary>Настройки интерфейса: браузер, боковая панель, всплывающая панель, попапы, уведомления.</summary>
 public sealed class UiSettings
 {
@@ -650,11 +667,25 @@ public sealed class UiSettings
     public double PanelShadowOpacity { get; set; } = 0.45;
     public double PanelShadowSize { get; set; } = 18;
 
+    // ── расширения (общие для всех профилей) ──
+    /// <summary>Значок кнопки менеджера расширений: вариант v1–v11 (v11 — белый).</summary>
+    public string ExtManagerIcon { get; set; } = "v11";
+    public ExtPopupMode ExtPopupMode { get; set; } = ExtPopupMode.Compact;
+    public double ExtProWidth { get; set; } = 800;
+    public double ExtProHeight { get; set; } = 600;
+    public double ExtCompactWidth { get; set; } = 340;
+    public double ExtCompactHeight { get; set; } = 540;
+    /// <summary>Группы в списке расширений: ключевые слова через запятую, по порядку.</summary>
+    public List<ExtGroup> ExtGroups { get; set; } = new();
+    /// <summary>Сами обновлять расширения из Chrome Web Store.</summary>
+    public bool ExtAutoUpdate { get; set; } = true;
+
     public UiSettings Clone()
     {
         var c = (UiSettings)MemberwiseClone();
         c.SearchButtons = (SearchButtons ?? SearchButton.Defaults()).Select(b => b.Copy()).ToList();
         c.MutedSites = new List<string>(MutedSites ?? new());
+        c.ExtGroups = (ExtGroups ?? new()).Select(g => new ExtGroup { Keywords = g.Keywords }).ToList();
         return c;
     }
 }
@@ -804,7 +835,9 @@ public static class UrlUtil
 
     /// <summary>Адрес или поисковый запрос из адресной строки.</summary>
     public static string NormalizeAddress(string text, SearchEngine engine = SearchEngine.Google) =>
-        IsSiteData(text) ? SiteDataUrl : IsSettings(text) ? SettingsUrl : TryNormalizeSite(text) ?? SearchUrl(engine, text);
+        IsSiteData(text) ? SiteDataUrl : IsSettings(text) ? SettingsUrl
+        : text.Trim().StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) ? text.Trim() // страницы расширений
+        : TryNormalizeSite(text) ?? SearchUrl(engine, text);
 
     /// <summary>Адрес поиска текста выбранной поисковой системой.</summary>
     public static string SearchUrl(SearchEngine engine, string text) =>

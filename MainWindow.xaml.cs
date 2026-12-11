@@ -363,6 +363,7 @@ public partial class MainWindow : Window, ISettingsHost
 
         _tintTimer.Tick += async (_, _) => await SampleTintAsync();
         InitBookmarks();
+        InitExtensions();
         WindowButtons.SizeChanged += (_, _) => UpdateTopLayout();
 
         if (!primary)
@@ -483,6 +484,7 @@ public partial class MainWindow : Window, ISettingsHost
 
     private void Detach(PageHost host)
     {
+        UnregisterExtHost(host);
         if (host is PinnedSite site) _edge?.Release(site);
         ContentHost.Children.Remove(host.View);
         host.View.Dispose();
@@ -552,6 +554,8 @@ public partial class MainWindow : Window, ISettingsHost
             await cw.AddScriptToExecuteOnDocumentCreatedAsync(BadgeScript);
             await cw.AddScriptToExecuteOnDocumentCreatedAsync(NotifyScript);
         }
+        else await cw.AddScriptToExecuteOnDocumentCreatedAsync(StoreScript); // «Установить в MyBrowser» в Chrome Web Store
+        _ = RegisterExtHostAsync(host);
     }
 
     private void OnNavigationStarting(PageHost host, CoreWebView2NavigationStartingEventArgs e)
@@ -900,6 +904,7 @@ public partial class MainWindow : Window, ISettingsHost
         if (wasActive) _active = null;
         if (dispose) Detach(tab);
         else ContentHost.Children.Remove(tab.View);
+        ExtensionsHub.Runtime?.StateChanged();
 
         // Из дополнительного окна унесли последнюю вкладку — окно больше не нужно.
         if (!dispose && !_isPrimary && _tabs.Count == 0 && _home == null) { Close(); return; }
@@ -1038,6 +1043,7 @@ public partial class MainWindow : Window, ISettingsHost
         }
         if (settings) SettingsPage.Focus();
         else if (host != null && focusView) host.View.Focus();
+        ExtActivated();
     }
 
     /// <summary>Открытую страницу забрали (в попап): показываем вкладку или стартовую.</summary>
@@ -1661,6 +1667,9 @@ public partial class MainWindow : Window, ISettingsHost
             ui.BookmarkLastImportUtc = old.BookmarkLastImportUtc; // время импорта пишет только программа
             ui.BookmarksHintHidden = old.BookmarksHintHidden; // подсказку закрывают крестиком на панели, не в настройках
             ui.MutedSites = old.MutedSites; // «отключить звук насовсем» меняется в меню динамика на вкладке
+            // Размеры попапа менеджера расширений запоминает сам попап.
+            ui.ExtProWidth = old.ExtProWidth; ui.ExtProHeight = old.ExtProHeight;
+            ui.ExtCompactWidth = old.ExtCompactWidth; ui.ExtCompactHeight = old.ExtCompactHeight;
             _ui = ui;
             if (old.BookmarkSync != ui.BookmarkSync || old.BookmarkSyncFile != ui.BookmarkSyncFile) _ = SyncBookmarksAsync();
             Theme.Apply(_ui);
@@ -1673,6 +1682,7 @@ public partial class MainWindow : Window, ISettingsHost
                 if (old.StartUrl != _ui.StartUrl) { w._frameLocked = false; w._startLoadedAt = null; w._tintTimer.Start(); }
                 w.UpdateBookmarksBar();
                 w.RenderSearchButtons();
+                w.RenderExtensionsBar();
             }
             SaveConfig();
         };
@@ -2229,6 +2239,8 @@ public partial class MainWindow : Window, ISettingsHost
         string? message;
         try { message = e.TryGetWebMessageAsString(); } catch { return; }
         if (message == null) return;
+
+        if (HandleExtensionMessage(host, message)) return;
 
         if (message == "bgopen")
         {
