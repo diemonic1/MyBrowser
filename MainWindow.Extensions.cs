@@ -93,7 +93,7 @@ public partial class MainWindow
     /// <summary>Закреплённые расширения (до 10) и значок кнопки менеджера.</summary>
     private void RenderExtensionsBar()
     {
-        ExtManagerIcon.Source = ExtensionsHub.ManagerIcon(_ui.ExtManagerIcon);
+        ExtManagerIcon.Source = ExtensionsHub.ManagerIcon(_ui.ExtButtonIcon);
         PinnedExtPanel.Children.Clear();
         if (ExtensionsHub.Runtime == null) return;
         foreach (var id in _pinnedExt.ToList())

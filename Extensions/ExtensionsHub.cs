@@ -168,15 +168,31 @@ public static class ExtensionsHub
         catch { return null; /* svg и прочее, что WPF не читает */ }
     }
 
-    /// <summary>Значок кнопки менеджера (вариант v1–v11).</summary>
+    private static ImageSource? _outline;
+
+    /// <summary>Контур пазла, как у кнопки расширений в Chrome (значок шрифта Segoe, белый).</summary>
+    private static ImageSource Outline()
+    {
+        if (_outline != null) return _outline;
+        var text = new FormattedText("\uEA86", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
+            32, Brushes.White, 1.0);
+        var brush = new SolidColorBrush(Color.FromRgb(0xE8, 0xE8, 0xE8));
+        var image = new DrawingImage(new GeometryDrawing(brush, null, text.BuildGeometry(new Point(0, 0))));
+        image.Freeze();
+        return _outline = image;
+    }
+
+    /// <summary>Значок кнопки менеджера: контур пазла или вариант v1–v11.</summary>
     public static ImageSource ManagerIcon(string? variant)
     {
-        var v = variant is { Length: > 0 } ? variant : "v11";
+        if (variant is null or "" or "outline") return Outline();
+        var v = variant;
         try { return new BitmapImage(new Uri($"pack://application:,,,/Assets/ext-icons/{v}.png")); }
         catch { return new BitmapImage(new Uri("pack://application:,,,/Assets/ext-icons/v11.png")); }
     }
 
-    public static IReadOnlyList<string> ManagerIconVariants { get; } = Enumerable.Range(1, 11).Select(i => "v" + i).ToList();
+    public static IReadOnlyList<string> ManagerIconVariants { get; } = new[] { "outline" }.Concat(Enumerable.Range(1, 11).Select(i => "v" + i)).ToList();
 
     // ───────────────────────────── действия ─────────────────────────────
 
@@ -255,8 +271,25 @@ public static class ExtensionsHub
     {
         var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Папка распакованного расширения (с manifest.json)", Multiselect = true };
         if (dialog.ShowDialog(owner) != true) return;
+        await LoadUnpackedFoldersAsync(dialog.FolderNames, owner);
+    }
+
+    /// <summary>В папке (или в её подпапке) есть manifest.json — это распакованное расширение.</summary>
+    public static bool LooksLikeExtension(string folder)
+    {
+        try
+        {
+            return Directory.Exists(folder) && (File.Exists(Path.Combine(folder, "manifest.json"))
+                || Directory.EnumerateDirectories(folder).Any(d => File.Exists(Path.Combine(d, "manifest.json"))));
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Ставит распакованные расширения из папок (выбранных в окне или перенесённых мышью).</summary>
+    public static async Task LoadUnpackedFoldersAsync(IEnumerable<string> folders, Window? owner)
+    {
         var errors = new List<string>();
-        foreach (var folder in dialog.FolderNames)
+        foreach (var folder in folders)
         {
             try
             {

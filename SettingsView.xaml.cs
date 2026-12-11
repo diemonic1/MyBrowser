@@ -112,6 +112,8 @@ public partial class SettingsView : UserControl
             Nav.Children.Add(item);
         }
 
+        InitExtensionDrop();
+
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape || e.OriginalSource is TextBox) return;

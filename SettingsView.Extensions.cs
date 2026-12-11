@@ -10,6 +10,77 @@ namespace MyBrowser;
 public partial class SettingsView
 {
     private bool _extSubscribed;
+    private Border? _dropOverlay;
+
+    /// <summary>Переходит на страницу «Расширения».</summary>
+    public void ShowExtensionsPage()
+    {
+        var index = Array.FindIndex(_pages, p => p.Build == BuildExtensions);
+        if (index < 0 || Nav.Children[index] is not RadioButton item) return;
+        if (Searching) ClearSearch();
+        if (item.IsChecked == true) Rebuild();
+        else item.IsChecked = true;
+    }
+
+    // ───────────── папку перетащили на вкладку настроек — это распакованное расширение ─────────────
+
+    private void InitExtensionDrop()
+    {
+        AllowDrop = true;
+        if (Content is not UIElement root) return;
+        Content = null;
+        _dropOverlay = new Border
+        {
+            Visibility = Visibility.Collapsed, IsHitTestVisible = false,
+            Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x10, 0x10, 0x10)),
+            BorderBrush = (Brush)FindResource("AccentBrush"), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(14),
+            Margin = new Thickness(12),
+            Child = new StackPanel
+            {
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock { Text = "\uEA86", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 44, Foreground = (Brush)FindResource("AccentBrush"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 14) },
+                    new TextBlock { Text = "Отпустите, чтобы добавить распакованное расширение", FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("TextBrush"), HorizontalAlignment = HorizontalAlignment.Center },
+                    new TextBlock { Text = "Оно появится с пометкой dev, правки в его папке будут подхватываться сами", FontSize = 13, Foreground = (Brush)FindResource("MutedBrush"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) },
+                },
+            },
+        };
+        var grid = new Grid();
+        grid.Children.Add(root);
+        grid.Children.Add(_dropOverlay);
+        Content = grid;
+
+        DragEnter += OnFolderDrag;
+        DragOver += OnFolderDrag;
+        DragLeave += (_, e) =>
+        {
+            var p = e.GetPosition(this);
+            if (p.X <= 0 || p.Y <= 0 || p.X >= ActualWidth || p.Y >= ActualHeight) _dropOverlay.Visibility = Visibility.Collapsed;
+        };
+        Drop += async (_, e) =>
+        {
+            _dropOverlay.Visibility = Visibility.Collapsed;
+            var folders = DroppedFolders(e);
+            if (folders.Count == 0) return;
+            e.Handled = true;
+            ShowExtensionsPage();
+            await ExtensionsHub.LoadUnpackedFoldersAsync(folders, Window.GetWindow(this));
+        };
+    }
+
+    private static List<string> DroppedFolders(DragEventArgs e) =>
+        e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] paths
+            ? paths.Where(ExtensionsHub.LooksLikeExtension).ToList()
+            : new();
+
+    private void OnFolderDrag(object sender, DragEventArgs e)
+    {
+        var ok = DroppedFolders(e).Count > 0;
+        e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+        if (_dropOverlay != null) _dropOverlay.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void BuildExtensions()
     {
@@ -70,7 +141,7 @@ public partial class SettingsView
         var panel = new WrapPanel { MaxWidth = 430, HorizontalAlignment = HorizontalAlignment.Right };
         foreach (var v in ExtensionsHub.ManagerIconVariants)
         {
-            var selected = string.Equals(v, _settings.ExtManagerIcon, StringComparison.OrdinalIgnoreCase);
+            var selected = string.Equals(v, _settings.ExtButtonIcon, StringComparison.OrdinalIgnoreCase);
             var img = new Image { Source = ExtensionsHub.ManagerIcon(v), Width = 22, Height = 22 };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
             var tile = new Border
@@ -78,12 +149,12 @@ public partial class SettingsView
                 Width = 36, Height = 36, CornerRadius = new CornerRadius(8), Margin = new Thickness(3), Cursor = Cursors.Hand,
                 Background = (Brush)FindResource(selected ? "ActiveCardBrush" : "BarBrush"),
                 BorderBrush = selected ? (Brush)FindResource("AccentBrush") : Brushes.Transparent, BorderThickness = new Thickness(1.5),
-                Child = img, ToolTip = v == "v11" ? "Белый (по умолчанию)" : "Вариант " + v[1..],
+                Child = img, ToolTip = v == "outline" ? "Контур (по умолчанию)" : "Вариант " + v[1..],
             };
             var value = v;
             tile.MouseLeftButtonUp += (_, _) =>
             {
-                _settings.ExtManagerIcon = value;
+                _settings.ExtButtonIcon = value;
                 Notify();
                 Rebuild();
             };
