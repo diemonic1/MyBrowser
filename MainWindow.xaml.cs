@@ -574,6 +574,7 @@ public partial class MainWindow : Window, ISettingsHost
                 return;
             }
             host.IsLoading = true;
+            host.NotifyQuietUntilUtc = DateTime.MaxValue; // пока грузится — без уведомлений (см. OnNavigationCompleted)
             if (host == _active) UpdateNav();
             // Сами перешли по ссылке — загрузка начинается отсюда (перенаправления и переходы скриптом сайта не в счёт).
             if (e.IsUserInitiated && !e.IsRedirected) _openedFromBookmark.AddOrUpdate(host, e.Uri);
@@ -583,7 +584,9 @@ public partial class MainWindow : Window, ISettingsHost
     private void OnNavigationCompleted(PageHost host, CoreWebView2NavigationCompletedEventArgs e)
     {
         host.IsLoading = false;
-        host.LoadFailed = !e.IsSuccess && IsNetworkError(e.WebErrorStatus);
+        // Ещё немного молчим после загрузки: сайт досылает уведомления о старых сообщениях — они только на счётчике.
+        host.NotifyQuietUntilUtc = DateTime.UtcNow + Notifier.StartupQuiet;
+        host.LoadFailed =!e.IsSuccess && IsNetworkError(e.WebErrorStatus);
         if (host == _home && e.IsSuccess) _homeReady = true;
         if (host is BrowserTab { IsNewTab: true } && e.IsSuccess) _startLoadedAt = DateTime.UtcNow;
         if (host == _active) { UpdateNav(); QueueTint(); }
@@ -1852,6 +1855,8 @@ public partial class MainWindow : Window, ISettingsHost
     /// <summary>Уведомление приложения (из NotifyScript).</summary>
     private void OnAppNotification(PinnedSite site, string json)
     {
+        // Страница только загрузилась и досылает уведомления о том, что пришло до неё, — не показываем.
+        if (DateTime.UtcNow < site.NotifyQuietUntilUtc) return;
         try
         {
             using var doc = JsonDocument.Parse(json);
@@ -1878,6 +1883,7 @@ public partial class MainWindow : Window, ISettingsHost
     {
         e.Handled = true; // своё окно уведомления вместо стандартного
         if (_notifier == null) return;
+        if (DateTime.UtcNow < host.NotifyQuietUntilUtc) return; // старые сообщения сразу после загрузки страницы
         var deferral = e.GetDeferral();
         try
         {

@@ -12,6 +12,11 @@ namespace MyBrowser;
 public sealed class Notifier
 {
     public const int HistorySize = 10;
+    /// <summary>
+    /// Сколько после загрузки страницы молчать: сайты (Telegram, почта…) при открытии присылают уведомления
+    /// о сообщениях, накопившихся до запуска, — о них не уведомляем, они видны на счётчике непрочитанных.
+    /// </summary>
+    public static readonly TimeSpan StartupQuiet = TimeSpan.FromSeconds(20);
     private const int MaxOnScreen = 4;
 
     private readonly Func<UiSettings> _settings;

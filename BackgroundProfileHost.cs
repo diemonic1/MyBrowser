@@ -21,6 +21,8 @@ internal sealed class BackgroundProfileHost
     private readonly Grid _grid = new();
     private readonly FolderFiles _files;
     private readonly Dictionary<string, (string Name, ImageSource? Icon)> _apps = new();
+    /// <summary>До этого времени уведомления приложения не показываются (см. Notifier.StartupQuiet).</summary>
+    private readonly Dictionary<string, DateTime> _quietUntil = new();
     private int _browserPid;
 
     /// <summary>Пришло уведомление: запись (уже в истории профиля), иконка приложения, id приложения.</summary>
@@ -64,6 +66,10 @@ internal sealed class BackgroundProfileHost
             cw.NewWindowRequested += (_, e) => e.Handled = true;
             var siteId = sc.Id;
             cw.WebMessageReceived += (_, e) => OnMessage(siteId, e);
+            // Пока страница грузится и ещё немного после — без уведомлений: это старые сообщения, они только на счётчике.
+            _quietUntil[siteId] = DateTime.MaxValue;
+            cw.NavigationStarting += (_, _) => _quietUntil[siteId] = DateTime.MaxValue;
+            cw.NavigationCompleted += (_, _) => _quietUntil[siteId] = DateTime.UtcNow + Notifier.StartupQuiet;
             await cw.AddScriptToExecuteOnDocumentCreatedAsync(badgeScript);
             await cw.AddScriptToExecuteOnDocumentCreatedAsync(notifyScript);
             cw.Navigate(sc.Url);
@@ -75,6 +81,7 @@ internal sealed class BackgroundProfileHost
         string? message;
         try { message = e.TryGetWebMessageAsString(); } catch { return; }
         if (message == null || !message.StartsWith("notify|") || !_apps.TryGetValue(siteId, out var app)) return;
+        if (_quietUntil.TryGetValue(siteId, out var quiet) && DateTime.UtcNow < quiet) return;
         try
         {
             using var doc = JsonDocument.Parse(message[7..]);

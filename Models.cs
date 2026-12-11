@@ -70,6 +70,12 @@ public abstract class PageHost : Notify
     /// </summary>
     public string ProfileName { get; init; } = "main";
 
+    /// <summary>
+    /// До этого времени уведомления страницы не показываются: страница только загрузилась и досылает уведомления
+    /// о том, что пришло, пока её не было. Такие сообщения видны только на счётчике непрочитанных.
+    /// </summary>
+    public DateTime NotifyQuietUntilUtc { get; set; }
+
     private bool _isLoading;
     /// <summary>Страница грузится: во вкладке вместо иконки крутится стрелка.</summary>
     public bool IsLoading
