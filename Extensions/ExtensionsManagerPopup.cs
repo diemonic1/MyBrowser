@@ -105,8 +105,18 @@ public sealed class ExtensionsManagerPopup : Window
         _scroll.Padding = new Thickness(_pro ? 12 : 6, 0, _pro ? 12 : 6, 0);
         root.Children.Add(_scroll);
 
+        var slide = new TranslateTransform(0, -8);
+        Opacity = 0;
+        Loaded += (_, _) =>
+        {
+            // Плавное появление: проявляется и чуть съезжает вниз из-под кнопки.
+            var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+            BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+            slide.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(-8, 0, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
+        };
         Content = new Border
         {
+            RenderTransform = slide,
             Background = ExtensionList.Bg, CornerRadius = new CornerRadius(12), Margin = new Thickness(8),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33)), BorderThickness = new Thickness(1),
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 2, Opacity = 0.5 },

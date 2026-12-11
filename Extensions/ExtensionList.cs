@@ -53,8 +53,10 @@ public static class ExtensionList
         var number = 0;
         for (var s = 0; s < sections.Count; s++)
         {
-            if (s > 0) panel.Children.Add(new Border { Height = 1, Background = Divider, Margin = new Thickness(6, pro ? 6 : 4, 6, pro ? 10 : 6) });
-            foreach (var e in sections[s])
+            var (title, items) = sections[s];
+            if (title != null) panel.Children.Add(SectionLine(title, pro, first: s == 0));
+            else if (s > 0) panel.Children.Add(new Border { Height = 1, Background = Divider, Margin = new Thickness(6, pro ? 6 : 4, 6, pro ? 10 : 6) });
+            foreach (var e in items)
             {
                 number++;
                 panel.Children.Add(pro ? ProRow(e, number, ctx) : CompactRow(e, ctx));
@@ -68,6 +70,28 @@ public static class ExtensionList
                 HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center,
             });
         return panel;
+    }
+
+    /// <summary>Разделитель групп: линия, посередине которой мелко написано название группы.</summary>
+    private static FrameworkElement SectionLine(string title, bool pro, bool first)
+    {
+        var grid = new Grid { Margin = new Thickness(6, first ? 2 : (pro ? 6 : 4), 6, pro ? 8 : 4) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        var left = new Border { Height = 1, Background = Divider, VerticalAlignment = VerticalAlignment.Center };
+        var text = new TextBlock
+        {
+            Text = title, Foreground = Muted, FontSize = 10.5, Margin = new Thickness(10, 0, 10, 1), VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 260,
+        };
+        var right = new Border { Height = 1, Background = Divider, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(text, 1);
+        Grid.SetColumn(right, 2);
+        grid.Children.Add(left);
+        grid.Children.Add(text);
+        grid.Children.Add(right);
+        return grid;
     }
 
     // ───────────────────────────── строки ─────────────────────────────
@@ -105,7 +129,7 @@ public static class ExtensionList
         };
     }
 
-    public static Button SmallButton(string glyph, string tip, Action click, double fontSize = 13)
+    public static Button SmallButton(object glyph, string tip, Action click, double fontSize = 13)
     {
         var b = new Button
         {
@@ -173,7 +197,15 @@ public static class ExtensionList
         ToolTip = "Распакованное расширение: правки в его папке подхватываются сами",
     };
 
-    public static string PinGlyph(bool pinned) => pinned ? "" : "";
+    /// <summary>Иголка: контур — не закреплено; закреплено — залитая (заливка и поверх контур, иначе у залитой нет палочки).</summary>
+    public static object PinGlyph(bool pinned)
+    {
+        if (!pinned) return "\uE718";
+        var g = new Grid();
+        g.Children.Add(new TextBlock { Text = "\uE841" });
+        g.Children.Add(new TextBlock { Text = "\uE718" });
+        return g;
+    }
 
     /// <summary>Строка профессионального вида: номер, значок, имя, версия, dev, кнопки и переключатель.</summary>
     public static FrameworkElement ProRow(ExtensionEntry e, int number, Context ctx)
@@ -281,7 +313,7 @@ public static class ExtensionList
         return row;
     }
 
-    private static Button FlatButton(string glyph, string tip, Action click)
+    private static Button FlatButton(object glyph, string tip, Action click)
     {
         var b = new Button
         {

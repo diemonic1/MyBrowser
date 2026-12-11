@@ -61,22 +61,23 @@ public static class ExtensionsHub
         list.OrderByDescending(e => IsEnabled(e.Id)).ThenByDescending(e => e.IsDev)
             .ThenBy(e => DisplayName(e), StringComparer.CurrentCultureIgnoreCase);
 
-    /// <summary>Разделы списка: сначала группы по ключевым словам (по порядку), затем все остальные.</summary>
-    public static List<List<ExtensionEntry>> Sections(string? filter = null)
+    /// <summary>Разделы списка: сначала группы по ключевым словам (по порядку), затем все остальные.
+    /// Название раздела — ключевые слова группы («Остальные» — для остальных; null — групп нет).</summary>
+    public static List<(string? Title, List<ExtensionEntry> Items)> Sections(string? filter = null)
     {
         var list = Visible.Where(e => string.IsNullOrWhiteSpace(filter)
             || DisplayName(e).Contains(filter.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToList();
-        var result = new List<List<ExtensionEntry>>();
+        var result = new List<(string?, List<ExtensionEntry>)>();
         foreach (var g in Ui().ExtGroups ?? new())
         {
             var words = Keywords(g.Keywords);
             if (words.Count == 0) continue;
             var matched = list.Where(e => words.Any(w => DisplayName(e).Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
             if (matched.Count == 0) continue;
-            result.Add(Sorted(matched).ToList());
+            result.Add((string.Join(", ", words), Sorted(matched).ToList()));
             list.RemoveAll(matched.Contains);
         }
-        if (list.Count > 0) result.Add(Sorted(list).ToList());
+        if (list.Count > 0) result.Add((result.Count > 0 ? "Остальные" : null, Sorted(list).ToList()));
         return result;
     }
 

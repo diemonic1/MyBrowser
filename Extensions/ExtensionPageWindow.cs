@@ -112,6 +112,7 @@ public sealed class ExtensionPageWindow : Window
         }
         Place();
         if (kind == ExtensionPageKind.Popup) { Left = -32000; Top = -32000; } // пока не узнали размер — не мигаем пустым окном
+        SourceInitialized += (_, _) => RoundCorners(new System.Windows.Interop.WindowInteropHelper(this).Handle);
         Loaded += async (_, _) => await StartAsync(env, url);
         Closed += (_, _) => { try { _view.Dispose(); } catch { /* уже */ } };
     }
@@ -193,15 +194,67 @@ public sealed class ExtensionPageWindow : Window
         Width = w + Frame * 2;
         Height = h + Frame * 2;
         if (_sized) Place();
-        else Reveal();
+        else if (!_revealQueued)
+        {
+            // Первые размеры приходят пачкой (страница дорисовывается): показываем, когда они улягутся, — без скачков.
+            _revealQueued = true;
+            Dispatcher.BeginInvoke(async () => { await Task.Delay(90); if (!_sized && !_closing) Reveal(); });
+        }
     }
+
+    private bool _revealQueued;
 
     private void Reveal()
     {
         _sized = true;
+        var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        var faded = h != IntPtr.Zero && BeginFade(h);
         Place();
         Activate();
         _view.Focus();
+        if (faded) FadeIn(h);
+    }
+
+    // ── плавное появление: окно прозрачное (WS_EX_LAYERED + альфа) и за ~150 мс становится непрозрачным ──
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int index);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr h, int index, int value);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
+    private const int GwlExStyle = -20, WsExLayered = 0x80000;
+    private const uint LwaAlpha = 2;
+
+    private static bool BeginFade(IntPtr h)
+    {
+        try
+        {
+            SetWindowLong(h, GwlExStyle, GetWindowLong(h, GwlExStyle) | WsExLayered);
+            return SetLayeredWindowAttributes(h, 0, 0, LwaAlpha);
+        }
+        catch { return false; }
+    }
+
+    private void FadeIn(IntPtr h)
+    {
+        var start = DateTime.UtcNow;
+        var timer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(12) };
+        timer.Tick += (_, _) =>
+        {
+            var t = Math.Min(1, (DateTime.UtcNow - start).TotalMilliseconds / 150);
+            var eased = 1 - Math.Pow(1 - t, 3);
+            try { SetLayeredWindowAttributes(h, 0, (byte)Math.Round(255 * eased), LwaAlpha); } catch { t = 1; }
+            if (t < 1) return;
+            timer.Stop();
+            // Дальше окно обычное: прозрачность больше не нужна (и не тормозит страницу).
+            try { SetWindowLong(h, GwlExStyle, GetWindowLong(h, GwlExStyle) & ~WsExLayered); } catch { /* останется прозрачным на 100% */ }
+        };
+        timer.Start();
+    }
+
+    /// <summary>Скруглённые углы окна (Windows 11; на Windows 10 остаются прямыми).</summary>
+    private static void RoundCorners(IntPtr h)
+    {
+        try { var small = 3; DwmSetWindowAttribute(h, 33, ref small, 4); } catch { /* старая Windows */ }
     }
 
     /// <summary>Попап — под кнопкой, по её правому краю; не вылезает за экран.</summary>

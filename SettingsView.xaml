@@ -195,8 +195,6 @@
           <TextBlock x:Name="PageTitle" Foreground="{StaticResource TextBrush}" FontSize="20" FontWeight="SemiBold"/>
           <TextBlock x:Name="PageHint" Style="{StaticResource RowHint}" Margin="0,4,60,0"/>
         </StackPanel>
-        <Button Style="{StaticResource IconButton}" Width="36" Height="36" FontSize="12" Content="&#xE711;"
-                HorizontalAlignment="Right" VerticalAlignment="Top" ToolTip="Закрыть настройки (Esc)" Click="Close_Click"/>
       </Grid>
       <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto">
         <StackPanel x:Name="Body" Margin="36,8,36,30" MaxWidth="900" HorizontalAlignment="Stretch"/>
