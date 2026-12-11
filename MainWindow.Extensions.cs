@@ -356,6 +356,7 @@ public partial class MainWindow
         try
         {
             await Task.Run(() => ExtensionsHub.RefreshDevAsync()); // правки в папках dev-расширений, пока программа была закрыта
+            await Task.Run(ExtensionLibrary.UpgradeShims); // программа обновилась — свежий мост в копиях расширений
             if (_env != env) return;
             var view = new WebView2();
             _extBridgeWindow = new Window
@@ -651,5 +652,7 @@ public partial class MainWindow
         public void CloseNotification(string extId, string id) { /* окно уведомления уходит само */ }
 
         public void ActionChanged(string extId) => ExtensionsHub.RaiseAction(extId);
+
+        public BookmarkStore Bookmarks => _bookmarks;
     }
 }

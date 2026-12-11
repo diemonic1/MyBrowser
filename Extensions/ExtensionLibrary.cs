@@ -195,6 +195,52 @@ public static class ExtensionLibrary
         RaiseChanged();
     }
 
+    /// <summary>
+    /// Программа обновилась и мост (shim.js и др.) в ней новее, чем в копиях расширений: каждая такая копия
+    /// переписывается в новую папку со свежим мостом (новая папка — движок перезагрузит расширение). true — что-то обновилось.
+    /// </summary>
+    public static bool UpgradeShims()
+    {
+        var files = new[] { "shim.js", "bridge.html", "bridge.js" };
+        var assets = files.ToDictionary(f => f, ExtensionPackage.Asset);
+        var changed = false;
+        foreach (var e in Entries)
+        {
+            try
+            {
+                var path = PathOf(e);
+                if (!Directory.Exists(path)) continue;
+                var shim = Path.Combine(path, ExtensionPackage.ShimDir);
+                if (files.All(f => File.Exists(Path.Combine(shim, f)) && File.ReadAllText(Path.Combine(shim, f)) == assets[f])) continue;
+                var sub = Sanitize(e.Version) + "_" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
+                var target = Path.Combine(Dir, e.Id, sub);
+                CopyAll(path, target);
+                Directory.CreateDirectory(Path.Combine(target, ExtensionPackage.ShimDir));
+                foreach (var f in files) File.WriteAllText(Path.Combine(target, ExtensionPackage.ShimDir, f), assets[f]);
+                lock (Gate)
+                {
+                    if ((_entries ??= Load()).FirstOrDefault(x => x.Id == e.Id) is { } live) live.Folder = sub;
+                    Save();
+                }
+                changed = true;
+            }
+            catch (Exception ex) { App.Log(new Exception("Мост расширения «" + e.Name + "» не обновился: " + ex.Message, ex)); }
+        }
+        if (changed)
+        {
+            CleanupFolders();
+            RaiseChanged();
+        }
+        return changed;
+    }
+
+    private static void CopyAll(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var file in Directory.EnumerateFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)), true);
+        foreach (var dir in Directory.EnumerateDirectories(from)) CopyAll(dir, Path.Combine(to, Path.GetFileName(dir)));
+    }
+
     /// <summary>Удаляет старые копии расширения (кроме текущей).</summary>
     public static void CleanupFolders(string? onlyId = null)
     {

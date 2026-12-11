@@ -508,6 +508,33 @@
     setProp(N, 'getPermissionLevel', api(async () => 'granted'));
   }
 
+  // ───────── закладки ─────────
+  // В движке у chrome.bookmarks свои, невидимые закладки. Здесь они — закладки MyBrowser (панель закладок профиля):
+  // корень '0', панель закладок '1', «Другие закладки» '2' (в MyBrowser их нет — пишутся на панель).
+
+  if (C.bookmarks) {
+    const B = C.bookmarks;
+    const bm = (m, ...a) => req('bm', { m, a });
+    const ev = {};
+    for (const name of ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered', 'onImportBegan', 'onImportEnded']) {
+      ev[name] = makeEvent();
+      setProp(B, name, ev[name].api);
+    }
+    hostEvents.bookmark = (d) => { const e = ev[d.kind]; if (e) e.fire(...(d.args || [])); };
+    const ids = (x) => Array.isArray(x) ? x.map(String) : [String(x)];
+    setProp(B, 'get', api(async (x) => bm('get', ids(x))));
+    setProp(B, 'getChildren', api(async (id) => bm('getChildren', String(id))));
+    setProp(B, 'getRecent', api(async (n) => bm('getRecent', n | 0)));
+    setProp(B, 'getTree', api(async () => bm('getTree')));
+    setProp(B, 'getSubTree', api(async (id) => bm('getSubTree', String(id))));
+    setProp(B, 'search', api(async (q) => bm('search', typeof q === 'string' ? { query: q } : (q || {}))));
+    setProp(B, 'create', api(async (o) => bm('create', o || {})));
+    setProp(B, 'move', api(async (id, o) => bm('move', String(id), o || {})));
+    setProp(B, 'update', api(async (id, o) => bm('update', String(id), o || {})));
+    setProp(B, 'remove', api(async (id) => { await bm('remove', String(id)); }));
+    setProp(B, 'removeTree', api(async (id) => { await bm('removeTree', String(id)); }));
+  }
+
   // ───────── события от MyBrowser ─────────
 
   function hostEventsHandler(msg) {

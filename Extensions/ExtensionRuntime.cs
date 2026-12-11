@@ -96,6 +96,8 @@ public interface IExtensionUi
         Action click, Action<int> button, Action closed);
     void CloseNotification(string extId, string id);
     void ActionChanged(string extId);
+    /// <summary>Закладки открытого профиля (для chrome.bookmarks).</summary>
+    BookmarkStore Bookmarks { get; }
 }
 
 /// <summary>
@@ -518,6 +520,9 @@ public sealed class ExtensionRuntime
                 }
                 return list;
             }
+            case "bm":
+                _bookmarksApi ??= new ExtensionBookmarks(_ui.Bookmarks, FireBookmarkEvent);
+                return _bookmarksApi.Handle(a["m"]?.ToString() ?? "", a["a"] as JsonArray ?? new JsonArray());
             case "notify":
                 return Notify(ext, a);
             case "notifyClear":
@@ -535,6 +540,18 @@ public sealed class ExtensionRuntime
             }
             default:
                 throw new NotSupportedException("MyBrowser не умеет " + op);
+        }
+    }
+
+    private ExtensionBookmarks? _bookmarksApi;
+
+    /// <summary>chrome.bookmarks.on* — расширениям с разрешением bookmarks (остальным незачем будить service worker).</summary>
+    private void FireBookmarkEvent(string kind, JsonArray args)
+    {
+        foreach (var id in _bridged.ToList())
+        {
+            if (ExtensionLibrary.Find(id) is not { } e || !ExtensionLibrary.Info(e).Permissions.Contains("bookmarks")) continue;
+            SendEvent(id, "bookmark", new JsonObject { ["kind"] = kind, ["args"] = args.DeepClone() });
         }
     }
 
