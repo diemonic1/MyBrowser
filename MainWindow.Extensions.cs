@@ -284,7 +284,7 @@ public partial class MainWindow
         };
     }
 
-    /// <summary>Страница настроек расширения: во вкладке (options_page, open_in_tab) или в своём окне.</summary>
+    /// <summary>Страница настроек расширения — вкладкой браузера, с адресом chrome-extension://… в строке адреса.</summary>
     private static void OpenExtensionOptions(string id)
     {
         if (ExtensionLibrary.Find(id) is not { } e || _env == null) return;
@@ -294,11 +294,9 @@ public partial class MainWindow
         var url = $"chrome-extension://{id}/{page.TrimStart('/')}";
         var w = FocusedWindow();
         if (!w.IsVisible) w.ShowThisWindow();
-        if (info.OptionsInTab) { w.OpenUrlInNewTab(url); return; }
-        if (_extPages.FirstOrDefault(p => p.Kind == ExtensionPageKind.Options && p.ExtensionId == id) is { } open) { open.Activate(); return; }
-        var win = new ExtensionPageWindow(ExtensionPageKind.Options, id, url, w, null, _env);
-        w.TrackPage(win, w._extVw);
-        win.Show();
+        // Настройки расширения — всегда отдельной вкладкой с её адресом (уже открыты — переходим на неё).
+        if (w._tabs.FirstOrDefault(t => string.Equals(t.Url, url, StringComparison.OrdinalIgnoreCase)) is { } opened) { w.Activate(opened); return; }
+        w.OpenUrlInNewTab(url);
     }
 
     private static void OpenExtensionSidePanel(string id, string url)

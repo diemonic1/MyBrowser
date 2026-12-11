@@ -8,7 +8,8 @@ namespace MyBrowser;
 /// <summary>Карточка «i»: описание, версия, тип, ссылка в Web Store, скачать, параметры, удалить.</summary>
 public static class ExtensionInfoCard
 {
-    public static void Show(ExtensionEntry e, Window? owner)
+    /// <summary>Показывает карточку; <paramref name="onLeave"/> — перед уходом на другую страницу (Web Store, параметры).</summary>
+    public static Window Show(ExtensionEntry e, Window? owner, Action? onLeave = null)
     {
         var info = ExtensionLibrary.Info(e);
         var w = Dialogs.Frame(owner, out var stack, 480);
@@ -64,9 +65,9 @@ public static class ExtensionInfoCard
             buttons.Children.Add(b);
             return b;
         }
-        if (inStore) Btn("Открыть в Web Store", () => { w.Close(); ExtensionsHub.OpenUrl(store); });
+        if (inStore) Btn("Открыть в Web Store", () => { w.Close(); onLeave?.Invoke(); ExtensionsHub.OpenUrl(store); });
         if (e.IsDev && e.SourcePath != null) Btn("Открыть папку", () => Process.Start("explorer.exe", "\"" + e.SourcePath + "\""));
-        if (ExtensionsHub.HasOptions(e)) Btn("Параметры", () => { w.Close(); ExtensionsHub.OpenOptions(e.Id); }).IsEnabled = ExtensionsHub.IsEnabled(e.Id);
+        if (ExtensionsHub.HasOptions(e)) Btn("Параметры", () => { w.Close(); onLeave?.Invoke(); ExtensionsHub.OpenOptions(e.Id); }).IsEnabled = ExtensionsHub.IsEnabled(e.Id);
         Btn("Скачать CRX", () => _ = ExtensionsHub.DownloadPackageAsync(e, true, w));
         Btn("Скачать ZIP", () => _ = ExtensionsHub.DownloadPackageAsync(e, false, w));
         var on = ExtensionsHub.IsEnabled(e.Id);
@@ -79,6 +80,7 @@ public static class ExtensionInfoCard
         stack.Children.Add(close);
         w.Show();
         w.Activate();
+        return w;
     }
 
     private static void Copy(string text)

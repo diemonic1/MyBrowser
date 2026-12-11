@@ -142,6 +142,16 @@ public sealed class ExtensionsManagerPopup : Window
                 finally { _modal--; if (!_closing) Activate(); }
             },
             BeforeLeave = CloseNow,
+            ShowInfo = e =>
+            {
+                _modal++;
+                var card = ExtensionInfoCard.Show(e, this, onLeave: CloseNow);
+                card.Closed += (_, _) =>
+                {
+                    _modal--;
+                    if (!_closing) Activate();
+                };
+            },
         };
         _scroll.Content = ExtensionList.Build(_pro, ctx, _search?.Text);
         _scroll.ScrollToVerticalOffset(offset);

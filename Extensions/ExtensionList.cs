@@ -39,6 +39,8 @@ public static class ExtensionList
         public Func<Func<Task>, Task> Modal { get; init; } = f => f();
         /// <summary>Перед тем как открыть попап расширения или карточку (менеджер закрывается).</summary>
         public Action BeforeLeave { get; init; } = () => { };
+        /// <summary>Карточка «i»: по умолчанию — над окном браузера; менеджер показывает её над собой и не закрывается.</summary>
+        public Action<ExtensionEntry> ShowInfo { get; init; } = e => ExtensionInfoCard.Show(e, ExtensionsHub.ActiveWindow());
         public bool ShowNumbers { get; init; } = true;
     }
 
@@ -210,7 +212,7 @@ public static class ExtensionList
         var pinned = ExtensionsHub.IsPinned(e.Id);
         buttons.Children.Add(SmallButton(PinGlyph(pinned), pinned ? "Открепить от панели" : "Закрепить на панели у строки адреса",
             () => ExtensionsHub.TogglePinWithMessage(e.Id, ctx.Owner)));
-        buttons.Children.Add(SmallButton("", "О расширении", () => { ctx.BeforeLeave(); ExtensionInfoCard.Show(e, ExtensionsHub.ActiveWindow()); }));
+        buttons.Children.Add(SmallButton("", "О расширении", () => ctx.ShowInfo(e)));
         var options = SmallButton("", "Параметры расширения", () => { ctx.BeforeLeave(); ExtensionsHub.OpenOptions(e.Id); });
         options.IsEnabled = enabled && ExtensionsHub.HasOptions(e);
         buttons.Children.Add(options);
@@ -329,7 +331,7 @@ public static class ExtensionList
         menu.Items.Add(Item(enabled ? "Выключить" : "Включить", () => _ = ExtensionsHub.SetEnabledAsync(e.Id, !enabled)));
         menu.Items.Add(Item(pinned ? "Открепить" : "Закрепить", () => ExtensionsHub.TogglePinWithMessage(e.Id, ctx.Owner)));
         menu.Items.Add(Item("Параметры", () => { ctx.BeforeLeave(); ExtensionsHub.OpenOptions(e.Id); }, enabled && ExtensionsHub.HasOptions(e)));
-        menu.Items.Add(Item("О расширении", () => { ctx.BeforeLeave(); ExtensionInfoCard.Show(e, ExtensionsHub.ActiveWindow()); }));
+        menu.Items.Add(Item("О расширении", () => ctx.ShowInfo(e)));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Удалить…", () => _ = ctx.Modal(() => ExtensionsHub.AskRemoveAsync(e, ctx.Owner))));
         menu.IsOpen = true;
