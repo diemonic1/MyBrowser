@@ -217,6 +217,7 @@ public sealed class EdgeController
 
         if (_panel.IsOpen)
         {
+            if (_panel.MenuOpen) { _leftSince = null; return; }
             var scale = _panel.Monitor?.Scale ?? 1;
             if (previewing || _panel.ScreenRect.Inflate((int)(10 * scale)).Contains(p) || _panel.FlyoutContains(p)) _leftSince = null;
             else if ((_leftSince ??= now) <= now - LeaveDelay) { _panel.Retract(); _leftSince = null; }
@@ -708,7 +709,7 @@ public sealed class EdgeController
     /// </summary>
     private void OnGlobalClick(Native.POINT p)
     {
-        if (!_popup.IsOpen || _popup.MenuOpen) return;
+        if (!_popup.IsOpen || _popup.MenuOpen || _panel.MenuOpen) return;
         // Попап вместе с невидимыми полосками по краям, за которые его тянут: щелчок по ним — не «снаружи».
         var r = Native.WindowRect(_popup);
         var grip = (int)Math.Ceiling(10 * (_anchor?.Monitor.Scale ?? 1));

@@ -64,13 +64,12 @@ public static class IconService
     }
 
     /// <summary>
-    /// Самая крупная из иконок, которые объявила открытая страница (и apple-touch-icon сайта). Запрашиваются только сами
+    /// Самая крупная из иконок, которые объявила открытая страница . Запрашиваются только сами
     /// картинки — не страницы.
     /// </summary>
     public static async Task<Result?> FetchDeclaredAsync(string pageUrl, IEnumerable<string> declared)
     {
         var candidates = declared.ToList();
-        if (Uri.TryCreate(pageUrl, UriKind.Absolute, out var page)) candidates.Add(new Uri(page, "/apple-touch-icon.png").ToString());
         Result? best = null;
         foreach (var url in candidates.Distinct().Take(6))
         {

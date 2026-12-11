@@ -54,7 +54,12 @@
       <Grid x:Name="Cell" Width="{DynamicResource CellWidth}" Height="{DynamicResource CellHeight}"
             Background="Transparent" Cursor="Hand" ToolTip="{Binding Name}"
             MouseEnter="Tile_MouseEnter" MouseLeave="Tile_MouseLeave"
-            PreviewMouseLeftButtonDown="Tile_MouseDown" MouseLeftButtonUp="Site_MouseLeftButtonUp">
+            PreviewMouseLeftButtonDown="Tile_MouseDown" MouseLeftButtonUp="Site_MouseLeftButtonUp"
+            ContextMenuOpening="Site_ContextMenuOpening">
+        <!-- Пункты меню (как у иконки на боковой панели) заполняет окно браузера: SiteMenuFill -->
+        <Grid.ContextMenu>
+          <ContextMenu/>
+        </Grid.ContextMenu>
         <Grid x:Name="Tile" Width="{DynamicResource TileSize}" Height="{DynamicResource TileSize}"
               RenderTransformOrigin="0.5,0.5">
           <Grid.RenderTransform>

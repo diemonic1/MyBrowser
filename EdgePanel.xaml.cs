@@ -452,6 +452,27 @@ public partial class EdgePanel : Window
         SiteClicked?.Invoke(site);
     }
 
+    /// <summary>Заполняет меню приложения по правой кнопке (его даёт окно браузера — те же пункты, что на боковой панели).</summary>
+    public static Action<ContextMenu, PinnedSite>? SiteMenuFill { get; set; }
+
+    /// <summary>Открыто меню приложения: панель (и список «⋯») не задвигаются, пока оно открыто.</summary>
+    public bool MenuOpen { get; private set; }
+
+    private void Site_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: PinnedSite site, ContextMenu: { } menu } || SiteMenuFill == null) { e.Handled = true; return; }
+        menu.Items.Clear();
+        SiteMenuFill(menu, site);
+        menu.DataContext = site;
+        menu.Opened -= MenuOpened;
+        menu.Closed -= MenuClosed;
+        menu.Opened += MenuOpened;
+        menu.Closed += MenuClosed;
+    }
+
+    private void MenuOpened(object sender, RoutedEventArgs e) => MenuOpen = true;
+    private void MenuClosed(object sender, RoutedEventArgs e) => MenuOpen = false;
+
     private void Open_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         ScaleTo(sender, 1, 160);

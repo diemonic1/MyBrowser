@@ -413,6 +413,7 @@ public partial class MainWindow : Window, ISettingsHost
             p => AllWindows.Any(w => w.SidebarContains(p)),
             p => AllWindows.Select(w => w.SidebarDragTarget(p)).FirstOrDefault(t => t != null));
         _edge.PopupPlaceChanged += SaveConfig;
+        EdgePanel.SiteMenuFill = FillSiteMenu;
         _edge.Apply(_ui);
 
         if (_ui.StartInTray && !LaunchArgs.ForcesShow)
@@ -1291,6 +1292,27 @@ public partial class MainWindow : Window, ISettingsHost
         if ((sender as FrameworkElement)?.DataContext is PinnedSite site) SetExtra(site, !site.IsExtra);
     }
 
+    /// <summary>Меню приложения на всплывающей панели — те же пункты, что у иконки на боковой.</summary>
+    private void FillSiteMenu(ContextMenu menu, PinnedSite site)
+    {
+        MenuItem Item(string header, RoutedEventHandler click, bool check = false, bool isChecked = false)
+        {
+            var mi = new MenuItem { Header = header, DataContext = site, IsCheckable = check, IsChecked = isChecked };
+            mi.Click += click;
+            menu.Items.Add(mi);
+            return mi;
+        }
+        Item("Обновить", SiteReload_Click).IsEnabled = site.IsAlive;
+        if (site.IsAlive) Item("Выгрузить из памяти", SiteUnload_Click);
+        else Item("Загрузить в память", SiteLoad_Click);
+        menu.Items.Add(new Separator());
+        Item("Загружать в память сразу", (s, e) => { site.Preload = !site.Preload; SitePreload_Click(s, e); }, true, site.Preload);
+        Item("Держать в памяти постоянно", (s, e) => { site.KeepAlive = !site.KeepAlive; SiteKeepAlive_Click(s, e); }, true, site.KeepAlive);
+        Item("Дополнительное (за «⋯»)", SiteExtra_Click, true, site.IsExtra);
+        menu.Items.Add(new Separator());
+        Item("Удалить с панелей", SiteRemove_Click);
+    }
+
     private void SiteLoad_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is PinnedSite site) EnsureLoaded(site);
@@ -1718,7 +1740,7 @@ public partial class MainWindow : Window, ISettingsHost
                 w.UpdateBookmarksBar();
                 w.RenderSearchButtons();
                 w.RenderExtensionsBar();
-                if (old.BookmarkTextSize != _ui.BookmarkTextSize || old.BookmarkFaviconSize != _ui.BookmarkFaviconSize) w.RenderBookmarks();
+                if (old.BookmarkTextSize != _ui.BookmarkTextSize || old.BookmarkIconPixels != _ui.BookmarkIconPixels) w.RenderBookmarks();
                 w.UpdateDownloadsButton();
             }
             SaveConfig();

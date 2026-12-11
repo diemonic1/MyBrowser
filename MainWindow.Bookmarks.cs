@@ -160,7 +160,7 @@ public partial class MainWindow
     // ───────────────────────────── панель ─────────────────────────────
 
     /// <summary>Высота закладки на панели — по шрифту и иконкам из настроек.</summary>
-    private double BookmarkItemHeight => Math.Max(26, Math.Max(_ui.BookmarkTextSize + 12, _ui.BookmarkFaviconSize + 10));
+    private double BookmarkItemHeight => Math.Max(26, Math.Max(_ui.BookmarkTextSize + 12, _ui.BookmarkIconPixels + 10));
 
     private void RenderBookmarks()
     {
@@ -306,7 +306,7 @@ public partial class MainWindow
 
     private FrameworkElement FolderIcon() => new TextBlock
     {
-        Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 14 * _ui.BookmarkFaviconSize / 16,
+        Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 14 * _ui.BookmarkIconPixels / 16,
         Foreground = (Brush)FindResource("MutedBrush"), VerticalAlignment = VerticalAlignment.Center,
     };
 
@@ -317,7 +317,7 @@ public partial class MainWindow
     private FrameworkElement SiteIcon(string url)
     {
         var key = IconKey(url);
-        var size = _ui.BookmarkFaviconSize;
+        var size = _ui.BookmarkIconPixels;
         var image = new Image { Width = size, Height = size };
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
         image.Stretch = Stretch.Uniform;
@@ -418,23 +418,42 @@ public partial class MainWindow
     }
 
     /// <summary>Favicon открытой страницы — самая точная иконка для её закладки: заменяет скачанную.</summary>
-    private void RememberBookmarkIcon(PageHost page, string? url, byte[] png)
+    /// <summary>Иконки закладок, взятые покрупнее у самой страницы закладки (SharperBookmarkIconAsync): favicon 16 px их не заменяет.</summary>
+    private const string SharpIconsFile = BookmarkIconDir + "sharp.txt";
+
+    private HashSet<string> SharpIcons() =>
+        new((_files?.ReadText(SharpIconsFile) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    private void SetSharp(string key, bool sharp)
+    {
+        var set = SharpIcons();
+        if (sharp ? set.Add(key) : set.Remove(key)) _files?.WriteText(SharpIconsFile, string.Join('\n', set));
+    }
+
+    /// <param name="sharp">Иконка покрупнее, объявленная самой страницей (а не её favicon).</param>
+    private void RememberBookmarkIcon(PageHost page, string? url, byte[] png, bool sharp = false)
     {
         if (_bookmarks == null || !IsWebUrl(url)) return;
         var borrowed = BorrowedIcons();
-        int width;
-        try { width = IconService.Decode(png).PixelWidth; } catch { return; }
-        // Крупная иконка (найденная SharperBookmarkIconAsync) не меняется на мелкий favicon того же сайта.
-        bool Smaller(string key) => !borrowed.Contains(key) && IconFor(key) is BitmapSource old && old.PixelWidth > width;
+        var sharpKeys = SharpIcons();
         void Save(string key, bool isBorrowed)
         {
-            if (!isBorrowed && Smaller(key)) return;
             SaveBookmarkIcon(key, png);
             if (borrowed.Contains(key) != isBorrowed) SetBorrowed(key, isBorrowed);
             IconArrived(key);
         }
 
-        if (_bookmarks.FindByUrl(url) is { } bookmark) Save(IconKey(bookmark.Url!), false);
+        // Открыта сама страница закладки: её иконка главнее любой другой. Только мелкий favicon не заменяет крупную
+        // иконку, которую объявила эта же страница.
+        if (_bookmarks.FindByUrl(url) is { } bookmark)
+        {
+            var key = IconKey(bookmark.Url!);
+            if (sharp || !sharpKeys.Contains(key))
+            {
+                Save(key, false);
+                if (sharpKeys.Contains(key) != sharp) SetSharp(key, sharp);
+            }
+        }
         // Закладки того же сайта без иконки (или с чужой): адрес закладки часто не совпадает с открывшимся
         // (store.epicgames.com → store.epicgames.com/?lang=ru). Своя иконка закладки главнее.
         var host = HostOf(url!);
@@ -442,7 +461,7 @@ public partial class MainWindow
         {
             if (!IsWebUrl(other.Url) || HostOf(other.Url!) != host) continue;
             var key = IconKey(other.Url!);
-            if (IconFor(key) == null || borrowed.Contains(key) || IconFor(key) is BitmapSource cur && cur.PixelWidth < width) Save(key, false);
+            if (IconFor(key) == null || borrowed.Contains(key)) Save(key, true);
         }
         // Загрузка началась с другого сайта, а он перекинул сюда (вход Microsoft, zelenka.guru → lolz.team, в том числе
         // скриптом): закладкам того сайта без своей иконки — иконка отсюда, пока не появится своя.
@@ -484,8 +503,11 @@ public partial class MainWindow
     {
         var url = page.Url;
         if (!IsWebUrl(url)) return;
-        var host = HostOf(url);
-        if (!_bookmarks.AllLinks().Any(b => IsWebUrl(b.Url) && HostOf(b.Url!) == host) || !_sharpIconHosts.Add(host)) return;
+        // Только для страницы, на которую есть закладка: у неё и берём иконку (у других страниц того же сайта, например
+        // разных проектов на github.io, иконки бывают свои).
+        if (_bookmarks.FindByUrl(url) is not { } bookmark) return;
+        var host = IconKey(bookmark.Url!);
+        if (!_sharpIconHosts.Add(host)) return;
         try
         {
             var raw = await cw.ExecuteScriptAsync(IconScript);
@@ -501,7 +523,7 @@ public partial class MainWindow
             }
             var best = await IconService.FetchDeclaredAsync(url, declared);
             if (best == null || best.Width < 24 || page.Url != url) { _sharpIconHosts.Remove(host); return; }
-            RememberBookmarkIcon(page, url, best.Png);
+            RememberBookmarkIcon(page, url, best.Png, sharp: true);
         }
         catch { _sharpIconHosts.Remove(host); }
     }
