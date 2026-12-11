@@ -267,7 +267,10 @@ public static class ExtensionList
         return row;
     }
 
-    /// <summary>Строка компактного вида: значок, имя, иголка, «⋯».</summary>
+    /// <summary>
+    /// Строка компактного вида: значок и имя на всю ширину; иголка и «⋯» появляются поверх конца строки при наведении
+    /// (иголка закреплённого видна всегда).
+    /// </summary>
     public static FrameworkElement CompactRow(ExtensionEntry e, Context ctx)
     {
         var enabled = ExtensionsHub.IsEnabled(e.Id);
@@ -275,33 +278,61 @@ public static class ExtensionList
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var icon = IconOf(e, 20);
         icon.Margin = new Thickness(0, 0, 10, 0);
         icon.Opacity = enabled ? 1 : 0.45;
         grid.Children.Add(icon);
-        var nameRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Opacity = enabled ? 1 : 0.55 };
-        nameRow.Children.Add(new TextBlock { Text = ExtensionsHub.DisplayName(e), Foreground = Text, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
-        if (e.IsDev) nameRow.Children.Add(DevMark());
-        if (!enabled) nameRow.Children.Add(new TextBlock { Text = "выключено", Foreground = Muted, FontSize = 11, Margin = new Thickness(8, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-        Grid.SetColumn(nameRow, 1);
-        grid.Children.Add(nameRow);
 
+        // Имя и плашки: имя сокращается многоточием только если не помещается вместе с плашками.
+        var name = new TextBlock { Text = ExtensionsHub.DisplayName(e), Foreground = Text, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var marks = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (e.IsDev) marks.Children.Add(DevMark());
+        if (!enabled) marks.Children.Add(new TextBlock { Text = "выключено", Foreground = Muted, FontSize = 11, Margin = new Thickness(8, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        var line = new Grid { Opacity = enabled ? 1 : 0.55, VerticalAlignment = VerticalAlignment.Center, ClipToBounds = true };
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        line.Children.Add(name);
+        Grid.SetColumn(marks, 1);
+        line.Children.Add(marks);
+        line.SizeChanged += (_, _) =>
+        {
+            marks.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            name.MaxWidth = Math.Max(20, line.ActualWidth - marks.DesiredSize.Width);
+        };
+        Grid.SetColumn(line, 1);
+        grid.Children.Add(line);
+
+        // Кнопки — поверх конца строки, на фоне строки (слева — плавный переход, чтобы текст не обрывался резко).
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var pin = FlatButton(PinGlyph(pinned), pinned ? "Открепить" : "Закрепить", () => ExtensionsHub.TogglePinWithMessage(e.Id, ctx.Owner));
         Button? more = null;
-        more = FlatButton("", "Ещё", () => MoreMenu(e, more!, ctx));
-        pin.Opacity = pinned ? 1 : 0;
-        more.Opacity = 0;
+        more = FlatButton("\uE712", "Ещё", () => MoreMenu(e, more!, ctx));
         buttons.Children.Add(pin);
         buttons.Children.Add(more);
-        Grid.SetColumn(buttons, 2);
-        grid.Children.Add(buttons);
+        var cover = new Border { Child = buttons, Padding = new Thickness(0, 0, 0, 0) };
+        var fade = new Border { Width = 18 };
+        var overlay = new DockPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, -4, -6, -4) };
+        DockPanel.SetDock(fade, Dock.Left);
+        overlay.Children.Add(fade);
+        overlay.Children.Add(cover);
+        Grid.SetColumn(overlay, 1);
+        grid.Children.Add(overlay);
 
         var row = RowFrame(grid, 38, new Thickness(10, 4, 6, 4), new Thickness(0, 0, 0, 2));
-        row.Background = Brushes.Transparent;
-        row.MouseEnter += (_, _) => { row.Background = RowHover; pin.Opacity = 1; more.Opacity = 1; };
-        row.MouseLeave += (_, _) => { row.Background = Brushes.Transparent; pin.Opacity = pinned ? 1 : 0; more.Opacity = 0; };
+        void Paint(bool hover)
+        {
+            var bg = hover ? RowHover : Bg;
+            row.Background = hover ? RowHover : Brushes.Transparent;
+            cover.Background = bg;
+            var c = ((SolidColorBrush)bg).Color;
+            fade.Background = new LinearGradientBrush(Color.FromArgb(0, c.R, c.G, c.B), c, 0);
+            more.Visibility = hover ? Visibility.Visible : Visibility.Collapsed;
+            overlay.Visibility = hover || pinned ? Visibility.Visible : Visibility.Collapsed;
+        }
+        Paint(false);
+        row.MouseEnter += (_, _) => Paint(true);
+        row.MouseLeave += (_, _) => Paint(false);
         row.MouseLeftButtonUp += (_, ev) =>
         {
             if (ev.Handled) return;
