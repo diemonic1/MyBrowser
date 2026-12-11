@@ -683,7 +683,8 @@ public sealed class UiSettings
     /// <summary>Сами обновлять расширения из Chrome Web Store.</summary>
     public bool ExtAutoUpdate { get; set; } = true;
     /// <summary>Размер значков справа от строки адреса (закреплённые расширения, менеджеры расширений и загрузок).</summary>
-    public double ToolbarIconSize { get; set; } = 16;
+    /// <remarks>Новое имя — чтобы у всех применилось новое значение по умолчанию (18).</remarks>
+    public double AddressBarIconSize { get; set; } = 18;
     /// <summary>Шрифт и иконки сайтов на панели закладок.</summary>
     public double BookmarkFontSize { get; set; } = 13;
     public double BookmarkIconSize { get; set; } = 16;

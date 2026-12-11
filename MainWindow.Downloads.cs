@@ -60,7 +60,7 @@ public partial class MainWindow
 
     private void ApplyDownloadButtonSize()
     {
-        var size = _ui.ToolbarIconSize;
+        var size = _ui.AddressBarIconSize;
         DownloadsGlyph.FontSize = size;
         DownloadsButton.Width = Math.Max(32, size + 16);
         DownloadsButton.Height = Math.Max(30, size + 14);

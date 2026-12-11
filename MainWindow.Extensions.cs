@@ -94,7 +94,7 @@ public partial class MainWindow
     private void RenderExtensionsBar()
     {
         ExtManagerIcon.Source = ExtensionsHub.ManagerIcon(_ui.ExtButtonIcon);
-        var size = _ui.ToolbarIconSize;
+        var size = _ui.AddressBarIconSize;
         ExtManagerIcon.Width = ExtManagerIcon.Height = size + 2;
         ExtManagerButton.Width = Math.Max(32, size + 16);
         ExtManagerButton.Height = Math.Max(30, size + 14);
@@ -110,7 +110,7 @@ public partial class MainWindow
 
     private Button PinnedButton(ExtensionEntry e)
     {
-        var size = _ui.ToolbarIconSize;
+        var size = _ui.AddressBarIconSize;
         var img = new Image { Width = size, Height = size };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
         var badgeText = new TextBlock { FontSize = 9, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI") };
