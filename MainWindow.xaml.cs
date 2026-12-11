@@ -1595,6 +1595,9 @@ public partial class MainWindow : Window, ISettingsHost
 
     private bool SettingsOpen => SettingsPage.Visibility == Visibility.Visible;
 
+    /// <summary>Вкладка настроек, которая показывалась последней (по ней видно, что вернулись на ту же вкладку).</summary>
+    private BrowserTab? _settingsShownTab;
+
     private void Settings_Click(object sender, RoutedEventArgs e) => OpenSettings();
 
     /// <summary>Настройки — обычная вкладка (адрес mybrowser://settings): уже открыта в этом окне — переходим на неё.</summary>
@@ -1645,12 +1648,16 @@ public partial class MainWindow : Window, ISettingsHost
         if (show)
         {
             WireSettings();
-            SettingsPage.Load(_ui);
+            // Та же вкладка настроек, на которую вернулись с другой вкладки, — прокрутка остаётся; новая — с начала.
+            var tab = _active as BrowserTab;
+            SettingsPage.Load(_ui, keepScroll: tab != null && tab == _settingsShownTab);
+            _settingsShownTab = tab;
             ContentHost.Visibility = Visibility.Hidden;
             SettingsPage.Visibility = Visibility.Visible;
         }
         else
         {
+            SettingsPage.RememberScroll();
             SettingsPage.Visibility = Visibility.Collapsed;
             ContentHost.Visibility = Visibility.Visible;
         }

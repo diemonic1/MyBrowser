@@ -153,13 +153,24 @@ public partial class SettingsView : UserControl
         if (IsVisible) Rebuild();
     }
 
-    /// <summary>Открывает страницу с текущими настройками.</summary>
-    public void Load(UiSettings settings)
+    /// <summary>
+    /// Открывает страницу с текущими настройками. <paramref name="keepScroll"/> — вернулись на ту же вкладку настроек
+    /// (с другой вкладки): страница остаётся прокрученной, где была. Вкладку открыли заново — с начала.
+    /// </summary>
+    public void Load(UiSettings settings, bool keepScroll = false)
     {
         _settings = settings.Clone();
-        if (Searching) ShowSearch();
-        else ShowPage(_page);
+        if (Searching) ShowSearch(keepScroll);
+        else ShowPage(_page, keepScroll);
+        if (keepScroll && _hiddenOffset is { } offset)
+            Dispatcher.BeginInvoke(() => Scroller.ScrollToVerticalOffset(offset), System.Windows.Threading.DispatcherPriority.Loaded);
+        _hiddenOffset = null;
     }
+
+    private double? _hiddenOffset;
+
+    /// <summary>Вкладку настроек оставили ради другой — запомнить, где была прокрутка.</summary>
+    public void RememberScroll() => _hiddenOffset = Scroller.VerticalOffset;
 
     private void ShowPage(int index, bool keepScroll = false)
     {
