@@ -15,6 +15,8 @@ public static class ExtensionsHub
     public const int MaxPinned = 10;
 
     public static ExtensionRuntime? Runtime { get; set; }
+    /// <summary>Id открытого профиля MyBrowser.</summary>
+    public static string ProfileId { get; set; } = "";
     /// <summary>Закреплённые расширения профиля (ссылка на список в данных профиля).</summary>
     public static List<string> Pinned { get; set; } = new();
     public static Action Save { get; set; } = () => { };

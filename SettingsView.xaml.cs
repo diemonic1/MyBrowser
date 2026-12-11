@@ -90,6 +90,7 @@ public partial class SettingsView : UserControl
             ("", "Иконки приложений", "Размер иконок и счётчики непрочитанных — одинаково на боковой и всплывающей панелях.", true, BuildIcons),
             ("", "Уведомления", "Уведомления сайтов: «не беспокоить», звук и сколько они видны на экране.", false, BuildNotifications),
             ("", "Закладки", "Панель закладок под строкой адреса: когда она видна, импорт из других браузеров и экспорт.", false, BuildBookmarks),
+            ("\uE896", "Загрузки", "Менеджер загрузок: кнопка у строки адреса, папка для файлов и список скачанного.", false, BuildDownloads),
             ("\uEA86", "Расширения", "Расширения Chrome: менеджер у строки адреса, установка из Chrome Web Store, распакованные (dev) и импорт из других браузеров.", false, BuildExtensions),
             ("\uE721", "Поиск", "Чем ищет строка адреса и кнопки поиска справа в ней — как на стартовой странице.", false, BuildSearch),
             ("\uE765", "Сочетания клавиш", "Сочетания клавиш браузера — как в Chrome, Edge и Яндексе. Работают и в строке адреса, и на странице.", false, BuildShortcuts),
@@ -786,6 +787,10 @@ public partial class SettingsView : UserControl
         Chips("Панель закладок", "Где видна панель закладок под строкой адреса. Добавить страницу — звёздочкой в строке адреса или Ctrl+D.",
             s.BookmarksBar, v => s.BookmarksBar = v,
             (BookmarksBarMode.StartPage, "Только на стартовой"), (BookmarksBarMode.Always, "На всех страницах"), (BookmarksBarMode.Never, "Не показывать"));
+        Slider("Размер шрифта", "Названия закладок и папок на панели закладок.",
+            10, 20, 0.5, s.BookmarkFontSize, v => s.BookmarkFontSize = v, v => v.ToString("0.#"));
+        Slider("Размер иконок сайтов", "Иконки закладок на панели и в папках.",
+            12, 28, 1, s.BookmarkIconSize, v => s.BookmarkIconSize = v, v => v.ToString("0"));
 
         Group("Импорт из браузера");
         var sources = Host?.BookmarkSources() ?? [];

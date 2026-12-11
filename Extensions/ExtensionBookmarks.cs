@@ -16,10 +16,13 @@ public sealed class ExtensionBookmarks
     /// <summary>Событие chrome.bookmarks.on* всем расширениям с разрешением bookmarks: (вид, аргументы).</summary>
     private readonly Action<string, JsonArray> _fire;
 
-    public ExtensionBookmarks(BookmarkStore store, Action<string, JsonArray> fire)
+    private readonly Action<string> _linkCreated;
+
+    public ExtensionBookmarks(BookmarkStore store, Action<string, JsonArray> fire, Action<string> linkCreated)
     {
         _store = store;
         _fire = fire;
+        _linkCreated = linkCreated;
     }
 
     public JsonNode? Handle(string method, JsonArray a)
@@ -177,6 +180,7 @@ public sealed class ExtensionBookmarks
         var index = o["index"]?.GetValueKind() == JsonValueKind.Number ? Math.Clamp(o["index"]!.GetValue<int>(), 0, list.Count) : list.Count;
         list.Insert(index, node);
         _store.Save();
+        if (!node.IsFolder) _linkCreated(node.Url!);
         var json = Json(node, parentId == OtherId ? BarId : parentId, index, false);
         _fire("onCreated", new JsonArray(node.Id, json.DeepClone()));
         return json;

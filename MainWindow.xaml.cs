@@ -213,7 +213,9 @@ public partial class MainWindow : Window, ISettingsHost
         """;
 
     private const string BrowserArgs =
-        "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+        "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows " +
+        // Своя медиапанель движка показывала программу «неизвестным приложением» — вместо неё MediaControls.
+        "--disable-features=HardwareMediaKeyHandling";
 
     /// <summary>Единый профиль браузера: вход в аккаунт работает и во вкладках, и в приложениях.</summary>
     private const string MainProfile = "main";
@@ -323,7 +325,13 @@ public partial class MainWindow : Window, ISettingsHost
 
         Loaded += async (_, _) =>
         {
-            if (_isPrimary) await StartAsync();
+            if (_isPrimary)
+            {
+                // Медиапанель Windows — под именем и значком программы (свою панель движка выключает BrowserArgs).
+                AppIdentity.Register();
+                MediaControls.Init(page => page is PinnedSite s ? s.DisplayTitle : UrlUtil.HostOf(page.Url));
+                await StartAsync();
+            }
             else await StartSecondaryAsync();
         };
         Loaded += (_, _) => HookWindowMenu();
@@ -364,6 +372,7 @@ public partial class MainWindow : Window, ISettingsHost
         _tintTimer.Tick += async (_, _) => await SampleTintAsync();
         InitBookmarks();
         InitExtensions();
+        InitDownloads();
         WindowButtons.SizeChanged += (_, _) => UpdateTopLayout();
 
         if (!primary)
@@ -418,8 +427,7 @@ public partial class MainWindow : Window, ISettingsHost
         var start = _profiles.FirstOrDefault(p => p.Id == _lastPlainId && !p.HasPassword) ?? DefaultProfile;
         if (!await OpenAnyAsync(start, null) && (start.IsDefault || !await OpenAnyAsync(DefaultProfile, null)))
         {
-            MessageBox.Show("Не удалось запустить WebView2 (нужен Microsoft Edge WebView2 Runtime).\n\nПодробности — в errors.log.",
-                "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Error);
+            Dialogs.Info(null, "Не удалось запустить WebView2", "Нужен Microsoft Edge WebView2 Runtime.\n\nПодробности — в errors.log."); 
             _exiting = true;
             Close();
             return;
@@ -485,6 +493,7 @@ public partial class MainWindow : Window, ISettingsHost
     private void Detach(PageHost host)
     {
         UnregisterExtHost(host);
+        MediaControls.Detach(host);
         if (host is PinnedSite site) _edge?.Release(site);
         ContentHost.Children.Remove(host.View);
         host.View.Dispose();
@@ -555,6 +564,8 @@ public partial class MainWindow : Window, ISettingsHost
             await cw.AddScriptToExecuteOnDocumentCreatedAsync(NotifyScript);
         }
         else await cw.AddScriptToExecuteOnDocumentCreatedAsync(StoreScript); // «Установить в MyBrowser» в Chrome Web Store
+        WireDownloads(host, cw);
+        _ = MediaControls.AttachAsync(host, cw);
         _ = RegisterExtHostAsync(host);
     }
 
@@ -1195,6 +1206,7 @@ public partial class MainWindow : Window, ISettingsHost
         site.IsAlive = false;
         site.IsLoading = false;
         _edge?.Release(site);
+        MediaControls.Detach(site);
         var old = site.ResetView();
         (old.Parent as Panel)?.Children.Remove(old);
         old.Dispose();
@@ -1276,6 +1288,20 @@ public partial class MainWindow : Window, ISettingsHost
     private void SiteExtra_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is PinnedSite site) SetExtra(site, !site.IsExtra);
+    }
+
+    private void SiteLoad_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is PinnedSite site) EnsureLoaded(site);
+    }
+
+    private void SiteUnload_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not PinnedSite site) return;
+        // Открытое в окне браузера приложение сначала уступает место стартовой вкладке.
+        foreach (var w in AllWindows)
+            if (w._active == site) { w._active = null; site.IsActive = false; w.ShowFallback(); }
+        Unload(site);
     }
 
     private void SiteReload_Click(object sender, RoutedEventArgs e)
@@ -1677,6 +1703,7 @@ public partial class MainWindow : Window, ISettingsHost
             // Размеры попапа менеджера расширений запоминает сам попап.
             ui.ExtProWidth = old.ExtProWidth; ui.ExtProHeight = old.ExtProHeight;
             ui.ExtCompactWidth = old.ExtCompactWidth; ui.ExtCompactHeight = old.ExtCompactHeight;
+            ui.DownloadsWidth = old.DownloadsWidth; ui.DownloadsHeight = old.DownloadsHeight;
             _ui = ui;
             if (old.BookmarkSync != ui.BookmarkSync || old.BookmarkSyncFile != ui.BookmarkSyncFile) _ = SyncBookmarksAsync();
             Theme.Apply(_ui);
@@ -1690,6 +1717,8 @@ public partial class MainWindow : Window, ISettingsHost
                 w.UpdateBookmarksBar();
                 w.RenderSearchButtons();
                 w.RenderExtensionsBar();
+                if (old.BookmarkFontSize != _ui.BookmarkFontSize || old.BookmarkIconSize != _ui.BookmarkIconSize) w.RenderBookmarks();
+                w.UpdateDownloadsButton();
             }
             SaveConfig();
         };
@@ -1711,11 +1740,9 @@ public partial class MainWindow : Window, ISettingsHost
             FileName = $"MyBrowser-данные-{DateTime.Now:yyyy-MM-dd}.zip",
         };
         if (dialog.ShowDialog(this) != true) return;
-        var ok = MessageBox.Show(this,
-            "Чтобы сохранить входы в аккаунты и данные сайтов, браузер закроется, сохранит всё в архив и откроется снова.\n\n" +
-            "В архиве будут ваши входы в аккаунты — храните его как пароль.", "Экспорт данных",
-            MessageBoxButton.OKCancel, MessageBoxImage.Information);
-        if (ok != MessageBoxResult.OK) return;
+        if (Dialogs.Choose(this, "Экспорт данных",
+                "Чтобы сохранить входы в аккаунты и данные сайтов, браузер закроется, сохранит всё в архив и откроется снова.\n\n" +
+                "В архиве будут ваши входы в аккаунты — храните его как пароль.", "Сохранить") != 0) return;
         RestartFor("--export", dialog.FileName);
     }
 
@@ -1723,11 +1750,9 @@ public partial class MainWindow : Window, ISettingsHost
     {
         var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Загрузить данные MyBrowser", Filter = "Архив zip|*.zip" };
         if (dialog.ShowDialog(this) != true) return;
-        var ok = MessageBox.Show(this,
-            "Все текущие настройки, приложения и входы в аккаунты заменятся данными из архива. " +
-            "Текущие данные не пропадут — они переедут в папку-копию рядом.\n\nБраузер закроется и откроется снова.", "Импорт данных",
-            MessageBoxButton.OKCancel, MessageBoxImage.Warning);
-        if (ok != MessageBoxResult.OK) return;
+        if (Dialogs.Choose(this, "Импорт данных",
+                "Все текущие настройки, приложения и входы в аккаунты заменятся данными из архива. " +
+                "Текущие данные не пропадут — они переедут в папку-копию рядом.\n\nБраузер закроется и откроется снова.", "Загрузить") != 0) return;
         RestartFor("--import", dialog.FileName);
     }
 

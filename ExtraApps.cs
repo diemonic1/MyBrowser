@@ -67,6 +67,14 @@ public sealed class HoverFlyout
         _anchor = anchor;
         _popup = popup;
         _anchor.MouseEnter += (_, _) => Open();
+        // Пока открыто контекстное меню приложения из списка, список не закрывается (курсор при этом над меню).
+        _popup.Opened += (_, _) =>
+        {
+            if (_popup.Child is not FrameworkElement c || _menuWired) return;
+            _menuWired = true;
+            c.ContextMenuOpening += (_, _) => _menuOpen = true;
+            c.ContextMenuClosing += (_, _) => { _menuOpen = false; _outSince = null; };
+        };
         _timer.Tick += (_, _) =>
         {
             if (!_popup.IsOpen) { _timer.Stop(); return; }
@@ -77,8 +85,11 @@ public sealed class HoverFlyout
 
     public bool IsOpen => _popup.IsOpen;
 
+    private bool _menuWired, _menuOpen;
+
     private bool Over()
     {
+        if (_menuOpen) return true;
         var p = Native.Cursor();
         if (Native.ElementRect(_anchor) is { } a && a.Inflate(2).Contains(p)) return true;
         return _popup.Child is FrameworkElement c && Native.ElementRect(c) is { } r && r.Inflate(2).Contains(p);

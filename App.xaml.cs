@@ -178,13 +178,11 @@ public partial class App : Application
         progress.Close();
 
         if (error != null)
-            MessageBox.Show((export ? "Не удалось сохранить данные:\n\n" : "Не удалось загрузить данные:\n\n") + error,
-                "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Error);
+            Dialogs.Info(null, export ? "Не удалось сохранить данные" : "Не удалось загрузить данные", error);
         else
-            MessageBox.Show(export
+            Dialogs.Info(null, export ? "Данные сохранены" : "Данные загружены", export
                     ? "Все данные сохранены в архив:\n" + path
-                    : "Данные загружены. Прежние данные сохранены в папке:\n" + backup,
-                "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Information);
+                    : "Прежние данные сохранены в папке:\n" + backup);
 
         if (!owned)
         {

@@ -105,6 +105,8 @@ public partial class MainWindow
     {
         try
         {
+            // Настройки расширений, перенесённые из другого браузера, — пока движок этого профиля не запущен.
+            ExtensionImport.ApplyPendingData(profile.Id, System.IO.Path.Combine(webDir, "EBWebView", "WV2Profile_" + MainProfile));
             var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = BrowserArgs, AreBrowserExtensionsEnabled = true };
             _env = await CoreWebView2Environment.CreateAsync(null, webDir, options);
         }
@@ -115,6 +117,7 @@ public partial class MainWindow
         }
 
         _profile = profile;
+        ExtensionsHub.ProfileId = profile.Id;
         _files = files;
         // Ошибки, пока открыт профиль с паролем, пишутся в его зашифрованные файлы, а не в общий журнал.
         App.LogSink = profile.HasPassword
@@ -135,6 +138,7 @@ public partial class MainWindow
         _bookmarkIcons.Clear();
         _bookmarks.Reload(files);
         _history.Reload(files);
+        Downloads.Reload(files);
         UpdateTrayBadge();
 
         foreach (var w in AllWindows)
@@ -182,6 +186,7 @@ public partial class MainWindow
     {
         SaveProfile(withTabs: true);
         _history.Flush();
+        Downloads.Flush();
         var files = _files;
         _files = null;
 
@@ -210,6 +215,7 @@ public partial class MainWindow
         _bookmarkIcons.Clear();
         _bookmarks.Reload(null);
         _history.Reload(null);
+        Downloads.Reload(null);
         UpdateTrayBadge();
 
         StopExtensions();
@@ -292,8 +298,7 @@ public partial class MainWindow
 
             if (!await OpenAnyAsync(target, key))
             {
-                MessageBox.Show(this, "Не удалось открыть профиль «" + target.Name + "». Открываю основной.\n\nПодробности — в errors.log.",
-                    "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Error);
+                Dialogs.Info(this, "Профиль не открылся", "Не удалось открыть профиль «" + target.Name + "». Открываю основной.\n\nПодробности — в errors.log.");
                 if (target.IsDefault || !await OpenAnyAsync(DefaultProfile, null)) { ExitApp(); return; }
             }
             SaveGlobal();
@@ -362,8 +367,7 @@ public partial class MainWindow
             return false;
         }
         if (recovered)
-            MessageBox.Show(this, "В прошлый раз браузер закрылся с ошибкой, когда был открыт этот профиль. Данные того сеанса восстановлены.",
-                "Профиль «" + p.Name + "»", MessageBoxButton.OK, MessageBoxImage.Information);
+            Dialogs.Info(this, "Профиль «" + p.Name + "»", "В прошлый раз браузер закрылся с ошибкой, когда был открыт этот профиль. Данные того сеанса восстановлены.");
         return true;
     }
 
@@ -558,7 +562,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             App.Log(ex);
-            MessageBox.Show(this, "Не удалось открыть картинку:\n\n" + ex.Message, "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialogs.Info(this, "Не удалось открыть картинку", ex.Message);
             return;
         }
         _avatars.Remove(p.Id);
@@ -645,7 +649,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             App.Log(ex);
-            MessageBox.Show(this, "Не удалось зашифровать профиль:\n\n" + ex.Message, "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Error);
+            Dialogs.Info(this, "Не удалось зашифровать профиль", ex.Message);
             if (_profile == null || _files == null) await OpenAnyAsync(DefaultProfile, null);
         }
         finally
@@ -724,7 +728,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             App.Log(ex);
-            MessageBox.Show(this, "Не удалось снять пароль:\n\n" + ex.Message, "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Error);
+            Dialogs.Info(this, "Не удалось снять пароль", ex.Message);
             if (_profile == null || _files == null) { _switching = false; await OpenAnyAsync(DefaultProfile, null); }
         }
         finally
@@ -745,8 +749,7 @@ public partial class MainWindow
             if (key == null) return;
             CryptographicOperations.ZeroMemory(key);
         }
-        if (MessageBox.Show(this, "Удалить профиль «" + p.Name + "» со всеми его приложениями, входами в аккаунты, закладками и историей?\n\nЭто нельзя отменить.",
-                "Удаление профиля", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+        if (Dialogs.Choose(this, "Удалить профиль «" + p.Name + "»?", "Удалятся все его приложения, входы в аккаунты, закладки и история. Это нельзя отменить.", "Удалить") != 0) return;
         if (p == _profile) await SwitchProfileAsync(DefaultProfile);
         if (p == _profile) return;
         await BackgroundStopAsync(p.Id);
@@ -774,6 +777,7 @@ public partial class MainWindow
     private void History_Click(object sender, RoutedEventArgs e)
     {
         if (HistoryPopup.IsOpen) { HistoryPopup.IsOpen = false; return; }
+        HistoryCalendar.Visibility = Visibility.Collapsed;
         FillHistory();
         // Попап на всю высоту окна, справа от боковой панели, с отступом 8 сверху и снизу.
         const double gap = 8;
@@ -784,20 +788,135 @@ public partial class MainWindow
         HistoryPopup.IsOpen = true;
     }
 
-    private void FillHistory()
+    // Список истории подгружается по 20 записей, по мере прокрутки: все сразу (тысячи строк с иконками) подвешивали окно.
+    private const int HistoryPage = 20;
+    private readonly System.Collections.ObjectModel.ObservableCollection<object> _historyItems = new();
+    private int _historyNext;
+    private string? _historyDay;
+    private DateTime _calendarMonth;
+
+    /// <summary>Заполняет список истории: с самых новых записей или, если выбран день, — с этого дня и раньше.</summary>
+    private void FillHistory(DateTime? day = null)
     {
-        var items = new List<object>();
-        string? day = null;
-        foreach (var entry in _history.Items.Take(500))
+        _historyItems.Clear();
+        _historyDay = null;
+        _historyNext = 0;
+        if (day is { } d)
         {
-            var d = BrowsingHistory.DayText(entry.TimeUtc);
-            if (d != day) { items.Add(new HistoryDay(d)); day = d; }
-            entry.Icon ??= (entry.SiteId != null ? FindSite(entry.SiteId)?.Icon : null) ?? IconFor(IconKey(entry.Url));
-            items.Add(entry);
+            var limit = d.Date.AddDays(1);
+            _historyNext = _history.Items.FindIndex(x => x.TimeUtc.ToLocalTime() < limit);
+            if (_historyNext < 0) _historyNext = _history.Items.Count;
         }
-        BrowseList.ItemsSource = items;
-        BrowseEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ClearBrowseButton.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        BrowseList.ItemsSource = _historyItems;
+        MoreHistory();
+        BrowseScroll.ScrollToTop();
+        var empty = _historyItems.Count == 0;
+        BrowseEmpty.Text = _history.Items.Count == 0 ? "История пуста" : "Раньше этого дня записей нет";
+        BrowseEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ClearBrowseButton.Visibility = _history.Items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        HistoryCalendarButton.Visibility = ClearBrowseButton.Visibility;
+    }
+
+    private void MoreHistory()
+    {
+        var end = Math.Min(_history.Items.Count, _historyNext + HistoryPage);
+        for (var i = _historyNext; i < end; i++)
+        {
+            var entry = _history.Items[i];
+            var d = BrowsingHistory.DayText(entry.TimeUtc);
+            if (d != _historyDay) { _historyItems.Add(new HistoryDay(d)); _historyDay = d; }
+            entry.Icon ??= (entry.SiteId != null ? FindSite(entry.SiteId)?.Icon : null) ?? IconFor(IconKey(entry.Url));
+            _historyItems.Add(entry);
+        }
+        _historyNext = end;
+    }
+
+    private bool _historyMorePending;
+
+    private void BrowseScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (_historyMorePending || _historyNext >= _history.Items.Count) return;
+        if (e.VerticalOffset + e.ViewportHeight < e.ExtentHeight - 300) return;
+        _historyMorePending = true;
+        Dispatcher.BeginInvoke(() => { _historyMorePending = false; MoreHistory(); }, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    private void HistoryCalendar_Click(object sender, RoutedEventArgs e)
+    {
+        if (HistoryCalendar.Visibility == Visibility.Visible) { HistoryCalendar.Visibility = Visibility.Collapsed; return; }
+        var first = _historyNext > 0 && _historyNext - 1 < _history.Items.Count ? _history.Items[Math.Max(0, _historyNext - 1)].TimeUtc.ToLocalTime() : DateTime.Now;
+        _calendarMonth = new DateTime(first.Year, first.Month, 1);
+        BuildHistoryCalendar();
+        HistoryCalendar.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Месяц в календаре истории: дни, в которые что-то открывали, — яркие и щёлкаются.</summary>
+    private void BuildHistoryCalendar()
+    {
+        var days = _history.Items.Select(x => x.TimeUtc.ToLocalTime().Date).ToHashSet();
+        var text = (Brush)FindResource("TextBrush");
+        var subtle = (Brush)FindResource("SubtleBrush");
+        var root = new StackPanel();
+
+        var head = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+        Button Arrow(string glyph, int delta, HorizontalAlignment side)
+        {
+            var b = new Button
+            {
+                Style = (Style)FindResource("IconButton"), Width = 30, Height = 28, HorizontalAlignment = side,
+                Content = new TextBlock { Text = glyph, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 11 },
+            };
+            b.Click += (_, _) => { _calendarMonth = _calendarMonth.AddMonths(delta); BuildHistoryCalendar(); };
+            return b;
+        }
+        head.Children.Add(Arrow("\uE76B", -1, HorizontalAlignment.Left));
+        var month = _calendarMonth.ToString("LLLL yyyy", new System.Globalization.CultureInfo("ru-RU"));
+        head.Children.Add(new TextBlock
+        {
+            Text = char.ToUpper(month[0]) + month[1..], Foreground = text, FontSize = 14, FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        });
+        var next = Arrow("\uE76C", 1, HorizontalAlignment.Right);
+        next.IsEnabled = _calendarMonth.AddMonths(1) <= DateTime.Today;
+        head.Children.Add(next);
+        root.Children.Add(head);
+
+        var grid = new UniformGrid { Columns = 7 };
+        foreach (var name in new[] { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс" })
+            grid.Children.Add(new TextBlock { Text = name, Foreground = subtle, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) });
+        var offset = ((int)_calendarMonth.DayOfWeek + 6) % 7;
+        for (var i = 0; i < offset; i++) grid.Children.Add(new Border());
+        for (var day = _calendarMonth; day.Month == _calendarMonth.Month; day = day.AddDays(1))
+        {
+            var has = days.Contains(day);
+            var date = day;
+            var cell = new Border
+            {
+                Height = 30, Margin = new Thickness(2), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent,
+                BorderBrush = day == DateTime.Today ? (Brush)FindResource("AccentBrush") : null, BorderThickness = new Thickness(day == DateTime.Today ? 1 : 0),
+                Cursor = has ? Cursors.Hand : null,
+                ToolTip = has ? null : "В этот день ничего не открывали",
+                Child = new TextBlock
+                {
+                    Text = day.Day.ToString(), FontSize = 13, Foreground = has ? text : subtle,
+                    FontWeight = has ? FontWeights.SemiBold : FontWeights.Normal,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+            if (has)
+            {
+                cell.MouseEnter += (_, _) => cell.Background = (Brush)FindResource("CardBrush");
+                cell.MouseLeave += (_, _) => cell.Background = Brushes.Transparent;
+                cell.MouseLeftButtonUp += (_, _) => { HistoryCalendar.Visibility = Visibility.Collapsed; FillHistory(date); };
+            }
+            grid.Children.Add(cell);
+        }
+        root.Children.Add(grid);
+
+        var latest = new Button { Style = (Style)FindResource("LinkButton"), Content = "К последним записям", FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 2) };
+        latest.Click += (_, _) => { HistoryCalendar.Visibility = Visibility.Collapsed; FillHistory(); };
+        root.Children.Add(latest);
+        HistoryCalendar.Child = root;
     }
 
     private void BrowseItem_Click(object sender, MouseButtonEventArgs e)
@@ -810,8 +929,7 @@ public partial class MainWindow
 
     private void ClearBrowse_Click(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(this, "Очистить историю просмотров профиля «" + _profile?.Name + "»?", "История",
-                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        if (Dialogs.Choose(this, "Очистить историю?", "Удалится вся история просмотров профиля «" + _profile?.Name + "».", "Очистить") != 0) return;
         _history.Clear();
         FillHistory();
     }

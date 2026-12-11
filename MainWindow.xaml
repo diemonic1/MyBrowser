@@ -16,6 +16,7 @@
 
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    <local:NotBoolToVisibility x:Key="NotBoolToVis"/>
     <sys:Double x:Key="TabWidth">220</sys:Double>
     <!-- Как видно, что приложение загружено в память (меняется из настроек) -->
     <Visibility x:Key="LoadedBarVisibility">Visible</Visibility>
@@ -28,6 +29,12 @@
         <Grid.ContextMenu>
           <ContextMenu>
             <MenuItem Header="Обновить" Click="SiteReload_Click"/>
+            <MenuItem Header="Загрузить в память" Click="SiteLoad_Click"
+                      Visibility="{Binding IsAlive, Converter={StaticResource NotBoolToVis}}"
+                      ToolTip="Приложение загрузится в фоне и будет готово, когда его откроют"/>
+            <MenuItem Header="Выгрузить из памяти" Click="SiteUnload_Click"
+                      Visibility="{Binding IsAlive, Converter={StaticResource BoolToVis}}"
+                      ToolTip="Страница приложения закроется и освободит память; при следующем открытии загрузится заново"/>
             <Separator/>
             <MenuItem Header="Загружать в память сразу" IsCheckable="True"
                       IsChecked="{Binding Preload, Mode=TwoWay}" Click="SitePreload_Click"
@@ -347,6 +354,19 @@
                   Click="ExtManager_Click">
             <Image x:Name="ExtManagerIcon" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality"/>
           </Button>
+          <!-- Менеджер загрузок: счётчик — сколько файлов качается сейчас -->
+          <Button x:Name="DownloadsButton" Style="{StaticResource IconButton}" Width="32" Height="30" ToolTip="Загрузки"
+                  Click="Downloads_Click">
+            <Grid>
+              <TextBlock x:Name="DownloadsGlyph" Text="&#xE896;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <Border x:Name="DownloadsBadge" Background="#E5484D" CornerRadius="7" MinWidth="14" Height="14" Padding="3,0"
+                      HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-8,-6" Visibility="Collapsed" IsHitTestVisible="False">
+                <TextBlock x:Name="DownloadsBadgeText" FontSize="9.5" FontWeight="SemiBold" Foreground="White" FontFamily="Segoe UI"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+            </Grid>
+          </Button>
         </StackPanel>
         <Button x:Name="BackButton" WindowChrome.IsHitTestVisibleInChrome="True" Grid.Column="0" Style="{StaticResource IconButton}" Width="32" Height="30" FontSize="13"
                 Content="&#xE72B;" ToolTip="Назад" Click="Back_Click"/>
@@ -474,13 +494,22 @@
           <Grid DockPanel.Dock="Top" Margin="19,14,12,7">
             <TextBlock Text="ИСТОРИЯ" Foreground="{StaticResource MutedBrush}" FontSize="13.8" FontWeight="SemiBold"
                        VerticalAlignment="Center"/>
-            <Button x:Name="ClearBrowseButton" Style="{StaticResource LinkButton}" Content="Очистить историю" HorizontalAlignment="Right"
-                    FontSize="14.4" Click="ClearBrowse_Click"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+              <Button x:Name="HistoryCalendarButton" Style="{StaticResource IconButton}" Width="32" Height="30" Margin="0,0,10,0"
+                      ToolTip="Перейти к дате" Click="HistoryCalendar_Click">
+                <TextBlock Text="&#xE787;" FontFamily="{StaticResource IconFont}" FontSize="15"/>
+              </Button>
+              <Button x:Name="ClearBrowseButton" Style="{StaticResource LinkButton}" Content="Очистить историю"
+                      FontSize="14.4" Click="ClearBrowse_Click" VerticalAlignment="Center"/>
+            </StackPanel>
           </Grid>
+          <!-- Календарь: дни с записями выделены, щелчок — список с этого дня -->
+          <Border x:Name="HistoryCalendar" DockPanel.Dock="Top" Visibility="Collapsed" Margin="14,0,14,8" Padding="10,8"
+                  CornerRadius="10" Background="#222226"/>
           <Rectangle DockPanel.Dock="Top" Height="1" Fill="{StaticResource LineBrush}"/>
           <TextBlock x:Name="BrowseEmpty" DockPanel.Dock="Top" Text="История пуста" Foreground="{StaticResource MutedBrush}"
                      FontSize="15.6" Margin="19,22,19,17"/>
-          <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,4,0,6">
+          <ScrollViewer x:Name="BrowseScroll" VerticalScrollBarVisibility="Auto" Margin="0,4,0,6" ScrollChanged="BrowseScroll_ScrollChanged">
             <ItemsControl x:Name="BrowseList">
               <ItemsControl.Resources>
                 <DataTemplate DataType="{x:Type local:HistoryDay}">

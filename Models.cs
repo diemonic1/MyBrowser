@@ -399,6 +399,9 @@ public enum ActiveStyle { Bar, Backdrop, None }
 /// <summary>Когда видна панель закладок: только на стартовой вкладке, на всех страницах или никогда.</summary>
 public enum BookmarksBarMode { StartPage, Always, Never }
 
+/// <summary>Кнопка менеджера загрузок: всегда, только пока что-то скачивается или есть новые файлы, или не показывать.</summary>
+public enum DownloadButtonMode { Always, WhenActive, Never }
+
 /// <summary>Поисковая система строки адреса: ею ищется набранный текст и из неё берутся подсказки.</summary>
 public enum SearchEngine { Google, Yandex }
 
@@ -679,6 +682,20 @@ public sealed class UiSettings
     public List<ExtGroup> ExtGroups { get; set; } = new();
     /// <summary>Сами обновлять расширения из Chrome Web Store.</summary>
     public bool ExtAutoUpdate { get; set; } = true;
+    /// <summary>Размер значков справа от строки адреса (закреплённые расширения, менеджеры расширений и загрузок).</summary>
+    public double ToolbarIconSize { get; set; } = 16;
+    /// <summary>Шрифт и иконки сайтов на панели закладок.</summary>
+    public double BookmarkFontSize { get; set; } = 13;
+    public double BookmarkIconSize { get; set; } = 16;
+    /// <summary>Когда видна кнопка менеджера загрузок у строки адреса.</summary>
+    public DownloadButtonMode DownloadButton { get; set; } = DownloadButtonMode.Always;
+    /// <summary>Куда скачиваются файлы (null — папка «Загрузки» Windows).</summary>
+    public string? DownloadFolder { get; set; }
+    /// <summary>Спрашивать, куда сохранить каждый файл.</summary>
+    public bool DownloadAsk { get; set; }
+    /// <summary>Размер попапа менеджера загрузок (запоминает сам попап).</summary>
+    public double DownloadsWidth { get; set; } = 440;
+    public double DownloadsHeight { get; set; } = 520;
 
     public UiSettings Clone()
     {

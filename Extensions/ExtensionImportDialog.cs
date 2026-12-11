@@ -20,8 +20,8 @@ public static class ExtensionImportDialog
         stack.Children.Add(new TextBlock { Text = "Импорт расширений: " + source.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = text, Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap });
         stack.Children.Add(new TextBlock
         {
-            Text = "Расширения из Web Store ставятся свежими оттуда, остальные копируются. Их настройки и данные не переносятся. " +
-                   "Включены будут те, что включены там.",
+            Text = "Расширения из Web Store ставятся свежими оттуда, остальные копируются. Включены будут те, что включены там. " +
+                   "У уже установленных можно перенести только настройки — отметьте их.",
             FontSize = 12, Foreground = muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10),
         });
 
@@ -48,6 +48,16 @@ public static class ExtensionImportDialog
         }
         stack.Children.Add(new ScrollViewer { Content = list, MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 0, 0, 12) });
 
+        var withData = new CheckBox
+        {
+            IsChecked = true, Foreground = text, Margin = new Thickness(0, 0, 0, 10), VerticalContentAlignment = VerticalAlignment.Center,
+            Content = new TextBlock
+            {
+                Text = "Перенести и настройки расширений (их chrome.storage). Они заменят здешние и применятся при следующем запуске браузера.",
+                Foreground = text, FontSize = 12.5, TextWrapping = TextWrapping.Wrap,
+            },
+        };
+        stack.Children.Add(withData);
         var progress = new TextBlock { FontSize = 12, Foreground = muted, Margin = new Thickness(0, 0, 0, 10), TextWrapping = TextWrapping.Wrap };
         stack.Children.Add(progress);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
@@ -68,6 +78,11 @@ public static class ExtensionImportDialog
             for (var i = 0; i < chosen.Count; i++)
             {
                 var (_, item, status) = chosen[i];
+                if (ExtensionLibrary.Find(item.Id) != null)
+                {
+                    status.Text = withData.IsChecked == true ? "только настройки" : "уже есть";
+                    continue;
+                }
                 progress.Text = $"Ставится {i + 1} из {chosen.Count}: {item.Name}…";
                 status.Text = "ставится…";
                 try
@@ -88,7 +103,14 @@ public static class ExtensionImportDialog
             }
             ExtensionsHub.WatchUnpacked();
             ExtensionsHub.RaiseChanged();
-            progress.Text = $"Готово: {ok}" + (failed > 0 ? $", не получилось: {failed} (наведите на «не получилось», чтобы увидеть причину)" : "") + ".";
+            var data = 0;
+            if (withData.IsChecked == true)
+            {
+                try { data = ExtensionImport.StageData(source, chosen.Where(c => ExtensionLibrary.Find(c.Item.Id) != null).Select(c => c.Item.Id), ExtensionsHub.ProfileId); }
+                catch (Exception ex) { App.Log(new Exception("Настройки расширений не скопировались: " + ex.Message, ex)); }
+            }
+            progress.Text = $"Готово: {ok}" + (failed > 0 ? $", не получилось: {failed} (наведите на «не получилось», чтобы увидеть причину)" : "") + "." +
+                (data > 0 ? $" Настройки {data} расширений применятся при следующем запуске браузера (Выход в трее и запустить снова)." : "");
             close.Content = "Готово";
         };
         w.ShowDialog();

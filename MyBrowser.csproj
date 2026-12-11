@@ -2,7 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <!-- Windows SDK — ради медиапанели Windows (SystemMediaTransportControls); работает с Windows 10 1809 -->
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
     <!-- Только ради значка в трее (NotifyIcon) -->
     <UseWindowsForms>true</UseWindowsForms>

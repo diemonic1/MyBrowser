@@ -158,8 +158,12 @@ public partial class MainWindow
 
     // ───────────────────────────── панель ─────────────────────────────
 
+    /// <summary>Высота закладки на панели — по шрифту и иконкам из настроек.</summary>
+    private double BookmarkItemHeight => Math.Max(24, Math.Max(_ui.BookmarkFontSize + 11, _ui.BookmarkIconSize + 8));
+
     private void RenderBookmarks()
     {
+        BookmarksBar.Height = BookmarkItemHeight + 4;
         BookmarkItems.Children.Clear();
         _folderFrames.Clear();
         foreach (var node in _bookmarks.Bar) BookmarkItems.Children.Add(BookmarkButton(node));
@@ -202,7 +206,7 @@ public partial class MainWindow
         var text = node.Title.Length > 0 ? node.Title : node.IsFolder ? "Папка" : HostOf(node.Url!);
         row.Children.Add(new TextBlock
         {
-            Text = text, FontSize = 13, MaxWidth = 160, TextTrimming = TextTrimming.CharacterEllipsis,
+            Text = text, FontSize = _ui.BookmarkFontSize, MaxWidth = 160 * _ui.BookmarkFontSize / 13, TextTrimming = TextTrimming.CharacterEllipsis,
             Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
         });
         if (node.IsFolder)
@@ -219,7 +223,7 @@ public partial class MainWindow
         body.Children.Add(row);
         var item = new Border
         {
-            Child = body, Height = 24, Margin = new Thickness(0, 0, 2, 0),
+            Child = body, Height = BookmarkItemHeight, Margin = new Thickness(0, 0, 2, 0),
             CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Tag = node, Cursor = Cursors.Hand,
             ToolTip = node.IsFolder ? null : $"{text}\n{node.Url}",
         };
@@ -301,7 +305,7 @@ public partial class MainWindow
 
     private FrameworkElement FolderIcon() => new TextBlock
     {
-        Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 14,
+        Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 14 * _ui.BookmarkIconSize / 16,
         Foreground = (Brush)FindResource("MutedBrush"), VerticalAlignment = VerticalAlignment.Center,
     };
 
@@ -312,9 +316,10 @@ public partial class MainWindow
     private FrameworkElement SiteIcon(string url)
     {
         var key = IconKey(url);
-        var image = new Image { Width = 16, Height = 16 };
+        var size = _ui.BookmarkIconSize;
+        var image = new Image { Width = size, Height = size };
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-        var cell = new Grid { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
+        var cell = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
         cell.Children.Add(image);
         if (IconFor(key) is { } icon)
         {
@@ -323,7 +328,7 @@ public partial class MainWindow
         }
         var globe = new TextBlock
         {
-            Text = "\uE774", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13,
+            Text = "\uE774", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13 * size / 16,
             Foreground = (Brush)FindResource("MutedBrush"), HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -445,6 +450,22 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// Закладку добавили не звёздочкой (расширение): иконку берём у открытой страницы с этим адресом или с того же сайта —
+    /// её favicon запрашивается у движка заново и запоминается для закладки. Сам адрес закладки не запрашивается.
+    /// </summary>
+    public void IconForNewBookmark(string url)
+    {
+        if (!IsWebUrl(url)) return;
+        var key = IconKey(url);
+        var host = HostOf(url);
+        var pages = AllWindows.SelectMany(w => w._tabs).Cast<PageHost>().Concat(AllSites.Where(s => s.IsAlive))
+            .Where(p => p.View.CoreWebView2 != null && IsWebUrl(p.Url))
+            .ToList();
+        var page = pages.FirstOrDefault(p => IconKey(p.Url) == key) ?? pages.FirstOrDefault(p => HostOf(p.Url) == host);
+        if (page != null) _ = OnFaviconAsync(page, page.View.CoreWebView2);
+    }
+
     private void OpenBookmark(string url, bool newTab)
     {
         if (UrlUtil.IsSettings(url)) { OpenSettings(url); return; }
@@ -513,6 +534,16 @@ public partial class MainWindow
             if (other == null || other.Tag == folder) return;
             menu.IsOpen = false;
             Dispatcher.BeginInvoke(() => ShowFolderMenu((BookmarkNode)other.Tag, other), DispatcherPriority.Input);
+        };
+        // Меню забирает мышь: средняя кнопка по закладке на самой панели пришла бы меню и пропала. Открываем её в фоне
+        // и закрываем меню.
+        menu.PreviewMouseDown += (_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.Middle || BookmarkButtonAt(e) is not { Tag: BookmarkNode node }) return;
+            e.Handled = true;
+            menu.IsOpen = false;
+            if (node.IsFolder) OpenFolderInBackground(node);
+            else OpenBookmarkInBackground(node.Url!);
         };
         menu.Closed += (_, _) =>
         {
@@ -595,18 +626,22 @@ public partial class MainWindow
             }
             else item.Click += (_, _) => OpenBookmark(node.Url!, newTab: Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
 
+            // Средняя кнопка: пункт меню сам её не обрабатывает, и до отпускания событие может не дойти (мышь
+            // захвачена меню) — открываем по нажатию. Закладка открывается в фоновой вкладке, меню закрывается.
+            item.PreviewMouseDown += (_, e) =>
+            {
+                if (e.ChangedButton != MouseButton.Middle || NearestMenuItem(e.OriginalSource as DependencyObject) != item) return;
+                e.Handled = true;
+                root.IsOpen = false;
+                if (node.IsFolder) OpenFolderInBackground(node);
+                else OpenBookmarkInBackground(node.Url!);
+            };
             item.PreviewMouseUp += (_, e) =>
             {
                 // PreviewMouseUp идёт сверху вниз: щелчок по закладке во вложенной папке сначала приходит пунктам
                 // папок над ней. Отвечает только пункт, по которому щёлкнули (ближайший к курсору).
                 if (NearestMenuItem(e.OriginalSource as DependencyObject) != item) return;
-                if (e.ChangedButton == MouseButton.Middle)
-                {
-                    // Меню остаётся открытым: можно открыть ещё закладки и папки подряд, как в Chrome.
-                    e.Handled = true;
-                    if (node.IsFolder) OpenFolderInBackground(node);
-                    else OpenBookmarkInBackground(node.Url!);
-                }
+                if (e.ChangedButton == MouseButton.Middle) e.Handled = true;
                 else if (e.ChangedButton == MouseButton.Right)
                 {
                     e.Handled = true;
@@ -719,8 +754,7 @@ public partial class MainWindow
     private void DeleteFolder(BookmarkNode folder)
     {
         var count = BookmarkStore.Walk(folder.Children ?? new()).Count(n => !n.IsFolder);
-        if (count > 0 && MessageBox.Show(this, $"Удалить папку «{folder.Title}» вместе с закладками ({count})?", "Закладки",
-                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        if (count > 0 && Dialogs.Choose(this, "Удалить папку?", $"Папка «{folder.Title}» удалится вместе с закладками ({count}).", "Удалить") != 0) return;
         _bookmarks.Remove(folder);
     }
 
@@ -843,14 +877,12 @@ public partial class MainWindow
             var imported = BookmarkTransfer.ReadChromium(source.File);
             var count = _bookmarks.ImportFrom(source.Browser, imported);
             MarkBookmarksImported(source);
-            MessageBox.Show(this, $"Импортировано закладок: {count}.\nПовторный импорт заменит их свежими из «{source.Browser}».",
-                "Закладки", MessageBoxButton.OK, MessageBoxImage.Information);
+            Dialogs.Info(this, $"Импортировано закладок: {count}", $"Повторный импорт заменит их свежими из «{source.Browser}».");
         }
         catch (Exception ex)
         {
             App.Log(ex);
-            MessageBox.Show(this, $"Не удалось прочитать закладки «{source.Title}»: {ex.Message}", "Закладки",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialogs.Info(this, "Закладки не импортированы", $"Не удалось прочитать закладки «{source.Title}»: {ex.Message}");
         }
     }
 
@@ -862,12 +894,12 @@ public partial class MainWindow
         {
             var imported = BookmarkTransfer.ImportHtml(dialog.FileName);
             var count = _bookmarks.ImportFrom("файл " + Path.GetFileName(dialog.FileName), imported);
-            MessageBox.Show(this, $"Импортировано закладок: {count}.", "Закладки", MessageBoxButton.OK, MessageBoxImage.Information);
+            Dialogs.Info(this, "Закладки импортированы", $"Импортировано закладок: {count}.");
         }
         catch (Exception ex)
         {
             App.Log(ex);
-            MessageBox.Show(this, $"Не удалось прочитать файл: {ex.Message}", "Закладки", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialogs.Info(this, "Закладки не импортированы", $"Не удалось прочитать файл: {ex.Message}");
         }
     }
 
@@ -883,13 +915,12 @@ public partial class MainWindow
         try
         {
             BookmarkTransfer.ExportHtml(_bookmarks.Bar, dialog.FileName);
-            MessageBox.Show(this, "Закладки сохранены. Этот файл можно импортировать в любой браузер.", "Закладки",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            Dialogs.Info(this, "Закладки сохранены", "Этот файл можно импортировать в любой браузер.");
         }
         catch (Exception ex)
         {
             App.Log(ex);
-            MessageBox.Show(this, $"Не удалось сохранить: {ex.Message}", "Закладки", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialogs.Info(this, "Закладки не сохранены", ex.Message);
         }
     }
 }

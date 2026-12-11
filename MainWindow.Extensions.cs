@@ -94,6 +94,11 @@ public partial class MainWindow
     private void RenderExtensionsBar()
     {
         ExtManagerIcon.Source = ExtensionsHub.ManagerIcon(_ui.ExtButtonIcon);
+        var size = _ui.ToolbarIconSize;
+        ExtManagerIcon.Width = ExtManagerIcon.Height = size + 2;
+        ExtManagerButton.Width = Math.Max(32, size + 16);
+        ExtManagerButton.Height = Math.Max(30, size + 14);
+        ApplyDownloadButtonSize();
         PinnedExtPanel.Children.Clear();
         if (ExtensionsHub.Runtime == null) return;
         foreach (var id in _pinnedExt.ToList())
@@ -105,7 +110,8 @@ public partial class MainWindow
 
     private Button PinnedButton(ExtensionEntry e)
     {
-        var img = new Image { Width = 16, Height = 16 };
+        var size = _ui.ToolbarIconSize;
+        var img = new Image { Width = size, Height = size };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
         var badgeText = new TextBlock { FontSize = 9, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI") };
         var badge = new Border
@@ -115,10 +121,10 @@ public partial class MainWindow
             Child = badgeText, Visibility = Visibility.Collapsed, IsHitTestVisible = false,
         };
         badgeText.HorizontalAlignment = HorizontalAlignment.Center;
-        var grid = new Grid { Width = 16, Height = 16 };
+        var grid = new Grid { Width = size, Height = size };
         grid.Children.Add(img);
         grid.Children.Add(badge);
-        var b = new Button { Style = (Style)FindResource("IconButton"), Width = 30, Height = 30, Content = grid, Tag = e.Id, Margin = new Thickness(0, 0, 1, 0) };
+        var b = new Button { Style = (Style)FindResource("IconButton"), Width = Math.Max(30, size + 14), Height = Math.Max(30, size + 14), Content = grid, Tag = e.Id, Margin = new Thickness(0, 0, 1, 0) };
         b.Click += (_, _) =>
         {
             if (_extDragged) { _extDragged = false; return; }
@@ -623,18 +629,8 @@ public partial class MainWindow
             return path;
         }
 
-        public void DownloadFinished(string extId, string path)
-        {
-            if (_notifier == null) return;
-            var e = ExtensionLibrary.Find(extId);
-            var record = new NotificationRecord
-            {
-                SiteId = "ext:" + extId, App = e != null ? ExtensionsHub.DisplayName(e) : "Расширение",
-                Title = "Загружено", Body = Path.GetFileName(path), TimeUtc = DateTime.UtcNow,
-            };
-            _notifier.ShowToast(record, e != null ? ExtensionsHub.Icon(e) : null,
-                () => { try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + path + "\""); } catch { /* файла нет */ } });
-        }
+        /// <summary>Файл, скачанный расширением, — в менеджер загрузок (как любой другой).</summary>
+        public void DownloadFinished(string extId, string path) => Downloads.AddFinished("", path);
 
         public void ShowNotification(string extId, string id, string title, string message, string? iconDataUrl, IReadOnlyList<string> buttons,
             Action click, Action<int> button, Action closed)
@@ -654,5 +650,7 @@ public partial class MainWindow
         public void ActionChanged(string extId) => ExtensionsHub.RaiseAction(extId);
 
         public BookmarkStore Bookmarks => _bookmarks;
+
+        public void BookmarkCreated(string url) => (FocusedWindow() ?? AllWindows.FirstOrDefault())?.IconForNewBookmark(url);
     }
 }

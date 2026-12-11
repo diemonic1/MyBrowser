@@ -98,6 +98,8 @@ public interface IExtensionUi
     void ActionChanged(string extId);
     /// <summary>Закладки открытого профиля (для chrome.bookmarks).</summary>
     BookmarkStore Bookmarks { get; }
+    /// <summary>Расширение добавило закладку: подставить ей иконку открытой страницы этого сайта.</summary>
+    void BookmarkCreated(string url);
 }
 
 /// <summary>
@@ -521,7 +523,7 @@ public sealed class ExtensionRuntime
                 return list;
             }
             case "bm":
-                _bookmarksApi ??= new ExtensionBookmarks(_ui.Bookmarks, FireBookmarkEvent);
+                _bookmarksApi ??= new ExtensionBookmarks(_ui.Bookmarks, FireBookmarkEvent, _ui.BookmarkCreated);
                 return _bookmarksApi.Handle(a["m"]?.ToString() ?? "", a["a"] as JsonArray ?? new JsonArray());
             case "notify":
                 return Notify(ext, a);
@@ -565,12 +567,7 @@ public sealed class ExtensionRuntime
 
     public static string DownloadsFolder()
     {
-        try
-        {
-            if (Native.KnownFolder(new Guid("374DE290-123F-4565-9164-39C4925E467B")) is { } p) return p;
-        }
-        catch { /* ниже */ }
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        return Downloads.Folder();
     }
 
     private static JsonObject DownloadItem(int id, Download d) => new()

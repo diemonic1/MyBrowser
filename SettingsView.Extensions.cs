@@ -96,6 +96,8 @@ public partial class SettingsView
 
         Group("Менеджер расширений");
         Row("Значок кнопки", "Кнопка менеджера справа от строки адреса.", ManagerIconPicker());
+        Slider("Размер значков у строки адреса", "Закреплённые расширения, кнопки менеджера расширений и менеджера загрузок.",
+            12, 28, 1, _settings.ToolbarIconSize, v => _settings.ToolbarIconSize = v, v => v.ToString("0"));
         Chips("Вид попапа", "Профессиональный — подробный список с кнопками. Компактный — короткий, как в Яндекс Браузере.",
             _settings.ExtPopupMode, v => _settings.ExtPopupMode = v,
             (ExtPopupMode.Professional, "Профессиональный"), (ExtPopupMode.Compact, "Компактный"));

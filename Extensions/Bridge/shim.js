@@ -508,6 +508,18 @@
     setProp(N, 'getPermissionLevel', api(async () => 'granted'));
   }
 
+  // ───────── разрешения ─────────
+  // Окна запроса разрешения в WebView2 нет: запрос молча отклоняется, а попап расширения теряет фокус и закрывается.
+  // MyBrowser даёт необязательные разрешения сразу при установке, поэтому запрос просто отвечает, есть ли они.
+
+  if (C.permissions && C.permissions.contains) {
+    const P = C.permissions;
+    const contains = P.contains.bind(P);
+    setProp(P, 'request', api(async (p) => {
+      try { return await contains(p || {}); } catch (e) { return true; }
+    }));
+  }
+
   // ───────── закладки ─────────
   // В движке у chrome.bookmarks свои, невидимые закладки. Здесь они — закладки MyBrowser (панель закладок профиля):
   // корень '0', панель закладок '1', «Другие закладки» '2' (в MyBrowser их нет — пишутся на панель).

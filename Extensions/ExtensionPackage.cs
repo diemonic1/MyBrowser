@@ -237,6 +237,7 @@ public static class ExtensionPackage
         var m = ReadManifestJson(target);
         if (!m.ContainsKey("key") && !string.IsNullOrEmpty(keyBase64)) m["key"] = keyBase64;
         m.Remove("update_url"); // обновления ставит MyBrowser
+        GrantOptional(m);
         var mv = m["manifest_version"]?.GetValue<int>() ?? 3;
 
         // Service worker: обёртка рядом с ним (чтобы относительные importScripts работали как раньше) подключает shim первым.
@@ -296,6 +297,31 @@ public static class ExtensionPackage
         foreach (var file in new[] { "shim.js", "bridge.html", "bridge.js" })
             File.WriteAllText(Path.Combine(shim, file), Asset(file));
         File.WriteAllText(Path.Combine(shim, "sw.js"), "importScripts('/" + ShimDir + "/shim.js');\n");
+    }
+
+    /// <summary>
+    /// Необязательные разрешения — сразу обычными: окна запроса разрешения у расширений в WebView2 нет (запрос молча
+    /// отклоняется, а попап расширения закрывается). true — манифест изменился.
+    /// </summary>
+    public static bool GrantOptional(JsonObject m)
+    {
+        var changed = false;
+        void Move(string from, string to)
+        {
+            if (m[from] is not JsonArray optional) return;
+            var target = m[to] as JsonArray ?? new JsonArray();
+            var have = target.Select(x => x?.ToString()).ToHashSet();
+            foreach (var p in optional)
+                if (p?.ToString() is { } s && have.Add(s)) target.Add(s);
+            m[to] = target;
+            m.Remove(from);
+            changed = true;
+        }
+        var mv = m["manifest_version"]?.GetValue<int>() ?? 3;
+        Move("optional_permissions", "permissions");
+        // В MV2 адреса — среди обычных разрешений.
+        Move("optional_host_permissions", mv >= 3 ? "host_permissions" : "permissions");
+        return changed;
     }
 
     private static void CopyTree(string from, string to, bool root)

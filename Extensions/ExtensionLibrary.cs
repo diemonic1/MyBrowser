@@ -211,12 +211,17 @@ public static class ExtensionLibrary
                 var path = PathOf(e);
                 if (!Directory.Exists(path)) continue;
                 var shim = Path.Combine(path, ExtensionPackage.ShimDir);
-                if (files.All(f => File.Exists(Path.Combine(shim, f)) && File.ReadAllText(Path.Combine(shim, f)) == assets[f])) continue;
+                var manifestPath = Path.Combine(path, "manifest.json");
+                var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath)) as System.Text.Json.Nodes.JsonObject;
+                var needsGrant = manifest != null && (manifest.ContainsKey("optional_permissions") || manifest.ContainsKey("optional_host_permissions"));
+                if (!needsGrant && files.All(f => File.Exists(Path.Combine(shim, f)) && File.ReadAllText(Path.Combine(shim, f)) == assets[f])) continue;
                 var sub = Sanitize(e.Version) + "_" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
                 var target = Path.Combine(Dir, e.Id, sub);
                 CopyAll(path, target);
                 Directory.CreateDirectory(Path.Combine(target, ExtensionPackage.ShimDir));
                 foreach (var f in files) File.WriteAllText(Path.Combine(target, ExtensionPackage.ShimDir, f), assets[f]);
+                if (needsGrant && ExtensionPackage.GrantOptional(manifest!))
+                    File.WriteAllText(Path.Combine(target, "manifest.json"), manifest!.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
                 lock (Gate)
                 {
                     if ((_entries ??= Load()).FirstOrDefault(x => x.Id == e.Id) is { } live) live.Folder = sub;
@@ -374,6 +379,73 @@ public static class ExtensionImport
     public sealed record Source(string Browser, string ProfileDir, string ProfileName)
     {
         public string Title => Browser + (ProfileName.Length > 0 ? " — " + ProfileName : "");
+    }
+
+    // ───────── настройки и данные расширений (chrome.storage) ─────────
+
+    /// <summary>Где у Chromium лежат chrome.storage.local и chrome.storage.sync расширения (папка на расширение).</summary>
+    private static readonly string[] DataKinds = ["Local Extension Settings", "Sync Extension Settings"];
+
+    /// <summary>Скопированные из другого браузера данные расширений, которые ждут следующего открытия профиля.</summary>
+    private static string PendingDir(string profileId) => Path.Combine(Store.Dir, "extension-data-import", profileId);
+
+    /// <summary>
+    /// Копирует настройки расширений из профиля другого браузера в очередь: в папку движка их можно положить, только
+    /// пока он не запущен (при следующем открытии профиля — ApplyPendingData). Возвращает, у скольких расширений они есть.
+    /// </summary>
+    public static int StageData(Source src, IEnumerable<string> ids, string profileId)
+    {
+        var count = 0;
+        foreach (var id in ids)
+        {
+            var any = false;
+            foreach (var kind in DataKinds)
+            {
+                var from = Path.Combine(src.ProfileDir, kind, id);
+                if (!Directory.Exists(from)) continue;
+                var to = Path.Combine(PendingDir(profileId), kind, id);
+                if (Directory.Exists(to)) Directory.Delete(to, true);
+                Directory.CreateDirectory(to);
+                foreach (var file in Directory.EnumerateFiles(from))
+                {
+                    if (Path.GetFileName(file).Equals("LOCK", StringComparison.OrdinalIgnoreCase)) continue;
+                    // Браузер может быть открыт: его файлы читаем, не мешая ему писать.
+                    using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var output = File.Create(Path.Combine(to, Path.GetFileName(file)));
+                    input.CopyTo(output);
+                }
+                any = true;
+            }
+            if (any) count++;
+        }
+        return count;
+    }
+
+    /// <summary>Есть данные расширений, которые лягут в профиль при следующем открытии.</summary>
+    public static bool HasPendingData(string profileId) => Directory.Exists(PendingDir(profileId));
+
+    /// <summary>Перед запуском движка профиля: кладёт скопированные данные расширений на место (заменяя прежние).</summary>
+    public static void ApplyPendingData(string profileId, string engineProfileDir)
+    {
+        var pending = PendingDir(profileId);
+        if (!Directory.Exists(pending)) return;
+        try
+        {
+            foreach (var kind in DataKinds)
+            {
+                var dir = Path.Combine(pending, kind);
+                if (!Directory.Exists(dir)) continue;
+                foreach (var ext in Directory.EnumerateDirectories(dir))
+                {
+                    var target = Path.Combine(engineProfileDir, kind, Path.GetFileName(ext));
+                    if (Directory.Exists(target)) Directory.Delete(target, true);
+                    Directory.CreateDirectory(target);
+                    foreach (var file in Directory.EnumerateFiles(ext)) File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
+                }
+            }
+            Directory.Delete(pending, true);
+        }
+        catch (Exception ex) { App.Log(new Exception("Данные расширений не перенеслись: " + ex.Message, ex)); }
     }
 
     /// <summary>Расширение в чужом браузере.</summary>
