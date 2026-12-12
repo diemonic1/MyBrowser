@@ -33,6 +33,7 @@ public static class DataTransfer
         "Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "GraphiteDawnCache", "DawnCache",
         "DawnGraphiteCache", "DawnWebGPUCache", "GPUPersistentCache", "Crashpad", "component_crx_cache",
         "extensions_crx_cache", "Local Traces", "Safe Browsing", "optimization_guide_model_store",
+        "ScriptCache", // скомпилированный код сервис-воркеров — пересобирается сам
     };
 
     internal static readonly HashSet<string> SkipFiles = new(StringComparer.OrdinalIgnoreCase)
@@ -96,14 +97,46 @@ public static class DataTransfer
         }
     }
 
-    public static void Export(string zipPath)
+    /// <summary>Сохраняет всё в архив. <paramref name="progress"/> получает (сколько байт уже сохранено, сколько всего).</summary>
+    public static void Export(string zipPath, Action<long, long>? progress = null)
     {
         var tmp = zipPath + ".part";
         if (File.Exists(tmp)) File.Delete(tmp);
+        // Сначала список файлов — чтобы показывать, сколько осталось.
+        var files = new List<(string File, string Entry, long Size)>();
+        CollectFiles(files, Store.Dir, RoamingPrefix, browser: false);
+        CollectFiles(files, Store.WebDataDir, LocalPrefix, browser: true);
+        var total = files.Sum(f => f.Size);
+        long done = 0;
+        progress?.Invoke(0, total);
         using (var zip = ZipFile.Open(tmp, ZipArchiveMode.Create))
         {
-            AddFolder(zip, Store.Dir, RoamingPrefix, browser: false);
-            AddFolder(zip, Store.WebDataDir, LocalPrefix, browser: true);
+            var buffer = new byte[1 << 20];
+            var lastReport = DateTime.UtcNow;
+            foreach (var (file, entryName, size) in files)
+            {
+                try
+                {
+                    using var src = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    // «Быстрое» сжатие: в разы быстрее «оптимального», а данные сайтов и так в основном уже сжаты.
+                    var fileEntry = zip.CreateEntry(entryName, CompressionLevel.Fastest);
+                    fileEntry.LastWriteTime = File.GetLastWriteTime(file);
+                    using var dst = fileEntry.Open();
+                    int read;
+                    while ((read = src.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        dst.Write(buffer, 0, read);
+                        done += read;
+                        if (progress != null && (DateTime.UtcNow - lastReport).TotalMilliseconds > 200)
+                        {
+                            lastReport = DateTime.UtcNow;
+                            progress(Math.Min(done, total), total);
+                        }
+                    }
+                }
+                catch (IOException ex) { App.Log(ex); }   // занятый файл пропускаем, остальное сохраняем
+            }
+            progress?.Invoke(total, total);
             var keys = new Dictionary<string, string>();
             foreach (var d in PlainWebDirs())
                 if (CookieKey.Read(LocalStateOf(d)) is { } k) keys[d] = Convert.ToBase64String(k);
@@ -195,7 +228,7 @@ public static class DataTransfer
 
     // ───────────────────────────── внутреннее ─────────────────────────────
 
-    private static void AddFolder(ZipArchive zip, string root, string prefix, bool browser)
+    private static void CollectFiles(List<(string File, string Entry, long Size)> files, string root, string prefix, bool browser)
     {
         if (!Directory.Exists(root)) return;
         var rootFull = Path.GetFullPath(root);
@@ -223,15 +256,9 @@ public static class DataTransfer
                 var name = Path.GetFileName(file);
                 if (SkipFiles.Contains(name) || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) continue;
                 var relative = Path.GetRelativePath(rootFull, file).Replace('\\', '/');
-                try
-                {
-                    using var src = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    var entry = zip.CreateEntry(prefix + relative, CompressionLevel.Optimal);
-                    entry.LastWriteTime = File.GetLastWriteTime(file);
-                    using var dst = entry.Open();
-                    src.CopyTo(dst);
-                }
-                catch (IOException ex) { App.Log(ex); }   // занятый файл пропускаем, остальное сохраняем
+                long size;
+                try { size = new FileInfo(file).Length; } catch (IOException) { continue; }
+                files.Add((file, prefix + relative, size));
             }
         }
     }

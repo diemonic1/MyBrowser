@@ -126,19 +126,27 @@ public partial class App : Application
     {
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         var export = command == "--export";
+        var title = export ? "Сохраняю все данные в архив…" : "Загружаю данные из архива…";
+        var status = new System.Windows.Controls.TextBlock
+        {
+            Text = export ? title + "\nЖду, пока программа закроется" : title,
+            Foreground = (System.Windows.Media.Brush)FindResource("TextBrush"), FontSize = 14,
+            TextAlignment = TextAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
         var progress = new Window
         {
-            Title = "MyBrowser", Width = 380, Height = 110, WindowStyle = WindowStyle.ToolWindow, ResizeMode = ResizeMode.NoResize,
+            Title = "MyBrowser", Width = 400, Height = 130, WindowStyle = WindowStyle.ToolWindow, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterScreen, Topmost = true,
             Background = (System.Windows.Media.Brush)FindResource("CardBrush"),
-            Content = new System.Windows.Controls.TextBlock
-            {
-                Text = export ? "Сохраняю все данные в архив…" : "Загружаю данные из архива…",
-                Foreground = (System.Windows.Media.Brush)FindResource("TextBrush"), FontSize = 14,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            },
+            Content = status,
         };
         progress.Show();
+        Action<long, long> report = (done, total) => Dispatcher.BeginInvoke(() =>
+        {
+            var percent = total > 0 ? (int)(done * 100 / total) : 100;
+            status.Text = $"{title}\n{done / (1024 * 1024):N0} из {total / (1024 * 1024):N0} МБ ({percent} %)";
+        });
 
         string? error = null, backup = null;
         await Task.Run(() =>
@@ -160,7 +168,7 @@ public partial class App : Application
                     error = "Браузерный движок ещё работает. Подождите немного и повторите.";
                     return;
                 }
-                if (export) DataTransfer.Export(path);
+                if (export) DataTransfer.Export(path, report);
                 else backup = DataTransfer.Import(path);
             }
             catch (Exception ex)
