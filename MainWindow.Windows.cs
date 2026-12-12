@@ -265,6 +265,7 @@ public partial class MainWindow
     {
         EnsureOnTargetMonitor();
         ApplySidebarScale();
+        UpdateProfileButton(); // аватарка профиля в левом верхнем углу (основное окно ставит её при открытии профиля)
         UpdateBell();
         HistoryList.ItemsSource = _notifier?.History;
         UpdateHistoryEmpty();
