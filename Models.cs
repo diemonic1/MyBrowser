@@ -759,6 +759,8 @@ public sealed class UiSettings
     public double BookmarkTextSize { get; set; } = 13.5;
     /// <remarks>Тот же размер у иконки сайта на вкладке.</remarks>
     public double BookmarkIconPx { get; set; } = 16;
+    /// <summary>Наибольшая ширина открытой папки закладок; длинные названия обрезаются многоточием.</summary>
+    public double BookmarkFolderMaxWidth { get; set; } = 380;
     /// <summary>Вкладки: размер названия и его цвет у неоткрытой вкладки (у открытой — белый).</summary>
     public double TabTextSize { get; set; } = 13;
     public string TabTextColor { get; set; } = "#DDDDDD";

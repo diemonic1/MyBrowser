@@ -492,7 +492,7 @@ public partial class MainWindow
         var row = new Border
         {
             Child = dock, Background = Brushes.Transparent, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 6),
-            MaxWidth = 380, Tag = node, Cursor = Cursors.Hand, ToolTip = node.IsFolder ? null : node.Url,
+            MaxWidth = _ui.BookmarkFolderMaxWidth, Tag = node, Cursor = Cursors.Hand, ToolTip = node.IsFolder ? null : node.Url,
         };
         row.MouseEnter += (_, _) =>
         {

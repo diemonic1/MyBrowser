@@ -879,6 +879,8 @@ public partial class SettingsView : UserControl
             10, 20, 0.5, s.BookmarkTextSize, v => s.BookmarkTextSize = v, v => v.ToString("0.#"));
         Slider("Размер иконок сайтов", "Иконки закладок на панели и в папках — и иконки сайтов на вкладках.",
             12, 28, 1, s.BookmarkIconPx, v => s.BookmarkIconPx = v, v => v.ToString("0"));
+        Slider("Ширина открытых папок", "Наибольшая ширина окна открытой папки закладок. Длинные названия не помещаются — обрезаются многоточием.",
+            200, 800, 10, s.BookmarkFolderMaxWidth, v => s.BookmarkFolderMaxWidth = v, v => v.ToString("0"));
 
         Group("Импорт из браузера");
         var sources = Host?.BookmarkSources() ?? [];
