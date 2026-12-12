@@ -898,6 +898,8 @@ public partial class MainWindow
                 Cursor = Cursors.Arrow,
             },
         };
+        popup.Child.PreviewMouseDown += (_, e) => e.Handled = true;
+        popup.Child.PreviewMouseUp += (_, e) => e.Handled = true;
         foreach (var a in BookmarkActions(node))
         {
             if (a.Header == null)
@@ -910,11 +912,11 @@ public partial class MainWindow
             var row = new Border { Background = Brushes.Transparent, CornerRadius = new CornerRadius(6), Padding = new Thickness(14, 8, 14, 8), MinWidth = 190, Child = text };
             row.MouseEnter += (_, _) => row.SetResourceReference(Border.BackgroundProperty, "CardHoverBrush");
             row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
-            // Нажатия гасим здесь: иначе их получит пункт закладки под меню и откроет её.
-            row.MouseDown += (_, e) => e.Handled = true;
-            row.MouseUp += (_, e) =>
+            // Нажатия гасим ещё на спуске (Preview): иначе WPF успевает поднять «щелчок левой/правой кнопкой» до пункта
+            // закладки, в котором живёт это меню, — пункт срабатывает как обычный щелчок, и папка закрывается.
+            // Само гашение — у всей карточки меню (в том числе щелчки по отступам и разделителям); строка ловит уже погашенное.
+            row.AddHandler(PreviewMouseUpEvent, new MouseButtonEventHandler((_, e) =>
             {
-                e.Handled = true;
                 if (e.ChangedButton != MouseButton.Left) return;
                 CloseActionsMenu();
                 if (a.Opens) root.IsOpen = false;
@@ -929,11 +931,11 @@ public partial class MainWindow
                         FillMenu(root.Items, source(), root);
                     }
                     // Папка всё же закрылась (например, на время окна правки) — открываем её снова.
-                    else if (!root.IsOpen && _openFolderMenu == null && root.DataContext is BookmarkNode folder
+                    else if (!root.IsOpen && (_openFolderMenu == null || _openFolderMenu == root) && root.DataContext is BookmarkNode folder
                              && BookmarkItems.Children.OfType<FrameworkElement>().FirstOrDefault(b => b.Tag == folder && b.IsVisible) is { } button)
                         ShowFolderMenu(folder, button);
                 });
-            };
+            }), handledEventsToo: true);
             rows.Children.Add(row);
         }
         host.Children.Add(popup);
