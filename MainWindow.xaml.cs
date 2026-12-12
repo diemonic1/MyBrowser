@@ -29,6 +29,8 @@ public partial class MainWindow : Window, ISettingsHost
           var out = [];
           document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"], link[rel="apple-touch-icon-precomposed"]')
             .forEach(function (l) {
+              // Иконка для другой темы (media="(prefers-color-scheme: light)") — не та, что показывает сайт.
+              try { if (l.media && !window.matchMedia(l.media).matches) return; } catch (e) {}
               var size = 0;
               var m = (l.getAttribute('sizes') || '').match(/(\d+)x/);
               if (m) size = parseInt(m[1], 10);

@@ -504,7 +504,9 @@ public partial class MainWindow
             if (declared.Count == 0) { NoSharpIcon(); return; }
             var best = await IconService.FetchDeclaredAsync(url, declared);
             if (best == null || HostOf(page.Url) != site) { _sharpIconHosts.Remove(host); return; }
-            if (best.Width < 24) { NoSharpIcon(); return; }
+            // Не крупнее favicon — не «крупная»: такую берёт favicon, который точно показывает сайт сейчас
+            // (у GitHub объявлена чёрная 32 px, а на тёмной теме он показывает белую).
+            if (best.Width < 24 || best.Width <= IconService.Decode(favicon).PixelWidth) { NoSharpIcon(); return; }
             RememberBookmarkIcon(page, url, best.Png, sharp: true);
         }
         catch { _sharpIconHosts.Remove(host); }
