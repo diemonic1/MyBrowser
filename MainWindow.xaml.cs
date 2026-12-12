@@ -329,6 +329,7 @@ public partial class MainWindow : Window, ISettingsHost
             {
                 // Медиапанель Windows — под именем и значком программы (свою панель движка выключает BrowserArgs).
                 AppIdentity.Register();
+                AudioSessions.Start(); // звук страниц в микшере громкости Windows — под именем и значком программы
                 MediaControls.Init(page => page is PinnedSite s ? s.DisplayTitle : UrlUtil.HostOf(page.Url));
                 await StartAsync();
             }
