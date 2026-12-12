@@ -103,6 +103,12 @@ public sealed class BrowsingHistory
         Touch();
     }
 
+    /// <summary>Удалить одну запись (корзина у строки в списке истории).</summary>
+    public void Remove(HistoryEntry entry)
+    {
+        if (Items.Remove(entry)) Touch();
+    }
+
     public void Clear()
     {
         Items.Clear();

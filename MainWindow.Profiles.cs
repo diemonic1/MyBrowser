@@ -1266,6 +1266,32 @@ public partial class MainWindow
         OpenUrlInNewTab(entry.Url);
     }
 
+    /// <summary>Корзина у строки истории: запись удаляется сразу, без вопроса.</summary>
+    private void BrowseItemDelete_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true; // не открывать страницу (щелчок по строке)
+        if ((sender as FrameworkElement)?.DataContext is not HistoryEntry entry) return;
+        _history.Remove(entry);
+        var shown = _historyShown.IndexOf(entry);
+        if (shown >= 0)
+        {
+            _historyShown.RemoveAt(shown);
+            if (shown < _historyNext) _historyNext--;
+        }
+        var items = _historyItems;
+        var i = items.IndexOf(entry);
+        if (i < 0) return;
+        items.RemoveAt(i);
+        // Заголовок дня, под которым больше нет записей, тоже убираем.
+        if (i > 0 && items[i - 1] is HistoryDay && (i == items.Count || items[i] is HistoryDay))
+        {
+            items.RemoveAt(i - 1);
+            // Следующая подгрузка начнёт с этого же дня — заголовок появится снова, если там ещё есть записи.
+            if (i - 1 == items.Count) _historyDay = null;
+        }
+        if (_historyShown.Count == 0) FillHistory();
+    }
+
     private void ClearBrowse_Click(object sender, RoutedEventArgs e)
     {
         if (Dialogs.Choose(_historyWindow ?? (Window)this, "Очистить историю?", "Удалится вся история просмотров профиля «" + _profile?.Name + "».", "Очистить") != 0) return;

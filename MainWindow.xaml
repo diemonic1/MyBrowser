@@ -536,13 +536,21 @@
                         <TextBlock Text="{Binding Host}" Foreground="{StaticResource SubtleBrush}" FontSize="13.8"
                                    TextTrimming="CharacterEllipsis"/>
                       </StackPanel>
-                      <TextBlock Grid.Column="2" Text="{Binding TimeText}" Foreground="{StaticResource SubtleBrush}" FontSize="14.4"
-                                 Margin="12,0,0,0" VerticalAlignment="Center"/>
+                      <Grid Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="Time" Text="{Binding TimeText}" Foreground="{StaticResource SubtleBrush}" FontSize="14.4"
+                                   HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <!-- Под курсором вместо времени — корзина: удалить запись сразу, без вопроса -->
+                        <Button x:Name="Trash" Style="{StaticResource IconButton}" Width="30" Height="30" FontSize="14"
+                                Content="&#xE74D;" ToolTip="Удалить из истории" Click="BrowseItemDelete_Click"
+                                HorizontalAlignment="Right" Margin="0,-6,-6,-6" Visibility="Collapsed"/>
+                      </Grid>
                     </Grid>
                   </Border>
                   <DataTemplate.Triggers>
                     <Trigger SourceName="Item" Property="IsMouseOver" Value="True">
                       <Setter TargetName="Item" Property="Background" Value="{StaticResource CardBrush}"/>
+                      <Setter TargetName="Time" Property="Visibility" Value="Hidden"/>
+                      <Setter TargetName="Trash" Property="Visibility" Value="Visible"/>
                     </Trigger>
                   </DataTemplate.Triggers>
                 </DataTemplate>
