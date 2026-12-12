@@ -64,6 +64,8 @@ public sealed class ExtensionActionState
     public Part Global { get; } = new();
     public Dictionary<int, Part> PerTab { get; } = new();
     public bool ListensClick;
+    /// <summary>Пункты chrome.contextMenus (как их хранит служебная страница расширения, см. bridge.js).</summary>
+    public JsonArray Menus = new();
     public bool SidePanelOnAction;
     public string? SidePanelPath;
     public Dictionary<int, string> SidePanelPathPerTab { get; } = new();
@@ -434,6 +436,9 @@ public sealed class ExtensionRuntime
                 if (changed) RaiseActionSoon(ext);
                 break;
             }
+            case "menus":
+                a.Menus = d["items"] is JsonArray items ? (JsonArray)items.DeepClone() : new JsonArray();
+                break;
             case "sidePanel":
                 if (d.ContainsKey("openOnAction")) a.SidePanelOnAction = d["openOnAction"]?.GetValue<bool>() == true;
                 if (d["path"]?.ToString() is { Length: > 0 } path)
@@ -788,6 +793,31 @@ public sealed class ExtensionRuntime
             return;
         }
         SendEvent(ext, "actionClick", new JsonObject { ["w"] = tabWindow });
+    }
+
+    /// <summary>
+    /// Щелчок по пункту chrome.contextMenus: событие onClicked расширению. <paramref name="tabWindow"/> — окно движка
+    /// вкладки, для которой открыли меню (по нему shim.js находит вкладку для второго аргумента).
+    /// </summary>
+    public void MenuClicked(string ext, JsonObject item, int? tabWindow, JsonObject info)
+    {
+        if (!IsEnabled(ext)) return;
+        info["menuItemId"] = item["id"]?.DeepClone();
+        if (item["parentId"] is { } parent) info["parentMenuItemId"] = parent.DeepClone();
+        var type = item["type"]?.ToString();
+        if (type is "checkbox" or "radio")
+        {
+            var was = item["checked"]?.GetValueKind() == JsonValueKind.True;
+            var now = type == "checkbox" ? !was : true;
+            if (type == "radio")
+                foreach (var other in Action(ext).Menus.OfType<JsonObject>())
+                    if (other != item && other["type"]?.ToString() == "radio" && other["parentId"]?.ToString() == item["parentId"]?.ToString())
+                        other["checked"] = false;
+            item["checked"] = now;
+            info["wasChecked"] = was;
+            info["checked"] = now;
+        }
+        SendEvent(ext, "menuClick", new JsonObject { ["w"] = tabWindow, ["info"] = info });
     }
 
     /// <summary>Адрес попапа расширения (для вкладки или общий), null — попапа нет.</summary>

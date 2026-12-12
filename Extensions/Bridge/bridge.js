@@ -15,6 +15,57 @@
 
   const toHost = (m) => window.parent.postMessage({ token, m }, HOST);
 
+  // Пункты chrome.contextMenus расширения (см. shim.js). Хранятся здесь между запусками: в Chrome их создают
+  // один раз (обычно в runtime.onInstalled), и после перезапуска программы они должны остаться.
+  const MENU_KEY = '__mybrowser_menus';
+  // Обновили расширение — как в Chrome, прежние пункты не переносятся (новая версия создаст свои).
+  const version = (() => { try { return chrome.runtime.getManifest().version || ''; } catch (e) { return ''; } })();
+  let menus = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(MENU_KEY) || 'null');
+    if (saved && saved.v === version && Array.isArray(saved.items)) menus = saved.items;
+  } catch (e) { menus = []; }
+  const sameId = (a, b) => String(a) === String(b);
+  function menusChanged() {
+    try { localStorage.setItem(MENU_KEY, JSON.stringify({ v: version, items: menus })); } catch (e) { /* нет */ }
+    toHost({ t: 'report', kind: 'menus', data: { items: menus } });
+  }
+  function menuOp(a) {
+    const find = (id) => menus.findIndex((x) => sameId(x.id, id));
+    switch (a.op) {
+      case 'create': {
+        const item = a.item || {};
+        if (item.parentId !== undefined && find(item.parentId) < 0) throw new Error('Cannot find menu item with id ' + item.parentId);
+        const i = find(item.id);
+        // Тот же id ещё раз (расширение перезагрузили, onInstalled создаёт заново) — пункт заменяется.
+        if (i >= 0) menus[i] = item; else menus.push(item);
+        break;
+      }
+      case 'update': {
+        const i = find(a.id);
+        if (i < 0) throw new Error('Cannot find menu item with id ' + a.id);
+        menus[i] = Object.assign({}, menus[i], a.item || {});
+        break;
+      }
+      case 'remove': {
+        if (find(a.id) < 0) throw new Error('Cannot find menu item with id ' + a.id);
+        const gone = new Set([String(a.id)]);
+        for (let grew = true; grew;) {
+          grew = false;
+          for (const x of menus) if (x.parentId !== undefined && gone.has(String(x.parentId)) && !gone.has(String(x.id))) { gone.add(String(x.id)); grew = true; }
+        }
+        menus = menus.filter((x) => !gone.has(String(x.id)));
+        break;
+      }
+      case 'removeAll':
+        menus = [];
+        break;
+      default:
+        throw new Error('Unknown menu op');
+    }
+    menusChanged();
+  }
+
   function currentFor(cw) {
     if (!state) return null;
     if (cw != null) {
@@ -61,6 +112,19 @@
       return undefined;
     }
     if (x.t !== 'req') return undefined;
+    if (x.op === 'menuInit') {
+      // Пункты этой версии ещё ни разу не приходили (расширение поставили до того, как MyBrowser научился меню):
+      // shim.js один раз повторит runtime.onInstalled, чтобы расширение создало их.
+      let seen = false;
+      try { const saved = JSON.parse(localStorage.getItem(MENU_KEY) || 'null'); seen = !!(saved && saved.v === version); } catch (e) { /* нет */ }
+      if (!seen) menusChanged();
+      respond({ ok: true, result: !seen });
+      return undefined;
+    }
+    if (x.op === 'menu') {
+      try { menuOp(x.args || {}); respond({ ok: true, result: null }); } catch (e) { respond({ ok: false, error: e.message }); }
+      return undefined;
+    }
     if (x.op === 'state') {
       respond(state ? { ok: true, result: Object.assign({}, state, { current: currentFor(x.cw) }) } : { ok: false, error: 'no state' });
       return undefined;
@@ -72,6 +136,7 @@
   });
 
   toHost({ t: 'ready', listen });
+  if (menus.length) toHost({ t: 'report', kind: 'menus', data: { items: menus } });
   // Service worker мог выставить значок и бейдж раньше, чем загрузилась эта страница, — пусть повторит.
   deliver('announce', {});
 })();

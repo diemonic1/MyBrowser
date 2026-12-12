@@ -242,6 +242,14 @@ public partial class MainWindow
 
     private int? ActiveEngineWindow() => _active is { EngineWindow: > 0 } h ? h.EngineWindow : null;
 
+    /// <summary>Открытая вкладка для пунктов меню расширений: окно движка и адрес страницы.</summary>
+    internal (int? Window, string? Url) ActiveTabForExtensions()
+    {
+        string? url = null;
+        try { url = _active?.View?.CoreWebView2?.Source; } catch { /* страница закрывается */ }
+        return (ActiveEngineWindow(), url);
+    }
+
     private void PinnedMenu(ExtensionEntry e, Button b)
     {
         var menu = new ContextMenu { PlacementTarget = b, Placement = PlacementMode.Bottom };
@@ -254,6 +262,9 @@ public partial class MainWindow
         }
         Item(ExtensionsHub.DisplayName(e), () => { }, false);
         menu.Items.Add(new Separator());
+        // Пункты, которые расширение добавило в меню своего значка (chrome.contextMenus, contexts «action»).
+        var (tw, url) = ActiveTabForExtensions();
+        if (ExtensionMenus.AddActionItems(menu, e.Id, tw, url)) menu.Items.Add(new Separator());
         Item("Параметры", () => OpenExtensionOptions(e.Id), ExtensionsHub.HasOptions(e));
         Item("Открепить", () => ExtensionsHub.TogglePin(e.Id));
         Item("Выключить", () => _ = ExtensionsHub.SetEnabledAsync(e.Id, false));

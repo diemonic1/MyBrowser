@@ -395,6 +395,9 @@ public static class ExtensionList
         var enabled = ExtensionsHub.IsEnabled(e.Id);
         var pinned = ExtensionsHub.IsPinned(e.Id);
         var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom };
+        // Пункты, которые расширение добавило в меню своего значка (chrome.contextMenus, contexts «action»).
+        var (tw, url) = ExtensionsHub.ActiveWindow() is MainWindow mw ? mw.ActiveTabForExtensions() : (null, null);
+        if (enabled && ExtensionMenus.AddActionItems(menu, e.Id, tw, url)) menu.Items.Add(new Separator());
         menu.Items.Add(Item(enabled ? "Выключить" : "Включить", () => _ = ExtensionsHub.SetEnabledAsync(e.Id, !enabled)));
         menu.Items.Add(Item(pinned ? "Открепить" : "Закрепить", () => TogglePin(e, ctx)));
         menu.Items.Add(Item("Параметры", () => { ctx.BeforeLeave(); ExtensionsHub.OpenOptions(e.Id); }, enabled && ExtensionsHub.HasOptions(e)));

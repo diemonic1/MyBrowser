@@ -560,6 +560,87 @@
     setProp(B, 'removeTree', api(async (id) => { await bm('removeTree', String(id)); }));
   }
 
+  // ───────── контекстные меню ─────────
+  // В WebView2 пункты chrome.contextMenus никуда не попадают. Здесь пункты уходят в служебную страницу (она хранит
+  // список расширения между запусками), MyBrowser показывает их в меню значка (contexts "action") и в меню страницы,
+  // а щелчок приходит обратно событием onClicked.
+
+  const CM = C.contextMenus || C.menus;
+  const manifest = (() => { try { return C.runtime.getManifest(); } catch (e) { return {}; } })();
+  const wantsMenus = !!CM || ((manifest.permissions || []).includes('contextMenus'));
+  if (wantsMenus) {
+    const M = CM || {};
+    if (!CM) setProp(C, 'contextMenus', M);
+    const clickedMenu = makeEvent();
+    const onclicks = new Map(); // старый способ: create({ onclick }) — функция живёт только здесь
+    let seqId = 0;
+    // Служебная страница могла ещё не загрузиться (расширение только поставили) — повторяем, пока не ответит.
+    async function menuReq(args, op) {
+      for (let i = 0; ; i++) {
+        try { return await req(op || 'menu', args, 5000); } catch (e) {
+          const msg = (e && e.message) || '';
+          if (i >= 40 || !/Receiving end|не ответил|Could not establish/i.test(msg)) throw e;
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
+    }
+    const plain = (p) => {
+      const o = {};
+      for (const k of ['id', 'parentId', 'title', 'type', 'contexts', 'checked', 'enabled', 'visible', 'documentUrlPatterns', 'targetUrlPatterns']) {
+        if (p[k] !== undefined) o[k] = p[k];
+      }
+      return o;
+    };
+    // Как в Chrome: create возвращает id сразу, результат — в колбэк (ошибка — в runtime.lastError).
+    function call(args, cb, value) {
+      const p = menuReq(args).then(() => value);
+      if (typeof cb === 'function') { p.then(() => { try { cb(); } catch (e) { console.error(e); } }, (e) => withLastError(e, cb)); return undefined; }
+      return p;
+    }
+    setProp(M, 'create', function (props, cb) {
+      props = Object.assign({}, props || {});
+      const id = props.id !== undefined ? props.id : ('mb' + Date.now().toString(36) + (++seqId));
+      if (typeof props.onclick === 'function') onclicks.set(String(id), props.onclick);
+      const p = call({ op: 'create', item: Object.assign(plain(props), { id }) }, cb, id);
+      if (p && p.catch) p.catch((e) => console.error(e));
+      return id;
+    });
+    setProp(M, 'update', function (id, props, cb) {
+      props = Object.assign({}, props || {});
+      if (typeof props.onclick === 'function') onclicks.set(String(id), props.onclick);
+      const upd = plain(props); delete upd.id;
+      return call({ op: 'update', id, item: upd }, cb);
+    });
+    setProp(M, 'remove', function (id, cb) { onclicks.delete(String(id)); return call({ op: 'remove', id }, cb); });
+    setProp(M, 'removeAll', function (cb) { onclicks.clear(); return call({ op: 'removeAll' }, cb); });
+    setProp(M, 'onClicked', clickedMenu.api);
+    if (M.ACTION_MENU_TOP_LEVEL_LIMIT === undefined) setProp(M, 'ACTION_MENU_TOP_LEVEL_LIMIT', 6);
+    if (CM && C.menus && C.menus !== CM) setProp(C, 'menus', M);
+    // Расширение поставили, когда MyBrowser ещё не умел меню: его onInstalled уже отработал впустую. Один раз
+    // на версию повторяем onInstalled (reason «chrome_update», как при обновлении браузера), чтобы пункты создались.
+    if (IS_SW && C.runtime.onInstalled) {
+      const installed = [];
+      const ev = C.runtime.onInstalled;
+      const add = ev.addListener.bind(ev);
+      setProp(ev, 'addListener', (fn, ...rest) => { if (typeof fn === 'function') installed.push(fn); return add(fn, ...rest); });
+      setTimeout(() => {
+        menuReq({}, 'menuInit').then((first) => {
+          if (!first) return;
+          for (const fn of installed) { try { fn({ reason: 'chrome_update' }); } catch (e) { console.error(e); } }
+        }).catch(() => {});
+      }, 0);
+    }
+    hostEvents.menuClick = async (d) => {
+      const st = await state();
+      let tab;
+      try { tab = d.w != null ? fixTab(await nativeOne(d.w), st) : undefined; } catch (e) { tab = undefined; }
+      const info = d.info || {};
+      const own = onclicks.get(String(info.menuItemId));
+      if (own) { try { own(info, tab); } catch (e) { console.error(e); } }
+      clickedMenu.fire(info, tab);
+    };
+  }
+
   // ───────── события от MyBrowser ─────────
 
   function hostEventsHandler(msg) {

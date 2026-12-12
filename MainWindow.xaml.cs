@@ -857,6 +857,9 @@ public partial class MainWindow : Window, ISettingsHost
     /// <summary>Контекстное меню страницы: при выделенном тексте сверху пункт «Искать «…» в Google/Яндексе».</summary>
     private void OnPageContextMenu(PageHost host, CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e)
     {
+        // Пункты расширений (chrome.contextMenus) — для вкладок и приложений.
+        try { ExtensionMenus.AddPageItems(cw, e, host.EngineWindow > 0 ? host.EngineWindow : null); }
+        catch (Exception ex) { App.Log(ex); }
         try
         {
             var target = e.ContextMenuTarget;
