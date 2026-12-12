@@ -297,6 +297,8 @@ public partial class MainWindow
         _sharpIconHosts.Clear();
         _borrowedKeys = null;
         _sharpKeys = null;
+        _perPageKeys = null;
+        _hostIcons.Clear();
     }
 
     /// <summary>
@@ -361,36 +363,94 @@ public partial class MainWindow
 
         // Открыта сама страница закладки: её иконка главнее любой другой. Только мелкий favicon не заменяет крупную
         // иконку, которую объявила эта же страница.
+        string? ownKey = null;
         if (_bookmarks.FindByUrl(url) is { } bookmark)
         {
-            var key = IconKey(bookmark.Url!);
+            var key = ownKey = IconKey(bookmark.Url!);
             if (sharp || !sharpKeys.Contains(key))
             {
                 Save(key, false);
                 if (sharpKeys.Contains(key) != sharp) SetSharp(key, sharp);
             }
         }
-        // Закладки того же сайта без иконки (или с чужой): адрес закладки часто не совпадает с открывшимся
-        // (store.epicgames.com → store.epicgames.com/?lang=ru). Своя иконка закладки главнее.
+        // Закладки того же сайта: адрес закладки часто не совпадает с открывшимся (store.epicgames.com →
+        // store.epicgames.com/?lang=ru, claude.ai/new → claude.ai/chat/…). Свежая иконка сайта заменяет и прежнюю
+        // свою — сайты меняют логотипы. Только мелкий favicon не заменяет крупную иконку: её обновит SharperBookmarkIconAsync.
+        // Где у разных страниц сайта свои иконки (github.io, Notion), чужая страница лишь заполняет пустые.
         var host = HostOf(url!);
+        if (!sharp) NoteHostIcon(host, IconKey(url!), png);
+        var perPage = HasPerPageIcons(host);
         foreach (var other in _bookmarks.AllLinks())
         {
             if (!IsWebUrl(other.Url) || HostOf(other.Url!) != host) continue;
             var key = IconKey(other.Url!);
-            if (IconFor(key) == null || borrowed.Contains(key)) Save(key, true);
+            if (key == ownKey) continue;
+            if (!perPage) Replace(key);
+            else if (IconFor(key) == null || borrowed.Contains(key)) Save(key, true);
         }
-        // Загрузка началась с другого сайта, а он перекинул сюда (вход Microsoft, zelenka.guru → lolz.team, в том числе
-        // скриптом): закладкам того сайта без своей иконки — иконка отсюда, пока не появится своя.
+        // Загрузка началась с другого сайта, а он перекинул сюда (chat.openai.com → chatgpt.com, zelenka.guru → lolz.team,
+        // в том числе скриптом): сайт переехал — его закладкам иконка отсюда. Перекинуло на вход (вход Microsoft вместо
+        // OneDrive) — иконка входа только заполняет пустые, пока не появится своя.
         if (_openedFromBookmark.TryGetValue(page, out var from) && IsWebUrl(from) && HostOf(from) is var fromHost && fromHost != host)
         {
+            var signIn = LooksLikeSignIn(url!);
             foreach (var source in _bookmarks.AllLinks())
             {
                 if (!IsWebUrl(source.Url) || HostOf(source.Url!) != fromHost) continue;
                 var key = IconKey(source.Url!);
-                if (IconFor(key) == null || borrowed.Contains(key)) Save(key, true);
+                if (!signIn) Replace(key);
+                else if (IconFor(key) == null || borrowed.Contains(key)) Save(key, true);
             }
         }
         SaveIconLists();
+
+        void Replace(string key)
+        {
+            if (!sharp && sharpKeys.Contains(key)) return;
+            Save(key, true);
+            if (sharpKeys.Contains(key) != sharp) SetSharp(key, sharp);
+        }
+    }
+
+    /// <summary>Сайты, где у разных страниц свои иконки: иконка одной страницы не подходит закладкам других.</summary>
+    private static readonly string[] PerPageIconHosts =
+    [
+        "github.io", "gitlab.io", "notion.site", "notion.so", "notion.com", "docs.google.com", "sites.google.com",
+        "pages.dev", "vercel.app", "netlify.app", "blogspot.com",
+    ];
+
+    /// <summary>Такие сайты, замеченные в работе (две страницы с разными иконками), — в данных профиля, рядом с иконками.</summary>
+    private const string PerPageIconsFile = BookmarkIconDir + "per-page.txt";
+    private static HashSet<string>? _perPageKeys;
+
+    /// <summary>Какая иконка последней пришла с каждого сайта в этом запуске и с какой страницы.</summary>
+    private static readonly Dictionary<string, (string Page, int Hash)> _hostIcons = new(StringComparer.OrdinalIgnoreCase);
+
+    private static HashSet<string> PerPageIcons() => _files == null ? new() : _perPageKeys ??= LoadKeys(PerPageIconsFile);
+
+    private static bool HasPerPageIcons(string host) =>
+        PerPageIconHosts.Any(h => host.Equals(h, StringComparison.OrdinalIgnoreCase) || host.EndsWith("." + h, StringComparison.OrdinalIgnoreCase))
+        || PerPageIcons().Contains(host);
+
+    /// <summary>Две страницы сайта прислали разные favicon — запоминаем, что иконки у него свои у каждой страницы.</summary>
+    private static void NoteHostIcon(string host, string pageKey, byte[] png)
+    {
+        var hash = HashOf(png);
+        if (_hostIcons.TryGetValue(host, out var seen) && seen.Page != pageKey && seen.Hash != hash && PerPageIcons().Add(host))
+            _files?.WriteText(PerPageIconsFile, string.Join('\n', _perPageKeys!));
+        _hostIcons[host] = (pageKey, hash);
+    }
+
+    /// <summary>Страница входа: на неё перекидывает сайт, пока вы не вошли, — сам сайт не переехал.</summary>
+    private static bool LooksLikeSignIn(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return false;
+        var host = u.Host.ToLowerInvariant();
+        string[] hostPrefixes = ["login.", "auth.", "accounts.", "account.", "id.", "passport.", "sso.", "signin.", "oauth."];
+        if (hostPrefixes.Any(host.StartsWith)) return true;
+        var path = u.AbsolutePath.ToLowerInvariant();
+        string[] words = ["login", "signin", "sign-in", "sign_in", "auth", "oauth", "sso"];
+        return path.Split('/', StringSplitOptions.RemoveEmptyEntries).Any(seg => words.Any(w => seg.StartsWith(w)));
     }
 
     /// <summary>
@@ -416,14 +476,17 @@ public partial class MainWindow
     /// Favicon обычно 16 px — на панели он мылится. Если у сайта открытой страницы есть закладки, берём самую крупную
     /// иконку из тех, что объявила сама страница (&lt;link rel=icon sizes&gt;, apple-touch-icon), и она заменяет favicon.
     /// </summary>
-    private async Task SharperBookmarkIconAsync(PageHost page, Microsoft.Web.WebView2.Core.CoreWebView2 cw)
+    private async Task SharperBookmarkIconAsync(PageHost page, Microsoft.Web.WebView2.Core.CoreWebView2 cw, byte[] favicon)
     {
         var url = page.Url;
         if (!IsWebUrl(url)) return;
-        // Только для страницы, на которую есть закладка: у неё и берём иконку (у других страниц того же сайта, например
-        // разных проектов на github.io, иконки бывают свои).
-        if (_bookmarks.FindByUrl(url) is not { } bookmark) return;
-        var host = IconKey(bookmark.Url!);
+        // Для страницы, на которую есть закладка, и для любой страницы сайта, на который есть закладки, — кроме сайтов,
+        // где у разных страниц свои иконки (проекты на github.io): там только у самой страницы закладки.
+        var site = HostOf(url);
+        var exact = _bookmarks.FindByUrl(url);
+        var siteWide = !HasPerPageIcons(site) && _bookmarks.AllLinks().Any(b => IsWebUrl(b.Url) && HostOf(b.Url!) == site);
+        if (exact == null && !siteWide) return;
+        var host = siteWide ? "site:" + site : IconKey(exact!.Url!);
         if (!_sharpIconHosts.Add(host)) return;
         try
         {
@@ -438,11 +501,24 @@ public partial class MainWindow
                     .Where(x => x.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                     .OrderByDescending(x => x.Size).Select(x => x.Url).ToList();
             }
+            if (declared.Count == 0) { NoSharpIcon(); return; }
             var best = await IconService.FetchDeclaredAsync(url, declared);
-            if (best == null || best.Width < 24 || page.Url != url) { _sharpIconHosts.Remove(host); return; }
+            if (best == null || HostOf(page.Url) != site) { _sharpIconHosts.Remove(host); return; }
+            if (best.Width < 24) { NoSharpIcon(); return; }
             RememberBookmarkIcon(page, url, best.Png, sharp: true);
         }
         catch { _sharpIconHosts.Remove(host); }
+
+        // Крупной иконки сайт больше не объявляет: прежняя крупная устарела — её заменяет нынешний favicon.
+        void NoSharpIcon()
+        {
+            if (HostOf(page.Url) != site) return;
+            var keys = siteWide
+                ? _bookmarks.AllLinks().Where(b => IsWebUrl(b.Url) && HostOf(b.Url!) == site).Select(b => IconKey(b.Url!))
+                : [IconKey(exact!.Url!)];
+            foreach (var key in keys) SetSharp(key, false);
+            RememberBookmarkIcon(page, url, favicon);
+        }
     }
 
     private void OpenBookmark(string url, bool newTab)

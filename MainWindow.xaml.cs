@@ -773,7 +773,7 @@ public partial class MainWindow : Window, ISettingsHost
             host.Icon = image;
             host.IconWidth = image.PixelWidth;
             RememberBookmarkIcon(host, host.Url, bytes);
-            if (image.PixelWidth < 48) _ = SharperBookmarkIconAsync(host, cw);
+            if (image.PixelWidth < 48) _ = SharperBookmarkIconAsync(host, cw, bytes);
             if (host is PinnedSite site) _files?.Write(Store.IconFile(site.Id), bytes);
         }
         catch (Exception ex) { App.Log(ex); /* иконка необязательна */ }
