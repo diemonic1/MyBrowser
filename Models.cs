@@ -245,6 +245,14 @@ public sealed class BrowserTab : PageHost
         set => Set(ref _showDivider, value);
     }
 
+    private bool _showEndDivider;
+    /// <summary>Черта справа от самой правой вкладки — как между вкладками (нет, если она открыта).</summary>
+    public bool ShowEndDivider
+    {
+        get => _showEndDivider;
+        set => Set(ref _showEndDivider, value);
+    }
+
     // ── звук вкладки (MainWindow.Audio.cs) ──
 
     private bool _audioVisible;
@@ -572,14 +580,6 @@ public sealed class UiSettings
     /// </summary>
     public bool HardwareAcceleration { get; set; } = true;
 
-    /// <summary>
-    /// Прокрутка не ждёт страницу: движок рисует прокручиваемое и фон «background-attachment: fixed» отдельными слоями,
-    /// и прокрутка идёт мимо скриптов страницы (на Steam фон body — fixed, и при смене направления, пока страница
-    /// анимирует меню, прокрутка вставала). Текст при этом сглаживается в оттенках серого, без ClearType.
-    /// Действует после перезапуска программы (см. <see cref="Gpu"/>).
-    /// </summary>
-    public bool ScrollCompositing { get; set; } = true;
-
     // ── прокрутка колесом (см. SmoothScroll) ──
     /// <summary>
     /// Своя плавная прокрутка колесом скриптом в странице. По умолчанию выключена: колесо тогда ждёт скрипты страницы,
@@ -753,7 +753,11 @@ public sealed class UiSettings
     public double AddressBarIconSpacing { get; set; } = 7;
     /// <summary>Шрифт и иконки сайтов на панели закладок.</summary>
     public double BookmarkTextSize { get; set; } = 13.5;
+    /// <remarks>Тот же размер у иконки сайта на вкладке.</remarks>
     public double BookmarkIconPx { get; set; } = 16;
+    /// <summary>Вкладки: размер названия и его цвет у неоткрытой вкладки (у открытой — белый).</summary>
+    public double TabTextSize { get; set; } = 12.5;
+    public string TabTextColor { get; set; } = "#888888";
     /// <summary>Когда видна кнопка менеджера загрузок у строки адреса.</summary>
     public DownloadButtonMode DownloadButton { get; set; } = DownloadButtonMode.Always;
     /// <summary>Куда скачиваются файлы (null — папка «Загрузки» Windows).</summary>

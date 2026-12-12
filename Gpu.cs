@@ -18,14 +18,11 @@ public static class Gpu
         // Включено — как в Chrome по умолчанию, без своих флагов: --enable-zero-copy и --ignore-gpu-blocklist заставляли
         // движок рисовать и декодировать видео путями, которые Chrome на этой видеокарте сам не включает, — на страницах
         // с несколькими роликами сразу (главная Steam: видео при наведении) прокрутка и наведение жёстко лагали.
-        ? (ScrollCompositing
-            // Прокрутка не ждёт страницу (UiSettings.ScrollCompositing): прокручиваемое и фон «fixed» — отдельными слоями.
-            ? " --enable-prefer-compositing-to-lcd-text --enable-features=CompositeBackgroundAttachmentFixed"
-            : "")
+        // Прокрутка не ждёт страницу: прокручиваемое и фон «background-attachment: fixed» — отдельными слоями, и
+        // прокрутка идёт мимо скриптов страницы. На Steam фон body — fixed: при смене направления, пока страница
+        // анимировала меню, прокрутка вставала (так же в Chrome; в Яндексе плавно).
+        ? " --enable-prefer-compositing-to-lcd-text --enable-features=CompositeBackgroundAttachmentFixed"
         : " --disable-gpu --disable-gpu-compositing --disable-gpu-rasterization");
-
-    /// <summary>Прокрутка мимо скриптов страницы в этом запуске (настройка <see cref="UiSettings.ScrollCompositing"/>).</summary>
-    public static bool ScrollCompositing { get; private set; } = true;
 
     /// <summary>Вызывается до создания первого окна.</summary>
     public static void Init()
@@ -34,9 +31,7 @@ public static class Gpu
         try
         {
             if (Store.Exists) _loaded = Store.Load();
-            Enabled = _loaded?.Ui?.HardwareAcceleration != false;
-            ScrollCompositing = _loaded?.Ui?.ScrollCompositing != false;
-        }
+            Enabled = _loaded?.Ui?.HardwareAcceleration != false;        }
         catch (Exception ex)
         {
             App.Log(ex);

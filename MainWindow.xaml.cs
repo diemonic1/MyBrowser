@@ -1041,7 +1041,10 @@ public partial class MainWindow : Window, ISettingsHost
     private void UpdateTabDividers()
     {
         for (var i = 0; i < _tabs.Count; i++)
+        {
             _tabs[i].ShowDivider = i > 0 && !_tabs[i].IsActive && !_tabs[i - 1].IsActive;
+            _tabs[i].ShowEndDivider = i == _tabs.Count - 1 && !_tabs[i].IsActive;
+        }
     }
 
     /// <summary>Вкладки сжимаются, чтобы не залезать на кнопки окна и оставлять место, за которое окно перетаскивают.</summary>
@@ -1719,6 +1722,11 @@ public partial class MainWindow : Window, ISettingsHost
         Theme.Set(res, "BadgeH", bh);
         Theme.Set(res, "BadgeV", bv);
         Theme.Set(res, "BadgeMargin", bm);
+
+        // Вкладки: иконка сайта — того же размера, что на панели закладок; название — свой размер и цвет.
+        Theme.Set(res, "TabIconSize", Math.Clamp(_ui.BookmarkIconPx, 12, 28));
+        Theme.Set(res, "TabTextSize", Math.Clamp(_ui.TabTextSize, 9, 18));
+        Theme.SetBrush(res, "TabTextBrush", EdgePanel.ParseColor(_ui.TabTextColor, Color.FromRgb(0x88, 0x88, 0x88)));
 
         // Боковая панель выключена: от неё остаётся узкая полоса с кнопками настроек и уведомлений.
         SidebarApps.Visibility = _ui.ShowSidebar ? Visibility.Visible : Visibility.Collapsed;

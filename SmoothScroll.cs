@@ -23,10 +23,13 @@ public static class SmoothScroll
         (() => {
           if (window.__mbScroll) { window.__mbScroll.set(CFG); return; }
           let cfg = CFG;
-          let el = null, pending = 0, carry = 0, raf = 0, last = 0;
+          // pos — своё дробное положение прокрутки. Положение страницы движок округляет до пикселей экрана; если каждый
+          // кадр прибавлять шаг к уже округлённому scrollTop, ошибки копятся, шаги идут вразнобой (а то и на пиксель
+          // назад) — это и было мелкой дрожью. От своего pos каждый кадр ровный, и назад прокрутка не дёргается.
+          let el = null, pending = 0, pos = 0, raf = 0, last = 0;
           window.__mbScroll = { set(c) { cfg = c; if (!cfg.on) stop(); } };
 
-          function stop() { if (raf) cancelAnimationFrame(raf); raf = 0; last = 0; pending = 0; carry = 0; }
+          function stop() { if (raf) cancelAnimationFrame(raf); raf = 0; last = 0; pending = 0; }
           const root = () => document.scrollingElement || document.documentElement;
           const isRoot = (n) => n === root() || n === document.body || n === document.documentElement;
           function canScroll(n, dy) {
@@ -46,9 +49,10 @@ public static class SmoothScroll
             }
             return canScroll(root(), dy) ? root() : null;
           }
-          function scrollByPx(n, px) {
-            if (isRoot(n)) window.scrollTo({ top: root().scrollTop + px, behavior: 'instant' });
-            else n.scrollTo({ top: n.scrollTop + px, behavior: 'instant' });
+          const maxTop = (n) => n.scrollHeight - n.clientHeight;
+          function scrollToPx(n, top) {
+            if (isRoot(n)) window.scrollTo({ top, behavior: 'instant' });
+            else n.scrollTo({ top, behavior: 'instant' });
           }
 
           function tick(now) {
@@ -59,18 +63,16 @@ public static class SmoothScroll
             // Подвисла страница — считаем, будто прошёл обычный кадр: без скачка на пропущенное расстояние.
             if (cfg.damp) dt = Math.min(dt, 1000 / 50);
             const k = 1 - Math.exp(-dt / Math.max(16, cfg.ms / 4));
-            let move = Math.abs(pending) < 1 ? pending : pending * k;
+            const move = Math.abs(pending) < 0.5 ? pending : pending * k;
             pending -= move;
-            carry += move;
-            const px = Math.trunc(carry);
-            if (px !== 0) {
-              const before = el.scrollTop;
-              scrollByPx(el, px);
-              carry -= px;
-              // Упёрлись в край — остаток пути не нужен.
-              if (el.scrollTop === before) { stop(); return; }
-            }
-            if (Math.abs(pending) >= 0.5) raf = requestAnimationFrame(tick); else { last = 0; pending = 0; carry = 0; }
+            const max = Math.max(0, maxTop(el));
+            pos += move;
+            // Упёрлись в край — остаток пути не нужен.
+            const edge = pos <= 0 || pos >= max;
+            pos = Math.min(Math.max(pos, 0), max);
+            scrollToPx(el, pos);
+            if (edge || pending === 0) { stop(); return; }
+            raf = requestAnimationFrame(tick);
           }
 
           window.addEventListener('wheel', (e) => {
@@ -86,7 +88,11 @@ public static class SmoothScroll
             const t = target(e, dy);
             if (!t) return;
             e.preventDefault();
-            if (t !== el || Math.sign(pending) !== Math.sign(dy)) { pending = 0; carry = 0; }
+            // Новая цель, смена направления или страницу прокрутили иначе (полоса, клавиши) — начинаем от её положения.
+            if (t !== el || !raf || Math.sign(pending) !== Math.sign(dy) || Math.abs(t.scrollTop - pos) > 2) {
+              pending = 0;
+              pos = t.scrollTop;
+            }
             el = t;
             pending += dy * cfg.step;
             if (!raf) raf = requestAnimationFrame(tick);

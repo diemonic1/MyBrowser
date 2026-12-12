@@ -364,7 +364,7 @@ public partial class MainWindow
         if (_tabGhost == null)
         {
             var width = Resources["TabWidth"] is double tw && tw > 0 ? tw : 200;
-            _tabGhost = new TabGhost(tab, width);
+            _tabGhost = new TabGhost(tab, width, Math.Clamp(_ui.BookmarkIconPx, 12, 28), Math.Clamp(_ui.TabTextSize, 9, 18));
         }
         string? hint = null;
         if (outside)
@@ -633,7 +633,7 @@ internal sealed class TabGhost : Window
     private readonly System.Windows.Controls.TextBlock _hint;
     private readonly System.Windows.Controls.Border _hintBox;
 
-    public TabGhost(BrowserTab tab, double width)
+    public TabGhost(BrowserTab tab, double width, double iconSize = 15, double textSize = 12.5)
     {
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -647,11 +647,11 @@ internal sealed class TabGhost : Window
         Left = -32000;
         Top = -32000;
 
-        var icon = new System.Windows.Controls.Image { Source = tab.Icon, Width = 15, Height = 15, Margin = new Thickness(0, 0, 8, 0) };
+        var icon = new System.Windows.Controls.Image { Source = tab.Icon, Width = iconSize, Height = iconSize, Margin = new Thickness(0, 0, 8, 0) };
         System.Windows.Media.RenderOptions.SetBitmapScalingMode(icon, System.Windows.Media.BitmapScalingMode.HighQuality);
         var title = new System.Windows.Controls.TextBlock
         {
-            Text = tab.DisplayTitle, FontSize = 12.5, Foreground = System.Windows.Media.Brushes.White,
+            Text = tab.DisplayTitle, FontSize = textSize, Foreground = System.Windows.Media.Brushes.White,
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
         };
         var row = new System.Windows.Controls.DockPanel();

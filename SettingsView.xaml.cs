@@ -92,6 +92,7 @@ public partial class SettingsView : UserControl
             ("", "Иконки приложений", "Размер иконок и счётчики непрочитанных — одинаково на боковой и всплывающей панелях.", true, BuildIcons),
             ("", "Уведомления", "Уведомления сайтов: «не беспокоить», звук и сколько они видны на экране.", false, BuildNotifications),
             ("", "Закладки", "Панель закладок под строкой адреса: когда она видна, импорт из других браузеров и экспорт.", false, BuildBookmarks),
+            ("\uE737", "Вкладки", "Вид вкладок вверху окна: иконки сайтов и названия.", false, BuildTabs),
             ("\uE896", "Загрузки", "Менеджер загрузок: кнопка у строки адреса, папка для файлов и список скачанного.", false, BuildDownloads),
             ("\uEA86", "Расширения", "Расширения Chrome: менеджер у строки адреса, установка из Chrome Web Store, распакованные (dev) и импорт из других браузеров.", false, BuildExtensions),
             ("\uE721", "Поиск", "Чем ищет строка адреса и кнопки поиска справа в ней — как на стартовой странице.", false, BuildSearch),
@@ -426,11 +427,7 @@ public partial class SettingsView : UserControl
             s.HardwareAcceleration, v => s.HardwareAcceleration = v);
 
         Group("Прокрутка");
-        Switch("Прокрутка не ждёт страницу", "Страница прокручивается видеокартой, даже пока сайт занят своими скриптами " +
-            "(на Steam рывки при смене направления). Текст сглаживается чуть мягче, без ClearType. " +
-            "Нужно аппаратное ускорение. Действует после перезапуска программы.",
-            s.ScrollCompositing, v => s.ScrollCompositing = v);
-        Switch("Своя плавная прокрутка колесом", "Страница едет к цели плавно и замедляясь. Прокрутка при этом ждёт скрипты " +
+        Switch("Плавная прокрутка колесом", "Страница едет к цели плавно и замедляясь. Прокрутка при этом ждёт скрипты " +
             "страницы, поэтому на тяжёлых сайтах рывков может быть больше. Выключено — обычная " +
             "прокрутка движка. Тачпад и колёса с плавным шагом прокручиваются как обычно.",
             s.SmoothScroll, v => { s.SmoothScroll = v; Dispatcher.BeginInvoke(Rebuild); });
@@ -859,6 +856,19 @@ public partial class SettingsView : UserControl
             (BadgeCorner.TopRight, "Справа сверху"), (BadgeCorner.TopLeft, "Слева сверху"));
     }
 
+    private static readonly string[] TabTextColors = { "#888888", "#A0A0A0", "#BBBBBB", "#DDDDDD", "#FFFFFF", "#6E6E6E" };
+
+    private void BuildTabs()
+    {
+        var s = _settings;
+        Slider("Размер иконок сайтов", "Иконки сайтов на вкладках — общий размер с иконками на панели закладок.",
+            12, 28, 1, s.BookmarkIconPx, v => s.BookmarkIconPx = v, v => v.ToString("0"));
+        Slider("Размер текста", "Названия страниц на вкладках.",
+            9, 18, 0.5, s.TabTextSize, v => s.TabTextSize = v, v => v.ToString("0.#"));
+        ColorRow("Цвет текста неоткрытой вкладки", "Цвет названий фоновых вкладок. У открытой вкладки и под курсором название светлое.",
+            TabTextColors, () => s.TabTextColor, v => s.TabTextColor = v);
+    }
+
     private void BuildBookmarks()
     {
         var s = _settings;
@@ -867,7 +877,7 @@ public partial class SettingsView : UserControl
             (BookmarksBarMode.StartPage, "Только на стартовой"), (BookmarksBarMode.Always, "На всех страницах"), (BookmarksBarMode.Never, "Не показывать"));
         Slider("Размер шрифта", "Названия закладок и папок на панели закладок.",
             10, 20, 0.5, s.BookmarkTextSize, v => s.BookmarkTextSize = v, v => v.ToString("0.#"));
-        Slider("Размер иконок сайтов", "Иконки закладок на панели и в папках.",
+        Slider("Размер иконок сайтов", "Иконки закладок на панели и в папках — и иконки сайтов на вкладках.",
             12, 28, 1, s.BookmarkIconPx, v => s.BookmarkIconPx = v, v => v.ToString("0"));
 
         Group("Импорт из браузера");
