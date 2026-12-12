@@ -113,6 +113,12 @@ public static class IconService
         return found.OrderByDescending(f => f.Size).Select(f => f.Url).Distinct().Take(6).ToList();
     }
 
+    /// <summary>Одна картинка по адресу (только сама картинка — не страница); null — нет или не картинка.</summary>
+    public static Task<Result?> FetchOneAsync(string url) => TryAsync(url);
+
+    /// <summary>Картинка из файла или байтов (PNG/ICO/JPEG…) → PNG не крупнее 128 px; null — не картинка.</summary>
+    public static Result? FromBytes(byte[] bytes) => Normalize(bytes);
+
     private static async Task<Result?> TryAsync(string url)
     {
         try

@@ -151,7 +151,7 @@ public partial class MainWindow
         }
         var title = _active.View.CoreWebView2?.DocumentTitle ?? _active.Title;
         _bookmarks.Bar.Add(BookmarkNode.Link(string.IsNullOrWhiteSpace(title) ? HostOf(url) : title.Trim(), url));
-        if (_active.Icon is { } icon)
+        if (_active.Icon is { } icon && !PinnedIcons().Contains(IconKey(url)))
         {
             _bookmarkIcons[IconKey(url)] = icon;
             _iconMisses.Remove(IconKey(url));
@@ -186,18 +186,19 @@ public partial class MainWindow
         image.Stretch = Stretch.Uniform;
         var cell = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, UseLayoutRounding = true };
         cell.Children.Add(image);
-        if (IconFor(key) is { } icon)
-        {
-            image.Source = icon;
-            return cell;
-        }
         var globe = new TextBlock
         {
             Text = "\uE774", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13 * size / 16,
             Foreground = (Brush)FindResource("MutedBrush"), HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        if (IconFor(key) is { } icon)
+        {
+            image.Source = icon;
+            globe.Visibility = Visibility.Collapsed;
+        }
         cell.Children.Add(globe);
+        // \u0416\u0434\u0451\u0442 \u0438 \u0438\u043A\u043E\u043D\u043A\u0443, \u043A\u043E\u0442\u043E\u0440\u0430\u044F \u0443\u0436\u0435 \u0435\u0441\u0442\u044C: \u0441\u043C\u0435\u043D\u0438\u0442\u0441\u044F (\u0432\u044B\u0431\u0440\u0430\u043B\u0438 \u0432 \u00AB\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C\u00BB, \u0441\u0430\u0439\u0442 \u043E\u0431\u043D\u043E\u0432\u0438\u043B \u043B\u043E\u0433\u043E\u0442\u0438\u043F) \u2014 \u043F\u043E\u0434\u0441\u0442\u0430\u0432\u0438\u0442\u0441\u044F \u043D\u0430 \u043C\u0435\u0441\u0442\u043E.
         if (!_iconWaiters.TryGetValue(key, out var list)) _iconWaiters[key] = list = new();
         list.RemoveAll(w => !w.Image.TryGetTarget(out _));
         list.Add((new(image), new(globe)));
@@ -208,7 +209,9 @@ public partial class MainWindow
 
     private void IconArrived(string key)
     {
-        if (!_iconWaiters.Remove(key, out var list) || IconFor(key) is not { } icon) return;
+        if (!_iconWaiters.TryGetValue(key, out var list) || IconFor(key) is not { } icon) return;
+        list.RemoveAll(w => !w.Image.TryGetTarget(out _));
+        if (list.Count == 0) _iconWaiters.Remove(key);
         foreach (var (imageRef, globeRef) in list)
         {
             if (imageRef.TryGetTarget(out var image)) image.Source = icon;
@@ -298,6 +301,7 @@ public partial class MainWindow
         _borrowedKeys = null;
         _sharpKeys = null;
         _perPageKeys = null;
+        _pinnedKeys = null;
         _hostIcons.Clear();
     }
 
@@ -354,8 +358,10 @@ public partial class MainWindow
         if (_bookmarks == null || !IsWebUrl(url)) return;
         var borrowed = BorrowedIcons();
         var sharpKeys = SharpIcons();
+        var pinned = PinnedIcons();
         void Save(string key, bool isBorrowed)
         {
+            if (pinned.Contains(key)) return; // иконку выбрали вручную
             SaveBookmarkIcon(key, png);
             if (borrowed.Contains(key) != isBorrowed) SetBorrowed(key, isBorrowed);
             IconArrived(key);
@@ -639,7 +645,11 @@ public partial class MainWindow
 
     private void EditBookmark(BookmarkNode node)
     {
-        var dialog = new BookmarkDialog(this, node.IsFolder ? "Папка" : "Закладка", node.Title, node.Url, node.IsFolder, canDelete: true);
+        var oldKey = node.IsFolder ? "" : IconKey(node.Url!);
+        var picker = !node.IsFolder && IsWebUrl(node.Url);
+        var dialog = new BookmarkDialog(this, node.IsFolder ? "Папка" : "Закладка", node.Title, node.Url, node.IsFolder, canDelete: true,
+            iconPicker: picker, iconPinned: picker && PinnedIcons().Contains(oldKey));
+        if (picker) _ = GatherIconChoicesAsync(node.Url!, dialog);
         var ok = dialog.ShowDialog() == true;
         if (dialog.DeleteRequested)
         {
@@ -650,6 +660,100 @@ public partial class MainWindow
         node.Title = dialog.BookmarkTitle;
         if (!node.IsFolder) node.Url = UrlUtil.NormalizeAddress(dialog.BookmarkUrl!);
         _bookmarks.Save();
+        if (!picker) return;
+        var key = IconKey(node.Url!);
+        if (dialog.ChosenIcon is { } png) PinIcon(key, png);
+        else if (dialog.IconAuto && PinnedIcons().Remove(oldKey) | PinnedIcons().Remove(key)) SavePinnedIcons();
+    }
+
+    // ───────────────────────────── закреплённые иконки ─────────────────────────────
+
+    /// <summary>
+    /// Иконки, выбранные вручную в окне «Изменить»: закреплены за адресом, страницы сайта их не заменяют.
+    /// Адрес тот же — и после повторного импорта закладок иконка остаётся. Хранятся в данных профиля, рядом с иконками.
+    /// </summary>
+    private const string PinnedIconsFile = BookmarkIconDir + "pinned.txt";
+    private static HashSet<string>? _pinnedKeys;
+
+    private static HashSet<string> PinnedIcons() => _files == null ? new() : _pinnedKeys ??= LoadKeys(PinnedIconsFile);
+
+    private static void SavePinnedIcons() => _files?.WriteText(PinnedIconsFile, string.Join('\n', PinnedIcons()));
+
+    private void PinIcon(string key, byte[] png)
+    {
+        SaveBookmarkIcon(key, png);
+        SetBorrowed(key, false);
+        SetSharp(key, false);
+        SaveIconLists();
+        if (PinnedIcons().Add(key)) SavePinnedIcons();
+        IconArrived(key);
+        _ = AwaitBookmarkIconWrites();
+    }
+
+    /// <summary>
+    /// Варианты иконки для окна «Изменить»: нынешняя, логотип приложения этого сайта, favicon и объявленные иконки
+    /// открытых страниц сайта, favicon.ico и apple-touch-icon сайта. Сама страница закладки не запрашивается
+    /// (за адресом может быть действие) — только файлы картинок.
+    /// </summary>
+    private async Task GatherIconChoicesAsync(string url, BookmarkDialog dialog)
+    {
+        var key = IconKey(url);
+        var host = HostOf(url);
+        var pinned = PinnedIcons().Contains(key);
+        try
+        {
+            if (_files?.Read(IconFile(key)) is { } current) dialog.AddIconChoice(current, pinned ? "Своя" : "Сейчас", "Иконка закладки сейчас", true, pinned);
+            foreach (var site in AllSites.Where(s => IsWebUrl(s.Url) && HostOf(s.Url) == host))
+                if (_files?.Read(Store.IconFile(site.Id)) is { } logo) dialog.AddIconChoice(logo, "Прилож.", "Иконка приложения «" + site.Name + "»");
+
+            // Открытые страницы сайта: их favicon и иконки, которые они объявляют.
+            var declared = new List<string>();
+            var pages = AllWindows.SelectMany(w => w._tabs).Cast<PageHost>().Concat(AllSites.Where(s => s.IsAlive))
+                .Where(p => p.View.CoreWebView2 != null && IsWebUrl(p.Url) && HostOf(p.Url) == host).ToList();
+            foreach (var page in pages)
+            {
+                var cw = page.View.CoreWebView2;
+                try
+                {
+                    using var stream = await cw.GetFaviconAsync(Microsoft.Web.WebView2.Core.CoreWebView2FaviconImageFormat.Png);
+                    if (stream != null)
+                    {
+                        using var ms = new MemoryStream();
+                        await stream.CopyToAsync(ms);
+                        if (ms.Length > 0) dialog.AddIconChoice(ms.ToArray(), "Вкладка", "Иконка, которую сайт показывает на вкладке");
+                    }
+                    var raw = await cw.ExecuteScriptAsync(IconScript);
+                    if (System.Text.Json.JsonSerializer.Deserialize<string>(raw) is { Length: > 0 } json)
+                    {
+                        using var doc = System.Text.Json.JsonDocument.Parse(json);
+                        declared.AddRange(doc.RootElement.EnumerateArray().Select(el => el.GetProperty("h").GetString() ?? "")
+                            .Where(h => h.StartsWith("http", StringComparison.OrdinalIgnoreCase)));
+                    }
+                }
+                catch { /* страница закрылась или не ответила */ }
+            }
+            var root = new Uri(url);
+            var files = declared.Distinct().Take(12).Select(u => (Url: u, Page: true))
+                .Append((new Uri(root, "/favicon.ico").ToString(), false))
+                .Append((new Uri(root, "/apple-touch-icon.png").ToString(), false))
+                .DistinctBy(f => f.Item1).ToList();
+            var results = await Task.WhenAll(files.Select(f => IconService.FetchOneAsync(f.Item1)));
+            for (var i = 0; i < files.Count; i++)
+            {
+                if (results[i] is not { } r) continue;
+                var name = Uri.TryCreate(files[i].Item1, UriKind.Absolute, out var u) ? Path.GetFileName(u.AbsolutePath) : "";
+                dialog.AddIconChoice(r.Png, r.Width + " px", (files[i].Item2 ? "Со страницы: " : "С сайта: ") + (name.Length > 0 ? name : files[i].Item1));
+            }
+            dialog.IconSearchDone(pages.Count > 0
+                ? "Выбранная иконка закрепится за адресом: страницы сайта её не заменят, повторный импорт тоже."
+                : "Откройте страницу этого сайта во вкладке — тут появятся и иконки, которые объявляет страница. " +
+                  "Выбранная иконка закрепится за адресом.");
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            dialog.IconSearchDone("Иконки сайта найти не удалось. Можно выбрать свою картинку.");
+        }
     }
 
     private void DeleteFolder(BookmarkNode folder)

@@ -17,7 +17,126 @@ public sealed class BookmarkDialog : Window
     /// <summary>Нажали «Удалить» (кнопка есть, только если <c>canDelete</c>).</summary>
     public bool DeleteRequested { get; private set; }
 
-    public BookmarkDialog(Window owner, string heading, string title, string? url, bool isFolder, bool canDelete = false)
+    // ─────────── выбор иконки (у закладки в окне «Изменить») ───────────
+
+    private WrapPanel? _icons;
+    private TextBlock? _iconHint;
+    private Border? _selected, _autoTile;
+    private readonly Dictionary<int, Border> _iconTiles = new();
+
+    /// <summary>Выбрана иконка — она закрепляется за адресом (null — не меняли или выбрали «Авто»).</summary>
+    public byte[]? ChosenIcon { get; private set; }
+    /// <summary>Выбрали «Авто»: иконка снова обновляется сама, со страниц сайта.</summary>
+    public bool IconAuto { get; private set; }
+
+    private void BuildIconPicker(Panel parent, bool pinned)
+    {
+        parent.Children.Add(new TextBlock
+        {
+            Text = "Иконка", FontSize = 12, Margin = new Thickness(0, 0, 0, 4), Foreground = (Brush)FindResource("MutedBrush"),
+        });
+        _icons = new WrapPanel { Margin = new Thickness(-3, 0, 0, 4) };
+        parent.Children.Add(_icons);
+        _iconHint = new TextBlock
+        {
+            Text = "Ищу иконки сайта…", FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12),
+            Foreground = (Brush)FindResource("MutedBrush"),
+        };
+        parent.Children.Add(_iconHint);
+
+        _autoTile = Tile(new TextBlock
+        {
+            Text = "Авто", FontSize = 12, Foreground = (Brush)FindResource("TextBrush"),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        }, "", "Иконка обновляется сама — с открытых вами страниц сайта", () => { ChosenIcon = null; IconAuto = true; });
+        var file = Tile(new TextBlock
+        {
+            Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 18, Foreground = (Brush)FindResource("MutedBrush"),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        }, "Файл", "Своя картинка с компьютера", null);
+        file.MouseLeftButtonUp += (_, _) => PickFile();
+        _icons.Children.Add(_autoTile);
+        _icons.Children.Add(file);
+        if (!pinned) Select(_autoTile);
+    }
+
+    /// <summary>Вариант иконки. <paramref name="current"/> — сейчас у закладки (выбран, если она закреплена).</summary>
+    /// <returns>Плитка варианта (уже бывшая, если та же картинка пришла из другого источника); null — не картинка.</returns>
+    public Border? AddIconChoice(byte[] png, string label, string tip, bool current = false, bool pinned = false)
+    {
+        if (_icons == null) return null;
+        var h = new HashCode();
+        h.AddBytes(png);
+        var hash = h.ToHashCode();
+        if (_iconTiles.TryGetValue(hash, out var same)) return same;
+        ImageSource source;
+        try { source = IconService.Decode(png); } catch { return null; }
+        var image = new Image { Source = source, Width = 28, Height = 28, Stretch = Stretch.Uniform };
+        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+        var tile = Tile(image, label, tip, () => { ChosenIcon = png; IconAuto = false; });
+        // «Авто» и «Файл» — в конце.
+        _icons.Children.Insert(Math.Max(0, _icons.Children.Count - 2), tile);
+        _iconTiles[hash] = tile;
+        if (current && pinned) Select(tile);
+        return tile;
+    }
+
+    /// <summary>Поиск закончен: подсказка, откуда ещё могут взяться иконки.</summary>
+    public void IconSearchDone(string hint)
+    {
+        if (_iconHint != null) _iconHint.Text = hint;
+    }
+
+    private Border Tile(UIElement content, string label, string tip, Action? choose)
+    {
+        var stack = new StackPanel();
+        var box = new Grid { Width = 34, Height = 34 };
+        box.Children.Add(content);
+        stack.Children.Add(box);
+        stack.Children.Add(new TextBlock
+        {
+            Text = label, FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0),
+            Foreground = (Brush)FindResource("MutedBrush"),
+        });
+        var tile = new Border
+        {
+            Child = stack, Width = 52, Padding = new Thickness(0, 6, 0, 4), Margin = new Thickness(3),
+            CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1.5), BorderBrush = Brushes.Transparent,
+            Background = new SolidColorBrush(Color.FromRgb(0x12, 0x12, 0x12)), Cursor = Cursors.Hand, ToolTip = tip,
+        };
+        if (choose != null)
+            tile.MouseLeftButtonUp += (_, _) => { choose(); Select(tile); };
+        return tile;
+    }
+
+    private void Select(Border tile)
+    {
+        if (_selected != null) _selected.BorderBrush = Brushes.Transparent;
+        _selected = tile;
+        tile.BorderBrush = (Brush)FindResource("AccentBrush");
+    }
+
+    private void PickFile()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Картинка для иконки", Filter = "Картинки|*.png;*.jpg;*.jpeg;*.ico;*.bmp;*.gif" };
+        if (dialog.ShowDialog(this) != true) return;
+        byte[]? png = null;
+        try { png = IconService.FromBytes(System.IO.File.ReadAllBytes(dialog.FileName))?.Png; }
+        catch (Exception ex) { App.Log(ex); }
+        if (png == null)
+        {
+            Dialogs.Info(this, "Картинка не открылась", "Этот файл не удалось прочитать как картинку. Попробуйте PNG.");
+            return;
+        }
+        // Добавленная (или такая же, уже бывшая) картинка — выбрана.
+        if (AddIconChoice(png, "Файл", System.IO.Path.GetFileName(dialog.FileName)) is not { } tile) return;
+        ChosenIcon = png;
+        IconAuto = false;
+        Select(tile);
+    }
+
+    public BookmarkDialog(Window owner, string heading, string title, string? url, bool isFolder, bool canDelete = false,
+        bool iconPicker = false, bool iconPinned = false)
     {
         Owner = owner;
         WindowStyle = WindowStyle.None;
@@ -37,6 +156,7 @@ public sealed class BookmarkDialog : Window
 
         _title = Field(stack, "Название", title);
         if (!isFolder) _url = Field(stack, "Адрес", url ?? "");
+        if (iconPicker && !isFolder) BuildIconPicker(stack, iconPinned);
 
         var buttons = new DockPanel { Margin = new Thickness(0, 8, 0, 0), LastChildFill = false };
         if (canDelete)
