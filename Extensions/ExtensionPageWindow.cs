@@ -154,6 +154,7 @@ public sealed class ExtensionPageWindow : Window
             await _view.EnsureCoreWebView2Async(env, options);
             var cw = _view.CoreWebView2;
             cw.WindowCloseRequested += (_, _) => SafeClose();
+            ScriptDialogs.Attach(_view);
             cw.DocumentTitleChanged += (_, _) => { if (_kind != ExtensionPageKind.Popup && cw.DocumentTitle.Length > 0 && !cw.DocumentTitle.StartsWith("chrome-extension")) _title.Text = cw.DocumentTitle; };
             cw.NewWindowRequested += (_, e) =>
             {

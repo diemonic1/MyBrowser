@@ -292,9 +292,13 @@ public partial class App : Application
 
     private void FailStart(Exception ex)
     {
-        MessageBox.Show("MyBrowser не смог запуститься:\n\n" + ex.Message +
-            "\n\nПодробности — в errors.log в папке данных.", "MyBrowser",
-            MessageBoxButton.OK, MessageBoxImage.Error);
+        var text = ex.Message + "\n\nПодробности — в errors.log в папке данных.";
+        try { Dialogs.Info(null, "MyBrowser не смог запуститься", text); }
+        catch
+        {
+            // Своё окно не открылось (сломаны ресурсы оформления) — тогда хотя бы системное, чтобы ошибка не пропала молча.
+            MessageBox.Show("MyBrowser не смог запуститься:\n\n" + text, "MyBrowser", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
         Shutdown(1);
     }
 

@@ -12,7 +12,28 @@ public static class Dialogs
     public static void Info(Window? owner, string title, string text) => Choose(owner, title, text, "Понятно");
 
     /// <summary>Вопрос с кнопками; возвращает номер нажатой или -1 (отмена, Esc).</summary>
-    public static int Choose(Window? owner, string title, string text, params string[] buttons)
+    public static int Choose(Window? owner, string title, string text, params string[] buttons) =>
+        Show(owner, title, text, buttons, buttons.Length > 1, null);
+
+    /// <summary>Вопрос с одной кнопкой согласия и «Отмена»: true — согласились.</summary>
+    public static bool Confirm(Window? owner, string title, string text, string ok) =>
+        Show(owner, title, text, [ok], true, null) == 0;
+
+    /// <summary>Вопрос с полем ввода: введённый текст или null (отмена, Esc).</summary>
+    public static string? Prompt(Window? owner, string title, string text, string value)
+    {
+        var app = Application.Current;
+        var box = new TextBox
+        {
+            Text = value, FontSize = 13, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 16),
+            Background = new SolidColorBrush(Color.FromRgb(0x12, 0x12, 0x12)), BorderThickness = new Thickness(1),
+            Foreground = (Brush)app.FindResource("TextBrush"), CaretBrush = (Brush)app.FindResource("TextBrush"),
+            BorderBrush = (Brush)app.FindResource("LineBrush"), SelectionBrush = (Brush)app.FindResource("AccentBrush"),
+        };
+        return Show(owner, title, text, ["ОК"], true, box) == 0 ? box.Text : null;
+    }
+
+    private static int Show(Window? owner, string title, string text, string[] buttons, bool withCancel, TextBox? input)
     {
         var w = Frame(owner, out var stack, 440);
         stack.Children.Add(new TextBlock
@@ -24,7 +45,13 @@ public static class Dialogs
         {
             Text = text, FontSize = 13, Margin = new Thickness(0, 0, 0, 16), LineHeight = 19,
             Foreground = (Brush)w.FindResource("MutedBrush"), TextWrapping = TextWrapping.Wrap,
+            Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible,
         });
+        if (input != null)
+        {
+            stack.Children.Add(input);
+            w.Loaded += (_, _) => { input.Focus(); input.SelectAll(); };
+        }
         var result = -1;
         var row = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
         for (var i = 0; i < buttons.Length; i++)
@@ -38,7 +65,7 @@ public static class Dialogs
             b.Click += (_, _) => { result = index; w.DialogResult = true; };
             row.Children.Add(b);
         }
-        if (buttons.Length > 1)
+        if (withCancel)
         {
             var cancel = new Button { Style = (Style)w.FindResource("DialogButton"), Content = "Отмена", Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
             cancel.Click += (_, _) => w.DialogResult = false;

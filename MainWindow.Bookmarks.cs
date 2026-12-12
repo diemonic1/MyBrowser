@@ -598,7 +598,7 @@ public partial class MainWindow
             Dispatcher.BeginInvoke(() => ShowFolderMenu((BookmarkNode)other.Tag, other), DispatcherPriority.Input);
         };
         // Средняя кнопка, пока меню открыто: по закладке в меню (в том числе во вложенной папке) или на самой панели —
-        // открыть в фоновой вкладке и закрыть меню. Ловим нажатие до того, как его разберут меню и пункты (они
+        // открыть в фоновой вкладке, по вкладке наверху — закрыть её; меню остаётся открытым. Ловим нажатие до того, как его разберут меню и пункты (они
         // средней кнопкой не пользуются, а захват мыши меню его поглощает).
         WireMiddleClick(menu);
         menu.Closed += (_, _) =>
@@ -633,22 +633,48 @@ public partial class MainWindow
 
     private void WireMiddleClick(ContextMenu menu)
     {
+        var swallowUp = false;
         PreProcessInputEventHandler middle = (_, args) =>
         {
-            if (!menu.IsOpen || args.StagingItem.Input is not MouseButtonEventArgs mb
-                || mb.RoutedEvent != Mouse.PreviewMouseDownEvent || mb.ChangedButton != MouseButton.Middle) return;
-            var node = (HoveredMenuItem(menu.Items)?.Tag as BookmarkNode) ?? (BookmarkButtonAt(mb)?.Tag as BookmarkNode);
-            if (node == null) return;
-            args.Cancel();
-            menu.IsOpen = false;
-            Dispatcher.BeginInvoke(() =>
+            if (!menu.IsOpen || args.StagingItem.Input is not MouseButtonEventArgs mb || mb.ChangedButton != MouseButton.Middle) return;
+            // Отпускание той же средней кнопки тоже гасим, чтобы меню не приняло его за щелчок мимо себя и не закрылось.
+            if (mb.RoutedEvent == Mouse.PreviewMouseUpEvent)
             {
-                if (node.IsFolder) OpenFolderInBackground(node);
-                else OpenBookmarkInBackground(node.Url!);
-            });
+                if (swallowUp) { swallowUp = false; args.Cancel(); }
+                return;
+            }
+            if (mb.RoutedEvent != Mouse.PreviewMouseDownEvent) return;
+            // Папка остаётся открытой: средней кнопкой можно открыть подряд несколько закладок или закрыть вкладки.
+            if (((HoveredMenuItem(menu.Items)?.Tag as BookmarkNode) ?? (BookmarkButtonAt(mb)?.Tag as BookmarkNode)) is { } node)
+            {
+                args.Cancel();
+                swallowUp = true;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (node.IsFolder) OpenFolderInBackground(node);
+                    else OpenBookmarkInBackground(node.Url!);
+                });
+            }
+            else if (TabAt(mb) is { } tab)
+            {
+                args.Cancel();
+                swallowUp = true;
+                Dispatcher.BeginInvoke(() => CloseTab(tab));
+            }
         };
         InputManager.Current.PreProcessInput += middle;
         menu.Closed += (_, _) => InputManager.Current.PreProcessInput -= middle;
+    }
+
+    /// <summary>Вкладка на верхней панели под курсором (или null).</summary>
+    private BrowserTab? TabAt(MouseEventArgs e)
+    {
+        if (!TabsList.IsVisible) return null;
+        var p = e.GetPosition(TabsList);
+        if (p.X < 0 || p.Y < 0 || p.X >= TabsList.ActualWidth || p.Y >= TabsList.ActualHeight) return null;
+        for (var x = TabsList.InputHitTest(p) as DependencyObject; x != null && x != TabsList; x = (x is Visual ? VisualTreeHelper.GetParent(x) : null) ?? LogicalTreeHelper.GetParent(x))
+            if (x is FrameworkElement { DataContext: BrowserTab tab }) return tab;
+        return null;
     }
 
     private void BookmarksMore_Click(object sender, RoutedEventArgs e)

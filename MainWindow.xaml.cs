@@ -525,6 +525,7 @@ public partial class MainWindow : Window, ISettingsHost
         // User-Agent без «Edg/»: иначе Google на главной предлагает «Выбирайте Chrome», а часть сайтов ведёт себя иначе.
         cw.Settings.UserAgent = System.Text.RegularExpressions.Regex.Replace(cw.Settings.UserAgent, @"\s+Edg/[\d.]+", "");
         LinkStatus.Attach(host.View); // адрес ссылки под курсором — в цвет панелей, а не чёрный
+        ScriptDialogs.Attach(host.View); // alert/confirm/prompt страницы — в оформлении программы
 
         cw.DocumentTitleChanged += (_, _) =>
         {
