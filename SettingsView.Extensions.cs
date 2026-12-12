@@ -147,17 +147,19 @@ public partial class SettingsView
     private FrameworkElement ManagerIconPicker()
     {
         var panel = new WrapPanel { MaxWidth = 430, HorizontalAlignment = HorizontalAlignment.Right };
-        foreach (var v in ExtensionsHub.ManagerIconVariants)
+        var variants = ExtensionsHub.ManagerIconVariants.ToList();
+        if (SearchIcons.Image(_settings.ExtButtonCustomIcon) != null) variants.Add("custom");
+        foreach (var v in variants)
         {
             var selected = string.Equals(v, _settings.ExtButtonIcon, StringComparison.OrdinalIgnoreCase);
-            var img = new Image { Source = ExtensionsHub.ManagerIcon(v), Width = 22, Height = 22 };
+            var img = new Image { Source = ExtensionsHub.ManagerIcon(v, _settings.ExtButtonCustomIcon), Width = 22, Height = 22 };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
             var tile = new Border
             {
                 Width = 36, Height = 36, CornerRadius = new CornerRadius(8), Margin = new Thickness(3), Cursor = Cursors.Hand,
                 Background = (Brush)FindResource(selected ? "ActiveCardBrush" : "BarBrush"),
                 BorderBrush = selected ? (Brush)FindResource("AccentBrush") : Brushes.Transparent, BorderThickness = new Thickness(1.5),
-                Child = img, ToolTip = v == "outline" ? "Контур (по умолчанию)" : "Вариант " + v[1..],
+                Child = img, ToolTip = v == "outline" ? "Контур (по умолчанию)" : v == "custom" ? "Своя картинка" : "Вариант " + v[1..],
             };
             var value = v;
             tile.MouseLeftButtonUp += (_, _) =>
@@ -168,7 +170,35 @@ public partial class SettingsView
             };
             panel.Children.Add(tile);
         }
+        var pick = new Button
+        {
+            Style = (Style)FindResource("DialogButton"), Content = "Своя картинка…", Margin = new Thickness(3),
+            VerticalAlignment = VerticalAlignment.Center, ToolTip = "PNG, JPG, ICO, BMP или GIF — лучше квадратная, с прозрачным фоном",
+        };
+        pick.Click += (_, _) =>
+        {
+            if (PickIconFile() is not { } icon) return;
+            _settings.ExtButtonCustomIcon = icon;
+            _settings.ExtButtonIcon = "custom";
+            Notify();
+            Rebuild();
+        };
+        panel.Children.Add(pick);
         return panel;
+    }
+
+    /// <summary>Своя картинка для значка у строки адреса: выбор файла, уменьшение до 96 пикселей. null — отменили или не прочиталась.</summary>
+    private string? PickIconFile()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Картинка для значка", Filter = "Картинки|*.png;*.jpg;*.jpeg;*.ico;*.bmp;*.gif" };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return null;
+        try { return SearchIcons.FromFile(dialog.FileName, 96); }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            Dialogs.Info(Window.GetWindow(this), "Картинка не открылась", "Этот файл не удалось прочитать как картинку. Попробуйте PNG.");
+            return null;
+        }
     }
 
     /// <summary>Группы: имена с одним из ключевых слов идут своим разделом (по порядку групп), остальные — в конце.</summary>

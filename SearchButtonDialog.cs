@@ -70,15 +70,15 @@ public static class SearchIcons
         return Cache[icon] = result;
     }
 
-    /// <summary>Своя картинка для кнопки: файл, уменьшенный до 64 пикселей, как PNG в data-адресе (хранится в настройках).</summary>
-    public static string? FromFile(string file)
+    /// <summary>Своя картинка для кнопки: файл, уменьшенный до <paramref name="max"/> пикселей, как PNG в data-адресе (хранится в настройках).</summary>
+    public static string? FromFile(string file, int max = 64)
     {
         var src = new BitmapImage();
         src.BeginInit();
         src.CacheOption = BitmapCacheOption.OnLoad;
         src.UriSource = new Uri(file);
         src.EndInit();
-        var scale = Math.Min(1, 64.0 / Math.Max(src.PixelWidth, src.PixelHeight));
+        var scale = Math.Min(1, (double)max / Math.Max(src.PixelWidth, src.PixelHeight));
         BitmapSource bmp = scale < 1 ? new TransformedBitmap(src, new ScaleTransform(scale, scale)) : src;
         var enc = new PngBitmapEncoder();
         enc.Frames.Add(BitmapFrame.Create(bmp));

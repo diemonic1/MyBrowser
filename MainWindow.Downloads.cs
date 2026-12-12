@@ -63,6 +63,11 @@ public partial class MainWindow
     {
         var size = _ui.AddressBarIconSize;
         DownloadsGlyph.FontSize = size;
+        var own = SearchIcons.Image(_ui.DownloadButtonIcon);
+        DownloadsImage.Source = own;
+        DownloadsImage.Width = DownloadsImage.Height = size + 2; // как значок менеджера расширений
+        DownloadsImage.Visibility = own != null ? Visibility.Visible : Visibility.Collapsed;
+        DownloadsGlyph.Visibility = own != null ? Visibility.Collapsed : Visibility.Visible;
         DownloadsButton.Width = Math.Max(32, size + 16);
         DownloadsButton.Height = Math.Max(30, size + 14);
         DownloadsButton.Margin = new Thickness(_ui.AddressBarIconSpacing, 0, 0, 0);

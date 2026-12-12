@@ -97,7 +97,7 @@ public partial class MainWindow
     /// <summary>Закреплённые расширения (до 10) и значок кнопки менеджера.</summary>
     private void RenderExtensionsBar()
     {
-        ExtManagerIcon.Source = ExtensionsHub.ManagerIcon(_ui.ExtButtonIcon);
+        ExtManagerIcon.Source = ExtensionsHub.ManagerIcon(_ui.ExtButtonIcon, _ui.ExtButtonCustomIcon);
         var size = _ui.AddressBarIconSize;
         ExtManagerIcon.Width = ExtManagerIcon.Height = size + 2;
         ExtManagerButton.Width = Math.Max(32, size + 16);

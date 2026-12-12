@@ -737,6 +737,10 @@ public sealed class UiSettings
     // ── расширения (общие для всех профилей) ──
     /// <summary>Значок кнопки менеджера расширений: «outline» — контур пазла (по умолчанию) или вариант v1–v11 из Extension Manager.</summary>
     public string ExtButtonIcon { get; set; } = "outline";
+    /// <summary>Своя картинка для кнопки менеджера расширений (PNG в data-адресе); выбрана, когда ExtButtonIcon = «custom».</summary>
+    public string? ExtButtonCustomIcon { get; set; }
+    /// <summary>Своя картинка для кнопки менеджера загрузок (PNG в data-адресе); null — стандартная стрелка.</summary>
+    public string? DownloadButtonIcon { get; set; }
     public ExtPopupMode ExtPopupMode { get; set; } = ExtPopupMode.Compact;
     public double ExtProWidth { get; set; } = 800;
     public double ExtProHeight { get; set; } = 600;

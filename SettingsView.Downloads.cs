@@ -23,6 +23,48 @@ public partial class SettingsView
             s.DownloadButton, v => s.DownloadButton = v,
             (DownloadButtonMode.Always, "Всегда"), (DownloadButtonMode.WhenActive, "Пока качается или есть новые файлы"), (DownloadButtonMode.Never, "Не показывать"));
 
+        // Значок кнопки: стандартная стрелка или своя картинка.
+        var iconRow = new StackPanel { Orientation = Orientation.Horizontal };
+        FrameworkElement preview;
+        if (SearchIcons.Image(s.DownloadButtonIcon) is { } own)
+        {
+            var img = new Image { Source = own, Width = 22, Height = 22 };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            preview = img;
+        }
+        else
+        {
+            var glyph = new TextBlock { Text = "", FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            glyph.SetResourceReference(TextBlock.FontFamilyProperty, "IconFont");
+            glyph.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            preview = glyph;
+        }
+        iconRow.Children.Add(new Border
+        {
+            Width = 36, Height = 36, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 10, 0),
+            Background = (Brush)FindResource("BarBrush"), Child = preview,
+        });
+        var pickIcon = new Button
+        {
+            Style = (Style)FindResource("DialogButton"), Content = "Своя картинка…", VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "PNG, JPG, ICO, BMP или GIF — лучше квадратная, с прозрачным фоном",
+        };
+        pickIcon.Click += (_, _) =>
+        {
+            if (PickIconFile() is not { } icon) return;
+            s.DownloadButtonIcon = icon;
+            Notify();
+            Rebuild();
+        };
+        iconRow.Children.Add(pickIcon);
+        if (s.DownloadButtonIcon != null)
+        {
+            var std = new Button { Style = (Style)FindResource("DialogButton"), Content = "Стандартный", Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            std.Click += (_, _) => { s.DownloadButtonIcon = null; Notify(); Rebuild(); };
+            iconRow.Children.Add(std);
+        }
+        Row("Значок кнопки", "Кнопка менеджера загрузок справа от строки адреса.", iconRow);
+
         var folderText = new TextBlock
         {
             Text = Downloads.Folder(), Foreground = (Brush)FindResource("MutedBrush"), FontSize = 12.5, MaxWidth = 260,

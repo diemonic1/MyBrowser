@@ -195,10 +195,14 @@ public static class ExtensionsHub
 
     private static readonly Dictionary<string, ImageSource> _managerIcons = new();
 
-    /// <summary>Значок кнопки менеджера: контур пазла или вариант v1–v11 (один готовый на вариант — перерисовка его не перечитывает).</summary>
-    public static ImageSource ManagerIcon(string? variant)
+    /// <summary>
+    /// Значок кнопки менеджера: контур пазла, вариант v1–v11 или «custom» — своя картинка пользователя
+    /// (<paramref name="custom"/>, data-адрес из настроек). Один готовый на вариант — перерисовка его не перечитывает.
+    /// </summary>
+    public static ImageSource ManagerIcon(string? variant, string? custom = null)
     {
-        var v = variant is { Length: > 0 } ? variant : "outline";
+        if (variant == "custom" && SearchIcons.Image(custom) is { } own) return own;
+        var v = variant is { Length: > 0 } and not "custom" ? variant : "outline";
         if (_managerIcons.TryGetValue(v, out var cached)) return cached;
         BitmapImage img;
         try { img = new BitmapImage(new Uri($"pack://application:,,,/Assets/ext-icons/{v}.png")); }
