@@ -666,6 +666,127 @@ public partial class MainWindow
         else if (dialog.IconAuto && PinnedIcons().Remove(oldKey) | PinnedIcons().Remove(key)) SavePinnedIcons();
     }
 
+    /// <summary>
+    /// Логотипы на самой странице, перерисованные ею в PNG: встроенные &lt;svg&gt; и картинки в шапке, ссылке на главную,
+    /// со словом logo/brand; плюс SVG-иконки из &lt;link rel=icon&gt; (WPF их не читает). Картинка с чужого сайта, которую
+    /// страница перерисовать не может, отдаётся адресом — её файл скачивается.
+    /// </summary>
+    private const string PageLogosScript = """
+        (async function () {
+          var out = [], seenSrc = {}, S = 128;
+          function fit(img) {
+            var w = img.naturalWidth || S, h = img.naturalHeight || S, k = Math.min(S / w, S / h);
+            var c = document.createElement('canvas'); c.width = S; c.height = S;
+            c.getContext('2d').drawImage(img, (S - w * k) / 2, (S - h * k) / 2, w * k, h * k);
+            return c.toDataURL('image/png');
+          }
+          function raster(src, cors) {
+            return new Promise(function (res) {
+              var img = new Image(), done = false;
+              function end(v) { if (!done) { done = true; res(v); } }
+              if (cors) img.crossOrigin = 'anonymous';
+              img.onload = function () { try { end(fit(img)); } catch (e) { end(null); } };
+              img.onerror = function () { end(null); };
+              setTimeout(function () { end(null); }, 3000);
+              img.src = src;
+            });
+          }
+          function box(el) {
+            var r = el.getBoundingClientRect();
+            return r.width >= 10 && r.height >= 10 && r.width <= 320 && r.height <= 320 ? r : null;
+          }
+          function hint(el) {
+            for (var n = el, i = 0; n && n !== document.body && i < 6; n = n.parentElement, i++) {
+              var s = ((n.id || '') + ' ' + (typeof n.className === 'string' ? n.className : (n.getAttribute && n.getAttribute('class')) || '') + ' ' +
+                       (n.getAttribute && (n.getAttribute('alt') || n.getAttribute('aria-label') || '')) ).toLowerCase();
+              if (/logo|brand|mark|site-?icon|avatar/.test(s)) return true;
+              var t = n.tagName;
+              if (t === 'HEADER' || t === 'NAV') return true;
+              if (t === 'A') { var h = n.getAttribute('href') || ''; if (h === '/' || h === location.origin + '/' || h === './') return true; }
+            }
+            return false;
+          }
+          function svgData(svg, r) {
+            var copy = svg.cloneNode(true), a = svg.querySelectorAll('*'), b = copy.querySelectorAll('*');
+            var props = ['fill', 'stroke', 'stroke-width', 'opacity', 'fill-opacity', 'stroke-opacity', 'color', 'fill-rule'];
+            function paint(from, to) {
+              var cs = getComputedStyle(from), st = '';
+              props.forEach(function (p) { st += p + ':' + cs.getPropertyValue(p) + ';'; });
+              to.setAttribute('style', st + (to.getAttribute('style') || ''));
+            }
+            paint(svg, copy);
+            for (var i = 0; i < a.length && i < 2000; i++) paint(a[i], b[i]);
+            copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            copy.setAttribute('width', Math.round(r.width * 4));
+            copy.setAttribute('height', Math.round(r.height * 4));
+            if (!copy.getAttribute('viewBox')) copy.setAttribute('viewBox', '0 0 ' + r.width + ' ' + r.height);
+            return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy));
+          }
+          var svgs = Array.prototype.slice.call(document.querySelectorAll('svg')).filter(function (s) {
+            if (s.parentElement && s.parentElement.closest('svg')) return false;
+            var r = box(s); return r && (hint(s) || r.top < 260);
+          }).slice(0, 8);
+          for (var i = 0; i < svgs.length; i++) {
+            var d = await raster(svgData(svgs[i], svgs[i].getBoundingClientRect()), false);
+            if (d) out.push({ d: d, k: 'svg' });
+          }
+          var imgs = Array.prototype.slice.call(document.images).filter(function (im) {
+            var r = box(im); return r && im.currentSrc && (hint(im) || /logo|brand/i.test(im.currentSrc));
+          }).slice(0, 8);
+          for (var j = 0; j < imgs.length; j++) {
+            var src = imgs[j].currentSrc;
+            if (seenSrc[src]) continue; seenSrc[src] = 1;
+            var p = await raster(src, true);
+            out.push(p ? { d: p, k: 'img' } : { h: src, k: 'img' });
+          }
+          var links = document.querySelectorAll('link[rel~="icon"], link[rel="mask-icon"]');
+          for (var m = 0; m < links.length; m++) {
+            var l = links[m];
+            if (!/\.svg(\?|#|$)/i.test(l.href) && !/svg/i.test(l.type || '')) continue;
+            try { if (l.media && !matchMedia(l.media).matches) continue; } catch (e) {}
+            var q = await raster(l.href, true);
+            if (q) out.push({ d: q, k: 'svgicon' });
+          }
+          return JSON.stringify(out);
+        })()
+        """;
+
+    /// <summary>Логотипы открытой страницы (PageLogosScript): PNG, подпись плитки, подсказка.</summary>
+    private static async Task<List<(byte[] Png, string Label, string Tip)>> PageLogosAsync(Microsoft.Web.WebView2.Core.CoreWebView2 cw)
+    {
+        var found = new List<(byte[], string, string)>();
+        try
+        {
+            // Скрипт ждёт загрузки картинок (Promise) — ExecuteScriptAsync такого не ждёт, а Runtime.evaluate умеет.
+            var args = System.Text.Json.JsonSerializer.Serialize(new { expression = PageLogosScript, awaitPromise = true, returnByValue = true });
+            var reply = await cw.CallDevToolsProtocolMethodAsync("Runtime.evaluate", args);
+            using var doc = System.Text.Json.JsonDocument.Parse(reply);
+            if (!doc.RootElement.TryGetProperty("result", out var res) || !res.TryGetProperty("value", out var value)) return found;
+            using var list = System.Text.Json.JsonDocument.Parse(value.GetString() ?? "[]");
+            var fetch = new List<string>();
+            foreach (var el in list.RootElement.EnumerateArray())
+            {
+                var kind = el.GetProperty("k").GetString();
+                var (label, tip) = kind switch
+                {
+                    "svg" => ("Логотип", "Картинка со страницы (SVG)"),
+                    "svgicon" => ("SVG", "Иконка сайта в SVG"),
+                    _ => ("Логотип", "Картинка со страницы"),
+                };
+                if (el.TryGetProperty("d", out var d) && d.GetString() is { } data && data.IndexOf(',') is var comma and > 0)
+                {
+                    if (IconService.FromBytes(Convert.FromBase64String(data[(comma + 1)..])) is { } r) found.Add((r.Png, label, tip));
+                }
+                else if (el.TryGetProperty("h", out var h) && h.GetString() is { } src && src.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                    fetch.Add(src);
+            }
+            foreach (var r in await Task.WhenAll(fetch.Distinct().Take(6).Select(IconService.FetchOneAsync)))
+                if (r != null) found.Add((r.Png, "Логотип", "Картинка со страницы"));
+        }
+        catch (Exception ex) { App.Log(ex); }
+        return found;
+    }
+
     // ───────────────────────────── закреплённые иконки ─────────────────────────────
 
     /// <summary>
@@ -722,6 +843,7 @@ public partial class MainWindow
                         await stream.CopyToAsync(ms);
                         if (ms.Length > 0) dialog.AddIconChoice(ms.ToArray(), "Вкладка", "Иконка, которую сайт показывает на вкладке");
                     }
+                    foreach (var (png, label, tip) in await PageLogosAsync(cw)) dialog.AddIconChoice(png, label, tip);
                     var raw = await cw.ExecuteScriptAsync(IconScript);
                     if (System.Text.Json.JsonSerializer.Deserialize<string>(raw) is { Length: > 0 } json)
                     {
