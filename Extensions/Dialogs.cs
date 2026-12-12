@@ -9,11 +9,11 @@ namespace MyBrowser;
 public static class Dialogs
 {
     /// <summary>Сообщение с кнопкой «Понятно».</summary>
-    public static void Info(Window? owner, string title, string text) => Choose(owner, title, text, "Понятно");
+    public static void Info(Window? owner, string title, string text) => Show(owner, title, text, ["Понятно"], false, null);
 
-    /// <summary>Вопрос с кнопками; возвращает номер нажатой или -1 (отмена, Esc).</summary>
+    /// <summary>Вопрос с кнопками и «Отмена»; возвращает номер нажатой или -1 (отмена, Esc).</summary>
     public static int Choose(Window? owner, string title, string text, params string[] buttons) =>
-        Show(owner, title, text, buttons, buttons.Length > 1, null);
+        Show(owner, title, text, buttons, true, null);
 
     /// <summary>Вопрос с одной кнопкой согласия и «Отмена»: true — согласились.</summary>
     public static bool Confirm(Window? owner, string title, string text, string ok) =>

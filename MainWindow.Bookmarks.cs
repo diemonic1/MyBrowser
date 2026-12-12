@@ -582,6 +582,7 @@ public partial class MainWindow
                 new CustomPopupPlacement(new Point(0, -popup.Height - 4), PopupPrimaryAxis.Horizontal),
             ],
         };
+        menu.Tag = (Func<List<BookmarkNode>>)(() => folder.Children ?? new());
         FillMenu(menu.Items, folder.Children ?? new(), menu);
         // Пока меню открыто, оно забирает себе мышь: следим за курсором над панелью сами и, если он над другой папкой,
         // сразу открываем её — как в меню программ и в Яндексе.
@@ -686,6 +687,7 @@ public partial class MainWindow
             Placement = PlacementMode.Bottom,
             VerticalOffset = 4,
         };
+        menu.Tag = (Func<List<BookmarkNode>>)(() => _bookmarkOverflow);
         FillMenu(menu.Items, _bookmarkOverflow, menu);
         WireMiddleClick(menu);
         menu.IsOpen = true;
@@ -703,10 +705,16 @@ public partial class MainWindow
             var item = new MenuItem
             {
                 Style = (Style)FindResource("BookmarkMenuItem"),
-                Header = new TextBlock
+                Header = new Grid
                 {
-                    Text = node.Title.Length > 0 ? node.Title : node.IsFolder ? "Папка" : HostOf(node.Url!),
-                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = node.Title.Length > 0 ? node.Title : node.IsFolder ? "Папка" : HostOf(node.Url!),
+                            TextTrimming = TextTrimming.CharacterEllipsis,
+                        },
+                    },
                 },
                 Icon = MenuIcon(node),
                 ToolTip = node.IsFolder ? null : node.Url,
@@ -734,17 +742,21 @@ public partial class MainWindow
             {
                 // PreviewMouseUp идёт сверху вниз: щелчок по закладке во вложенной папке сначала приходит пунктам
                 // папок над ней. Отвечает только пункт, по которому щёлкнули (ближайший к курсору).
-                if (NearestMenuItem(e.OriginalSource as DependencyObject) != item) return;
+                if (NearestMenuItem(e.OriginalSource as DependencyObject) != item || InActionsMenu(e.OriginalSource)) return;
                 if (e.ChangedButton == MouseButton.Middle) e.Handled = true;
                 else if (e.ChangedButton == MouseButton.Right)
                 {
                     e.Handled = true;
-                    root.IsOpen = false;
-                    ShowBookmarkMenu(node);
+                    ShowActionsInMenu(item, node, root);
                 }
             };
             // Закладку из меню можно перетащить на панель или в другую папку на панели.
-            item.PreviewMouseLeftButtonDown += (_, e) => { _bookmarkPress = e.GetPosition(this); _bookmarkPressed = node; };
+            item.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                if (InActionsMenu(e.OriginalSource)) return;
+                _bookmarkPress = e.GetPosition(this);
+                _bookmarkPressed = node;
+            };
             item.PreviewMouseMove += (_, e) =>
             {
                 if (_bookmarkPressed != node || e.LeftButton != MouseButtonState.Pressed) return;
@@ -791,12 +803,24 @@ public partial class MainWindow
     private void ShowBookmarkMenu(BookmarkNode? node)
     {
         var menu = new ContextMenu { Placement = PlacementMode.MousePoint };
-        void Add(string header, Action click)
+        foreach (var a in BookmarkActions(node))
         {
-            var item = new MenuItem { Header = header };
-            item.Click += (_, _) => click();
+            if (a.Header == null) { menu.Items.Add(new Separator()); continue; }
+            var item = new MenuItem { Header = a.Header };
+            item.Click += (_, _) => a.Click!();
             menu.Items.Add(item);
         }
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Пункт меню действий с закладкой: Header = null — разделитель; Changes — правит закладки.</summary>
+    private record BookmarkAction(string? Header, Action? Click, bool Changes = false, bool Opens = false);
+
+    private List<BookmarkAction> BookmarkActions(BookmarkNode? node)
+    {
+        var actions = new List<BookmarkAction>();
+        void Add(string header, Action click, bool changes = false, bool opens = false) => actions.Add(new(header, click, changes, opens));
+        void Sep() => actions.Add(new(null, null));
 
         // Куда добавлять новое: рядом с выбранной закладкой, в выбранную папку или в конец панели.
         var list = node == null ? _bookmarks.Bar : node.IsFolder ? node.Children ??= new() : _bookmarks.ParentList(node) ?? _bookmarks.Bar;
@@ -804,28 +828,131 @@ public partial class MainWindow
 
         if (node is { IsFolder: false })
         {
-            Add("Открыть", () => OpenBookmark(node.Url!, newTab: false));
+            Add("Открыть", () => OpenBookmark(node.Url!, newTab: false), opens: true);
             Add("Открыть в новой вкладке", () => OpenBookmark(node.Url!, newTab: true));
-            menu.Items.Add(new Separator());
-            Add("Изменить…", () => EditBookmark(node));
-            Add("Удалить", () => _bookmarks.Remove(node));
-            menu.Items.Add(new Separator());
+            Sep();
+            Add("Изменить…", () => EditBookmark(node), changes: true);
+            Add("Удалить", () => _bookmarks.Remove(node), changes: true);
+            Sep();
         }
         else if (node != null)
         {
             Add("Открыть все в новых вкладках", () => OpenFolderInBackground(node));
-            Add("Переименовать…", () => EditBookmark(node));
-            Add("Удалить папку", () => DeleteFolder(node));
-            menu.Items.Add(new Separator());
+            Add("Переименовать…", () => EditBookmark(node), changes: true);
+            Add("Удалить папку", () => DeleteFolder(node), changes: true);
+            Sep();
         }
-        Add(node is { IsFolder: true } ? "Добавить закладку в папку…" : "Добавить закладку…", () => AddBookmark(list, index, folder: false));
-        Add(node is { IsFolder: true } ? "Добавить папку в папку…" : "Добавить папку…", () => AddBookmark(list, index, folder: true));
+        Add(node is { IsFolder: true } ? "Добавить закладку в папку…" : "Добавить закладку…", () => AddBookmark(list, index, folder: false), changes: true);
+        Add(node is { IsFolder: true } ? "Добавить папку в папку…" : "Добавить папку…", () => AddBookmark(list, index, folder: true), changes: true);
         if (node == null)
         {
-            menu.Items.Add(new Separator());
-            Add("Импорт и экспорт закладок…", OpenBookmarkSettings);
+            Sep();
+            Add("Импорт и экспорт закладок…", OpenBookmarkSettings, opens: true);
         }
-        menu.IsOpen = true;
+        return actions;
+    }
+
+    // ───────────────── меню действий по правой кнопке внутри открытой папки ─────────────────
+
+    /// <summary>Меню действий, открытое сейчас внутри меню папки (или null).</summary>
+    private Popup? _actionsPopup;
+
+    private bool InActionsMenu(object? source)
+    {
+        if (_actionsPopup is not { IsOpen: true, Child: { } child }) return false;
+        for (var x = source as DependencyObject; x != null; x = (x is Visual ? VisualTreeHelper.GetParent(x) : null) ?? LogicalTreeHelper.GetParent(x))
+            if (x == child) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Правая кнопка по закладке в открытой папке: меню действий открывается поверх, а папка остаётся открытой.
+    /// Обычное контекстное меню забрало бы мышь у меню папки, и та закрылась бы. Поэтому это Popup внутри самого пункта:
+    /// мышь остаётся у меню папки, а щелчки по действиям доходят как по её части.
+    /// </summary>
+    private void ShowActionsInMenu(MenuItem item, BookmarkNode node, ContextMenu root)
+    {
+        CloseActionsMenu();
+        if (item.Header is not Grid host) return;
+        var rows = new StackPanel();
+        var popup = new Popup
+        {
+            AllowsTransparency = true, Focusable = false, StaysOpen = true, PlacementTarget = item, Placement = PlacementMode.MousePoint,
+            Child = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x1E)), BorderBrush = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33)),
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(4), Child = rows,
+                Cursor = Cursors.Arrow,
+            },
+        };
+        foreach (var a in BookmarkActions(node))
+        {
+            if (a.Header == null)
+            {
+                rows.Children.Add(new System.Windows.Shapes.Rectangle { Height = 1, Fill = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33)), Margin = new Thickness(8, 4, 8, 4) });
+                continue;
+            }
+            var text = new TextBlock { Text = a.Header, FontSize = 13 };
+            text.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            var row = new Border { Background = Brushes.Transparent, CornerRadius = new CornerRadius(6), Padding = new Thickness(14, 8, 14, 8), MinWidth = 190, Child = text };
+            row.MouseEnter += (_, _) => row.SetResourceReference(Border.BackgroundProperty, "CardHoverBrush");
+            row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
+            // Нажатия гасим здесь: иначе их получит пункт закладки под меню и откроет её.
+            row.MouseDown += (_, e) => e.Handled = true;
+            row.MouseUp += (_, e) =>
+            {
+                e.Handled = true;
+                if (e.ChangedButton != MouseButton.Left) return;
+                CloseActionsMenu();
+                if (a.Opens) root.IsOpen = false;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    a.Click!();
+                    // Закладки поменялись — пункты открытой папки пересобираем, чтобы она показывала новое.
+                    if (a.Changes && root.IsOpen && root.Tag is Func<List<BookmarkNode>> source)
+                    {
+                        root.Items.Clear();
+                        FillMenu(root.Items, source(), root);
+                    }
+                });
+            };
+            rows.Children.Add(row);
+        }
+        host.Children.Add(popup);
+        _actionsPopup = popup;
+        popup.Closed += (_, _) =>
+        {
+            host.Children.Remove(popup);
+            if (_actionsPopup == popup) _actionsPopup = null;
+        };
+
+        // Щелчок мимо меню действий закрывает только его; Esc — тоже только его; папка закрывается вместе с ним.
+        MouseButtonEventHandler outside = (_, e) =>
+        {
+            if (_actionsPopup != popup || InActionsMenu(e.OriginalSource)) return;
+            CloseActionsMenu();
+            e.Handled = true;
+        };
+        KeyEventHandler esc = (_, e) =>
+        {
+            if (_actionsPopup != popup || e.Key != Key.Escape) return;
+            CloseActionsMenu();
+            e.Handled = true;
+        };
+        root.PreviewMouseDown += outside;
+        root.PreviewKeyDown += esc;
+        popup.Closed += (_, _) =>
+        {
+            root.PreviewMouseDown -= outside;
+            root.PreviewKeyDown -= esc;
+        };
+        root.Closed += (_, _) => { if (_actionsPopup == popup) CloseActionsMenu(); };
+        popup.IsOpen = true;
+    }
+
+    private void CloseActionsMenu()
+    {
+        if (_actionsPopup is { } p) { _actionsPopup = null; p.IsOpen = false; }
     }
 
     private void AddBookmark(List<BookmarkNode> list, int index, bool folder)
