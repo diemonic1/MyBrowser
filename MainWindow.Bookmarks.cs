@@ -634,7 +634,7 @@ public partial class MainWindow
         var url = _active is null or BrowserTab { IsNewTab: true } || !CanBookmark(_active.Url) ? "" : _active.Url;
         var title = folder ? "Новая папка" : url.Length > 0 ? _active?.View.CoreWebView2?.DocumentTitle ?? _active?.Title ?? "" : "";
         var dialog = new BookmarkDialog(this, folder ? "Новая папка" : "Новая закладка", title, folder ? null : url, folder);
-        if (dialog.ShowDialog() != true) return;
+        if (OverPanels(() => dialog.ShowDialog()) != true) return;
         var node = folder
             ? BookmarkNode.Folder(dialog.BookmarkTitle)
             : BookmarkNode.Link(dialog.BookmarkTitle.Length > 0 ? dialog.BookmarkTitle : HostOf(UrlUtil.NormalizeAddress(dialog.BookmarkUrl!)),
@@ -650,7 +650,7 @@ public partial class MainWindow
         var dialog = new BookmarkDialog(this, node.IsFolder ? "Папка" : "Закладка", node.Title, node.Url, node.IsFolder, canDelete: true,
             iconPicker: picker, iconPinned: picker && PinnedIcons().Contains(oldKey));
         if (picker) _ = GatherIconChoicesAsync(node.Url!, dialog);
-        var ok = dialog.ShowDialog() == true;
+        var ok = OverPanels(() => dialog.ShowDialog()) == true;
         if (dialog.DeleteRequested)
         {
             if (node.IsFolder) DeleteFolder(node); else _bookmarks.Remove(node);
@@ -878,10 +878,24 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// Окно правки поверх открытых папок: окна папок — всплывающие и всегда наверху, окно правки оказалось бы под ними.
+    /// Пока оно открыто, папки спрятаны (и не ловят мышь), потом снова видны на своих местах.
+    /// </summary>
+    private T OverPanels<T>(Func<T> show)
+    {
+        CloseActions();
+        _hoverTimer.Stop();
+        var hidden = _panels.Select(p => p.Popup.Child).Where(c => c is { Visibility: Visibility.Visible }).ToList();
+        foreach (var c in hidden) c.Visibility = Visibility.Hidden;
+        try { return show(); }
+        finally { foreach (var c in hidden) c.Visibility = Visibility.Visible; }
+    }
+
     private void DeleteFolder(BookmarkNode folder)
     {
         var count = BookmarkStore.Walk(folder.Children ?? new()).Count(n => !n.IsFolder);
-        if (count > 0 && Dialogs.Choose(this, "Удалить папку?", $"Папка «{folder.Title}» удалится вместе с закладками ({count}).", "Удалить") != 0) return;
+        if (count > 0 && OverPanels(() => Dialogs.Choose(this, "Удалить папку?", $"Папка «{folder.Title}» удалится вместе с закладками ({count}).", "Удалить")) != 0) return;
         _bookmarks.Remove(folder);
     }
 
