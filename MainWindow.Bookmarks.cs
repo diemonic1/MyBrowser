@@ -602,7 +602,7 @@ public partial class MainWindow
         // Рамка у открытой папки горит, пока открыто её меню (события наведения в это время не приходят).
         menu.PreviewMouseMove += (_, e) =>
         {
-            if (!menu.IsOpen) return;
+            if (!menu.IsOpen || _menuDrag != null) return;
             // Курсор при открытом меню задаёт меню: над закладками панели — рука, как без меню.
             menu.Cursor = BookmarkButtonAt(e) != null ? Cursors.Hand : null;
             var other = FolderButtonAt(e);
@@ -615,8 +615,10 @@ public partial class MainWindow
         // открыть в фоновой вкладке, по вкладке наверху — закрыть её; меню остаётся открытым. Ловим нажатие до того, как его разберут меню и пункты (они
         // средней кнопкой не пользуются, а захват мыши меню его поглощает).
         WireMiddleClick(menu);
+        WireMenuDrag(menu);
         menu.Closed += (_, _) =>
         {
+            LogMenuClosed(menu);
             if (_openFolderMenu == menu) _openFolderMenu = null;
             // Меню закрылось насовсем (а не сменилось меню другой папки: оно откроется раньше, с приоритетом Input) — рамка остаётся только у папки под курсором.
             Dispatcher.BeginInvoke(() =>
@@ -703,17 +705,25 @@ public partial class MainWindow
         menu.Tag = (Func<List<BookmarkNode>>)(() => _bookmarkOverflow);
         FillMenu(menu.Items, _bookmarkOverflow, menu);
         WireMiddleClick(menu);
+        WireMenuDrag(menu);
         menu.IsOpen = true;
     }
 
     private void FillMenu(ItemCollection items, List<BookmarkNode> nodes, ContextMenu root)
     {
-        if (nodes.Count == 0)
-        {
-            items.Add(new MenuItem { Style = (Style)FindResource("BookmarkMenuItem"), Header = "Пусто", IsEnabled = false });
-            return;
-        }
-        foreach (var node in nodes)
+        if (nodes.Count == 0) items.Add(EmptyMenuItem());
+        foreach (var node in nodes) items.Add(CreateMenuItem(node, root));
+    }
+
+    /// <summary>«Пусто» в пустой папке. Не выключен, а просто ничего не делает: выключенный пункт не держит фокус,
+    /// и если удалить из папки последнюю закладку, меню без фокуса закрылось бы.</summary>
+    private MenuItem EmptyMenuItem() => new()
+    {
+        Style = (Style)FindResource("BookmarkMenuItem"), Header = "Пусто", Opacity = 0.5, StaysOpenOnClick = true,
+    };
+
+    private MenuItem CreateMenuItem(BookmarkNode node, ContextMenu root)
+    {
         {
             var item = new MenuItem
             {
@@ -776,11 +786,171 @@ public partial class MainWindow
                 var d = e.GetPosition(this) - _bookmarkPress;
                 if (Math.Abs(d.X) < 8 && Math.Abs(d.Y) < 8) return;
                 _bookmarkPressed = null;
-                root.IsOpen = false;
-                StartBookmarkDrag(item, node);
+                // Перетаскивание внутри папки: папка остаётся открытой, закладка встаёт на новое место.
+                _menuDrag = new MenuDrag(node, item, root);
             };
-            items.Add(item);
+            return item;
         }
+    }
+
+    /// <summary>
+    /// Приводит пункты открытой папки к новому составу, не закрывая её. Пункты, которые остались, не пересоздаются;
+    /// пункт с фокусом не вынимается из меню ни на миг: меню, у которого пропал фокус, закрывается само.
+    /// </summary>
+    private void SyncMenu(ItemCollection items, List<BookmarkNode> nodes, ContextMenu root)
+    {
+        var existing = new Dictionary<BookmarkNode, MenuItem>();
+        foreach (var mi in items.OfType<MenuItem>())
+            if (mi.Tag is BookmarkNode n) existing[n] = mi;
+        var focused = items.OfType<MenuItem>().FirstOrDefault(m => m.IsKeyboardFocusWithin);
+        var keep = focused is { Tag: BookmarkNode fn } && nodes.Contains(fn) ? focused : null;
+        MenuItem? placeholder = null;
+        if (keep == null && focused != null)
+        {
+            // Пункт с фокусом уходит (его удалили) — фокус сначала переезжает на оставшийся пункт или на «Пусто».
+            keep = nodes.Select(n => existing.GetValueOrDefault(n)).FirstOrDefault(m => m != null);
+            if (keep == null)
+            {
+                placeholder = EmptyMenuItem();
+                items.Insert(0, placeholder);
+                keep = placeholder;
+            }
+            keep.Focus();
+        }
+        // Нужный порядок пунктов: оставшиеся — те же самые, новые создаются.
+        var target = new List<object>();
+        foreach (var node in nodes)
+        {
+            var mi = existing.GetValueOrDefault(node);
+            if (mi != null && node.IsFolder) SyncMenu(mi.Items, node.Children ?? new(), root);
+            target.Add(mi ?? CreateMenuItem(node, root));
+        }
+        if (placeholder != null) target.Insert(0, placeholder);
+        // Лишнее убираем, остальное двигаем по месту; не тронутые правкой пункты (и открытые подпапки) остаются как были.
+        for (var i = items.Count - 1; i >= 0; i--)
+            if (!target.Contains(items[i])) items.RemoveAt(i);
+        for (var i = 0; i < target.Count; i++)
+        {
+            if (i < items.Count && items[i] == target[i]) continue;
+            if (target[i] == keep && i < items.Count)
+            {
+                // Пункт с фокусом не вынимаем: вместо него сдвигаем то, что стоит перед ним.
+                var other = items[i];
+                items.RemoveAt(i);
+                var at = target.IndexOf(other);
+                if (at > i) { i--; continue; }
+                items.Insert(Math.Min(at, items.Count), other);
+                i--;
+                continue;
+            }
+            if (items.Contains(target[i])) items.Remove(target[i]);
+            items.Insert(Math.Min(i, items.Count), target[i]);
+        }
+        if (nodes.Count == 0 && placeholder == null) items.Insert(0, EmptyMenuItem());
+        // «Пусто» держало фокус, пока не появились настоящие пункты.
+        if (placeholder != null && nodes.Count > 0)
+        {
+            (items.OfType<MenuItem>().FirstOrDefault(m => m != placeholder) ?? placeholder).Focus();
+            if (items.OfType<MenuItem>().Any(m => m != placeholder)) items.Remove(placeholder);
+        }
+    }
+
+    /// <summary>
+    /// Временно, для поиска причины: кто закрыл меню папки (стек вызовов, фокус, мышь) — в menu-debug.log в папке данных.
+    /// </summary>
+    private static void LogMenuClosed(ContextMenu menu)
+    {
+        try
+        {
+            File.AppendAllText(Path.Combine(Store.Dir, "menu-debug.log"),
+                $"{DateTime.Now:HH:mm:ss.fff} меню папки закрыто; фокус={Keyboard.FocusedElement?.GetType().Name}, мышь у={Mouse.Captured?.GetType().Name}\n{Environment.StackTrace}\n\n");
+        }
+        catch { /* не важно */ }
+    }
+
+    // ───────────────── перетаскивание внутри открытой папки ─────────────────
+
+    private sealed record MenuDrag(BookmarkNode Node, MenuItem Item, ContextMenu Root);
+
+    /// <summary>Закладку тянут внутри открытой папки (или null).</summary>
+    private MenuDrag? _menuDrag;
+
+    /// <summary>Полоска «сюда встанет» (или подсветка папки, куда упадёт) — поверх меню.</summary>
+    private Popup? _menuDropMarker;
+
+    private void WireMenuDrag(ContextMenu root)
+    {
+        // Мышь у открытого меню: все движения и отпускание приходят ему первому (Preview), пунктам — после.
+        root.PreviewMouseMove += (_, e) =>
+        {
+            if (_menuDrag?.Root != root) return;
+            if (e.LeftButton != MouseButtonState.Pressed) { EndMenuDrag(drop: false); return; }
+            // Утащили из папки на панель закладок — дальше обычное перетаскивание на панель (папка закрывается).
+            if (!root.IsMouseOver && BookmarkButtonAt(e) != null)
+            {
+                var drag = _menuDrag;
+                EndMenuDrag(drop: false);
+                root.IsOpen = false;
+                StartBookmarkDrag(drag.Item, drag.Node);
+                return;
+            }
+            ShowMenuDropMarker(MenuDropTarget(root));
+        };
+        root.PreviewMouseUp += (_, e) =>
+        {
+            if (_menuDrag?.Root != root || e.ChangedButton != MouseButton.Left) return;
+            // Гасим отпускание: иначе пункт под курсором примет его за щелчок, откроет закладку и закроет папку.
+            e.Handled = true;
+            EndMenuDrag(drop: true);
+        };
+        root.Closed += (_, _) => { if (_menuDrag?.Root == root) EndMenuDrag(drop: false); };
+    }
+
+    /// <summary>Куда упадёт закладка: в список List на место Index; Over — пункт под курсором, Into — внутрь этой папки.</summary>
+    private (List<BookmarkNode> List, int Index, MenuItem Over, bool Into)? MenuDropTarget(ContextMenu root)
+    {
+        if (_menuDrag == null || HoveredMenuItem(root.Items) is not { Tag: BookmarkNode over } item) return null;
+        if (over == _menuDrag.Node || _bookmarks.ParentList(over) is not { } list) return null;
+        var y = Mouse.GetPosition(item).Y;
+        var h = Math.Max(1, item.ActualHeight);
+        if (over.IsFolder && y > h * 0.25 && y < h * 0.75) return (over.Children ??= new(), (over.Children ??= new()).Count, item, true);
+        var index = list.IndexOf(over) + (y >= h / 2 ? 1 : 0);
+        return (list, index, item, false);
+    }
+
+    private void ShowMenuDropMarker((List<BookmarkNode> List, int Index, MenuItem Over, bool Into)? target)
+    {
+        if (target is not { } t) { if (_menuDropMarker != null) _menuDropMarker.IsOpen = false; return; }
+        var accent = (Brush)FindResource("AccentBrush");
+        var below = !t.Into && t.List.IndexOf((BookmarkNode)t.Over.Tag) < t.Index;
+        FrameworkElement mark = t.Into
+            ? new Border
+            {
+                Width = t.Over.ActualWidth, Height = t.Over.ActualHeight, CornerRadius = new CornerRadius(6),
+                BorderBrush = accent, BorderThickness = new Thickness(1.5),
+                Background = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)),
+            }
+            : new Border { Width = t.Over.ActualWidth - 12, Height = 2, CornerRadius = new CornerRadius(1), Background = accent };
+        mark.IsHitTestVisible = false;
+        _menuDropMarker ??= new Popup { AllowsTransparency = true, Focusable = false, IsHitTestVisible = false, Placement = PlacementMode.Relative };
+        _menuDropMarker.IsOpen = false;
+        _menuDropMarker.Child = mark;
+        _menuDropMarker.PlacementTarget = t.Over;
+        _menuDropMarker.HorizontalOffset = t.Into ? 0 : 6;
+        _menuDropMarker.VerticalOffset = t.Into ? 0 : below ? t.Over.ActualHeight - 1 : -1;
+        _menuDropMarker.IsOpen = true;
+    }
+
+    private void EndMenuDrag(bool drop)
+    {
+        var drag = _menuDrag;
+        var target = drop ? MenuDropTarget(drag?.Root!) : null;
+        _menuDrag = null;
+        if (_menuDropMarker != null) _menuDropMarker.IsOpen = false;
+        if (drag == null || target is not { } t) return;
+        if (t.Into && t.Over.Tag == drag.Node) return;
+        _bookmarks.Move(drag.Node, t.List, t.Index);
+        if (drag.Root.IsOpen && drag.Root.Tag is Func<List<BookmarkNode>> source) SyncMenu(drag.Root.Items, source(), drag.Root);
     }
 
     /// <summary>Самый глубокий пункт меню под курсором (во вложенных папках — их пункт).</summary>
@@ -925,11 +1095,7 @@ public partial class MainWindow
                     a.Click!();
                     if (!a.Changes) return;
                     // Закладки поменялись — пункты открытой папки пересобираем, чтобы она показывала новое.
-                    if (root.IsOpen && root.Tag is Func<List<BookmarkNode>> source)
-                    {
-                        root.Items.Clear();
-                        FillMenu(root.Items, source(), root);
-                    }
+                    if (root.IsOpen && root.Tag is Func<List<BookmarkNode>> source) SyncMenu(root.Items, source(), root);
                     // Папка всё же закрылась (например, на время окна правки) — открываем её снова.
                     else if (!root.IsOpen && (_openFolderMenu == null || _openFolderMenu == root) && root.DataContext is BookmarkNode folder
                              && BookmarkItems.Children.OfType<FrameworkElement>().FirstOrDefault(b => b.Tag == folder && b.IsVisible) is { } button)
