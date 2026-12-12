@@ -20,8 +20,8 @@
     <sys:Double x:Key="TabWidth">220</sys:Double>
     <!-- Иконка сайта и название на вкладке (ApplySidebarScale: иконка — как на панели закладок) -->
     <sys:Double x:Key="TabIconSize">16</sys:Double>
-    <sys:Double x:Key="TabTextSize">12.5</sys:Double>
-    <SolidColorBrush x:Key="TabTextBrush" Color="#888888"/>
+    <sys:Double x:Key="TabTextSize">13</sys:Double>
+    <SolidColorBrush x:Key="TabTextBrush" Color="#DDDDDD"/>
     <!-- Как видно, что приложение загружено в память (меняется из настроек) -->
     <Visibility x:Key="LoadedBarVisibility">Visible</Visibility>
     <sys:Double x:Key="UnloadedOpacity">1</sys:Double>

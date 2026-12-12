@@ -1726,7 +1726,7 @@ public partial class MainWindow : Window, ISettingsHost
         // Вкладки: иконка сайта — того же размера, что на панели закладок; название — свой размер и цвет.
         Theme.Set(res, "TabIconSize", Math.Clamp(_ui.BookmarkIconPx, 12, 28));
         Theme.Set(res, "TabTextSize", Math.Clamp(_ui.TabTextSize, 9, 18));
-        Theme.SetBrush(res, "TabTextBrush", EdgePanel.ParseColor(_ui.TabTextColor, Color.FromRgb(0x88, 0x88, 0x88)));
+        Theme.SetBrush(res, "TabTextBrush", EdgePanel.ParseColor(_ui.TabTextColor, Color.FromRgb(0xDD, 0xDD, 0xDD)));
 
         // Боковая панель выключена: от неё остаётся узкая полоса с кнопками настроек и уведомлений.
         SidebarApps.Visibility = _ui.ShowSidebar ? Visibility.Visible : Visibility.Collapsed;

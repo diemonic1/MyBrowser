@@ -756,8 +756,8 @@ public sealed class UiSettings
     /// <remarks>Тот же размер у иконки сайта на вкладке.</remarks>
     public double BookmarkIconPx { get; set; } = 16;
     /// <summary>Вкладки: размер названия и его цвет у неоткрытой вкладки (у открытой — белый).</summary>
-    public double TabTextSize { get; set; } = 12.5;
-    public string TabTextColor { get; set; } = "#888888";
+    public double TabTextSize { get; set; } = 13;
+    public string TabTextColor { get; set; } = "#DDDDDD";
     /// <summary>Когда видна кнопка менеджера загрузок у строки адреса.</summary>
     public DownloadButtonMode DownloadButton { get; set; } = DownloadButtonMode.Always;
     /// <summary>Куда скачиваются файлы (null — папка «Загрузки» Windows).</summary>

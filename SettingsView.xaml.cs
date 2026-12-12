@@ -856,7 +856,7 @@ public partial class SettingsView : UserControl
             (BadgeCorner.TopRight, "Справа сверху"), (BadgeCorner.TopLeft, "Слева сверху"));
     }
 
-    private static readonly string[] TabTextColors = { "#888888", "#A0A0A0", "#BBBBBB", "#DDDDDD", "#FFFFFF", "#6E6E6E" };
+    private static readonly string[] TabTextColors = { "#DDDDDD", "#FFFFFF", "#BBBBBB", "#A0A0A0", "#888888", "#6E6E6E" };
 
     private void BuildTabs()
     {
