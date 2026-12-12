@@ -47,10 +47,14 @@ public static class LinkStatus
         var hideTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         hideTimer.Tick += (_, _) => { hideTimer.Stop(); box.Visibility = Visibility.Hidden; };
         Window? owner = null;
+        // Подсказка обновляется, когда адрес перестал меняться (см. подписку на StatusBarTextChanged ниже).
+        var settle = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background)
+            { Interval = TimeSpan.FromMilliseconds(70) };
 
         void Close()
         {
             hideTimer.Stop();
+            settle.Stop();
             popup.IsOpen = false;
         }
 
@@ -89,7 +93,12 @@ public static class LinkStatus
 
         void OnDeactivated(object? sender, EventArgs e) => Close();
 
-        cw.StatusBarTextChanged += (_, _) => Update();
+        // Адрес меняется и когда страницу крутят: ссылки проезжают под неподвижным курсором — на каждом кадре.
+        // Ввод (колесо) идёт в страницу через поток интерфейса программы, и если на каждое изменение спрашивать текст
+        // у движка и перерисовывать прозрачное окно подсказки, колесо доходит до страницы пачками — прокрутка дёргается.
+        // Поэтому подсказку обновляем, только когда адрес перестал меняться, и с низким приоритетом — после ввода.
+        settle.Tick += (_, _) => { settle.Stop(); Update(); };
+        cw.StatusBarTextChanged += (_, _) => { settle.Stop(); settle.Start(); };
         view.IsVisibleChanged += (_, _) => { if (!view.IsVisible) Close(); };
         view.Unloaded += (_, _) =>
         {
