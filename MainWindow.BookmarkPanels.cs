@@ -32,7 +32,7 @@ public partial class MainWindow
     private readonly Dictionary<BookmarkNode, (FrameworkElement Button, string Sig)> _barButtons = new();
     private string _barStyle = "";
 
-    /// <summary>Рамки папок на панели: включить/выключить подсветку каждой (заполняет BookmarkButton).</summary>
+    /// <summary>Рамки кнопок на панели: включить/выключить подсветку каждой (заполняет BookmarkButton).</summary>
     private readonly Dictionary<FrameworkElement, Action<bool>> _folderFrames = new();
 
     private static string NodeSig(BookmarkNode n) => $"{n.IsFolder}\n{n.Title}\n{n.Url}";
@@ -141,34 +141,33 @@ public partial class MainWindow
             CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Tag = node, Cursor = Cursors.Hand,
             ToolTip = node.IsFolder ? null : $"{text}\n{node.Url}",
         };
-        if (node.IsFolder)
+        // Рамка при наведении — у всех кнопок панели (у папки она ещё и горит, пока открыто её окно).
+        // В окнах папок её нет: там строки подсвечиваются фоном.
+        var frame = new Border
         {
-            var frame = new Border
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6), Opacity = 0, IsHitTestVisible = false, SnapsToDevicePixels = true,
+        };
+        body.Children.Add(frame);
+        var lit = false;
+        void Light(bool on)
+        {
+            if (on == lit) return;
+            lit = on;
+            frame.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(on ? 180 : 260))
             {
-                BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6), Opacity = 0, IsHitTestVisible = false, SnapsToDevicePixels = true,
-            };
-            body.Children.Add(frame);
-            var lit = false;
-            void Light(bool on)
-            {
-                if (on == lit) return;
-                lit = on;
-                frame.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(on ? 180 : 260))
-                {
-                    EasingFunction = new QuadraticEase(),
-                });
-            }
-            _folderFrames[item] = Light;
-            item.MouseEnter += (_, _) =>
-            {
-                if (_drag != null) return;
-                // Открыта папка с панели — наведение на другую папку сразу открывает её (как в меню программ).
-                if (_panels.Count > 0 && _panels[0].Anchor != item && _panels[0].Anchor != BookmarksMore) OpenFolderPanel(node, item);
-                else if (_panels.Count == 0) Light(true);
-            };
-            item.MouseLeave += (_, _) => { if (_panels.Count == 0 || _panels[0].Anchor != item) Light(false); };
+                EasingFunction = new QuadraticEase(),
+            });
         }
+        _folderFrames[item] = Light;
+        item.MouseEnter += (_, _) =>
+        {
+            if (_drag != null) return;
+            // Открыта папка с панели — наведение на другую папку сразу открывает её (как в меню программ).
+            if (node.IsFolder && _panels.Count > 0 && _panels[0].Anchor != item && _panels[0].Anchor != BookmarksMore) OpenFolderPanel(node, item);
+            else if (_panels.Count == 0 || _panels[0].Anchor == BookmarksMore) Light(true);
+        };
+        item.MouseLeave += (_, _) => { if (_panels.Count == 0 || _panels[0].Anchor != item) Light(false); };
         item.MouseLeftButtonDown += (_, e) => { Press(node, item); e.Handled = true; };
         item.MouseUp += (_, e) =>
         {
