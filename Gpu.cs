@@ -15,8 +15,10 @@ public static class Gpu
 
     /// <summary>Аргументы движка для этого запуска: общие + про видеокарту.</summary>
     public static string BrowserArgs(string baseArgs) => baseArgs + (Enabled
-        // Растеризация и декодирование видео на видеокарте; список «плохих» видеокарт не мешает включить ускорение.
-        ? " --enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist --enable-accelerated-video-decode"
+        // Включено — как в Chrome по умолчанию, без своих флагов: --enable-zero-copy и --ignore-gpu-blocklist заставляли
+        // движок рисовать и декодировать видео путями, которые Chrome на этой видеокарте сам не включает, — на страницах
+        // с несколькими роликами сразу (главная Steam: видео при наведении) прокрутка и наведение жёстко лагали.
+        ? ""
         : " --disable-gpu --disable-gpu-compositing --disable-gpu-rasterization");
 
     /// <summary>Вызывается до создания первого окна.</summary>

@@ -560,7 +560,8 @@ public partial class MainWindow : Window, ISettingsHost
         // Вкладку можно перетащить в другое окно: события страницы обрабатывает то окно, где она сейчас.
         MainWindow W() => WindowOf(host) ?? this;
 
-        cw.SourceChanged += (_, _) => W().OnSource(host, cw.Source);
+        cw.SourceChanged += (_, _) => { var w = W(); w.OnSource(host, cw.Source); if (host == w._active) w.UpdateWindowTitle(); };
+        cw.DocumentTitleChanged += (_, _) => { var w = W(); if (host == w._active) w.UpdateWindowTitle(); };
         cw.FaviconChanged += async (_, _) => await W().OnFaviconAsync(host, cw);
 
         cw.NavigationStarting += (_, e) => W().OnNavigationStarting(host, e);
@@ -1100,6 +1101,7 @@ public partial class MainWindow : Window, ISettingsHost
 
         UpdateAddress(true);
         UpdateNav();
+        UpdateWindowTitle();
         QueueTint();
         UpdateTintTimer();
         if (host != null)
@@ -1129,6 +1131,22 @@ public partial class MainWindow : Window, ISettingsHost
         if (!force && AddressBox.IsKeyboardFocusWithin) return;
         AddressBox.Text = _active is null or BrowserTab { IsNewTab: true } ? "" : _active.Url;
     }
+
+    /// <summary>
+    /// Заголовок окна (его видно на панели задач и в Alt+Tab) — заголовок открытой страницы; на новой вкладке и
+    /// стартовой — просто название браузера.
+    /// </summary>
+    private void UpdateWindowTitle()
+    {
+        var host = _active;
+        string? title = null;
+        if (host != null && host != _home && host is not BrowserTab { IsNewTab: true })
+            title = !string.IsNullOrWhiteSpace(host.Title) ? host.Title : host.DisplayTitle;
+        title = string.IsNullOrWhiteSpace(title) ? AppName : title.Trim();
+        if (Title != title) Title = title;
+    }
+
+    private const string AppName = "MyBrowser";
 
     private void UpdateNav()
     {

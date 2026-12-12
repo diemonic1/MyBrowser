@@ -466,7 +466,8 @@
       </Border>
     </Popup>
 
-    <!-- История просмотров профиля: посещённые страницы по дням -->
+    <!-- История просмотров профиля: посещённые страницы по дням. Сам Popup не открывается: содержимое при первом
+         открытии переезжает в отдельное окно (HistoryWindow в MainWindow.Profiles.cs) — Popup поверх страницы её мигал. -->
     <Popup x:Name="HistoryPopup" PlacementTarget="{Binding ElementName=RootGrid}" Placement="Relative"
            AllowsTransparency="True" StaysOpen="False" PopupAnimation="None">
       <!-- Тень — у отдельной пустой подложки, а не у самого списка: эффект на списке заново растеризовал всё

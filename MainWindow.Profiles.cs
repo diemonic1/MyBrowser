@@ -213,7 +213,7 @@ public partial class MainWindow
         {
             w.UpdateHistoryEmpty();
             w.UpdateProfileButton();
-            w.HistoryPopup.IsOpen = false;
+            w.CloseHistory();
         }
 
         // Страницы: стартовая, затем вкладки, которые были открыты, когда из профиля уходили.
@@ -1027,34 +1027,69 @@ public partial class MainWindow
         _history.Record(url, host.Title, (host as PinnedSite)?.Id);
     }
 
-    /// <summary>Когда закрылся попап истории: щелчок по кнопке при открытом попапе сначала закрывает его (StaysOpen=False).</summary>
+    /// <summary>Когда спрятался попап истории: щелчок по кнопке при открытом попапе сначала уводит из него фокус.</summary>
     private DateTime _historyClosedAt;
-    private bool _historyClosedHooked;
+
+    /// <summary>
+    /// Попап истории — отдельное окно без рамки (как менеджер расширений), а не WPF Popup: прозрачный Popup поверх
+    /// страницы при открытии и при каждой подгрузке строк заставлял окно страницы перерисоваться — она моргала белым.
+    /// Содержимое описано в MainWindow.xaml внутри HistoryPopup и при первом открытии переезжает сюда.
+    /// Окно не закрывается, а прячется: строки и иконки не создаются заново.
+    /// </summary>
+    private Window? _historyWindow;
+
+    private bool HistoryOpen => _historyWindow?.IsVisible == true;
+
+    private Window HistoryWindow()
+    {
+        if (_historyWindow != null) return _historyWindow;
+        var content = HistoryPopup.Child;
+        HistoryPopup.Child = null;
+        var w = new Window
+        {
+            Owner = this, Title = "История", WindowStyle = WindowStyle.None, AllowsTransparency = true,
+            Background = Brushes.Transparent, ShowInTaskbar = false, ResizeMode = ResizeMode.NoResize,
+            SizeToContent = SizeToContent.WidthAndHeight, Content = content,
+        };
+        // Ушёл фокус — прячется (как StaysOpen=False у попапа); окно-вопрос над историей («Очистить историю?») — не повод.
+        w.Deactivated += (_, _) => { if (w.OwnedWindows.Count == 0) CloseHistory(); };
+        w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; CloseHistory(); } };
+        _historyWindow = w;
+        return w;
+    }
+
+    private void CloseHistory()
+    {
+        if (!HistoryOpen) return;
+        _historyClosedAt = DateTime.UtcNow;
+        _historyWindow!.Hide();
+    }
 
     private void History_Click(object sender, RoutedEventArgs e)
     {
-        if (!_historyClosedHooked)
-        {
-            _historyClosedHooked = true;
-            HistoryPopup.Closed += (_, _) => _historyClosedAt = DateTime.UtcNow;
-        }
-        if (HistoryPopup.IsOpen) { HistoryPopup.IsOpen = false; return; }
-        // Этот же щелчок только что закрыл попап (щелчок мимо) — не открывать его снова.
+        if (HistoryOpen) { CloseHistory(); return; }
+        // Этот же щелчок только что спрятал попап (увёл из него фокус) — не открывать его снова.
         if ((DateTime.UtcNow - _historyClosedAt).TotalMilliseconds < 300) return;
+        var w = HistoryWindow();
         HistoryCalendar.Visibility = Visibility.Collapsed;
         // Попап на всю высоту окна, справа от боковой панели, с отступом 8 сверху и снизу. Поля вокруг рамки
-        // (место для тени) тоже входят в попап — вычитаем их, чтобы он не вылезал за окно.
+        // (место для тени) тоже входят в окно — вычитаем их, чтобы оно не вылезало за окно браузера.
         const double gap = 8;
         double margins = 0;
-        for (DependencyObject? el = HistoryBox; el is FrameworkElement fe && el != HistoryPopup; el = LogicalTreeHelper.GetParent(el))
+        for (DependencyObject? el = HistoryBox; el is FrameworkElement fe && el != w; el = LogicalTreeHelper.GetParent(el))
             margins += fe.Margin.Top + fe.Margin.Bottom;
         var x = HistoryButton.TranslatePoint(new Point(HistoryButton.ActualWidth, 0), RootGrid).X + 6;
-        HistoryPopup.HorizontalOffset = x;
-        HistoryPopup.VerticalOffset = gap;
         HistoryBox.Height = Math.Max(200, RootGrid.ActualHeight - gap * 2 - margins);
-        // Список заполняется до открытия и сразу на всю высоту: подгрузка сразу после открытия перерисовывала попап.
+        // Список заполняется до показа и сразу на всю высоту: подгрузка сразу после открытия перерисовывала попап.
         FillHistory();
-        HistoryPopup.IsOpen = true;
+        // Место на экране — в единицах WPF (с учётом масштаба монитора).
+        var source = PresentationSource.FromVisual(RootGrid);
+        var screen = RootGrid.PointToScreen(new Point(x, gap));
+        if (source?.CompositionTarget != null) screen = source.CompositionTarget.TransformFromDevice.Transform(screen);
+        w.Left = screen.X;
+        w.Top = screen.Y;
+        w.Show();
+        w.Activate();
     }
 
     // Список истории подгружается порциями, по мере прокрутки: все сразу (тысячи строк с иконками) подвешивали окно.
@@ -1213,14 +1248,14 @@ public partial class MainWindow
     private void BrowseItem_Click(object sender, MouseButtonEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not HistoryEntry entry) return;
-        HistoryPopup.IsOpen = false;
+        CloseHistory();
         if (!IsVisible || _inTray || WindowState == WindowState.Minimized) ShowThisWindow();
         OpenUrlInNewTab(entry.Url);
     }
 
     private void ClearBrowse_Click(object sender, RoutedEventArgs e)
     {
-        if (Dialogs.Choose(this, "Очистить историю?", "Удалится вся история просмотров профиля «" + _profile?.Name + "».", "Очистить") != 0) return;
+        if (Dialogs.Choose(_historyWindow ?? (Window)this, "Очистить историю?", "Удалится вся история просмотров профиля «" + _profile?.Name + "».", "Очистить") != 0) return;
         _history.Clear();
         FillHistory();
     }
