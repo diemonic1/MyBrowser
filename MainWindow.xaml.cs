@@ -353,16 +353,37 @@ public partial class MainWindow : Window, ISettingsHost
         _holdTimer.Tick += (_, _) => StartSidebarDrag();
         StateChanged += OnStateChanged;
 
+        // Щелчок в строку адреса: весь адрес сразу выделен — вырезать, скопировать или заменить.
         AddressBox.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (AddressBox.IsKeyboardFocusWithin) return;
             e.Handled = true;
             AddressBox.Focus();
+            AddressBox.SelectAll();
         };
         AddressBox.GotKeyboardFocus += (_, _) =>
         {
-            if (!_addressNoSelect) Dispatcher.BeginInvoke(AddressBox.SelectAll, DispatcherPriority.Input);
+            // Вне фокуса в строке только сайт (youtube.com) — в фокусе полный адрес. Набранное и не отправленное
+            // (ушли в другое окно и вернулись) не трогаем.
+            if (AddressBox.Text == _addressShort && _addressFull != _addressShort)
+            {
+                _suggestSetting = true;
+                try { AddressBox.Text = _addressFull; } finally { _suggestSetting = false; }
+            }
+            UpdateAddressTitle();
+            if (!_addressNoSelect)
+            {
+                AddressBox.SelectAll();
+                Dispatcher.BeginInvoke(AddressBox.SelectAll, DispatcherPriority.Input);
+            }
         };
+        AddressBox.LostKeyboardFocus += (_, _) =>
+        {
+            // Адрес не меняли — снова только сайт и заголовок страницы по центру.
+            if (AddressBox.Text == _addressFull) UpdateAddress(true);
+            else UpdateAddressTitle();
+        };
+        AddressFrame.SizeChanged += (_, _) => UpdateAddressTitle();
         AddressBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter) { e.Handled = true; NavigateFromAddress(); }
@@ -1135,8 +1156,45 @@ public partial class MainWindow : Window, ISettingsHost
         UpdateStar();
         UpdateBookmarksBar();
         UpdateSearchButtonsVisibility();
-        if (!force && AddressBox.IsKeyboardFocusWithin) return;
-        AddressBox.Text = _active is null or BrowserTab { IsNewTab: true } ? "" : _active.Url;
+        _addressFull = _active is null or BrowserTab { IsNewTab: true } ? "" : _active.Url ?? "";
+        _addressShort = ShortAddress(_addressFull);
+        if (!force && AddressBox.IsKeyboardFocusWithin) { UpdateAddressTitle(); return; }
+        _suggestSetting = true;
+        try { AddressBox.Text = AddressBox.IsKeyboardFocusWithin ? _addressFull : _addressShort; }
+        finally { _suggestSetting = false; }
+        UpdateAddressTitle();
+    }
+
+    /// <summary>Полный адрес открытой страницы и то, что видно в строке без фокуса (только сайт).</summary>
+    private string _addressFull = "", _addressShort = "";
+
+    /// <summary>Без фокуса строка адреса показывает только сайт, как Яндекс: «youtube.com» вместо полного адреса.</summary>
+    private static string ShortAddress(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || u.Host.Length == 0) return url;
+        var host = u.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? u.Host[4..] : u.Host;
+        return u.IsDefaultPort ? host : host + ":" + u.Port;
+    }
+
+    /// <summary>Заголовок страницы по центру строки адреса — пока курсор не в ней. Не налезает на адрес слева.</summary>
+    private void UpdateAddressTitle()
+    {
+        var host = _active;
+        var title = host != null && host != _home && host is not BrowserTab { IsNewTab: true } ? host.Title?.Trim() : null;
+        if (string.IsNullOrEmpty(title) || AddressBox.IsKeyboardFocusWithin || AddressBox.Text != _addressShort
+            || string.Equals(title, _addressShort, StringComparison.OrdinalIgnoreCase))
+        {
+            AddressTitle.Visibility = Visibility.Collapsed;
+            return;
+        }
+        AddressTitle.Text = title;
+        // Отступ с обеих сторон — шире адреса слева: надпись остаётся по центру и не заходит на адрес.
+        var width = new FormattedText(AddressBox.Text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface(AddressBox.FontFamily, AddressBox.FontStyle, AddressBox.FontWeight, AddressBox.FontStretch),
+            AddressBox.FontSize, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip).WidthIncludingTrailingWhitespace;
+        var side = Math.Ceiling(width) + 24;
+        AddressTitle.Margin = new Thickness(side, 0, side, 0);
+        AddressTitle.Visibility = Visibility.Visible;
     }
 
     /// <summary>
@@ -1151,6 +1209,7 @@ public partial class MainWindow : Window, ISettingsHost
             title = !string.IsNullOrWhiteSpace(host.Title) ? host.Title : host.DisplayTitle;
         title = string.IsNullOrWhiteSpace(title) ? AppName : title.Trim();
         if (Title != title) Title = title;
+        UpdateAddressTitle();
     }
 
     private const string AppName = "MyBrowser";

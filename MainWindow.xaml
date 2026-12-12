@@ -399,8 +399,13 @@
               </TextBlock>
               <TextBox x:Name="AddressBox" Background="Transparent" BorderThickness="0"
                        Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}"
-                       SelectionBrush="#80FFFFFF" FontSize="14"
+                       SelectionBrush="#FFFFFF" SelectionOpacity="0.35" FontSize="14"
                        VerticalContentAlignment="Center" Padding="0,0,6,0"/>
+              <!-- Как в Яндексе: по центру строки — заголовок открытой страницы (только надпись, щелчок идёт в строку).
+                   Виден, пока курсор не в строке адреса (UpdateAddressTitle). -->
+              <TextBlock x:Name="AddressTitle" Foreground="#B3FFFFFF" FontSize="14" VerticalAlignment="Center"
+                         HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"
+                         Visibility="Collapsed"/>
             </Grid>
           </Grid>
         </Border>
