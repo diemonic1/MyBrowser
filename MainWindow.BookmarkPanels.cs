@@ -165,7 +165,8 @@ public partial class MainWindow
             if (_drag != null) return;
             // Открыта папка с панели — наведение на другую папку сразу открывает её (как в меню программ).
             if (node.IsFolder && _panels.Count > 0 && _panels[0].Anchor != item && _panels[0].Anchor != BookmarksMore) OpenFolderPanel(node, item);
-            else if (_panels.Count == 0 || _panels[0].Anchor == BookmarksMore) Light(true);
+            // Закладка горит при наведении всегда, и при открытой папке тоже (у папки рамка горит, пока открыто её окно).
+            else if (!node.IsFolder || _panels.Count == 0 || _panels[0].Anchor == BookmarksMore) Light(true);
         };
         item.MouseLeave += (_, _) => { if (_panels.Count == 0 || _panels[0].Anchor != item) Light(false); };
         item.MouseLeftButtonDown += (_, e) => { Press(node, item); e.Handled = true; };
