@@ -59,15 +59,34 @@ public partial class MainWindow
         DownloadsButton.ToolTip = active > 0 ? $"Загрузки: качается {active}" : "Загрузки";
     }
 
+    private static System.Windows.Media.ImageSource? _defaultDownloadIcon;
+
+    /// <summary>Значок кнопки загрузок: своя картинка пользователя (data-адрес) или стандартная стрелка Assets/download.png.</summary>
+    public static System.Windows.Media.ImageSource? DownloadButtonIcon(string? custom)
+    {
+        if (SearchIcons.Image(custom) is { } own) return own;
+        if (_defaultDownloadIcon == null)
+        {
+            try
+            {
+                var img = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/download.png"));
+                img.Freeze();
+                _defaultDownloadIcon = img;
+            }
+            catch (Exception ex) { App.Log(ex); }
+        }
+        return _defaultDownloadIcon;
+    }
+
     private void ApplyDownloadButtonSize()
     {
         var size = _ui.AddressBarIconSize;
         DownloadsGlyph.FontSize = size;
-        var own = SearchIcons.Image(_ui.DownloadButtonIcon);
-        DownloadsImage.Source = own;
+        var icon = DownloadButtonIcon(_ui.DownloadButtonIcon);
+        DownloadsImage.Source = icon;
         DownloadsImage.Width = DownloadsImage.Height = size + 2; // как значок менеджера расширений
-        DownloadsImage.Visibility = own != null ? Visibility.Visible : Visibility.Collapsed;
-        DownloadsGlyph.Visibility = own != null ? Visibility.Collapsed : Visibility.Visible;
+        DownloadsImage.Visibility = icon != null ? Visibility.Visible : Visibility.Collapsed;
+        DownloadsGlyph.Visibility = icon != null ? Visibility.Collapsed : Visibility.Visible;
         DownloadsButton.Width = Math.Max(32, size + 16);
         DownloadsButton.Height = Math.Max(30, size + 14);
         DownloadsButton.Margin = new Thickness(_ui.AddressBarIconSpacing, 0, 0, 0);

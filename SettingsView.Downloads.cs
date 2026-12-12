@@ -26,7 +26,7 @@ public partial class SettingsView
         // Значок кнопки: стандартная стрелка или своя картинка.
         var iconRow = new StackPanel { Orientation = Orientation.Horizontal };
         FrameworkElement preview;
-        if (SearchIcons.Image(s.DownloadButtonIcon) is { } own)
+        if (MainWindow.DownloadButtonIcon(s.DownloadButtonIcon) is { } own)
         {
             var img = new Image { Source = own, Width = 22, Height = 22 };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
