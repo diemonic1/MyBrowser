@@ -44,6 +44,9 @@ public partial class ToastWindow : Window
         MouseLeave += (_, _) => { _life.Stop(); _life.Interval = TimeSpan.FromSeconds(1.5); _life.Start(); };
     }
 
+    /// <summary>Уведомление уже уходит (идёт затухание) или закрыто.</summary>
+    public bool IsClosing => _closing;
+
     /// <summary>Высота окна в пикселях экрана (после показа).</summary>
     public int PixelHeight { get; private set; }
 
@@ -151,6 +154,15 @@ public partial class ToastWindow : Window
         var menu = _menu;
         _menu = null;
         menu.IsOpen = false;
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        // Закрыли без затухания (например, CloseAll при выходе): таймер и перехват щелчков больше не нужны.
+        _closing = true;
+        _life.Stop();
+        StopWatchingClicks();
+        base.OnClosed(e);
     }
 
     private void StopWatchingClicks()

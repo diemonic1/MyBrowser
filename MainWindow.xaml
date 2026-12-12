@@ -24,30 +24,10 @@
 
     <!-- Иконка приложения на боковой панели (и в списке дополнительных приложений за «⋯») -->
     <DataTemplate x:Key="SidebarAppTemplate" DataType="{x:Type local:PinnedSite}">
+      <!-- Меню приложения строится при открытии (Site_ContextMenuOpening → FillSiteMenu), а не хранится у каждой иконки -->
       <Grid x:Name="Root" Height="{DynamicResource SidebarCell}" Background="Transparent"
-            ToolTip="{Binding DisplayTitle}" PreviewMouseLeftButtonDown="Site_PreviewMouseLeftButtonDown">
-        <Grid.ContextMenu>
-          <ContextMenu>
-            <MenuItem Header="Обновить" Click="SiteReload_Click"/>
-            <MenuItem Header="Загрузить в память" Click="SiteLoad_Click"
-                      Visibility="{Binding IsAlive, Converter={StaticResource NotBoolToVis}}"
-                      ToolTip="Приложение загрузится в фоне и будет готово, когда его откроют"/>
-            <MenuItem Header="Выгрузить из памяти" Click="SiteUnload_Click"
-                      Visibility="{Binding IsAlive, Converter={StaticResource BoolToVis}}"
-                      ToolTip="Страница приложения закроется и освободит память; при следующем открытии загрузится заново"/>
-            <Separator/>
-            <MenuItem Header="Загружать в память сразу" IsCheckable="True"
-                      IsChecked="{Binding Preload, Mode=TwoWay}" Click="SitePreload_Click"
-                      ToolTip="Приложение загружается в фоне сразу при запуске браузера"/>
-            <MenuItem Header="Держать в памяти постоянно" IsCheckable="True"
-                      IsChecked="{Binding KeepAlive, Mode=TwoWay}" Click="SiteKeepAlive_Click"
-                      ToolTip="Не выгружать приложение, когда закрывается его попап"/>
-            <MenuItem Header="Дополнительное (за «⋯»)" IsCheckable="True"
-                      IsChecked="{Binding IsExtra, Mode=OneWay}" Click="SiteExtra_Click"/>
-            <Separator/>
-            <MenuItem Header="Удалить с панелей" Click="SiteRemove_Click"/>
-          </ContextMenu>
-        </Grid.ContextMenu>
+            ToolTip="{Binding DisplayTitle}" PreviewMouseLeftButtonDown="Site_PreviewMouseLeftButtonDown"
+            ContextMenuOpening="Site_ContextMenuOpening">
 
         <!-- Загружено в память: белая полоска у края -->
         <Rectangle x:Name="LoadedBar" Width="3" Height="8" HorizontalAlignment="Left"
@@ -417,16 +397,19 @@
 
         <!-- Поисковые подсказки под строкой адреса (код — MainWindow.Suggest.cs) -->
         <Popup x:Name="SuggestPopup" Grid.Column="3" PlacementTarget="{Binding ElementName=AddressFrame}" Placement="Custom"
-               AllowsTransparency="True" StaysOpen="True" Focusable="False" PopupAnimation="Fade">
-          <Border Margin="0,0,14,14">
+               AllowsTransparency="True" StaysOpen="True" Focusable="False" PopupAnimation="None">
+          <!-- Тень — у пустой подложки: подсказки меняются на каждую букву, эффект на них растеризовался бы заново -->
+          <Grid Margin="0,0,14,14">
+            <Border Background="#1E1E1E" CornerRadius="10" IsHitTestVisible="False">
+              <Border.Effect>
+                <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.55" Color="Black" RenderingBias="Performance"/>
+              </Border.Effect>
+            </Border>
             <Border x:Name="SuggestBox" Background="#1E1E1E" BorderBrush="{StaticResource Line2Brush}" BorderThickness="1"
                     CornerRadius="10" Padding="4">
-              <Border.Effect>
-                <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.55" Color="Black"/>
-              </Border.Effect>
               <StackPanel x:Name="SuggestList"/>
             </Border>
-          </Border>
+          </Grid>
         </Popup>
       </Grid>
     </Border>
@@ -484,12 +467,18 @@
 
     <!-- История просмотров профиля: посещённые страницы по дням -->
     <Popup x:Name="HistoryPopup" PlacementTarget="{Binding ElementName=RootGrid}" Placement="Relative"
-           AllowsTransparency="True" StaysOpen="False" PopupAnimation="Fade">
+           AllowsTransparency="True" StaysOpen="False" PopupAnimation="None">
+      <!-- Тень — у отдельной пустой подложки, а не у самого списка: эффект на списке заново растеризовал всё
+           содержимое при каждом изменении (наведение, прокрутка, подгрузка) — окно подтормаживало и мигало.
+           Без анимации появления: прозрачное окно-попап поверх страницы мигало при проявлении. -->
+      <Grid Margin="0,0,14,14">
+        <Border Background="#1A1A1A" CornerRadius="12" IsHitTestVisible="False">
+          <Border.Effect>
+            <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.55" Color="Black" RenderingBias="Performance"/>
+          </Border.Effect>
+        </Border>
       <Border x:Name="HistoryBox" Width="480" Background="#1A1A1A" BorderBrush="{StaticResource Line2Brush}" BorderThickness="1"
-              CornerRadius="12" Margin="0,0,14,14">
-        <Border.Effect>
-          <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.55" Color="Black"/>
-        </Border.Effect>
+              CornerRadius="12">
         <DockPanel>
           <Grid DockPanel.Dock="Top" Margin="19,14,12,7">
             <TextBlock Text="ИСТОРИЯ" Foreground="{StaticResource MutedBrush}" FontSize="13.8" FontWeight="SemiBold"
@@ -551,16 +540,21 @@
           </ScrollViewer>
         </DockPanel>
       </Border>
+      </Grid>
     </Popup>
 
     <!-- Уведомления: «не беспокоить» и последние 10 уведомлений -->
     <Popup x:Name="BellPopup" PlacementTarget="{Binding ElementName=BellButton}" Placement="Right"
-           AllowsTransparency="True" StaysOpen="False" HorizontalOffset="6" PopupAnimation="Fade">
+           AllowsTransparency="True" StaysOpen="False" HorizontalOffset="6" PopupAnimation="None">
+      <!-- Тень — у пустой подложки, как у истории -->
+      <Grid Margin="0,0,14,14">
+        <Border Background="#1A1A1A" CornerRadius="12" IsHitTestVisible="False">
+          <Border.Effect>
+            <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.55" Color="Black" RenderingBias="Performance"/>
+          </Border.Effect>
+        </Border>
       <Border Width="380" MaxHeight="600" Background="#1A1A1A" BorderBrush="{StaticResource Line2Brush}" BorderThickness="1"
-              CornerRadius="12" Margin="0,0,14,14">
-        <Border.Effect>
-          <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.55" Color="Black"/>
-        </Border.Effect>
+              CornerRadius="12">
         <DockPanel>
           <Grid DockPanel.Dock="Top" Margin="16,12,10,4">
             <TextBlock Text="УВЕДОМЛЕНИЯ" Foreground="{StaticResource MutedBrush}" FontSize="11.5" FontWeight="SemiBold"
@@ -615,6 +609,7 @@
           </ScrollViewer>
         </DockPanel>
       </Border>
+      </Grid>
     </Popup>
   </Grid>
 </Window>

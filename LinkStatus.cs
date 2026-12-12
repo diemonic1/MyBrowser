@@ -42,16 +42,42 @@ public static class LinkStatus
         };
         popup.Opened += (_, _) => MakeClickThrough(box);
 
+        // Пока курсор ходит по ссылкам, окно подсказки не пересоздаётся: оно остаётся открытым, а прячется только
+        // его содержимое — и не сразу, а через 150 мс (между соседними ссылками адрес на миг пустеет, подсказка мигала).
+        var hideTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        hideTimer.Tick += (_, _) => { hideTimer.Stop(); box.Visibility = Visibility.Hidden; };
+        Window? owner = null;
+
+        void Close()
+        {
+            hideTimer.Stop();
+            popup.IsOpen = false;
+        }
+
         void Update()
         {
             var status = cw.StatusBarText;
-            if (string.IsNullOrEmpty(status) || !view.IsVisible || Window.GetWindow(view) is not { IsActive: true })
+            var window = Window.GetWindow(view);
+            if (window != owner)
             {
-                popup.IsOpen = false;
+                if (owner != null) owner.Deactivated -= OnDeactivated;
+                owner = window;
+                if (owner != null) owner.Deactivated += OnDeactivated;
+            }
+            if (!view.IsVisible || window is not { IsActive: true })
+            {
+                Close();
                 return;
             }
+            if (string.IsNullOrEmpty(status))
+            {
+                if (popup.IsOpen && box.Visibility == Visibility.Visible && !hideTimer.IsEnabled) hideTimer.Start();
+                return;
+            }
+            hideTimer.Stop();
             text.Text = status;
             box.MaxWidth = Math.Max(160, view.ActualWidth * 0.6);
+            box.Visibility = Visibility.Visible;
             if (popup.IsOpen)
             {
                 // Пересчитать место: ширина подсказки поменялась.
@@ -61,9 +87,17 @@ public static class LinkStatus
             else popup.IsOpen = true;
         }
 
+        void OnDeactivated(object? sender, EventArgs e) => Close();
+
         cw.StatusBarTextChanged += (_, _) => Update();
-        view.IsVisibleChanged += (_, _) => { if (!view.IsVisible) popup.IsOpen = false; };
-        view.Unloaded += (_, _) => popup.IsOpen = false;
+        view.IsVisibleChanged += (_, _) => { if (!view.IsVisible) Close(); };
+        view.Unloaded += (_, _) =>
+        {
+            Close();
+            // Окно живёт дольше вкладки: отписываемся, чтобы оно не держало закрытую страницу.
+            if (owner != null) owner.Deactivated -= OnDeactivated;
+            owner = null;
+        };
     }
 
     private const int GwlExStyle = -20;

@@ -53,10 +53,11 @@ public sealed class BookmarkStore
     public void Reload(ProfileFiles? files)
     {
         _files = files;
+        _byUrl = null;
         Bar = new();
         try
         {
-            if (files?.ReadText(FileName) is { } text && JsonSerializer.Deserialize<List<BookmarkNode>>(text, Json) is { } list)
+            if (files?.ReadJson<List<BookmarkNode>>(FileName, Json) is { } list)
                 Bar = list;
         }
         catch (Exception ex) { App.Log(ex); }
@@ -66,6 +67,7 @@ public sealed class BookmarkStore
     /// <summary>Сохраняет в файлы профиля и сообщает об изменении.</summary>
     public void Save()
     {
+        _byUrl = null;
         try { _files?.WriteText(FileName, JsonSerializer.Serialize(Bar, Json)); }
         catch (Exception ex) { App.Log(ex); }
         Changed?.Invoke();
@@ -90,15 +92,29 @@ public sealed class BookmarkStore
         }
     }
 
+    /// <summary>
+    /// Закладки по адресу (Key → первая такая закладка): FindByUrl зовут на каждую загрузку и favicon, обходить всё
+    /// дерево каждый раз дорого. Строится заново после любой правки (Save, Reload) — при первом же поиске.
+    /// </summary>
+    private Dictionary<string, BookmarkNode>? _byUrl;
+
     /// <summary>Закладка на этот адрес (адреса сравниваются без «/» в конце и без #якоря).</summary>
     public BookmarkNode? FindByUrl(string? url)
     {
         if (string.IsNullOrEmpty(url)) return null;
         var key = Key(url);
-        return AllLinks().FirstOrDefault(n => Key(n.Url!) == key);
+        if (_byUrl == null)
+        {
+            _byUrl = new();
+            foreach (var n in AllLinks()) _byUrl.TryAdd(Key(n.Url!), n);
+        }
+        // Узел могли поправить до Save (адрес сменился) — тогда сверяемся с деревом.
+        if (_byUrl.TryGetValue(key, out var found) && found.Url != null && Key(found.Url) == key) return found;
+        return found == null ? null : AllLinks().FirstOrDefault(n => Key(n.Url!) == key);
     }
 
-    private static string Key(string url)
+    /// <summary>Ключ адреса: без #якоря и «/» в конце, в нижнем регистре (им же ключуются иконки закладок).</summary>
+    public static string Key(string url)
     {
         var hash = url.IndexOf('#');
         if (hash >= 0) url = url[..hash];

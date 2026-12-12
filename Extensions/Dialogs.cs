@@ -83,20 +83,36 @@ public static class Dialogs
         {
             WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent,
             ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, SizeToContent = SizeToContent.WidthAndHeight,
-            WindowStartupLocation = owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
+            WindowStartupLocation = owner is { IsVisible: true } ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
             Title = "MyBrowser",
         };
         if (owner is { IsVisible: true }) w.Owner = owner;
-        stack = new StackPanel { Width = width };
-        w.Content = new Border
+        else
         {
-            Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x1E)),
+            // Хозяина не видно (программа в трее): иначе окно-вопрос прячется за другими окнами без значка на панели задач,
+            // а все окна программы ждут ответа — со стороны это выглядит как зависание.
+            w.Topmost = true;
+            w.ShowInTaskbar = true;
+            w.Loaded += (_, _) => w.Activate();
+        }
+        stack = new StackPanel { Width = width };
+        // Тень — у отдельной подложки под карточкой: наведение на кнопки и ввод текста не пересчитывают размытие.
+        var bg = new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x1E));
+        var layers = new Grid();
+        layers.Children.Add(new Border
+        {
+            Background = bg, CornerRadius = new CornerRadius(12), Margin = new Thickness(16),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.55 },
+        });
+        layers.Children.Add(new Border
+        {
+            Background = bg,
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33)),
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
             Padding = new Thickness(20, 16, 20, 16), Margin = new Thickness(16),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.55 },
             Child = stack,
-        };
+        });
+        w.Content = layers;
         w.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource is Border) try { w.DragMove(); } catch { /* отпустили */ } };
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; try { w.DialogResult = false; } catch { w.Close(); } } };
         return w;

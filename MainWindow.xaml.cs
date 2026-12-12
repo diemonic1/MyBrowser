@@ -212,7 +212,10 @@ public partial class MainWindow : Window, ISettingsHost
         })();
         """;
 
-    private const string BrowserArgs =
+    /// <summary>Аргументы движка: общие + аппаратное ускорение (см. <see cref="Gpu"/>).</summary>
+    private static string BrowserArgs => Gpu.BrowserArgs(BaseBrowserArgs);
+
+    private const string BaseBrowserArgs =
         "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows " +
         // Своя медиапанель движка показывала программу «неизвестным приложением» — вместо неё MediaControls.
         "--disable-features=HardwareMediaKeyHandling";
@@ -258,6 +261,8 @@ public partial class MainWindow : Window, ISettingsHost
     private WindowStyle _prevStyle;
     private WindowState _prevState;
     private Rect _prevBounds = Rect.Empty;
+    /// <summary>Место окна до полноэкранного видео (обычное место и развёрнуто ли) — возвращается одним шагом.</summary>
+    private Native.WINDOWPLACEMENT? _prevPlacement;
 
     private readonly HoverFlyout _sidebarFlyout;
 
@@ -279,7 +284,7 @@ public partial class MainWindow : Window, ISettingsHost
         {
             _primaryWindow = this;
             _firstRun = !Store.Exists;
-            _startConfig = _firstRun ? DefaultConfig() : Store.Load();
+            _startConfig = _firstRun ? DefaultConfig() : Gpu.TakeLoadedConfig() ?? Store.Load(); // config.json уже прочитан в Gpu.Init
             _ui = _startConfig.Ui ?? new UiSettings();
             _startConfig.Ui = _ui;
             if (ProfileStore.Migrate(_startConfig) || _firstRun)
@@ -371,6 +376,11 @@ public partial class MainWindow : Window, ISettingsHost
         };
 
         _tintTimer.Tick += async (_, _) => await SampleTintAsync();
+        // Щелчок по колокольчику при открытом попапе: попап сам закрывается на нажатие (StaysOpen=False) —
+        // запоминаем когда, чтобы тот же щелчок не открыл его снова.
+        BellPopup.Closed += (_, _) => _bellClosedAt = DateTime.UtcNow;
+        // Другой масштаб экрана — радиус скругления страницы в пикселях другой.
+        DpiChanged += (_, _) => { if (_active?.View is { } v && ContentHost.Children.Contains(v)) ApplyContentCorner(v); };
         InitBookmarks();
         InitExtensions();
         InitDownloads();
@@ -387,6 +397,8 @@ public partial class MainWindow : Window, ISettingsHost
         _tray.ExitRequested += ExitApp;
         Closed += (_, _) =>
         {
+            FlushSettingsSave();
+            FlushSaves();
             _edge?.Shutdown();
             _notifier?.CloseAll();
             _tray.Dispose();
@@ -399,13 +411,16 @@ public partial class MainWindow : Window, ISettingsHost
     {
         var config = _startConfig;
 
+        // Файл настроек был испорчен и восстановлен — сказать, чтобы пропажа чего-то не была загадкой.
+        if (Store.LoadProblem is { } problem)
+            _ = Dispatcher.BeginInvoke(() => Dialogs.Info(IsVisible ? this : null, "Настройки восстановлены", problem), DispatcherPriority.ApplicationIdle);
         if (config.DndUntilUtc is { } until && until > DateTime.UtcNow) _dndUntilUtc = until;
         ApplySidebarScale();
         _dndTimer.Start();
         UpdateBell();
 
         _notifier = new Notifier(() => _ui, () => IsDnd, SetDnd);
-        _notifier.HistoryChanged += () => { foreach (var w in AllWindows) w.UpdateHistoryEmpty(); SaveProfile(); };
+        _notifier.HistoryChanged += () => { foreach (var w in AllWindows) w.UpdateHistoryEmpty(); RequestSave(); };
         HistoryList.ItemsSource = _notifier.History;
         UpdateHistoryEmpty();
 
@@ -413,7 +428,7 @@ public partial class MainWindow : Window, ISettingsHost
             () => (_sidebarWindow is { IsLoaded: true } sw && AllWindows.Contains(sw) ? sw : this).SidebarAnchor(),
             p => AllWindows.Any(w => w.SidebarContains(p)),
             p => AllWindows.Select(w => w.SidebarDragTarget(p)).FirstOrDefault(t => t != null));
-        _edge.PopupPlaceChanged += SaveConfig;
+        _edge.PopupPlaceChanged += RequestSave;
         EdgePanel.SiteMenuFill = FillSiteMenu;
         _edge.Apply(_ui);
 
@@ -458,7 +473,8 @@ public partial class MainWindow : Window, ISettingsHost
                 catch (Exception ex) { File.AppendAllText(log, "ОШИБКА настроек: " + ex + Environment.NewLine); }
             });
 
-        _tintTimer.Start();
+        _tintEnabled = true;
+        UpdateTintTimer();
         WatchNetwork();
         ApplyLaunchArgsAfterStart();
     }
@@ -704,6 +720,7 @@ public partial class MainWindow : Window, ISettingsHost
             tab.IsNewTab = false;
             UpdateTabStrip();
             ApplyTint();
+            UpdateTintTimer();
         }
 
         if (host == _active) UpdateAddress();
@@ -735,7 +752,7 @@ public partial class MainWindow : Window, ISettingsHost
             if (image.PixelWidth < 48) _ = SharperBookmarkIconAsync(host, cw);
             if (host is PinnedSite site) _files?.Write(Store.IconFile(site.Id), bytes);
         }
-        catch { /* иконка необязательна */ }
+        catch (Exception ex) { App.Log(ex); /* иконка необязательна */ }
     }
 
     /// <summary>Ищет настоящий логотип у самого сайта, пока у приложения только крохотный favicon.</summary>
@@ -771,7 +788,7 @@ public partial class MainWindow : Window, ISettingsHost
             site.IconWidth = result.Width;
             _files?.Write(Store.IconFile(site.Id), result.Png);
         }
-        catch { /* логотип не нашёлся — останется то, что есть */ }
+        catch (Exception ex) { App.Log(ex); /* логотип не нашёлся — останется то, что есть */ }
     }
 
     private async void OnNewWindow(PageHost source, CoreWebView2NewWindowRequestedEventArgs e)
@@ -823,8 +840,9 @@ public partial class MainWindow : Window, ISettingsHost
             await WireAsync(tab);
             e.NewWindow = tab.View.CoreWebView2;
         }
-        catch
+        catch (Exception ex)
         {
+            App.Log(ex);
             e.Handled = true;
         }
         finally
@@ -1003,7 +1021,10 @@ public partial class MainWindow : Window, ISettingsHost
         var count = Math.Max(1, _tabs.Count);
         var room = TabArea.ActualWidth - 2 - NewTabButton.ActualWidth - 4 - 56;
         if (room <= 0) return;
-        Resources["TabWidth"] = Math.Clamp(Math.Floor(room / count) - 2, 44, 220);
+        var width = Math.Clamp(Math.Floor(room / count) - 2, 44, 220);
+        // Та же ширина — ресурс не трогаем: его замена перекладывает все вкладки.
+        if (Resources["TabWidth"] is double old && Math.Abs(old - width) < 0.5) return;
+        Resources["TabWidth"] = width;
     }
 
     private void CycleTab(int direction)
@@ -1042,7 +1063,9 @@ public partial class MainWindow : Window, ISettingsHost
         _active = host;
         var settings = host is BrowserTab { IsSettings: true };
         ShowSettingsView(settings);
-        if (_isPrimary || host is PinnedSite) foreach (var s in AllSites) s.IsActive = s == host;
+        // Приложение «открыто», если оно открыто в этом окне или в любом другом окне браузера: окно, где переключились
+        // на вкладку, снимает выделение только со своего приложения, а не с открытого в соседнем окне.
+        foreach (var s in AllSites) s.IsActive = s == host || AllWindows.Any(w => w != this && w._active == s);
         foreach (var t in _tabs) t.IsActive = t == host;
         UpdateTabDividers();
         foreach (var view in ContentHost.Children.OfType<WebView2>())
@@ -1051,6 +1074,7 @@ public partial class MainWindow : Window, ISettingsHost
         UpdateAddress(true);
         UpdateNav();
         QueueTint();
+        UpdateTintTimer();
         if (host != null)
         {
             var view = host.View;
@@ -1210,6 +1234,7 @@ public partial class MainWindow : Window, ISettingsHost
         site.IsAlive = false;
         site.IsLoading = false;
         _edge?.Release(site);
+        UnregisterExtHost(site); // как в Detach: мост расширений не должен держать закрытую страницу
         MediaControls.Detach(site);
         var old = site.ResetView();
         (old.Parent as Panel)?.Children.Remove(old);
@@ -1305,14 +1330,31 @@ public partial class MainWindow : Window, ISettingsHost
             return mi;
         }
         Item("Обновить", SiteReload_Click).IsEnabled = site.IsAlive;
-        if (site.IsAlive) Item("Выгрузить из памяти", SiteUnload_Click);
-        else Item("Загрузить в память", SiteLoad_Click);
+        if (site.IsAlive)
+            Item("Выгрузить из памяти", SiteUnload_Click).ToolTip =
+                "Страница приложения закроется и освободит память; при следующем открытии загрузится заново";
+        else Item("Загрузить в память", SiteLoad_Click).ToolTip = "Приложение загрузится в фоне и будет готово, когда его откроют";
         menu.Items.Add(new Separator());
-        Item("Загружать в память сразу", (s, e) => { site.Preload = !site.Preload; SitePreload_Click(s, e); }, true, site.Preload);
-        Item("Держать в памяти постоянно", (s, e) => { site.KeepAlive = !site.KeepAlive; SiteKeepAlive_Click(s, e); }, true, site.KeepAlive);
+        Item("Загружать в память сразу", (s, e) => { site.Preload = !site.Preload; SitePreload_Click(s, e); }, true, site.Preload)
+            .ToolTip = "Приложение загружается в фоне сразу при запуске браузера";
+        Item("Держать в памяти постоянно", (s, e) => { site.KeepAlive = !site.KeepAlive; SiteKeepAlive_Click(s, e); }, true, site.KeepAlive)
+            .ToolTip = "Не выгружать приложение, когда закрывается его попап";
         Item("Дополнительное (за «⋯»)", SiteExtra_Click, true, site.IsExtra);
         menu.Items.Add(new Separator());
         Item("Удалить с панелей", SiteRemove_Click);
+    }
+
+    /// <summary>
+    /// Меню иконки на боковой панели строится только при открытии: раньше у каждой иконки было своё готовое меню
+    /// с привязками, и оно создавалось и держалось в памяти для каждого приложения в каждом окне.
+    /// </summary>
+    private void Site_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.DataContext is not PinnedSite site) return;
+        e.Handled = true;
+        var menu = new ContextMenu { PlacementTarget = fe, Placement = PlacementMode.MousePoint };
+        FillSiteMenu(menu, site);
+        menu.IsOpen = true;
     }
 
     private void SiteLoad_Click(object sender, RoutedEventArgs e)
@@ -1417,7 +1459,7 @@ public partial class MainWindow : Window, ISettingsHost
         Mouse.Capture(null);
         e.Handled = true;
 
-        if (dragged) { SaveConfig(); return; }
+        if (dragged) { RequestSave(); return; }
         if (cancelled) return;
         if (site.IsExtra) _sidebarFlyout.Close();
         _sidebarWindow = this;
@@ -1490,6 +1532,7 @@ public partial class MainWindow : Window, ISettingsHost
         if (_exitStarted) return;
         _exitStarted = true;
         RememberPlace(save: false);
+        FlushSettingsSave(); // изменения настроек, ещё ждущие отложенного сохранения
         SaveGlobal();
         try { await CloseForExitAsync(); }
         catch (Exception ex) { App.Log(ex); }
@@ -1556,8 +1599,8 @@ public partial class MainWindow : Window, ISettingsHost
         Show();
         if (WindowState == WindowState.Minimized) WindowState = _lastState;
         Activate();
-        Topmost = true;  // поднять поверх окон, даже если Windows не даёт перехватить фокус
-        Topmost = false;
+        // Поднять поверх окон, даже если Windows не даёт перехватить фокус. Раньше — Topmost туда-обратно: окно со страницей мигало.
+        Native.BringToFront(this);
         EnsureOnTargetMonitor();
         if (site != null) Activate(site);
         // Пока окно было в трее, страницу выгрузили или она осталась в попапе.
@@ -1593,53 +1636,61 @@ public partial class MainWindow : Window, ISettingsHost
     private void ApplySidebarScale()
     {
         // Иконки в боковой панели — один в один как на всплывающей панели: те же размеры, расстояние, подсветка и счётчик.
+        // Ресурсы и свойства меняются, только если значение другое (Theme.Set): настройки шлют изменения на каждое
+        // движение ползунка, а замена ресурса — даже на такой же — перекладывала всю боковую панель.
+        var res = Resources;
         var tile = Math.Clamp(_ui.TileSize, 24, 96);
         var icon = Math.Clamp(_ui.IconSize, 12, 64);
-        Resources["SidebarTile"] = tile;
-        Resources["SidebarIcon"] = icon;
-        Resources["SidebarHighlight"] = icon + 8;
-        Resources["SidebarCell"] = tile + Math.Clamp(_ui.TileGap, 0, 40);
+        Theme.Set(res, "SidebarTile", tile);
+        Theme.Set(res, "SidebarIcon", icon);
+        Theme.Set(res, "SidebarHighlight", icon + 8);
+        Theme.Set(res, "SidebarCell", tile + Math.Clamp(_ui.TileGap, 0, 40));
         var badge = Math.Clamp(_ui.BadgeSize, 10, 28);
-        Resources["SidebarBadge"] = badge;
-        Resources["SidebarBadgeRadius"] = new CornerRadius(badge / 2);
-        Resources["SidebarBadgeFont"] = Math.Round(badge * 0.57, 1);
-        Resources["SidebarBadgeBorder"] = new Thickness(badge >= 14 ? 1.5 : 1);
+        Theme.Set(res, "SidebarBadge", badge);
+        Theme.Set(res, "SidebarBadgeRadius", new CornerRadius(badge / 2));
+        Theme.Set(res, "SidebarBadgeFont", Math.Round(badge * 0.57, 1));
+        Theme.Set(res, "SidebarBadgeBorder", new Thickness(badge >= 14 ? 1.5 : 1));
         var panel = Color.FromRgb(0x11, 0x11, 0x11);
-        Resources["SidebarHoverBrush"] = new SolidColorBrush(EdgePanel.Lighten(panel, 26));
-        Resources["SidebarActiveBrush"] = new SolidColorBrush(EdgePanel.Lighten(panel, 44));
-        Resources["SidebarAlign"] = _ui.SidebarAlign switch
+        Theme.SetBrush(res, "SidebarHoverBrush", EdgePanel.Lighten(panel, 26));
+        Theme.SetBrush(res, "SidebarActiveBrush", EdgePanel.Lighten(panel, 44));
+        Theme.Set(res, "SidebarAlign", _ui.SidebarAlign switch
         {
             SidebarAlign.Top => VerticalAlignment.Top,
             SidebarAlign.Center => VerticalAlignment.Center,
             _ => VerticalAlignment.Bottom,
-        };
+        });
 
         // Загруженное приложение: полоска или приглушение незагруженных — так же, как на всплывающей панели.
         var bar = _ui.LoadedStyle == LoadedStyle.Bar;
-        Resources["LoadedBarVisibility"] = bar ? Visibility.Visible : Visibility.Collapsed;
-        Resources["UnloadedOpacity"] = bar ? 1.0 : 0.45;
-        Theme.ApplyActiveLook(Resources, _ui, barAcross: false, highlight: icon + 8);
+        Theme.Set(res, "LoadedBarVisibility", bar ? Visibility.Visible : Visibility.Collapsed);
+        Theme.Set(res, "UnloadedOpacity", bar ? 1.0 : 0.45);
+        Theme.ApplyActiveLook(res, _ui, barAcross: false, highlight: icon + 8);
         UpdateMoreCell();
 
         // Цвет и угол счётчика непрочитанных — те же, что у всплывающей панели.
-        Resources["SidebarBadgeBrush"] = new SolidColorBrush(EdgePanel.ParseColor(_ui.BadgeColor, Color.FromRgb(0xE5, 0x48, 0x4D)));
+        Theme.SetBrush(res, "SidebarBadgeBrush", EdgePanel.ParseColor(_ui.BadgeColor, Color.FromRgb(0xE5, 0x48, 0x4D)));
         var (bh, bv, bm) = BadgeLayout.For(_ui.BadgeCorner, Math.Max(0, (tile - icon) / 2 - 6), 0);
-        Resources["BadgeH"] = bh;
-        Resources["BadgeV"] = bv;
-        Resources["BadgeMargin"] = bm;
+        Theme.Set(res, "BadgeH", bh);
+        Theme.Set(res, "BadgeV", bv);
+        Theme.Set(res, "BadgeMargin", bm);
 
         // Боковая панель выключена: от неё остаётся узкая полоса с кнопками настроек и уведомлений.
         SidebarApps.Visibility = _ui.ShowSidebar ? Visibility.Visible : Visibility.Collapsed;
         Sidebar.Width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) : 44;
         var k = Math.Clamp(_ui.SidebarScale, 0.5, 3);
-        var scale = Math.Abs(k - 1) < 0.001 ? Transform.Identity : new ScaleTransform(k, k);
-        Sidebar.LayoutTransform = scale;
+        var oldK = Sidebar.LayoutTransform is ScaleTransform st ? st.ScaleX : 1;
+        if (Math.Abs(oldK - k) > 0.0001)
+        {
+            var scale = Math.Abs(k - 1) < 0.001 ? Transform.Identity : new ScaleTransform(k, k);
+            if (scale.CanFreeze) scale.Freeze();
+            Sidebar.LayoutTransform = scale;
+            ExtraBox.LayoutTransform = scale;
+        }
         ExtraList.Width = Sidebar.Width;
-        ExtraBox.LayoutTransform = scale;
         // Попап «⋯» выглядит как на всплывающей панели: её цвет, прозрачность и скругление, без обводки.
         var flyout = EdgePanel.ParseColor(_ui.PanelColor, Color.FromRgb(0x1B, 0x1B, 0x1F));
         flyout.A = (byte)Math.Round(255 * Math.Clamp(_ui.PanelOpacity, 0.05, 1));
-        ExtraBox.Background = new SolidColorBrush(flyout);
+        if (ExtraBox.Background is not SolidColorBrush eb || eb.Color != flyout) ExtraBox.Background = Theme.Frozen(flyout);
         ExtraBox.CornerRadius = new CornerRadius(Math.Min(_ui.PanelRadius, tile / 2.0 + 4));
         ApplyTint();
     }
@@ -1730,25 +1781,71 @@ public partial class MainWindow : Window, ISettingsHost
             ui.ExtCompactWidth = old.ExtCompactWidth; ui.ExtCompactHeight = old.ExtCompactHeight;
             ui.DownloadsWidth = old.DownloadsWidth; ui.DownloadsHeight = old.DownloadsHeight;
             _ui = ui;
-            if (old.BookmarkSync != ui.BookmarkSync || old.BookmarkSyncFile != ui.BookmarkSyncFile) _ = SyncBookmarksAsync();
-            Theme.Apply(_ui);
-            _edge?.Apply(_ui, preview: previewEdge);
-            _tray.SetVisible(!_ui.HideTrayIcon);
-            foreach (var w in AllWindows)
-            {
-                w.ApplySidebarScale();
-                w.ApplyStartMode(old);
-                if (old.StartUrl != _ui.StartUrl) { w._frameLocked = false; w._startLoadedAt = null; w._tintTimer.Start(); }
-                w.UpdateBookmarksBar();
-                w.RenderSearchButtons();
-                w.RenderExtensionsBar();
-                if (old.BookmarkTextSize != _ui.BookmarkTextSize || old.BookmarkIconPx != _ui.BookmarkIconPx) w.RenderBookmarks();
-                w.UpdateDownloadsButton();
-            }
-            SaveConfig();
+            // Ползунок шлёт изменения на каждое движение: внешний вид обновляем не чаще, чем раз в 80 мс,
+            // а на диск пишем через полсекунды после последнего изменения (при выходе — сразу, см. FlushSettingsSave).
+            _settingsOld ??= old;
+            _settingsPreview |= previewEdge;
+            _settingsApplyTimer.Stop();
+            _settingsApplyTimer.Start();
+            _settingsSaveTimer.Stop();
+            _settingsSaveTimer.Start();
         };
         SettingsPage.CloseRequested += CloseSettings;
     }
+
+    /// <summary>Настройки до первого из ещё не применённых изменений (с ними сравниваем, что поменялось).</summary>
+    private static UiSettings? _settingsOld;
+    private static bool _settingsPreview;
+    private static DispatcherTimer? _settingsApplyTimerField, _settingsSaveTimerField;
+    // Таймеры создаются при первом изменении — в потоке интерфейса.
+    private static DispatcherTimer _settingsApplyTimer => _settingsApplyTimerField ??= NewSettingsTimer(80, ApplyPendingSettings);
+    private static DispatcherTimer _settingsSaveTimer => _settingsSaveTimerField ??= NewSettingsTimer(500, FlushSettingsSave);
+
+    private static DispatcherTimer NewSettingsTimer(int ms, Action action)
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+        timer.Tick += (_, _) => action();
+        return timer;
+    }
+
+    /// <summary>Применяет накопленные изменения настроек ко всем окнам.</summary>
+    private static void ApplyPendingSettings()
+    {
+        _settingsApplyTimer.Stop();
+        if (_settingsOld is not { } old) return;
+        var previewEdge = _settingsPreview;
+        _settingsOld = null;
+        _settingsPreview = false;
+        if (old.BookmarkSync != _ui.BookmarkSync || old.BookmarkSyncFile != _ui.BookmarkSyncFile) _primaryWindow?.StartBookmarkSync();
+        Theme.Apply(_ui);
+        _edge?.Apply(_ui, preview: previewEdge);
+        _tray.SetVisible(!_ui.HideTrayIcon);
+        foreach (var w in AllWindows.ToList())
+        {
+            w.ApplySidebarScale();
+            w.ApplyStartMode(old);
+            if (old.StartUrl != _ui.StartUrl) { w._frameLocked = false; w._startLoadedAt = null; }
+            w.UpdateTintTimer(); // окрашивание могли включить или выключить
+            w.UpdateBookmarksBar();
+            w.RenderSearchButtons();
+            w.RenderExtensionsBar();
+            if (old.BookmarkTextSize != _ui.BookmarkTextSize || old.BookmarkIconPx != _ui.BookmarkIconPx) w.RenderBookmarks();
+            w.UpdateDownloadsButton();
+        }
+    }
+
+    /// <summary>Сохраняет отложенные изменения настроек сейчас (по таймеру и при выходе из программы).</summary>
+    private static void FlushSettingsSave()
+    {
+        var pending = _settingsSaveTimer.IsEnabled;
+        _settingsSaveTimer.Stop();
+        if (_settingsOld != null) ApplyPendingSettings();
+        if (!pending) return;
+        try { _primaryWindow?.SaveConfig(); }
+        catch (Exception ex) { App.Log(ex); }
+    }
+
+    private void StartBookmarkSync() => _ = SyncBookmarksAsync();
 
     // ───────────────────────────── ISettingsHost ─────────────────────────────
 
@@ -1785,6 +1882,7 @@ public partial class MainWindow : Window, ISettingsHost
     private void RestartFor(string command, string path)
     {
         SaveConfig();
+        FlushSaves(); // новая копия прочитает настройки с диска — всё должно быть дописано
         var exe = Environment.ProcessPath;
         if (exe == null) return;
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { ArgumentList = { command, path }, UseShellExecute = false });
@@ -1836,7 +1934,7 @@ public partial class MainWindow : Window, ISettingsHost
     public void SetDnd(DateTime? untilUtc)
     {
         _dndUntilUtc = untilUtc;
-        SaveConfig();
+        RequestSave();
 
         // Звук приложений глушим на время режима; счётчики на иконках продолжают считать.
         foreach (var s in AllSites)
@@ -1896,11 +1994,16 @@ public partial class MainWindow : Window, ISettingsHost
         }
     }
 
+    private DateTime _bellClosedAt;
+
     private void Bell_Click(object sender, RoutedEventArgs e)
     {
+        if (BellPopup.IsOpen) { BellPopup.IsOpen = false; return; }
+        // Попап только что закрылся от этого же щелчка (щелчок мимо попапа) — значит, его закрывали, а не открывали.
+        if (DateTime.UtcNow - _bellClosedAt < TimeSpan.FromMilliseconds(300)) return;
         UpdateBell();
         UpdateHistoryEmpty();
-        BellPopup.IsOpen = !BellPopup.IsOpen;
+        BellPopup.IsOpen = true;
     }
 
     private void UpdateHistoryEmpty()
@@ -1942,7 +2045,7 @@ public partial class MainWindow : Window, ISettingsHost
             _lastSiteNotice[site.Id] = DateTime.UtcNow;
             _notifier?.Show(record, site.Icon, () => OpenFromNotification(site, id));
         }
-        catch { /* испорченное сообщение страницы */ }
+        catch (Exception ex) { App.Log(ex); /* испорченное сообщение страницы */ }
     }
 
     /// <summary>Уведомление обычной вкладки (Notification API самого WebView2).</summary>
@@ -1974,9 +2077,12 @@ public partial class MainWindow : Window, ISettingsHost
                 else if (host is BrowserTab tab && WindowOf(tab) is { } w) { w.ShowThisWindow(); w.Activate(tab); }
             });
         }
-        catch { /* уведомление необязательно */ }
+        catch (Exception ex) { App.Log(ex); /* уведомление необязательно */ }
         finally { deferral.Complete(); }
     }
+
+    /// <summary>Один клиент на все аватарки: новый на каждое уведомление — новое соединение и лишние сокеты.</summary>
+    private static readonly System.Net.Http.HttpClient AvatarHttp = new() { Timeout = TimeSpan.FromSeconds(4) };
 
     private static async Task<string?> LoadAvatarAsync(string? uri)
     {
@@ -1985,8 +2091,7 @@ public partial class MainWindow : Window, ISettingsHost
         if (!uri.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return null;
         try
         {
-            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(4) };
-            var bytes = await http.GetByteArrayAsync(uri);
+            var bytes = await AvatarHttp.GetByteArrayAsync(uri);
             if (bytes.Length > 220_000) return null;
             return "data:image/png;base64," + Convert.ToBase64String(bytes);
         }
@@ -2047,37 +2152,26 @@ public partial class MainWindow : Window, ISettingsHost
         _sampling = true;
         try
         {
-            using var ms = new MemoryStream();
-            await cw.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg, ms);
-            if (ms.Length == 0) return;
-            ms.Position = 0;
-            var bi = new BitmapImage();
-            bi.BeginInit();
-            bi.CacheOption = BitmapCacheOption.OnLoad;
-            bi.StreamSource = ms;
-            bi.DecodePixelWidth = 48;
-            bi.EndInit();
-            var src = new FormatConvertedBitmap(bi, PixelFormats.Bgra32, null, 0);
-            int w = src.PixelWidth, h = src.PixelHeight;
-            if (w < 4 || h < 4) return;
-            var px = new byte[w * h * 4];
-            src.CopyPixels(px, w * 4, 0);
+            byte[] jpeg;
+            using (var ms = new MemoryStream())
+            {
+                await cw.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg, ms);
+                if (ms.Length == 0) return;
+                jpeg = ms.ToArray();
+            }
+            var host = _active;
 
-            // Белая (светлая) страница рамку не окрашивает: проверяем края, которые и видны в рамке.
-            double lum = 0;
-            var n = 0;
-            for (var y = 0; y < h; y++)
-                for (var x = 0; x < w; x++)
-                {
-                    if (x > 2 && y > 2) continue;
-                    var o = (y * w + x) * 4;
-                    lum += (0.0722 * px[o] + 0.7152 * px[o + 1] + 0.2126 * px[o + 2]) / 255;
-                    n++;
-                }
-            _frameLight = n > 0 && lum / n > 0.6;
+            // Разбор снимка и размытие — в фоне: поток интерфейса на это время не занят (раньше раз в 1,5 с подтормаживало).
+            var shot = await Task.Run(() => DecodeFrame(jpeg));
+            if (shot is not { } frame) return;
+            var (px, w, h, light) = frame;
+            // Пока снимок разбирался, могли переключить вкладку или зафиксировать рамку.
+            if (_frameLocked || _active != host || _active is not BrowserTab { IsNewTab: true }) return;
 
-            BoxBlur(px, w, h, 1);
-            BoxBlur(px, w, h, 1);
+            // Светлая страница или нет — меняем, только когда страница дорисовалась или два замера подряд сказали одно и то же:
+            // иначе пока страница грузится (сначала белая, потом с обоями) рамка то пропадает, то появляется — мигает.
+            if (settled || light == _lastLightReading) _frameLight = light;
+            _lastLightReading = light;
 
             // Страница не изменилась (снимки отличаются только шумом сжатия) — картинку не трогаем, чтобы рамка не мерцала.
             if (settled)
@@ -2102,6 +2196,57 @@ public partial class MainWindow : Window, ISettingsHost
         finally { _sampling = false; }
     }
 
+    private bool? _lastLightReading;
+
+    /// <summary>Снимок страницы → маленькая размытая картинка рамки (в фоновом потоке). light — края страницы светлые.</summary>
+    private static (byte[] Px, int W, int H, bool Light)? DecodeFrame(byte[] jpeg)
+    {
+        var bi = new BitmapImage();
+        bi.BeginInit();
+        bi.CacheOption = BitmapCacheOption.OnLoad;
+        bi.StreamSource = new MemoryStream(jpeg);
+        bi.DecodePixelWidth = 48;
+        bi.EndInit();
+        bi.Freeze();
+        var src = new FormatConvertedBitmap(bi, PixelFormats.Bgra32, null, 0);
+        int w = src.PixelWidth, h = src.PixelHeight;
+        if (w < 4 || h < 4) return null;
+        var px = new byte[w * h * 4];
+        src.CopyPixels(px, w * 4, 0);
+
+        // Белая (светлая) страница рамку не окрашивает: проверяем края, которые и видны в рамке.
+        double lum = 0;
+        var n = 0;
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                if (x > 2 && y > 2) continue;
+                var o = (y * w + x) * 4;
+                lum += (0.0722 * px[o] + 0.7152 * px[o + 1] + 0.2126 * px[o + 2]) / 255;
+                n++;
+            }
+        var light = n > 0 && lum / n > 0.6;
+
+        BoxBlur(px, w, h, 1);
+        BoxBlur(px, w, h, 1);
+        return (px, w, h, light);
+    }
+
+    /// <summary>Окно уже запущено и окрашивание рамки может понадобиться (у основного — после StartAsync).</summary>
+    private bool _tintEnabled;
+
+    /// <summary>
+    /// Таймер замеров рамки идёт, только пока он нужен: открыта стартовая вкладка, окрашивание включено и рамка ещё
+    /// не зафиксирована. В остальное время он раз в 1,5 с просыпался впустую.
+    /// </summary>
+    private void UpdateTintTimer()
+    {
+        var needed = _tintEnabled && !_frameLocked && _ui.SidebarTint > 0.001 && _active is BrowserTab { IsNewTab: true };
+        if (needed == _tintTimer.IsEnabled) return;
+        if (needed) _tintTimer.Start();
+        else _tintTimer.Stop();
+    }
+
     private byte[]? _framePixels;
     private bool _frameLocked;
     private DateTime? _startLoadedAt;
@@ -2121,10 +2266,12 @@ public partial class MainWindow : Window, ISettingsHost
             bi.Freeze();
             _frameImage = bi;
             _frameLight = false;
+            _lastLightReading = null;
             ShowFrameImage(bi);
             ApplyTint();
         }
         catch (Exception ex) { App.Log(ex); }
+        finally { UpdateTintTimer(); }
     }
 
     private void SaveFrameCache(BitmapSource image)
@@ -2212,12 +2359,28 @@ public partial class MainWindow : Window, ISettingsHost
         var visible = _frameImage != null && !_frameLight && k > 0.001;
         var show = visible ? Math.Clamp(0.12 + k * 1.05, 0, 1) : 0;
         var onStart = _active is BrowserTab { IsNewTab: true };
-        var ease = new CubicEase();
         var time = TimeSpan.FromMilliseconds(220);
-        FrameShade.BeginAnimation(OpacityProperty, new DoubleAnimation(1 - show, time) { EasingFunction = ease });
-        FrameSolid.Background = new SolidColorBrush(EdgePanel.ParseColor(_ui.FrameColor, SidebarBase));
-        FrameSolid.BeginAnimation(OpacityProperty, new DoubleAnimation(onStart ? 0 : 1, time) { EasingFunction = ease });
+        // Анимацию запускаем, только если цель другая: ApplyTint зовут часто (каждый замер, переключение, настройки),
+        // и каждая новая анимация перерисовывала весь фон окна заново — рамка подёргивалась.
+        var shade = 1 - show;
+        if (_shadeTarget is not { } st || Math.Abs(st - shade) > 0.001)
+        {
+            _shadeTarget = shade;
+            FrameShade.BeginAnimation(OpacityProperty, new DoubleAnimation(shade, time) { EasingFunction = TintEase });
+        }
+        var color = EdgePanel.ParseColor(_ui.FrameColor, SidebarBase);
+        if (FrameSolid.Background is not SolidColorBrush old || old.Color != color) FrameSolid.Background = Theme.Frozen(color);
+        var solid = onStart ? 0.0 : 1.0;
+        if (_solidTarget != solid)
+        {
+            _solidTarget = solid;
+            FrameSolid.BeginAnimation(OpacityProperty, new DoubleAnimation(solid, time) { EasingFunction = TintEase });
+        }
     }
+
+    private static readonly CubicEase TintEase = MakeTintEase();
+    private static CubicEase MakeTintEase() { var e = new CubicEase(); e.Freeze(); return e; }
+    private double? _shadeTarget, _solidTarget;
 
     // ───────────────────────────── вкладки: обработчики ─────────────────────────────
 
@@ -2348,6 +2511,7 @@ public partial class MainWindow : Window, ISettingsHost
             _prevStyle = WindowStyle;
             _prevState = WindowState;
             _prevBounds = RestoreBounds;
+            _prevPlacement = Native.GetPlacement(this);
             Sidebar.Visibility = Corner.Visibility = TitleBar.Visibility = ToolBar.Visibility = SidebarBg.Visibility = Visibility.Collapsed;
             BookmarksBar.Visibility = Visibility.Collapsed;
             TitleRow.Height = new GridLength(0);
@@ -2358,9 +2522,15 @@ public partial class MainWindow : Window, ISettingsHost
             // Окно без рамки размером ровно с монитор — Windows считает его полноэкранным и прячет панель задач.
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
-            if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
-            if (Native.MonitorOf(Native.Handle(this)) is { } m)
-                Native.MoveOnly(this, m.Bounds.Left, m.Bounds.Top, m.Bounds.Width, m.Bounds.Height);
+            // Развёрнутое окно становится обычным сразу размером с монитор — одним шагом. Раньше оно сначала
+            // возвращалось к прежнему оконному размеру и только потом растягивалось: окно заметно мигало.
+            var m = Native.MonitorOf(Native.Handle(this));
+            if (m != null && WindowState == WindowState.Maximized) Native.ShowNormalAt(this, m.Bounds);
+            else
+            {
+                if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+                if (m != null) Native.MoveOnly(this, m.Bounds.Left, m.Bounds.Top, m.Bounds.Width, m.Bounds.Height);
+            }
         }
         else if (!on && _fullscreen)
         {
@@ -2371,14 +2541,25 @@ public partial class MainWindow : Window, ISettingsHost
             UpdateBookmarksBar();
             WindowStyle = _prevStyle;
             ResizeMode = ResizeMode.CanResize;
-            if (!_prevBounds.IsEmpty)
+            if (_prevPlacement is { } placement)
             {
-                Left = _prevBounds.Left;
-                Top = _prevBounds.Top;
-                Width = _prevBounds.Width;
-                Height = _prevBounds.Height;
+                // Прежнее место и «развёрнуто» — одним шагом: без промежуточного оконного вида перед разворачиванием.
+                placement.showCmd = _prevState == WindowState.Maximized ? 3 /* SW_MAXIMIZE */ : 1 /* SW_SHOWNORMAL */;
+                Native.SetPlacement(this, placement);
+                if (WindowState != _prevState) WindowState = _prevState;
             }
-            WindowState = _prevState;
+            else
+            {
+                if (!_prevBounds.IsEmpty && _prevState != WindowState.Maximized)
+                {
+                    Left = _prevBounds.Left;
+                    Top = _prevBounds.Top;
+                    Width = _prevBounds.Width;
+                    Height = _prevBounds.Height;
+                }
+                WindowState = _prevState;
+            }
+            _prevPlacement = null;
             OnStateChanged(this, EventArgs.Empty);
             ContentBg.CornerRadius = new CornerRadius(ContentCornerRadius, 0, 0, 0);
             ApplyContentCorner(host.View);

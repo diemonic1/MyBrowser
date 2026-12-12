@@ -101,7 +101,7 @@ public partial class MainWindow
         {
             if (SiteKey(cw.Source) is { } key && _ui.MutedSites.Remove(key))
             {
-                SaveConfig();
+                RequestSave();
                 ForEachSiteTab(key, t => { t.MutedBySite = false; if (t != tab && t.View.CoreWebView2 is { } other) other.IsMuted = false; });
             }
             tab.MutedBySite = false;
@@ -116,7 +116,7 @@ public partial class MainWindow
         if (SiteKey(tab.View.CoreWebView2?.Source ?? tab.Url) is not { } key) return;
         if (muted) { if (!_ui.MutedSites.Contains(key)) _ui.MutedSites.Add(key); }
         else _ui.MutedSites.Remove(key);
-        SaveConfig();
+        RequestSave();
         ForEachSiteTab(key, t =>
         {
             if (t.View.CoreWebView2 is not { } cw) return;

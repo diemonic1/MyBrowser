@@ -24,7 +24,16 @@ public sealed class DownloadRecord : Notify
     public long ReceivedBytes { get => _received; set { if (Set(ref _received, value)) Changed(); } }
 
     private DownloadState _state;
-    public DownloadState State { get => _state; set { if (Set(ref _state, value)) Changed(); } }
+    public DownloadState State
+    {
+        get => _state;
+        set
+        {
+            if (!Set(ref _state, value)) return;
+            if (value == DownloadState.Completed) _exists = true; // только что скачан — файл на месте
+            Changed();
+        }
+    }
 
     private string? _error;
     public string? Error { get => _error; set { if (Set(ref _error, value)) Changed(); } }
@@ -40,10 +49,28 @@ public sealed class DownloadRecord : Notify
     [JsonIgnore] public CoreWebView2DownloadOperation? Operation { get; set; }
     [JsonIgnore] public long LastBytes { get; set; }
     [JsonIgnore] public DateTime LastTick { get; set; }
+    /// <summary>
+    /// Сколько скачано на самом деле: движок сообщает об этом очень часто, а в ReceivedBytes (и на экран) число
+    /// попадает раз в секунду (Downloads.UpdateSpeed) — иначе строка и полоска перерисовывались на каждый пакет.
+    /// </summary>
+    [JsonIgnore] public long PendingBytes { get; set; }
+
+    /// <summary>
+    /// Есть ли файл на диске — запомненное (не спрашивать диск на каждую перерисовку строки). Проверяется в фоне,
+    /// когда открывают список загрузок (Downloads.CheckFiles); пока не проверено — считаем, что есть.
+    /// </summary>
+    private bool? _exists;
+
+    public void SetExists(bool exists)
+    {
+        if (_exists == exists) return;
+        _exists = exists;
+        Changed();
+    }
 
     [JsonIgnore] public string FileName => System.IO.Path.GetFileName(Path);
     [JsonIgnore] public bool IsActive => State is DownloadState.InProgress or DownloadState.Paused;
-    [JsonIgnore] public bool FileExists => State == DownloadState.Completed && File.Exists(Path);
+    [JsonIgnore] public bool FileExists => State == DownloadState.Completed && (_exists ?? true);
     [JsonIgnore] public double Progress => TotalBytes > 0 ? Math.Clamp((double)ReceivedBytes / TotalBytes, 0, 1) : 0;
     [JsonIgnore] public bool HasTotal => TotalBytes > 0;
 
@@ -54,7 +81,7 @@ public sealed class DownloadRecord : Notify
         DownloadState.InProgress => (TotalBytes > 0 ? $"{Size(ReceivedBytes)} из {Size(TotalBytes)}" : Size(ReceivedBytes)) +
                                     (Speed > 0 ? $" · {Size((long)Speed)}/с" : "") + Remaining(),
         DownloadState.Paused => $"Пауза · {Size(ReceivedBytes)}" + (TotalBytes > 0 ? $" из {Size(TotalBytes)}" : ""),
-        DownloadState.Completed => File.Exists(Path) ? $"{Size(TotalBytes > 0 ? TotalBytes : ReceivedBytes)} · {UrlUtil.HostOf(Url)}" : "Файл удалён или перемещён",
+        DownloadState.Completed => FileExists ? $"{Size(TotalBytes > 0 ? TotalBytes : ReceivedBytes)} · {UrlUtil.HostOf(Url)}" : "Файл удалён или перемещён",
         DownloadState.Cancelled => "Отменено",
         _ => "Ошибка: " + (Error ?? "не удалось скачать"),
     };
@@ -173,7 +200,7 @@ public static class Downloads
         Items.Clear();
         try
         {
-            if (files?.ReadText(FileName) is { } text && JsonSerializer.Deserialize<List<DownloadRecord>>(text, Json) is { } list)
+            if (files?.ReadJson<List<DownloadRecord>>(FileName, Json) is { } list)
                 foreach (var d in list)
                 {
                     // Прерванные закрытием программы — ошибка (докачать можно кнопкой «Повторить»).
@@ -183,6 +210,19 @@ public static class Downloads
         }
         catch (Exception ex) { App.Log(ex); }
         RaiseChanged();
+    }
+
+    /// <summary>Проверяет в фоне, на месте ли скачанные файлы (при открытии списка загрузок).</summary>
+    public static void CheckFiles()
+    {
+        var done = Items.Where(d => d.State == DownloadState.Completed).Select(d => (Record: d, d.Path)).ToList();
+        if (done.Count == 0) return;
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        Task.Run(() =>
+        {
+            var result = done.Select(x => (x.Record, Exists: File.Exists(x.Path))).ToList();
+            dispatcher.BeginInvoke(() => { foreach (var (d, exists) in result) d.SetExists(exists); }, DispatcherPriority.Background);
+        });
     }
 
     public static void Touch()
@@ -244,11 +284,12 @@ public static class Downloads
     {
         op.BytesReceivedChanged += (_, _) =>
         {
-            record.ReceivedBytes = op.BytesReceived;
+            record.PendingBytes = op.BytesReceived;
             if (op.TotalBytesToReceive is { } t && (long)t != record.TotalBytes) record.TotalBytes = (long)t;
         };
         op.StateChanged += (_, _) =>
         {
+            try { record.ReceivedBytes = record.PendingBytes = op.BytesReceived; } catch { /* операция уже недоступна */ }
             switch (op.State)
             {
                 case CoreWebView2DownloadState.Completed:
@@ -291,6 +332,7 @@ public static class Downloads
         {
             if (d.State != DownloadState.InProgress) continue;
             any = true;
+            if (d.PendingBytes > d.ReceivedBytes) d.ReceivedBytes = d.PendingBytes;
             var dt = (now - d.LastTick).TotalSeconds;
             if (dt <= 0) continue;
             var instant = Math.Max(0, (d.ReceivedBytes - d.LastBytes) / dt);
@@ -413,7 +455,10 @@ public static class Downloads
     /// <summary>Очистить список: уходят законченные, идущие остаются; новых файлов больше нет.</summary>
     public static void Clear()
     {
-        foreach (var d in Items.Where(d => !d.IsActive).ToList()) Items.Remove(d);
+        // Одним сбросом списка, а не по строке: каждое удаление перерисовывало список загрузок.
+        var active = Items.Where(d => d.IsActive).ToList();
+        Items.Clear();
+        foreach (var d in active) Items.Add(d);
         foreach (var d in Items) d.IsNew = false;
         RaiseChanged();
     }

@@ -12,6 +12,10 @@ public sealed class PasswordDialog : Window
     private readonly PasswordBox? _second;
     private readonly TextBlock _error;
     private readonly Func<string, string?>? _check;
+    private Button _ok = null!;
+    private Button _cancel = null!;
+    /// <summary>Идёт проверка пароля (она долгая — сотни тысяч повторов): окно не закрывается, кнопки выключены.</summary>
+    private bool _busy;
 
     public string Password { get; private set; } = "";
 
@@ -51,9 +55,9 @@ public sealed class PasswordDialog : Window
         stack.Children.Add(_error);
 
         var buttons = new DockPanel { Margin = new Thickness(0, 4, 0, 0), LastChildFill = false };
-        var ok = new Button { Style = (Style)FindResource("DialogButton"), Content = isNew ? "Сохранить" : "Войти", IsDefault = true };
+        var ok = _ok = new Button { Style = (Style)FindResource("DialogButton"), Content = isNew ? "Сохранить" : "Войти", IsDefault = true };
         ok.Click += (_, _) => Submit();
-        var cancel = new Button { Style = (Style)FindResource("DialogButton"), Content = "Отмена", IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+        var cancel = _cancel = new Button { Style = (Style)FindResource("DialogButton"), Content = "Отмена", IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
         DockPanel.SetDock(cancel, Dock.Right);
         DockPanel.SetDock(ok, Dock.Right);
         buttons.Children.Add(cancel);
@@ -73,11 +77,13 @@ public sealed class PasswordDialog : Window
         };
         MouseLeftButtonDown += (_, e) => { if (e.OriginalSource is Border) DragMove(); };
         Loaded += (_, _) => { Activate(); _first.Focus(); };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) DialogResult = false; };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !_busy) DialogResult = false; };
+        Closing += (_, e) => { if (_busy) e.Cancel = true; };
     }
 
-    private void Submit()
+    private async void Submit()
     {
+        if (_busy) return;
         var text = _first.Password;
         string? error = null;
         if (_second != null)
@@ -88,9 +94,18 @@ public sealed class PasswordDialog : Window
         else if (text.Length == 0) error = "Введите пароль.";
         if (error == null && _check != null)
         {
+            // Проверка — в фоне: окно и программа не замирают на время расчёта ключа.
+            _busy = true;
+            _ok.IsEnabled = _cancel.IsEnabled = _first.IsEnabled = false;
             Mouse.OverrideCursor = Cursors.Wait;
-            try { error = _check(text); }
-            finally { Mouse.OverrideCursor = null; }
+            try { error = await Task.Run(() => _check(text)); }
+            catch (Exception ex) { App.Log(ex); error = "Не удалось проверить пароль: " + ex.Message; }
+            finally
+            {
+                Mouse.OverrideCursor = null;
+                _ok.IsEnabled = _cancel.IsEnabled = _first.IsEnabled = true;
+                _busy = false;
+            }
         }
         if (error != null)
         {

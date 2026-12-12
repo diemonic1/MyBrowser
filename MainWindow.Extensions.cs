@@ -65,7 +65,11 @@ public partial class MainWindow
             _lastActiveWindow = this;
             ExtensionsHub.Runtime?.WindowFocused(_extVw);
         };
-        LocationChanged += (_, _) => ExtensionsHub.Runtime?.StateChanged();
+        // Окно тащат — расширениям новое место уходит, когда оно остановилось (300 мс), а не на каждый пиксель.
+        var moved = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        moved.Tick += (_, _) => { moved.Stop(); ExtensionsHub.Runtime?.StateChanged(); };
+        LocationChanged += (_, _) => { moved.Stop(); moved.Start(); };
+        Closed += (_, _) => moved.Stop();
         PinnedExtPanel.AllowDrop = true;
         PinnedExtPanel.DragOver += PinnedExt_DragOver;
         PinnedExtPanel.Drop += PinnedExt_Drop;
@@ -73,8 +77,8 @@ public partial class MainWindow
         if (_isPrimary)
         {
             ExtensionsHub.Ui = () => _ui;
-            ExtensionsHub.SaveUi = () => _primaryWindow?.SaveConfig();
-            ExtensionsHub.Save = () => SaveProfile();
+            ExtensionsHub.SaveUi = RequestSave;
+            ExtensionsHub.Save = RequestSave;
             ExtensionsHub.OpenUrl = url =>
             {
                 var w = FocusedWindow();
@@ -100,14 +104,33 @@ public partial class MainWindow
         ExtManagerButton.Height = Math.Max(30, size + 14);
         ExtManagerButton.Margin = new Thickness(0);
         ApplyDownloadButtonSize();
-        PinnedExtPanel.Children.Clear();
-        if (ExtensionsHub.Runtime == null) return;
+        if (ExtensionsHub.Runtime == null)
+        {
+            PinnedExtPanel.Children.Clear();
+            _pinnedButtons.Clear();
+            return;
+        }
+        // Кнопки, которые уже есть (то же расширение, тот же размер), остаются — только обновляются: панель не мигает.
+        var spacing = _ui.AddressBarIconSpacing;
+        var keep = new Dictionary<string, (Button B, ExtensionEntry E, double Size, double Spacing)>();
+        var buttons = new List<Button>();
         foreach (var id in _pinnedExt.ToList())
         {
-            if (ExtensionLibrary.Find(id) is not { } e || ExtensionsHub.Runtime.IsHidden(id) || !ExtensionsHub.IsEnabled(id)) continue;
-            PinnedExtPanel.Children.Add(PinnedButton(e));
+            if (ExtensionLibrary.Find(id) is not { } e || ExtensionsHub.Runtime.IsHidden(id) || !ExtensionsHub.IsEnabled(id) || keep.ContainsKey(id)) continue;
+            if (_pinnedButtons.TryGetValue(id, out var c) && c.E == e && c.Size == size && c.Spacing == spacing)
+                UpdatePinnedButton(c.B, e);
+            else c = (PinnedButton(e), e, size, spacing);
+            keep[id] = c;
+            buttons.Add(c.B);
         }
+        _pinnedButtons = keep;
+        if (PinnedExtPanel.Children.OfType<Button>().SequenceEqual(buttons) && PinnedExtPanel.Children.Count == buttons.Count) return;
+        PinnedExtPanel.Children.Clear();
+        foreach (var b in buttons) PinnedExtPanel.Children.Add(b);
     }
+
+    /// <summary>Кнопки закреплённых расширений этого окна: id → кнопка и с чем она построена.</summary>
+    private Dictionary<string, (Button B, ExtensionEntry E, double Size, double Spacing)> _pinnedButtons = new();
 
     private Button PinnedButton(ExtensionEntry e)
     {
@@ -334,7 +357,11 @@ public partial class MainWindow
 
     private static void UnregisterExtHost(PageHost host)
     {
-        if (host.EngineWindow != 0 && _extHosts.TryGetValue(host.EngineWindow, out var h) && h == host) _extHosts.Remove(host.EngineWindow);
+        if (host.EngineWindow != 0 && _extHosts.TryGetValue(host.EngineWindow, out var h) && h == host)
+        {
+            _extHosts.Remove(host.EngineWindow);
+            ExtensionsHub.TabClosed(host.EngineWindow); // значки и бейджи, выставленные для этой вкладки, больше не нужны
+        }
         ExtensionsHub.Runtime?.StateChanged();
     }
 
@@ -362,7 +389,7 @@ public partial class MainWindow
         catch { /* версия по умолчанию */ }
         try
         {
-            await Task.Run(() => ExtensionsHub.RefreshDevAsync()); // правки в папках dev-расширений, пока программа была закрыта
+            await ExtensionsHub.RefreshDevAsync(); // правки в папках dev-расширений, пока программа была закрыта (диск — в фоне)
             await Task.Run(ExtensionLibrary.UpgradeShims); // программа обновилась — свежий мост в копиях расширений
             if (_env != env) return;
             var view = new WebView2();
@@ -377,7 +404,7 @@ public partial class MainWindow
             options.ProfileName = MainProfile;
             await view.EnsureCoreWebView2Async(env, options);
             if (_env != env || _extBridgeWindow == null) { view.Dispose(); return; } // профиль уже закрыли
-            var rt = new ExtensionRuntime(view.CoreWebView2, _extUi ??= new ExtUi(), _extStates, () => SaveProfile());
+            var rt = new ExtensionRuntime(view.CoreWebView2, _extUi ??= new ExtUi(), _extStates, RequestSave);
             ExtensionsHub.Runtime = rt;
             ExtensionsHub.Pinned = _pinnedExt;
             await rt.StartAsync();

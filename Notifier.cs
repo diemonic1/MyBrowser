@@ -93,8 +93,10 @@ public sealed class Notifier
             Restack();
         };
 
-        // Лишние старые уведомления уходят, чтобы стопка не росла бесконечно.
-        while (_toasts.Count >= MaxOnScreen) _toasts[0].Dismiss();
+        // Лишние старые уведомления уходят, чтобы стопка не росла бесконечно. Dismiss только запускает затухание —
+        // окно остаётся в списке до конца анимации, поэтому считаем лишь те, что ещё не уходят, и каждое гасим один раз.
+        var alive = _toasts.Where(t => !t.IsClosing).ToList();
+        for (var i = 0; i <= alive.Count - MaxOnScreen; i++) alive[i].Dismiss();
         _toasts.Add(toast);
         toast.ShowAt(m, NextBottom(m, toast));
     }

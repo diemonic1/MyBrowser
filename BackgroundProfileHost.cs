@@ -24,6 +24,12 @@ internal sealed class BackgroundProfileHost
     /// <summary>До этого времени уведомления приложения не показываются (см. Notifier.StartupQuiet).</summary>
     private readonly Dictionary<string, DateTime> _quietUntil = new();
     private int _browserPid;
+    /// <summary>Хост останавливают: после каждого ожидания запуск проверяет это и прекращается.</summary>
+    private volatile bool _stopped;
+    private Task _start = Task.CompletedTask;
+    /// <summary>История уведомлений профиля — в памяти; на диск — не чаще раза в секунду (и при остановке).</summary>
+    private List<NotificationRecord> _notifications = new();
+    private System.Windows.Threading.DispatcherTimer? _saveTimer;
 
     /// <summary>Пришло уведомление: запись (уже в истории профиля), иконка приложения, id приложения.</summary>
     public event Action<BackgroundProfileHost, NotificationRecord, ImageSource?, string>? Notified;
@@ -40,44 +46,58 @@ internal sealed class BackgroundProfileHost
         };
     }
 
-    public async Task StartAsync(string browserArgs, string notifyScript, string badgeScript)
+    public Task StartAsync(string browserArgs, string notifyScript, string badgeScript) =>
+        _start = StartCoreAsync(browserArgs, notifyScript, badgeScript);
+
+    private async Task StartCoreAsync(string browserArgs, string notifyScript, string badgeScript)
     {
-        var data = ProfileStore.LoadData(_files);
-        var sites = data.Sites.Where(s => s.Preload || s.KeepAlive).ToList();
-        if (sites.Count == 0) return;
-
-        var env = await CoreWebView2Environment.CreateAsync(null, ProfileStore.PlainWebDir(Profile),
-            new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = browserArgs, AreBrowserExtensionsEnabled = true });
-        _window.Show();
-        foreach (var sc in sites)
+        try
         {
-            ImageSource? icon = null;
-            try { if (_files.Read(Store.IconFile(sc.Id)) is { } b) icon = IconService.Decode(b); } catch { /* без иконки */ }
-            _apps[sc.Id] = (sc.Name, icon);
+            var data = ProfileStore.LoadData(_files);
+            _notifications = data.Notifications;
+            var sites = data.Sites.Where(s => s.Preload || s.KeepAlive).ToList();
+            if (sites.Count == 0) return;
 
-            var view = new WebView2();
-            _grid.Children.Add(view);
-            var options = env.CreateCoreWebView2ControllerOptions();
-            options.ProfileName = "main";
-            await view.EnsureCoreWebView2Async(env, options);
-            var cw = view.CoreWebView2;
-            try { _browserPid = (int)cw.BrowserProcessId; } catch { /* не важно */ }
-            cw.Settings.UserAgent = System.Text.RegularExpressions.Regex.Replace(cw.Settings.UserAgent, @"\s+Edg/[\d.]+", "");
-            cw.NewWindowRequested += (_, e) => e.Handled = true;
-            var siteId = sc.Id;
-            cw.WebMessageReceived += (_, e) => OnMessage(siteId, e);
-            // Пока страница грузится и ещё немного после — без уведомлений: это старые сообщения, они только на счётчике.
-            _quietUntil[siteId] = DateTime.MaxValue;
-            cw.NavigationStarting += (_, _) => _quietUntil[siteId] = DateTime.MaxValue;
-            cw.NavigationCompleted += (_, _) => _quietUntil[siteId] = DateTime.UtcNow + Notifier.StartupQuiet;
-            await cw.AddScriptToExecuteOnDocumentCreatedAsync(badgeScript);
-            await cw.AddScriptToExecuteOnDocumentCreatedAsync(notifyScript);
-            cw.Navigate(sc.Url);
+            var env = await CoreWebView2Environment.CreateAsync(null, ProfileStore.PlainWebDir(Profile),
+                new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = browserArgs, AreBrowserExtensionsEnabled = true });
+            if (_stopped) return;
+            _window.Show();
+            foreach (var sc in sites)
+            {
+                if (_stopped) return;
+                ImageSource? icon = null;
+                try { if (_files.Read(Store.IconFile(sc.Id)) is { } b) icon = IconService.Decode(b); } catch { /* без иконки */ }
+                _apps[sc.Id] = (sc.Name, icon);
+
+                var view = new WebView2();
+                _grid.Children.Add(view);
+                var options = env.CreateCoreWebView2ControllerOptions();
+                options.ProfileName = "main";
+                await view.EnsureCoreWebView2Async(env, options);
+                if (_stopped) return;
+                var cw = view.CoreWebView2;
+                try { _browserPid = (int)cw.BrowserProcessId; } catch { /* не важно */ }
+                cw.Settings.UserAgent = System.Text.RegularExpressions.Regex.Replace(cw.Settings.UserAgent, @"\s+Edg/[\d.]+", "");
+                cw.NewWindowRequested += (_, e) => e.Handled = true;
+                var siteId = sc.Id;
+                cw.WebMessageReceived += (_, e) => OnMessage(siteId, e);
+                // Пока страница грузится и ещё немного после — без уведомлений: это старые сообщения, они только на счётчике.
+                _quietUntil[siteId] = DateTime.MaxValue;
+                cw.NavigationStarting += (_, _) => _quietUntil[siteId] = DateTime.MaxValue;
+                cw.NavigationCompleted += (_, _) => _quietUntil[siteId] = DateTime.UtcNow + Notifier.StartupQuiet;
+                await cw.AddScriptToExecuteOnDocumentCreatedAsync(badgeScript);
+                if (_stopped) return;
+                await cw.AddScriptToExecuteOnDocumentCreatedAsync(notifyScript);
+                if (_stopped) return;
+                cw.Navigate(sc.Url);
+            }
         }
+        catch when (_stopped) { /* остановили посреди запуска — страницы уже закрыты */ }
     }
 
     private void OnMessage(string siteId, CoreWebView2WebMessageReceivedEventArgs e)
     {
+        if (_stopped) return;
         string? message;
         try { message = e.TryGetWebMessageAsString(); } catch { return; }
         if (message == null || !message.StartsWith("notify|") || !_apps.TryGetValue(siteId, out var app)) return;
@@ -96,13 +116,37 @@ internal sealed class BackgroundProfileHost
                 Avatar = icon is { Length: > 0 and < 300_000 } ? icon : null,
                 TimeUtc = DateTime.UtcNow,
             };
+            record.ShrinkAvatar();
             // В историю уведомлений этого профиля (пока он закрыт, его файлы пишет только этот хост).
-            var data = ProfileStore.LoadData(_files);
-            data.Notifications.Insert(0, record);
-            if (data.Notifications.Count > Notifier.HistorySize)
-                data.Notifications.RemoveRange(Notifier.HistorySize, data.Notifications.Count - Notifier.HistorySize);
-            ProfileStore.SaveData(_files, data);
+            _notifications.Insert(0, record);
+            if (_notifications.Count > Notifier.HistorySize)
+                _notifications.RemoveRange(Notifier.HistorySize, _notifications.Count - Notifier.HistorySize);
+            ScheduleSave();
             Notified?.Invoke(this, record, app.Icon, siteId);
+        }
+        catch (Exception ex) { App.Log(ex); }
+    }
+
+    private void ScheduleSave()
+    {
+        if (_saveTimer == null)
+        {
+            _saveTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _saveTimer.Tick += (_, _) => SaveNotifications();
+        }
+        if (!_saveTimer.IsEnabled) _saveTimer.Start(); // не переводим: пишем через секунду после первого из пачки
+    }
+
+    /// <summary>Записывает историю уведомлений в profile.json профиля (остальное в файле не трогается).</summary>
+    private void SaveNotifications()
+    {
+        if (_saveTimer is not { IsEnabled: true }) return;
+        _saveTimer.Stop();
+        try
+        {
+            var data = ProfileStore.LoadData(_files);
+            data.Notifications = _notifications.ToList();
+            ProfileStore.SaveData(_files, data);
         }
         catch (Exception ex) { App.Log(ex); }
     }
@@ -110,6 +154,9 @@ internal sealed class BackgroundProfileHost
     /// <summary>Закрывает страницы и ждёт, пока браузерный движок профиля отпустит его папку.</summary>
     public async Task StopAsync()
     {
+        _stopped = true;
+        SaveNotifications(); // профиль сейчас откроют — его история должна быть уже на диске
+        try { await _start; } catch { /* ошибка запуска уже в журнале */ }
         foreach (var v in _grid.Children.OfType<WebView2>().ToList()) v.Dispose();
         _grid.Children.Clear();
         _window.Close();
@@ -158,7 +205,7 @@ public partial class MainWindow
             catch (Exception ex)
             {
                 App.Log(ex);
-                _background.Remove(p.Id);
+                if (_background.TryGetValue(p.Id, out var h) && h == host) _background.Remove(p.Id);
                 await host.StopAsync();
             }
         }

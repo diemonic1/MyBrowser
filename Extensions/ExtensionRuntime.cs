@@ -163,6 +163,17 @@ public sealed class ExtensionRuntime
     {
         _disposed = true;
         _bridge.WebMessageReceived -= OnBridgeMessage;
+        _bookmarksApi?.Flush();
+    }
+
+    /// <summary>Вкладку закрыли: значки, бейджи и боковые панели, выставленные для неё расширениями, больше не нужны.</summary>
+    public void TabClosed(int window)
+    {
+        foreach (var a in _actions.Values)
+        {
+            a.PerTab.Remove(window);
+            a.SidePanelPathPerTab.Remove(window);
+        }
     }
 
     /// <summary>Окно движка, которому принадлежит страница (у вкладок расширений — свой windowId).</summary>
@@ -336,9 +347,27 @@ public sealed class ExtensionRuntime
 
     private void OnBridgeMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        JsonObject? msg;
-        try { msg = JsonNode.Parse(e.WebMessageAsJson) as JsonObject; } catch { return; }
-        if (msg == null || !e.Source.StartsWith(ExtensionPackage.BridgeOrigin + "/", StringComparison.Ordinal)) return;
+        string json, source;
+        try { json = e.WebMessageAsJson; source = e.Source; } catch { return; }
+        if (!source.StartsWith(ExtensionPackage.BridgeOrigin + "/", StringComparison.Ordinal)) return;
+        if (json.Length < 256 * 1024)
+        {
+            JsonObject? small;
+            try { small = JsonNode.Parse(json) as JsonObject; } catch { return; }
+            if (small != null) OnBridgeMessage(small);
+            return;
+        }
+        // Большое сообщение (кусок файла загрузки по 4 МБ) разбирается в фоне, чтобы интерфейс не замирал.
+        // Порядок не страшен: shim.js шлёт следующий кусок, только получив ответ на этот.
+        _ = Task.Run(() => { try { return JsonNode.Parse(json) as JsonObject; } catch { return null; } })
+            .ContinueWith(t =>
+            {
+                if (t.Result is { } big) System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => { if (!_disposed) OnBridgeMessage(big); });
+            }, TaskScheduler.Default);
+    }
+
+    private void OnBridgeMessage(JsonObject msg)
+    {
 
         if (msg["host"]?.ToString() == "ready")
         {
@@ -380,21 +409,29 @@ public sealed class ExtensionRuntime
             {
                 var w = d["w"]?.GetValueKind() == JsonValueKind.Number ? d["w"]!.GetValue<int>() : (int?)null;
                 var part = w is { } k ? (a.PerTab.TryGetValue(k, out var p) ? p : a.PerTab[k] = new()) : a.Global;
+                // Значение не изменилось (расширение выставляет тот же бейдж каждую секунду) — кнопку не перерисовывать.
+                var changed = false;
+                void Set<T>(ref T field, T value)
+                {
+                    if (EqualityComparer<T>.Default.Equals(field, value)) return;
+                    field = value;
+                    changed = true;
+                }
                 switch (d["op"]?.ToString())
                 {
                     case "setIcon":
-                        part.Icon = d["icon"]?["data"]?.ToString() ?? d["icon"]?["path"]?.ToString();
-                        part.IconBase = d["icon"]?["base"]?.ToString();
+                        Set(ref part.Icon, d["icon"]?["data"]?.ToString() ?? d["icon"]?["path"]?.ToString());
+                        Set(ref part.IconBase, d["icon"]?["base"]?.ToString());
                         break;
-                    case "setBadgeText": part.BadgeText = d["text"]?.ToString(); break;
-                    case "setBadgeBackgroundColor": part.BadgeColor = ColorOf(d["color"]); break;
-                    case "setBadgeTextColor": part.BadgeTextColor = ColorOf(d["color"]); break;
-                    case "setTitle": part.Title = d["title"]?.ToString(); break;
-                    case "setPopup": part.Popup = d["popup"]?.ToString(); break;
-                    case "enable": part.Enabled = true; break;
-                    case "disable": part.Enabled = false; break;
+                    case "setBadgeText": Set(ref part.BadgeText, d["text"]?.ToString()); break;
+                    case "setBadgeBackgroundColor": Set(ref part.BadgeColor, ColorOf(d["color"])); break;
+                    case "setBadgeTextColor": Set(ref part.BadgeTextColor, ColorOf(d["color"])); break;
+                    case "setTitle": Set(ref part.Title, d["title"]?.ToString()); break;
+                    case "setPopup": Set(ref part.Popup, d["popup"]?.ToString()); break;
+                    case "enable": Set(ref part.Enabled, true); break;
+                    case "disable": Set(ref part.Enabled, false); break;
                 }
-                RaiseAction(ext);
+                if (changed) RaiseActionSoon(ext);
                 break;
             }
             case "sidePanel":
@@ -422,6 +459,20 @@ public sealed class ExtensionRuntime
     private void RaiseAction(string ext)
     {
         try { _ui.ActionChanged(ext); } catch (Exception ex) { App.Log(ex); }
+    }
+
+    private readonly HashSet<string> _actionPending = new();
+
+    /// <summary>Значок или бейдж изменились: кнопка перерисовывается не чаще раза в ~100 мс (анимированные значки).</summary>
+    private void RaiseActionSoon(string ext)
+    {
+        if (!_actionPending.Add(ext)) return;
+        _ = Task.Delay(100).ContinueWith(_ => System.Windows.Application.Current?.Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Background, () =>
+            {
+                _actionPending.Remove(ext);
+                if (!_disposed) RaiseAction(ext);
+            }), TaskScheduler.Default);
     }
 
     private async Task AnswerAsync(string ext, JsonObject m)
@@ -639,8 +690,14 @@ public sealed class ExtensionRuntime
     {
         var key = ext + "\n" + (a["key"]?.ToString() ?? "");
         if (!_partial.TryGetValue(key, out var temp)) _partial[key] = temp = Path.GetTempFileName();
-        var bytes = Convert.FromBase64String(a["data"]?.ToString() ?? "");
-        await using (var fs = new FileStream(temp, FileMode.Append)) await fs.WriteAsync(bytes);
+        // Кусок до 4 МБ: разбор base64 и дописывание в файл — в фоне (куски приходят по одному, порядок сохраняется).
+        var data = a["data"]?.ToString() ?? "";
+        await Task.Run(async () =>
+        {
+            var bytes = Convert.FromBase64String(data);
+            await using var fs = new FileStream(temp, FileMode.Append);
+            await fs.WriteAsync(bytes).ConfigureAwait(false);
+        });
         if (a["last"]?.GetValue<bool>() != true) return null;
         _partial.Remove(key);
         var mime = a["mime"]?.ToString() ?? "";

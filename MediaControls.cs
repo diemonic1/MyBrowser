@@ -55,7 +55,14 @@ public static class MediaControls
     private static string _lastInfo = "";
     private static readonly DispatcherTimer Poll = new() { Interval = TimeSpan.FromSeconds(1.5) };
 
-    static MediaControls() => Poll.Tick += async (_, _) => await RefreshAsync();
+    /// <summary>Идёт обновление: следующий тик или событие не запускают второе параллельно, а просят повторить после.</summary>
+    private static bool _busy, _again;
+
+    static MediaControls() => Poll.Tick += async (_, _) =>
+    {
+        try { await RefreshAsync(); }
+        catch (Exception ex) { App.Log(ex); }
+    };
 
     /// <summary>Создаёт скрытое окно медиапанели. <paramref name="sourceName"/> — подпись страницы (сайт или приложение).</summary>
     public static void Init(Func<PageHost, string> sourceName)
@@ -85,8 +92,12 @@ public static class MediaControls
         if (_smtc == null) return;
         cw.IsDocumentPlayingAudioChanged += async (_, _) =>
         {
-            if (cw.IsDocumentPlayingAudio) _page = host;
-            if (_page == host) await RefreshAsync();
+            try
+            {
+                if (cw.IsDocumentPlayingAudio) _page = host;
+                if (_page == host) await RefreshAsync();
+            }
+            catch (Exception ex) { App.Log(ex); }
         };
         try { await cw.AddScriptToExecuteOnDocumentCreatedAsync(PageScript); }
         catch { /* страницу закрыли */ }
@@ -111,6 +122,21 @@ public static class MediaControls
     }
 
     private static async Task RefreshAsync()
+    {
+        if (_busy) { _again = true; return; }
+        _busy = true;
+        try
+        {
+            do
+            {
+                _again = false;
+                await RefreshOnceAsync();
+            } while (_again);
+        }
+        finally { _busy = false; }
+    }
+
+    private static async Task RefreshOnceAsync()
     {
         if (_smtc == null) return;
         var page = _page;
@@ -138,7 +164,10 @@ public static class MediaControls
         _smtc.PlaybackStatus = playing ? MediaPlaybackStatus.Playing : MediaPlaybackStatus.Paused;
         _smtc.IsNextEnabled = info.next;
         _smtc.IsPreviousEnabled = info.prev;
-        Poll.Start();
+        // Опрашиваем, только пока играет: на паузе панель стоит как есть, а возобновление звука
+        // приходит событием IsDocumentPlayingAudioChanged (или нажатием «play» на самой панели).
+        if (playing) Poll.Start();
+        else Poll.Stop();
 
         var key = json + "|" + page.Url;
         if (key == _lastInfo) return;
@@ -149,12 +178,15 @@ public static class MediaControls
         d.MusicProperties.Title = title ?? "";
         d.MusicProperties.Artist = info.artist.Length > 0 ? info.artist : _sourceName?.Invoke(page) ?? "";
         d.MusicProperties.AlbumTitle = info.album;
-        try { d.Thumbnail = Thumbnail(info.art, page); } catch { d.Thumbnail = null; }
+        RandomAccessStreamReference? thumb;
+        try { thumb = await ThumbnailAsync(info.art, page); } catch { thumb = null; }
+        if (_page != page || _lastInfo != key) return; // пока готовилась обложка, сменилась страница или трек
+        d.Thumbnail = thumb;
         d.Update();
     }
 
     /// <summary>Обложка: картинка из mediaSession (https) или значок сайта.</summary>
-    private static RandomAccessStreamReference? Thumbnail(string art, PageHost page)
+    private static async Task<RandomAccessStreamReference?> ThumbnailAsync(string art, PageHost page)
     {
         if (Uri.TryCreate(art, UriKind.Absolute, out var u) && u.Scheme == "https") return RandomAccessStreamReference.CreateFromUri(u);
         if (page.Icon is not BitmapSource icon) return null;
@@ -166,7 +198,7 @@ public static class MediaControls
         using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
         {
             writer.WriteBytes(ms.ToArray());
-            writer.StoreAsync().AsTask().Wait();
+            await writer.StoreAsync();
             writer.DetachStream();
         }
         return RandomAccessStreamReference.CreateFromStream(stream);
@@ -190,7 +222,8 @@ public static class MediaControls
         try { await cw.ExecuteScriptAsync($"window.__mbMediaAction && window.__mbMediaAction('{action}')"); }
         catch { /* страница закрыта */ }
         await Task.Delay(300);
-        await RefreshAsync();
+        try { await RefreshAsync(); }
+        catch (Exception ex) { App.Log(ex); }
     }
 
     private sealed class Info

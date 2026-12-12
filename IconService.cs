@@ -7,8 +7,9 @@ using System.Windows.Media.Imaging;
 namespace MyBrowser;
 
 /// <summary>
-/// Достаёт настоящий логотип сайта у него самого (по схеме Nexus): иконка из разметки страницы,
-/// apple-touch-icon, favicon.ico; выбирается самая крупная. Сторонние сервисы иконок не используются.
+/// Достаёт настоящий логотип сайта у него самого (по схеме Nexus): иконка из разметки открытой страницы,
+/// apple-touch-icon, favicon.ico, разметка главной страницы приложения; выбирается самая крупная. Сторонние сервисы иконок не используются.
+/// Только для адресов приложений: адреса из закладок в фоне не запрашиваются никогда.
 /// </summary>
 public static class IconService
 {
@@ -32,7 +33,7 @@ public static class IconService
         // Источник, заданный вручную, имеет приоритет: он нужен там, где автоопределение ошибается.
         if (overrideUrl != null)
         {
-            var forced = await TryAsync(overrideUrl);
+            var forced = await TryAsync(overrideUrl).ConfigureAwait(false);
             if (forced != null) return forced;
         }
 
@@ -44,18 +45,18 @@ public static class IconService
         Result? best = null;
         foreach (var url in candidates.Distinct())
         {
-            var r = await TryAsync(url);
+            var r = await TryAsync(url).ConfigureAwait(false);
             if (r != null && (best == null || r.Width > best.Width)) best = r;
             if (best != null && best.Width >= GoodEnough) break;
         }
 
         // Современные сайты (SPA) отвечают на стандартные адреса страницей, а настоящие иконки объявляют
-        // в <link> главной страницы. Читаем их оттуда: страница не открывается в браузере, нужна только разметка.
+        // в <link> главной страницы приложения. Читаем их оттуда: страница не открывается в браузере, нужна только разметка.
         if (best == null || best.Width < GoodEnough)
         {
-            foreach (var url in await DeclaredFromHtmlAsync(site))
+            foreach (var url in await DeclaredFromHtmlAsync(site).ConfigureAwait(false))
             {
-                var r = await TryAsync(url);
+                var r = await TryAsync(url).ConfigureAwait(false);
                 if (r != null && (best == null || r.Width > best.Width)) best = r;
                 if (best != null && best.Width >= GoodEnough) break;
             }
@@ -73,7 +74,7 @@ public static class IconService
         Result? best = null;
         foreach (var url in candidates.Distinct().Take(6))
         {
-            var r = await TryAsync(url);
+            var r = await TryAsync(url).ConfigureAwait(false);
             if (r != null && (best == null || r.Width > best.Width)) best = r;
             if (best != null && best.Width >= 64) break;
         }
@@ -90,9 +91,9 @@ public static class IconService
         var found = new List<(string Url, int Size)>();
         try
         {
-            using var resp = await Http.GetAsync(site);
+            using var resp = await Http.GetAsync(site).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return new List<string>();
-            var html = await resp.Content.ReadAsStringAsync();
+            var html = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
             if (html.Length > 400_000) html = html[..400_000];
 
             foreach (Match tag in LinkTag.Matches(html))
@@ -116,11 +117,11 @@ public static class IconService
     {
         try
         {
-            using var resp = await Http.GetAsync(url);
+            using var resp = await Http.GetAsync(url).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return null;
-            var bytes = await resp.Content.ReadAsByteArrayAsync();
+            var bytes = await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
             if (bytes.Length == 0 || bytes.Length > 1_000_000) return null;
-            return Normalize(bytes);
+            return Normalize(bytes); // вне потока интерфейса: результат — просто байты PNG
         }
         catch { return null; }
     }
@@ -187,17 +188,33 @@ public static class IconService
         if (string.IsNullOrEmpty(url) || !url.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return null;
         var comma = url.IndexOf(',');
         if (comma < 0 || !url.AsSpan(0, comma).Contains(";base64", StringComparison.OrdinalIgnoreCase)) return null;
-        try { return Decode(Convert.FromBase64String(url[(comma + 1)..])); }
+        try { return Decode(Convert.FromBase64String(url[(comma + 1)..]), AvatarPixels); }
         catch { return null; } // SVG и прочее, что WPF не читает
     }
 
-    public static BitmapImage Decode(byte[] bytes)
+    /// <summary>Аватарки уведомлений крупнее этого (в пикселях) уменьшаются при декодировании — в памяти не держим огромные картинки.</summary>
+    private const int AvatarPixels = 112;
+
+    /// <param name="maxWidth">Если больше 0 и картинка шире — декодировать сразу уменьшенной до этой ширины.</param>
+    public static BitmapImage Decode(byte[] bytes, int maxWidth = 0)
     {
         var bi = new BitmapImage();
+        var width = 0;
+        if (maxWidth > 0)
+        {
+            // Ширина из заголовка, без декодирования пикселей: мелкие картинки не растягиваем.
+            try
+            {
+                using var probe = new MemoryStream(bytes);
+                width = BitmapFrame.Create(probe, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).PixelWidth;
+            }
+            catch { width = 0; }
+        }
         using var ms = new MemoryStream(bytes);
         bi.BeginInit();
         bi.CacheOption = BitmapCacheOption.OnLoad;
         bi.StreamSource = ms;
+        if (maxWidth > 0 && width > maxWidth) bi.DecodePixelWidth = maxWidth;
         bi.EndInit();
         bi.Freeze();
         return bi;

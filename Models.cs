@@ -389,6 +389,42 @@ public sealed class NotificationRecord
 
     [System.Text.Json.Serialization.JsonIgnore]
     public ImageSource? AppIcon { get; set; }
+
+    private bool _avatarShrunk;
+
+    /// <summary>
+    /// Уменьшает аватарку до 64 px (PNG) — сайты присылают картинки по сотне килобайт, и profile.json, который
+    /// переписывается на каждое уведомление, разрастался. Делается один раз на запись.
+    /// </summary>
+    public void ShrinkAvatar()
+    {
+        if (_avatarShrunk) return;
+        _avatarShrunk = true;
+        Avatar = ShrinkDataUrl(Avatar, 64);
+    }
+
+    private static string? ShrinkDataUrl(string? url, int max)
+    {
+        if (url == null || url.Length < 8 * 1024 || !url.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return url;
+        var comma = url.IndexOf(',');
+        if (comma < 0 || !url.AsSpan(0, comma).Contains(";base64", StringComparison.OrdinalIgnoreCase)) return url;
+        try
+        {
+            using var input = new MemoryStream(Convert.FromBase64String(url[(comma + 1)..]));
+            var frame = System.Windows.Media.Imaging.BitmapDecoder.Create(input,
+                System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
+            System.Windows.Media.Imaging.BitmapSource image = frame;
+            var side = Math.Max(frame.PixelWidth, frame.PixelHeight);
+            if (side > max) image = new System.Windows.Media.Imaging.TransformedBitmap(frame, new ScaleTransform((double)max / side, (double)max / side));
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+            using var output = new MemoryStream();
+            encoder.Save(output);
+            var result = "data:image/png;base64," + Convert.ToBase64String(output.ToArray());
+            return result.Length < url.Length ? result : url;
+        }
+        catch { return url; } // не картинка (svg и т. п.) — оставляем как есть
+    }
 }
 
 public enum EdgeSide { Left, Right, Top, Bottom }
@@ -529,6 +565,12 @@ public sealed class UiSettings
     /// <summary>Адрес стартовой вкладки.</summary>
     public string StartUrl { get; set; } = DefaultStartUrl;
     public StartTabMode StartMode { get; set; } = StartTabMode.Single;
+
+    /// <summary>
+    /// Аппаратное ускорение: интерфейс и страницы рисует видеокарта. Выключать, только если с драйвером видеокарты
+    /// что-то не так (чёрные или мигающие страницы). Действует после перезапуска программы (см. <see cref="Gpu"/>).
+    /// </summary>
+    public bool HardwareAcceleration { get; set; } = true;
 
     /// <summary>Не показывать значок в трее: программа работает в фоне без значка (вернуть окно — запустить её снова).</summary>
     public bool HideTrayIcon { get; set; }
@@ -710,6 +752,21 @@ public sealed class UiSettings
     }
 }
 
+/// <summary>Что нашлось при чтении настроек (Store.Load).</summary>
+public enum StoreState
+{
+    /// <summary>Файла настроек нет — первый запуск.</summary>
+    Missing,
+    Ok,
+    /// <summary>config.json испорчен, взята резервная копия (он сам отложен в config.json.broken-…).</summary>
+    FromBackup,
+    /// <summary>Испорчены и config.json, и копия: оба отложены в сторону, настройки — по умолчанию.</summary>
+    Broken,
+}
+
+/// <summary>Файл настроек есть, но прочитать его не дали (занят, нет доступа): продолжать с пустыми настройками нельзя.</summary>
+public sealed class StoreUnreadableException(string message, Exception inner) : IOException(message, inner);
+
 public static class Store
 {
     public static string Dir => Path.Combine(
@@ -731,56 +788,83 @@ public static class Store
 
     private static string BackupPath => ConfigPath + ".bak";
 
+    /// <summary>
+    /// Что пошло не так при последнем чтении настроек (для сообщения пользователю), null — всё в порядке.
+    /// Испорченные файлы при этом не удаляются, а лежат рядом как config.json.broken-дата.
+    /// </summary>
+    public static string? LoadProblem { get; private set; }
+
     /// <summary>Читает настройки; если файл испорчен — берёт резервную копию (предыдущее сохранение).</summary>
-    public static AppConfig Load()
+    public static AppConfig Load() => Load(out _);
+
+    /// <summary>
+    /// Читает настройки. Испорченный config.json откладывается в сторону (иначе следующее сохранение вытеснило бы им
+    /// хорошую резервную копию) и берётся config.json.bak. Файл есть, но его не дают прочитать (после нескольких попыток) —
+    /// <see cref="StoreUnreadableException"/>: молча начинать с чистых настроек и затирать ими настоящие нельзя.
+    /// </summary>
+    public static AppConfig Load(out StoreState state)
     {
-        foreach (var path in new[] { ConfigPath, BackupPath })
+        var main = TryRead(ConfigPath, out var mainExists);
+        if (main != null) { state = StoreState.Ok; return main; }
+        var backup = TryRead(BackupPath, out var backupExists);
+        if (mainExists) JsonFiles.KeepBroken(ConfigPath);
+        if (backup != null)
         {
-            try
+            state = mainExists ? StoreState.FromBackup : StoreState.Ok;
+            if (mainExists)
             {
-                if (File.Exists(path) && JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), Json) is { } config)
-                    return config;
+                LoadProblem = "Файл настроек был испорчен — настройки взяты из резервной копии (последнее сохранение перед этим).";
+                App.Log(new InvalidDataException("config.json испорчен, настройки взяты из config.json.bak."));
             }
-            catch (Exception ex) { App.Log(ex); }
+            return backup;
         }
+        if (!mainExists && !backupExists) { state = StoreState.Missing; return new AppConfig(); }
+        if (backupExists) JsonFiles.KeepBroken(BackupPath);
+        state = StoreState.Broken;
+        LoadProblem = "Файл настроек и его резервная копия испорчены — настройки сброшены. Испорченные файлы сохранены " +
+                      "в папке данных как config.json.broken-….";
+        App.Log(new InvalidDataException("config.json и config.json.bak испорчены — отложены в сторону, настройки по умолчанию."));
         return new AppConfig();
     }
 
+    /// <summary>Настройки из файла; null — файла нет (<paramref name="exists"/> = false) или он не разбирается.</summary>
+    private static AppConfig? TryRead(string path, out bool exists)
+    {
+        byte[]? bytes;
+        try { bytes = JsonFiles.ReadWithRetry(path); }
+        catch (Exception ex)
+        {
+            throw new StoreUnreadableException("Не удаётся прочитать файл настроек " + path + ": " + ex.Message, ex);
+        }
+        exists = bytes != null;
+        if (bytes == null) return null;
+        try { return JsonSerializer.Deserialize<AppConfig>(JsonFiles.StripBom(bytes).Span, Json); }
+        catch (JsonException ex) { App.Log(ex); return null; }
+    }
+
+    /// <summary>Снимок настроек для записи: сериализуется сразу (в потоке интерфейса), пишется потом.</summary>
+    private static SaveQueue.Snapshot Snapshot(AppConfig config)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(config, Json);
+        // config.json хранит ключи профилей с паролем — пишется с ожиданием диска (это фоновый поток, интерфейс не ждёт).
+        return SaveQueue.Take(ConfigPath, () => JsonFiles.Write(ConfigPath, bytes, durable: true));
+    }
+
     /// <summary>
-    /// Сохраняет настройки так, чтобы оборванная запись не испортила файл: пишем во временный файл и подменяем им
-    /// config.json, а прежний config.json становится резервной копией config.json.bak.
+    /// Сохраняет настройки сразу и надёжно: пишем во временный файл и подменяем им config.json, а прежний config.json
+    /// становится резервной копией config.json.bak. Ошибка — в журнал.
     /// </summary>
     public static void Save(AppConfig config)
     {
-        try
-        {
-            Directory.CreateDirectory(Dir);
-            var json = JsonSerializer.Serialize(config, Json);
-            var tmp = ConfigPath + ".tmp";
-            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
-            using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
-            {
-                writer.Write(json);
-                writer.Flush();
-                stream.Flush(flushToDisk: true);
-            }
-            if (!File.Exists(ConfigPath)) File.Move(tmp, ConfigPath);
-            else
-            {
-                try { File.Replace(tmp, ConfigPath, BackupPath, ignoreMetadataErrors: true); }
-                catch (IOException ex)
-                {
-                    // Подменить файл не дали (бывает, если программа запущена из «песочницы» другого приложения,
-                    // где AppData подменена копией) — тогда хотя бы перезаписываем его, чтобы изменения не терялись.
-                    App.Log(ex);
-                    try { File.Copy(ConfigPath, BackupPath, overwrite: true); } catch { /* без резервной копии */ }
-                    File.Copy(tmp, ConfigPath, overwrite: true);
-                    File.Delete(tmp);
-                }
-            }
-        }
-        catch (Exception ex) { App.Log(ex); }  // раньше ошибка сохранения молча терялась
+        try { SaveQueue.WriteNow(Snapshot(config)); }
+        catch { /* уже в журнале */ }
     }
+
+    /// <summary>То же, но ошибка — исключение: для пароля профиля, где без записанных ключей нельзя идти дальше.</summary>
+    public static void SaveChecked(AppConfig config) => SaveQueue.WriteNow(Snapshot(config));
+
+    /// <summary>Сохраняет в фоне: снимок — сейчас, запись — в очереди фоновой записи (SaveQueue).</summary>
+    public static void SaveLater(AppConfig config) => SaveQueue.Enqueue(Snapshot(config));
 
     /// <summary>Иконка приложения в файлах профиля.</summary>
     public static string IconFile(string id) => "icons/" + id + ".png";
@@ -791,6 +875,70 @@ public static class Store
         Directory.CreateDirectory(dir);
         var safe = Regex.Replace(key, @"[^a-zA-Z0-9._-]", "_");
         return Path.Combine(dir, safe + ".png");
+    }
+}
+
+/// <summary>
+/// Фоновая запись файлов настроек и профиля по очереди. Снимок данных готовится в потоке интерфейса (Take), а на диск
+/// пишется в фоне (Enqueue) — интерфейс не ждёт диска. Записи одного файла не обгоняют друг друга: снимок, сделанный
+/// раньше, никогда не перезапишет более новый, даже если новый записан сразу (WriteNow) в обход очереди.
+/// </summary>
+public static class SaveQueue
+{
+    /// <summary>Готовая к записи порция: файл (ключ), номер снимка и сама запись.</summary>
+    public sealed record Snapshot(string Key, long Seq, Action Write);
+
+    private static readonly object QueueLock = new();
+    private static readonly object IoLock = new();
+    private static readonly Dictionary<string, long> Written = new(StringComparer.OrdinalIgnoreCase);
+    private static long _seq;
+    private static Task _tail = Task.CompletedTask;
+
+    static SaveQueue()
+    {
+        // Страховка: что бы ни случилось с выходом, очередь дописывается до конца процесса.
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => Flush(TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>Снимок для записи: номер берётся сейчас, в момент снятия данных.</summary>
+    public static Snapshot Take(string key, Action write) => new(key, Interlocked.Increment(ref _seq), write);
+
+    /// <summary>Поставить в очередь фоновой записи; ошибка — в журнал.</summary>
+    public static void Enqueue(Snapshot s)
+    {
+        lock (QueueLock)
+            _tail = _tail.ContinueWith(_ => Run(s, rethrow: false), CancellationToken.None,
+                TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    /// <summary>Записать сразу, в этом потоке; ошибка — исключение.</summary>
+    public static void WriteNow(Snapshot s) => Run(s, rethrow: true);
+
+    private static void Run(Snapshot s, bool rethrow)
+    {
+        lock (IoLock)
+        {
+            if (Written.TryGetValue(s.Key, out var last) && last > s.Seq) return; // уже записан более свежий снимок
+            try
+            {
+                s.Write();
+                Written[s.Key] = s.Seq;
+            }
+            catch (Exception ex)
+            {
+                App.Log(ex);
+                if (rethrow) throw;
+            }
+        }
+    }
+
+    /// <summary>Дождаться, пока всё из очереди запишется (выход, смена профиля, перезапуск).</summary>
+    public static void Flush(TimeSpan? timeout = null)
+    {
+        Task tail;
+        lock (QueueLock) tail = _tail;
+        try { if (!tail.Wait(timeout ?? TimeSpan.FromSeconds(30))) App.Log(new TimeoutException("Фоновая запись настроек не закончилась вовремя.")); }
+        catch (Exception ex) { App.Log(ex); }
     }
 }
 

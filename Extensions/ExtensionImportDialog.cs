@@ -7,10 +7,19 @@ namespace MyBrowser;
 /// <summary>Импорт расширений из Яндекс Браузера или Google Chrome: выбрать, какие, и поставить.</summary>
 public static class ExtensionImportDialog
 {
-    public static void Show(ExtensionImport.Source source, Window? owner)
+    public static void Show(ExtensionImport.Source source, Window? owner) => _ = ShowAsync(source, owner);
+
+    private static async Task ShowAsync(ExtensionImport.Source source, Window? owner)
+    {
+        try { await ShowCoreAsync(source, owner); }
+        catch (Exception ex) { App.Log(ex); }
+    }
+
+    private static async Task ShowCoreAsync(ExtensionImport.Source source, Window? owner)
     {
         List<ExtensionImport.Item> items;
-        try { items = ExtensionImport.ReadItems(source); }
+        // Чтение профиля другого браузера (манифесты, локали) — в фоне: окно не замирает.
+        try { items = await Task.Run(() => ExtensionImport.ReadItems(source)); }
         catch (Exception ex) { Dialogs.Info(owner, "Не удалось прочитать расширения", ex.Message); return; }
         if (items.Count == 0) { Dialogs.Info(owner, source.Title, "В этом профиле нет расширений, которые можно перенести."); return; }
 
@@ -106,7 +115,10 @@ public static class ExtensionImportDialog
             var data = 0;
             if (withData.IsChecked == true)
             {
-                try { data = ExtensionImport.StageData(source, chosen.Where(c => ExtensionLibrary.Find(c.Item.Id) != null).Select(c => c.Item.Id), ExtensionsHub.ProfileId); }
+                var ids = chosen.Where(c => ExtensionLibrary.Find(c.Item.Id) != null).Select(c => c.Item.Id).ToList();
+                var profile = ExtensionsHub.ProfileId;
+                progress.Text = "Копируются настройки расширений…";
+                try { data = await Task.Run(() => ExtensionImport.StageData(source, ids, profile)); }
                 catch (Exception ex) { App.Log(new Exception("Настройки расширений не скопировались: " + ex.Message, ex)); }
             }
             progress.Text = $"Готово: {ok}" + (failed > 0 ? $", не получилось: {failed} (наведите на «не получилось», чтобы увидеть причину)" : "") + "." +

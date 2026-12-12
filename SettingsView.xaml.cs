@@ -35,6 +35,8 @@ public interface ISettingsHost
     void ExportBookmarks();
     IReadOnlyList<ProfileInfo> Profiles { get; }
     ProfileInfo? CurrentProfile { get; }
+    /// <summary>Текущие настройки интерфейса — с значениями открытого профиля (синхронизация закладок).</summary>
+    UiSettings CurrentUi { get; }
     bool IsProfileBusy(ProfileInfo p);
     void AddProfile();
     void RenameProfile(ProfileInfo p, string name);
@@ -148,9 +150,18 @@ public partial class SettingsView : UserControl
         }
     }
 
-    /// <summary>Перерисовывает открытую страницу (например, «не беспокоить» включили с уведомления).</summary>
+    /// <summary>
+    /// Перерисовывает открытую страницу (например, «не беспокоить» включили с уведомления). Значения, которые у каждого
+    /// профиля свои (синхронизация закладок), берутся заново — после смены профиля в копии настроек остались бы старые.
+    /// </summary>
     public void RefreshPage()
     {
+        if (Host?.CurrentUi is { } ui)
+        {
+            _settings.BookmarkSync = ui.BookmarkSync;
+            _settings.BookmarkSyncFile = ui.BookmarkSyncFile;
+            _settings.BookmarkLastImportUtc = ui.BookmarkLastImportUtc;
+        }
         if (IsVisible) Rebuild();
     }
 
@@ -175,7 +186,9 @@ public partial class SettingsView : UserControl
 
     private void ShowPage(int index, bool keepScroll = false)
     {
+        _rebuildPending = false;
         _page = index;
+        _buildPage = index;
         var page = _pages[index];
         PageTitle.Text = page.Title;
         PageHint.Text = page.Hint;
@@ -188,10 +201,25 @@ public partial class SettingsView : UserControl
         _ready = true;
     }
 
+    /// <summary>Раздел, который сейчас строится: регуляторы запоминают его (для предпросмотра всплывающей панели в поиске).</summary>
+    private int _buildPage;
+    private bool _rebuildPending;
+
+    /// <summary>
+    /// Перерисовать страницу — чуть позже, одним разом: несколько вызовов подряд (щелчок по пункту и следом
+    /// RefreshPage от браузера) дают одну перерисовку.
+    /// </summary>
     private void Rebuild()
     {
-        if (Searching) ShowSearch(keepScroll: true);
-        else ShowPage(_page, keepScroll: true);
+        if (_rebuildPending) return;
+        _rebuildPending = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_rebuildPending) return; // страницу уже построили заново
+            _rebuildPending = false;
+            if (Searching) ShowSearch(keepScroll: true);
+            else ShowPage(_page, keepScroll: true);
+        }, System.Windows.Threading.DispatcherPriority.Input);
     }
 
     // ───────────────────────────── поиск по всем разделам ─────────────────────────────
@@ -215,12 +243,29 @@ public partial class SettingsView : UserControl
         SearchInput.Clear();
     }
 
+    private System.Windows.Threading.DispatcherTimer? _searchTimer;
+
     private void SearchInput_TextChanged(object sender, TextChangedEventArgs e)
     {
         SearchPlaceholder.Visibility = SearchInput.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         SearchClear.Visibility = SearchInput.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (_settingQuery) return;
-        _query = SearchInput.Text.Trim();
+        _searchTimer?.Stop();
+        if (SearchInput.Text.Trim().Length == 0) { RunSearch(); return; } // поле очистили — раздел сразу
+        // Поиск строит все разделы — ждём, пока перестанут печатать (~0,25 с), а не на каждую букву.
+        if (_searchTimer == null)
+        {
+            _searchTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); RunSearch(); };
+        }
+        _searchTimer.Start();
+    }
+
+    private void RunSearch()
+    {
+        var query = SearchInput.Text.Trim();
+        if (query == _query && (Searching || query.Length > 0)) return;
+        _query = query;
         if (Searching) ShowSearch();
         else ShowPage(_page);
     }
@@ -228,6 +273,7 @@ public partial class SettingsView : UserControl
     /// <summary>Сбрасывает поиск без перерисовки (дальше откроется раздел).</summary>
     private void ClearSearch()
     {
+        _searchTimer?.Stop();
         if (!Searching && SearchInput.Text.Length == 0) return;
         _settingQuery = true;
         SearchInput.Clear();
@@ -266,6 +312,7 @@ public partial class SettingsView : UserControl
         var words = Fold(_query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         PageTitle.Text = "Поиск: " + _query;
         var offset = Scroller.VerticalOffset;
+        _rebuildPending = false;
         _ready = false;
         Body.Children.Clear();
         var groupStyle = (Style)FindResource("Group");
@@ -279,6 +326,7 @@ public partial class SettingsView : UserControl
             // «Данные сайтов» строятся долго и ищут сами по себе — только ссылка на раздел.
             if (page.Build != BuildSiteData)
             {
+                _buildPage = i;
                 var start = Body.Children.Count;
                 try { page.Build(); } catch { /* раздел не построился — просто пропускаем */ }
                 var items = Body.Children.Cast<UIElement>().Skip(start).ToList();
@@ -347,9 +395,15 @@ public partial class SettingsView : UserControl
         return header;
     }
 
-    private void Notify()
+    /// <summary>
+    /// Настройки изменились. <paramref name="page"/> — раздел регулятора: в результатах поиска регуляторы из разных
+    /// разделов, и всплывающая панель выезжает для предпросмотра, только если регулятор из её раздела.
+    /// </summary>
+    private void Notify(int? page = null)
     {
-        if (_ready) Changed?.Invoke(_settings.Clone(), _pages[_page].PreviewEdge);
+        if (!_ready) return;
+        var preview = page is { } p ? _pages[p].PreviewEdge : !Searching && _pages[_page].PreviewEdge;
+        Changed?.Invoke(_settings.Clone(), preview);
     }
 
     // ───────────────────────────── страницы ─────────────────────────────
@@ -366,6 +420,10 @@ public partial class SettingsView : UserControl
             "и всплывающая панель продолжают работать. Вернуть окно — кнопкой «Открыть браузер» на всплывающей панели " +
             "или запустив MyBrowser ещё раз.",
             s.HideTrayIcon, v => s.HideTrayIcon = v);
+
+        Switch("Аппаратное ускорение", "Интерфейс и страницы рисует видеокарта — всё плавнее и меньше нагружает процессор. " +
+            "Выключайте, только если страницы чернеют или мигают из-за драйвера видеокарты. Действует после перезапуска программы.",
+            s.HardwareAcceleration, v => s.HardwareAcceleration = v);
 
         Group("Панели");
         Switch("Боковая панель", "Полоса с приложениями слева в окне браузера. Выключена — остаются только кнопки настроек и уведомлений.",
@@ -535,14 +593,14 @@ public partial class SettingsView : UserControl
         more.Click += (_, _) =>
         {
             var menu = new ContextMenu { PlacementTarget = more, Placement = PlacementMode.Bottom };
-            MenuItem Item(string header, Action click, bool enabled = true)
+            MenuItem Item(string header, Action click, bool enabled = true, bool rebuild = true)
             {
                 var m = new MenuItem { Header = header, IsEnabled = enabled };
-                m.Click += (_, _) => { click(); Rebuild(); };
+                m.Click += (_, _) => { click(); if (rebuild) Rebuild(); };
                 menu.Items.Add(m);
                 return m;
             }
-            Item("Переименовать", () => StartTextEdit(text, title, p.Name, name => Host.RenameProfile(p, name)));
+            Item("Переименовать", () => StartTextEdit(text, title, p.Name, name => Host.RenameProfile(p, name)), rebuild: false);
             Item("Сменить аватарку…", () => Host.ChangeProfileAvatar(p));
             if (System.IO.File.Exists(ProfileStore.AvatarPath(p.Id))) Item("Убрать аватарку", () => Host.RemoveProfileAvatar(p));
             if (!p.IsDefault)
@@ -1102,39 +1160,7 @@ public partial class SettingsView : UserControl
     /// <summary>Переименование приложения прямо в строке: Enter или уход из поля — сохранить, Esc — отменить.</summary>
     private void StartRename(StackPanel text, TextBlock title, PinnedSite site)
     {
-        if (Host == null || text.Children.OfType<TextBox>().Any()) return;
-        var box = new TextBox
-        {
-            Text = site.Name, FontSize = 14, Padding = new Thickness(6, 3, 6, 3), Width = 260,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Background = (Brush)FindResource("BarBrush"), Foreground = (Brush)FindResource("TextBrush"),
-            BorderBrush = (Brush)FindResource("AccentBrush"), CaretBrush = (Brush)FindResource("TextBrush"),
-            SelectionBrush = (Brush)FindResource("AccentBrush"),
-        };
-        var index = text.Children.IndexOf(title);
-        text.Children.RemoveAt(index);
-        text.Children.Insert(index, box);
-        var done = false;
-        void Finish(bool save)
-        {
-            if (done) return;
-            done = true;
-            var name = box.Text.Trim();
-            if (save && name.Length > 0 && name != site.Name)
-            {
-                Host.RenameApp(site, name);
-                title.Text = name;
-            }
-            text.Children.Remove(box);
-            text.Children.Insert(index, title);
-        }
-        box.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Enter) { Finish(true); e.Handled = true; }
-            else if (e.Key == Key.Escape) { Finish(false); e.Handled = true; }
-        };
-        box.LostKeyboardFocus += (_, _) => Finish(true);
-        box.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+        if (Host is { } host) StartTextEdit(text, title, site.Name, name => host.RenameApp(site, name));
     }
 
     /// <summary>Текстовое поле: Enter или уход из поля — применить (если <paramref name="commit"/> принял значение), Esc — отменить.</summary>
@@ -1150,6 +1176,7 @@ public partial class SettingsView : UserControl
             SelectionBrush = (Brush)FindResource("AccentBrush"),
         };
         var current = value;
+        var page = _buildPage;
         void Apply()
         {
             if (box.Text.Trim() == current) return;
@@ -1157,7 +1184,7 @@ public partial class SettingsView : UserControl
             {
                 current = box.Text = UrlUtil.TryNormalizeSite(box.Text.Trim()) ?? box.Text.Trim();
                 box.BorderBrush = (Brush)FindResource("LineBrush");
-                Notify();
+                Notify(page);
             }
             else box.BorderBrush = (Brush)FindResource("DangerBrush");
         }
@@ -1178,7 +1205,8 @@ public partial class SettingsView : UserControl
         where T : struct
     {
         var panel = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, MaxWidth = 420 };
-        var group = "chips_" + title + "_" + _page;
+        var page = _buildPage;
+        var group = "chips_" + title + "_" + page;
         foreach (var (value, text) in options)
         {
             var chip = new RadioButton
@@ -1188,7 +1216,7 @@ public partial class SettingsView : UserControl
                 Content = text,
                 IsChecked = EqualityComparer<T>.Default.Equals(value, current),
             };
-            chip.Checked += (_, _) => { set(value); Notify(); };
+            chip.Checked += (_, _) => { set(value); Notify(page); };
             panel.Children.Add(chip);
         }
         Row(title, hint, panel);
@@ -1218,6 +1246,7 @@ public partial class SettingsView : UserControl
         };
         Grid.SetColumn(text, 1);
         var editing = false;
+        var page = _buildPage;
         text.GotKeyboardFocus += (_, _) =>
         {
             editing = true;
@@ -1245,7 +1274,7 @@ public partial class SettingsView : UserControl
         {
             if (!editing) text.Text = format(e.NewValue);
             set(e.NewValue);
-            Notify();
+            Notify(page);
         };
         grid.Children.Add(slider);
         grid.Children.Add(text);
@@ -1255,8 +1284,9 @@ public partial class SettingsView : UserControl
     private void Switch(string title, string hint, bool value, Action<bool> set)
     {
         var box = new CheckBox { Style = (Style)FindResource("Switch"), IsChecked = value };
-        box.Checked += (_, _) => { set(true); Notify(); };
-        box.Unchecked += (_, _) => { set(false); Notify(); };
+        var page = _buildPage;
+        box.Checked += (_, _) => { set(true); Notify(page); };
+        box.Unchecked += (_, _) => { set(false); Notify(page); };
         Row(title, hint, box);
     }
 
@@ -1273,7 +1303,8 @@ public partial class SettingsView : UserControl
             ToolTip = "Свой цвет в виде #RRGGBB",
         };
 
-        var group = "color_" + title + "_" + _page;
+        var page = _buildPage;
+        var group = "color_" + title + "_" + page;
         void Mark()
         {
             foreach (RadioButton r in swatches.Children)
@@ -1295,7 +1326,7 @@ public partial class SettingsView : UserControl
             {
                 set(c);
                 hex.Text = c;
-                Notify();
+                Notify(page);
             };
             swatches.Children.Add(swatch);
         }
@@ -1310,7 +1341,7 @@ public partial class SettingsView : UserControl
             if (string.Equals(t, get(), StringComparison.OrdinalIgnoreCase)) return;
             set(t.ToUpperInvariant());
             Mark();
-            Notify();
+            Notify(page);
         };
 
         row.Children.Add(swatches);

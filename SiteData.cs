@@ -143,27 +143,45 @@ public static class SiteDataService
         catch (Exception ex) { App.Log(ex); }
     }
 
-    /// <summary>Ищет адреса источников прямо в файлах баз движка (ключи вида «_https://vk.com», «META:https://vk.com»).</summary>
+    /// <summary>
+    /// Ищет адреса источников прямо в файлах баз движка (ключи вида «_https://vk.com», «META:https://vk.com»).
+    /// Файлы читаются кусками по 1 МБ с перекрытием (адрес на стыке кусков не теряется и не обрезается), не целиком.
+    /// </summary>
     private static void ScrapeOrigins(string dir, HashSet<string> into, bool topOnly = false)
     {
+        const int Chunk = 1 << 20;
+        const int Overlap = 512; // длиннее любого адреса источника (имя сайта — до 253 знаков)
+        const long MaxBytes = 64L * 1024 * 1024;
         if (!Directory.Exists(dir)) return;
+        var buffer = new byte[Chunk];
         foreach (var file in Directory.EnumerateFiles(dir, "*", topOnly ? SearchOption.TopDirectoryOnly : SearchOption.AllDirectories))
         {
             try
             {
-                var info = new FileInfo(file);
-                if (info.Length == 0 || info.Length > 64 * 1024 * 1024) continue;
                 using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                var bytes = new byte[info.Length];
-                var read = fs.Read(bytes, 0, bytes.Length);
-                var text = Encoding.Latin1.GetString(bytes, 0, read);
-                foreach (Match m in OriginInText.Matches(text))
+                var filled = 0;
+                long scanned = 0;
+                while (true)
                 {
-                    var host = m.Groups[2].Value.ToLowerInvariant();
-                    var bare = host.Split(':')[0];
-                    if (!bare.Contains('.') && bare != "localhost") continue;
-                    if (bare.EndsWith('.') || bare.Contains("..")) continue;
-                    into.Add(m.Groups[1].Value.ToLowerInvariant() + "://" + host);
+                    int n;
+                    while (filled < buffer.Length && (n = fs.Read(buffer, filled, buffer.Length - filled)) > 0) filled += n;
+                    var last = filled < buffer.Length;
+                    // В середине файла адреса, начинающиеся в хвосте куска, разбираются со следующим куском (хвост переносится).
+                    var limit = last ? filled : filled - Overlap;
+                    var text = Encoding.Latin1.GetString(buffer, 0, filled);
+                    foreach (Match m in OriginInText.Matches(text))
+                    {
+                        if (m.Index >= limit) break;
+                        var host = m.Groups[2].Value.ToLowerInvariant();
+                        var bare = host.Split(':')[0];
+                        if (!bare.Contains('.') && bare != "localhost") continue;
+                        if (bare.EndsWith('.') || bare.Contains("..")) continue;
+                        into.Add(m.Groups[1].Value.ToLowerInvariant() + "://" + host);
+                    }
+                    scanned += limit;
+                    if (last || scanned >= MaxBytes) break;
+                    Buffer.BlockCopy(buffer, limit, buffer, 0, filled - limit);
+                    filled -= limit;
                 }
             }
             catch { /* файл занят или исчез — пропускаем */ }

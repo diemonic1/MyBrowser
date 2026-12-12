@@ -36,6 +36,11 @@ public sealed class ResizeGrips
     public void Follow(Native.RECT r)
     {
         var t = (int)Math.Round(Thickness * _scale());
+        // Окно не сдвинулось и полоски на месте — четыре лишних SetWindowPos не нужны.
+        if (_placed && r.Equals(_last) && t == _lastThickness && _grips.All(g => g.IsVisible)) return;
+        _placed = true;
+        _last = r;
+        _lastThickness = t;
         foreach (var g in _grips)
         {
             var (x, y, w, h) = (g.Dx, g.Dy) switch
@@ -49,13 +54,19 @@ public sealed class ResizeGrips
         }
     }
 
+    private Native.RECT _last;
+    private int _lastThickness;
+    private bool _placed;
+
     public void Hide()
     {
+        _placed = false;
         foreach (var g in _grips) if (g.IsVisible) g.Hide();
     }
 
     public void Close()
     {
+        _placed = false;
         foreach (var g in _grips) g.Close();
     }
 

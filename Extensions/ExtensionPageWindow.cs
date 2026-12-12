@@ -34,12 +34,13 @@ public sealed class ExtensionPageWindow : Window
             const s = w + '|' + Math.max(25, Math.min(600, h));
             if (s !== last) { last = s; chrome.webview.postMessage('mbsize|' + s); }
           }
-          let queued = false;
-          const later = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; measure(); }); } };
+          // Пачка правок страницы — один замер, когда она улеглась (без дрожания размера окна).
+          let timer = 0;
+          const later = () => { clearTimeout(timer); timer = setTimeout(measure, 50); };
           document.addEventListener('DOMContentLoaded', () => {
             measure();
             try { new ResizeObserver(later).observe(document.body); } catch (e) { }
-            try { new MutationObserver(later).observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true }); } catch (e) { }
+            try { new MutationObserver(later).observe(document.body, { childList: true, subtree: true }); } catch (e) { }
           });
           window.addEventListener('load', () => { measure(); setTimeout(measure, 150); setTimeout(measure, 600); });
         })();
@@ -82,7 +83,9 @@ public sealed class ExtensionPageWindow : Window
             ResizeBorderThickness = new Thickness(kind == ExtensionPageKind.Popup ? 0 : 6), CornerRadius = new CornerRadius(0),
         });
 
-        _view.DefaultBackgroundColor = System.Drawing.Color.White;
+        // Настройки и боковая панель: пока страница грузится — тёмный фон окна, а не белая вспышка.
+        // Попап до готовности не виден, ему фон белый, как в Chrome.
+        _view.DefaultBackgroundColor = kind == ExtensionPageKind.Popup ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(255, 0x2A, 0x2A, 0x2A);
         var root = new DockPanel { Margin = new Thickness(kind == ExtensionPageKind.Popup ? Frame : 5) };
         if (kind != ExtensionPageKind.Popup) root.Children.Add(Header());
         root.Children.Add(_view);
@@ -91,7 +94,8 @@ public sealed class ExtensionPageWindow : Window
         if (kind == ExtensionPageKind.Popup)
         {
             Width = 320; Height = 120;
-            Deactivated += (_, _) => SafeClose();
+            // Своё окно-вопрос страницы (alert, confirm) уводит фокус — попап под ним не закрывается.
+            Deactivated += (_, _) => { if (OwnedWindows.Count == 0) SafeClose(); };
             PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; SafeClose(); } };
         }
         else if (kind == ExtensionPageKind.Options)
@@ -173,9 +177,21 @@ public sealed class ExtensionPageWindow : Window
                     if (!_sized && !_closing) Reveal(); // размер не пришёл — показываем как есть
                 });
             }
-            try { if (await ExtensionRuntime.WindowIdAsync(cw) is { } w) EngineWindow?.Invoke(w); } catch { /* не важно */ }
+            if (_kind != ExtensionPageKind.Popup)
+                cw.DOMContentLoaded += async (_, _) =>
+                {
+                    // Страница без своего фона в Chrome белая: тёмный фон загрузки меняется на белый, если странице он не задан.
+                    try
+                    {
+                        var bg = await cw.ExecuteScriptAsync("(() => { const t = (e) => !e || getComputedStyle(e).backgroundColor === 'rgba(0, 0, 0, 0)'; return t(document.documentElement) && t(document.body); })()");
+                        if (bg == "true") _view.DefaultBackgroundColor = System.Drawing.Color.White;
+                    }
+                    catch { /* окно уже закрыли */ }
+                };
+            // Сначала адрес, затем номер окна движка: загрузка страницы не ждёт ответа DevTools.
             cw.Navigate(url);
             if (_kind != ExtensionPageKind.Popup) _view.Focus();
+            try { if (await ExtensionRuntime.WindowIdAsync(cw) is { } w) EngineWindow?.Invoke(w); } catch { /* не важно */ }
         }
         catch (Exception ex)
         {
@@ -192,8 +208,12 @@ public sealed class ExtensionPageWindow : Window
         var parts = m.Split('|');
         if (parts.Length < 3 || !double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var w)
             || !double.TryParse(parts[2], System.Globalization.CultureInfo.InvariantCulture, out var h)) return;
-        Width = w + Frame * 2;
-        Height = h + Frame * 2;
+        w += Frame * 2;
+        h += Frame * 2;
+        // Разница в пару пикселей — не повод двигать окно (иначе оно подрагивает от округлений).
+        if (_sized && Math.Abs(w - _w) <= 2 && Math.Abs(h - _h) <= 2) return;
+        _w = w;
+        _h = h;
         if (_sized) Place();
         else if (!_revealQueued)
         {
@@ -204,6 +224,8 @@ public sealed class ExtensionPageWindow : Window
     }
 
     private bool _revealQueued;
+    /// <summary>Размер попапа по содержимому (DIP); применяется вместе с местом — одним SetWindowPos.</summary>
+    private double _w = 320, _h = 120;
 
     private void Reveal()
     {
@@ -221,9 +243,11 @@ public sealed class ExtensionPageWindow : Window
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int index);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr h, int index, int value);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
     private const int GwlExStyle = -20, WsExLayered = 0x80000;
     private const uint LwaAlpha = 2;
+    private const uint SwpNoZOrder = 0x0004, SwpNoActivate = 0x0010;
 
     private static bool BeginFade(IntPtr h)
     {
@@ -264,10 +288,7 @@ public sealed class ExtensionPageWindow : Window
         if (_kind != ExtensionPageKind.Popup || _anchor == null || !_anchor.IsVisible)
         {
             if (_kind == ExtensionPageKind.Popup && _ownerWindow != null)
-            {
-                Left = _ownerWindow.Left + _ownerWindow.ActualWidth - Width - 16;
-                Top = _ownerWindow.Top + 80;
-            }
+                Move(_ownerWindow.Left + _ownerWindow.ActualWidth - _w - 16, _ownerWindow.Top + 80);
             return;
         }
         var source = PresentationSource.FromVisual(_anchor);
@@ -285,10 +306,26 @@ public sealed class ExtensionPageWindow : Window
             work = new Rect(a, b);
         }
         catch { /* основной экран */ }
-        var left = br.X - Width;
+        var left = br.X - _w;
         var top = br.Y + 4;
-        Left = Math.Max(work.Left, Math.Min(left, work.Right - Width));
-        Top = top + Height > work.Bottom ? Math.Max(work.Top, tl.Y - Height - 4) : top;
+        Move(Math.Max(work.Left, Math.Min(left, work.Right - _w)), top + _h > work.Bottom ? Math.Max(work.Top, tl.Y - _h - 4) : top);
+    }
+
+    /// <summary>Место и размер попапа сразу, одним SetWindowPos: без промежуточного кадра «размер новый, место старое».</summary>
+    private void Move(double left, double top)
+    {
+        var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        var src = h == IntPtr.Zero ? null : PresentationSource.FromVisual(this);
+        if (src?.CompositionTarget == null)
+        {
+            Width = _w; Height = _h; Left = left; Top = top;
+            return;
+        }
+        var m = src.CompositionTarget.TransformToDevice;
+        var a = m.Transform(new Point(left, top));
+        var b = m.Transform(new Point(left + _w, top + _h));
+        int x = (int)Math.Round(a.X), y = (int)Math.Round(a.Y);
+        SetWindowPos(h, IntPtr.Zero, x, y, (int)Math.Round(b.X) - x, (int)Math.Round(b.Y) - y, SwpNoZOrder | SwpNoActivate);
     }
 
     private void SafeClose()

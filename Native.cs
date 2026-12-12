@@ -49,7 +49,7 @@ public static class Native
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
     private static readonly IntPtr HWND_TOPMOST = new(-1);
-    private const uint SWP_NOSIZE = 0x0001, SWP_NOACTIVATE = 0x0010, SWP_NOZORDER = 0x0004;
+    private const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOACTIVATE = 0x0010, SWP_NOZORDER = 0x0004;
 
     public static List<Monitor> Monitors()
     {
@@ -72,11 +72,87 @@ public static class Native
 
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
 
-    /// <summary>Монитор, на котором (большей частью) стоит окно.</summary>
+    /// <summary>Монитор, на котором (большей частью) стоит окно. Спрашиваем только про этот монитор, без перебора всех.</summary>
     public static Monitor? MonitorOf(IntPtr hwnd)
     {
         var h = MonitorFromWindow(hwnd, 2 /* MONITOR_DEFAULTTONEAREST */);
-        return Monitors().FirstOrDefault(m => m.Handle == h);
+        if (h == IntPtr.Zero) return null;
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(h, ref info)) return null;
+        var scale = 1.0;
+        try { if (GetDpiForMonitor(h, 0, out var dx, out _) == 0) scale = dx / 96.0; } catch { /* старые Windows */ }
+        return new Monitor(h, info.rcMonitor, info.rcWork, (info.dwFlags & 1) != 0, scale);
+    }
+
+    // ───────── место окна: обычное и развёрнутое за один шаг ─────────
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WINDOWPLACEMENT
+    {
+        public int length, flags, showCmd;
+        public POINT ptMinPosition, ptMaxPosition;
+        public RECT rcNormalPosition;
+    }
+
+    [DllImport("user32.dll")] private static extern bool GetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT p);
+    [DllImport("user32.dll")] private static extern bool SetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT p);
+
+    /// <summary>Как окно стоит сейчас (обычное место и развёрнуто ли) — чтобы потом вернуть его одним шагом.</summary>
+    public static WINDOWPLACEMENT? GetPlacement(Window w)
+    {
+        var p = new WINDOWPLACEMENT { length = Marshal.SizeOf<WINDOWPLACEMENT>() };
+        return GetWindowPlacement(Handle(w), ref p) ? p : null;
+    }
+
+    /// <summary>Возвращает окно на место одним шагом: без промежуточного «оконного» вида перед разворачиванием.</summary>
+    public static void SetPlacement(Window w, WINDOWPLACEMENT p)
+    {
+        p.length = Marshal.SizeOf<WINDOWPLACEMENT>();
+        p.flags = 0;
+        SetWindowPlacement(Handle(w), ref p);
+    }
+
+    /// <summary>
+    /// Развёрнутое окно становится обычным сразу в прямоугольнике <paramref name="screen"/> (пиксели экрана) —
+    /// без промежуточного шага «вернулось к прежнему размеру, потом переехало».
+    /// </summary>
+    public static void ShowNormalAt(Window w, RECT screen)
+    {
+        if (GetPlacement(w) is not { } p) return;
+        // Обычное место окна задаётся в координатах рабочей области основного монитора (они сдвинуты, если панель задач слева или сверху).
+        var primary = Primary();
+        int dx = primary?.Work.Left - primary?.Bounds.Left ?? 0, dy = primary?.Work.Top - primary?.Bounds.Top ?? 0;
+        p.rcNormalPosition = new RECT { Left = screen.Left - dx, Top = screen.Top - dy, Right = screen.Right - dx, Bottom = screen.Bottom - dy };
+        p.showCmd = 1; // SW_SHOWNORMAL
+        SetPlacement(w, p);
+    }
+
+    // ───────── вывести окно вперёд без мигания ─────────
+
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint attach, uint to, bool on);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hwnd);
+
+    /// <summary>
+    /// Поднимает окно наверх и отдаёт ему фокус, даже если Windows не даёт перехватить фокус, — без переключения
+    /// «поверх всех» туда-обратно (от него окно со страницей внутри заметно мигало).
+    /// </summary>
+    public static void BringToFront(Window w)
+    {
+        var h = Handle(w);
+        if (GetForegroundWindow() == h) return;
+        SetWindowPos(h, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);
+        if (SetForegroundWindow(h) && GetForegroundWindow() == h) return;
+        var fg = GetForegroundWindow();
+        var fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out _);
+        var me = GetCurrentThreadId();
+        if (fgThread == 0 || fgThread == me || !AttachThreadInput(me, fgThread, true)) return;
+        try
+        {
+            BringWindowToTop(h);
+            SetForegroundWindow(h);
+        }
+        finally { AttachThreadInput(me, fgThread, false); }
     }
 
     /// <summary>Основной монитор.</summary>
@@ -127,23 +203,6 @@ public static class Native
     {
         32512, 32513, 32514, 32515, 32516, 32631, 32640, 32641, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651,
     }.Select(id => LoadCursor(IntPtr.Zero, (IntPtr)id)).Where(h => h != IntPtr.Zero).ToHashSet();
-
-    /// <summary>Подробности для журнала проверки: что видно, пока держат левую кнопку.</summary>
-    public static string DragDebug()
-    {
-        var gti = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
-        var ok = GetGUIThreadInfo(0, ref gti);
-        var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
-        GetCursorInfo(ref ci);
-        var cls = new System.Text.StringBuilder(128);
-        if (gti.hwndCapture != IntPtr.Zero) GetClassName(gti.hwndCapture, cls, cls.Capacity);
-        var fg = GetForegroundWindow();
-        GetWindowThreadProcessId(fg, out var pid);
-        string proc;
-        try { proc = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { proc = "?"; }
-        return $"gti={ok} flags=0x{gti.flags:X} capture={gti.hwndCapture} class={cls} cursor=0x{ci.hCursor:X} standard={StandardCursors.Contains(ci.hCursor)} " +
-               $"notDrag={NotDragCursors.Contains(ci.hCursor)} fg={proc} drag={DragInProgress()}";
-    }
 
     /// <summary>
     /// Что-то перетаскивают (файлы из проводника, текст, ссылку): зажата левая кнопка, окно не двигают и не растягивают,
@@ -226,6 +285,12 @@ public static class Native
     public static void PlaceBelow(Window w, IntPtr above, int x, int y, int width, int height)
     {
         SetWindowPos(Handle(w), above == IntPtr.Zero ? HWND_TOPMOST : above, x, y, width, height, SWP_NOACTIVATE);
+    }
+
+    /// <summary>Только место в стопке окон (сразу под <paramref name="above"/>), без перемещения и перерисовки.</summary>
+    public static void RestackBelow(Window w, IntPtr above)
+    {
+        SetWindowPos(Handle(w), above == IntPtr.Zero ? HWND_TOPMOST : above, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
     }
 
     [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
@@ -364,39 +429,72 @@ public static class Native
     [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string? name);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public POINT pt; }
+
+    [DllImport("user32.dll")] private static extern int GetMessage(out MSG msg, IntPtr hwnd, uint min, uint max);
+    [DllImport("user32.dll")] private static extern bool PeekMessage(out MSG msg, IntPtr hwnd, uint min, uint max, uint remove);
+    [DllImport("user32.dll")] private static extern bool PostThreadMessage(uint thread, uint msg, IntPtr wParam, IntPtr lParam);
+
     /// <summary>
     /// Сообщает о каждом нажатии кнопки мыши где угодно на экране (точка в пикселях).
-    /// Работает, пока объект не освобождён. Обработчик вызывается позже, не внутри хука.
+    /// Работает, пока объект не освобождён. Хук живёт в своём фоновом потоке со своей очередью сообщений:
+    /// пока поток интерфейса занят, движение мыши по всей системе не тормозит (Windows ждёт ответа хука).
+    /// Обработчик вызывается в потоке интерфейса (того, кто создал объект), позже, не внутри хука.
     /// </summary>
     public sealed class MouseClickWatcher : IDisposable
     {
         private readonly HookProc _proc; // держим ссылку, иначе делегат соберёт GC
         private readonly Action<POINT> _onClick;
+        private readonly System.Windows.Threading.Dispatcher _ui;
+        private readonly ManualResetEventSlim _ready = new();
         private IntPtr _hook;
+        private uint _threadId;
+        private volatile bool _disposed;
 
         public MouseClickWatcher(Action<POINT> onClick)
         {
             _onClick = onClick;
             _proc = Callback;
+            _ui = System.Windows.Application.Current?.Dispatcher ?? System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            new Thread(Run) { IsBackground = true, Name = "mouse-hook" }.Start();
+        }
+
+        private void Run()
+        {
+            _threadId = GetCurrentThreadId();
+            PeekMessage(out _, IntPtr.Zero, 0, 0, 0); // заводим очередь сообщений потока, чтобы до него дошёл WM_QUIT
+            _ready.Set();
+            if (_disposed) return;
             _hook = SetWindowsHookEx(14 /* WH_MOUSE_LL */, _proc, GetModuleHandle(null), 0);
+            try
+            {
+                while (GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0) { /* хук вызывается внутри GetMessage */ }
+            }
+            finally
+            {
+                if (_hook != IntPtr.Zero) UnhookWindowsHookEx(_hook);
+                _hook = IntPtr.Zero;
+            }
         }
 
         private IntPtr Callback(int code, IntPtr wParam, IntPtr lParam)
         {
             const int WM_LBUTTONDOWN = 0x201, WM_RBUTTONDOWN = 0x204, WM_MBUTTONDOWN = 0x207;
-            if (code >= 0 && (int)wParam is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN)
+            if (code >= 0 && !_disposed && (int)wParam is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN)
             {
                 var p = Marshal.PtrToStructure<POINT>(lParam); // MSLLHOOKSTRUCT начинается с точки
-                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => _onClick(p));
+                _ui.BeginInvoke(() => { if (!_disposed) _onClick(p); });
             }
             return CallNextHookEx(_hook, code, wParam, lParam);
         }
 
         public void Dispose()
         {
-            if (_hook == IntPtr.Zero) return;
-            UnhookWindowsHookEx(_hook);
-            _hook = IntPtr.Zero;
+            if (_disposed) return;
+            _disposed = true;
+            // Поток только запускается — подождём, пока у него появится очередь сообщений (это мгновенно).
+            if (_ready.Wait(500)) PostThreadMessage(_threadId, 0x0012 /* WM_QUIT */, IntPtr.Zero, IntPtr.Zero);
         }
     }
 }

@@ -91,23 +91,44 @@ public static class ProfileStore
     public static string PlainWebDir(ProfileInfo p) =>
         p.IsDefault ? Path.Combine(Store.WebDataDir, "WebView2") : Path.Combine(WebRoot, p.Id, "WebView2");
 
+    /// <summary>Данные профиля; profile.json испорчен — из его резервной копии (.bak), нет ничего — пустые.</summary>
     public static ProfileData LoadData(ProfileFiles files)
     {
         try
         {
-            if (files.ReadText(DataFile) is { } text && JsonSerializer.Deserialize<ProfileData>(text, Json) is { } data)
-                return data;
+            if (files.ReadJson<ProfileData>(DataFile, Json) is { } data) return data;
         }
         catch (Exception ex) { App.Log(ex); }
         return new ProfileData();
     }
 
-    public static void SaveData(ProfileFiles files, ProfileData data) =>
-        files.WriteText(DataFile, JsonSerializer.Serialize(data, Json));
+    /// <summary>Снимок данных для записи (сериализуется сразу) — через общую очередь записи, чтобы записи не обгоняли друг друга.</summary>
+    private static SaveQueue.Snapshot? Snapshot(ProfileFiles files, ProfileData data)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(data, Json);
+        if (files is FolderFiles folder) return SaveQueue.Take(folder.PathOf(DataFile), () => folder.WriteChecked(DataFile, bytes));
+        files.Write(DataFile, bytes); // профиль с паролем: файлы в памяти, на диск их пишет сам VaultFiles
+        return null;
+    }
+
+    /// <summary>Сохраняет данные профиля сразу (ошибка — в журнал).</summary>
+    public static void SaveData(ProfileFiles files, ProfileData data)
+    {
+        try { if (Snapshot(files, data) is { } s) SaveQueue.WriteNow(s); }
+        catch { /* уже в журнале */ }
+    }
+
+    /// <summary>Сохраняет данные профиля в фоне: снимок — сейчас, запись на диск — в очереди (SaveQueue).</summary>
+    public static void SaveDataLater(ProfileFiles files, ProfileData data)
+    {
+        if (Snapshot(files, data) is { } s) SaveQueue.Enqueue(s);
+    }
 
     /// <summary>
     /// Первый запуск версии с профилями: приложения, уведомления, закладки, иконки и снимок рамки переезжают
-    /// в профиль «Основной». Можно повторять: уже перенесённое не трогается.
+    /// в профиль «Основной». Можно повторять: уже перенесённое не трогается. Если profile.json основного профиля уже
+    /// есть (настройки испортились и сброшены), он не перезаписывается, а профили без пароля, чьи папки остались,
+    /// возвращаются в список.
     /// </summary>
     public static bool Migrate(AppConfig config)
     {
@@ -116,15 +137,21 @@ public static class ProfileStore
         var dir = ProfileDir(DefaultId);
         Directory.CreateDirectory(dir);
         var files = new FolderFiles(dir);
-        var data = new ProfileData
+        var dataFile = Path.Combine(dir, DataFile);
+        if (File.Exists(dataFile) || File.Exists(dataFile + ".bak"))
+            App.Log(new InvalidOperationException("profile.json основного профиля уже есть — перенос данных его не трогает."));
+        else
         {
-            Sites = config.Sites ?? new(),
-            Notifications = config.Notifications ?? new(),
-            BookmarkSync = config.Ui.BookmarkSync,
-            BookmarkSyncFile = config.Ui.BookmarkSyncFile,
-            BookmarkLastImportUtc = config.Ui.BookmarkLastImportUtc,
-        };
-        SaveData(files, data);
+            var data = new ProfileData
+            {
+                Sites = config.Sites ?? new(),
+                Notifications = config.Notifications ?? new(),
+                BookmarkSync = config.Ui.BookmarkSync,
+                BookmarkSyncFile = config.Ui.BookmarkSyncFile,
+                BookmarkLastImportUtc = config.Ui.BookmarkLastImportUtc,
+            };
+            SaveData(files, data);
+        }
 
         void MoveFile(string from, string to)
         {
@@ -150,6 +177,21 @@ public static class ProfileStore
         }
 
         config.Profiles.Add(def);
+        // Папки профилей без пароля, которых нет в списке (список пропал вместе с испорченными настройками), — обратно в список.
+        // Профили с паролем так не вернуть: их ключи были только в настройках (испорченный файл отложен рядом).
+        try
+        {
+            var root = Path.Combine(Store.Dir, "profiles");
+            var n = 0;
+            foreach (var d in Directory.Exists(root) ? Directory.GetDirectories(root) : [])
+            {
+                var id = Path.GetFileName(d);
+                if (id == DefaultId || File.Exists(Path.Combine(d, "data.vault"))) continue;
+                if (!File.Exists(Path.Combine(d, DataFile)) && !File.Exists(Path.Combine(d, DataFile + ".bak"))) continue;
+                config.Profiles.Add(new ProfileInfo { Id = id, Name = "Восстановленный профиль " + ++n, CreatedUtc = Directory.GetCreationTimeUtc(d) });
+            }
+        }
+        catch (Exception ex) { App.Log(ex); }
         config.Sites = null;
         config.Notifications = null;
         config.LastPlainProfileId = DefaultId;

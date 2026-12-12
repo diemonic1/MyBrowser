@@ -39,12 +39,19 @@ public sealed class BrowsingHistory
     };
 
     private ProfileFiles? _files;
-    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(3) };
-    private bool _dirty;
+    // Запись — не чаще раза в 10 секунд и в фоне: история до 5000 записей, сериализовать и писать её на каждый
+    // переход в окне программы заметно подтормаживало.
+    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(10) };
+    /// <summary>Номер последней правки и номер записанной: старый снимок не перезапишет более свежий файл.</summary>
+    private long _changes, _saved;
+    /// <summary>Фоновая запись идёт — следующая подождёт (одна за раз).</summary>
+    private volatile bool _writing;
+    /// <summary>Фоновая и немедленная (Flush) записи не пишут файл одновременно.</summary>
+    private readonly object _writeLock = new();
 
     public List<HistoryEntry> Items { get; private set; } = new();
 
-    public BrowsingHistory() => _saveTimer.Tick += (_, _) => Flush();
+    public BrowsingHistory() => _saveTimer.Tick += (_, _) => FlushInBackground();
 
     public void Reload(ProfileFiles? files)
     {
@@ -53,24 +60,34 @@ public sealed class BrowsingHistory
         Items = new();
         try
         {
-            if (files?.ReadText(FileName) is { } text && JsonSerializer.Deserialize<List<HistoryEntry>>(text, Json) is { } list)
+            if (files?.ReadJson<List<HistoryEntry>>(FileName, Json) is { } list)
                 Items = list;
         }
         catch (Exception ex) { App.Log(ex); }
+        lock (_writeLock) _saved = _changes;
     }
 
-    /// <summary>Открыли страницу. Тот же адрес подряд не дублируется — у записи обновляется время.</summary>
+    /// <summary>
+    /// Открыли страницу. Тот же адрес подряд не дублируется — у записи обновляется время. Не дублируется и адрес,
+    /// открытый только что среди последних записей (перенаправления туда и обратно, сайты, меняющие адрес на лету), —
+    /// запись поднимается наверх.
+    /// </summary>
     public void Record(string url, string title, string? siteId)
     {
         if (_files == null || !Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return;
-        if (Items.Count > 0 && Items[0].Url == url)
+        var now = DateTime.UtcNow;
+        var recent = Items.Count > 0 && Items[0].Url == url ? 0
+            : Items.FindIndex(0, Math.Min(Items.Count, 5), x => x.Url == url && now - x.TimeUtc < TimeSpan.FromMinutes(2));
+        if (recent >= 0)
         {
-            Items[0].TimeUtc = DateTime.UtcNow;
-            if (title.Length > 0) Items[0].Title = title;
+            var e = Items[recent];
+            if (recent > 0) { Items.RemoveAt(recent); Items.Insert(0, e); }
+            e.TimeUtc = now;
+            if (title.Length > 0) e.Title = title;
         }
         else
         {
-            Items.Insert(0, new HistoryEntry { Url = url, Title = title, TimeUtc = DateTime.UtcNow, SiteId = siteId });
+            Items.Insert(0, new HistoryEntry { Url = url, Title = title, TimeUtc = now, SiteId = siteId });
             if (Items.Count > Max) Items.RemoveRange(Max, Items.Count - Max);
         }
         Touch();
@@ -95,18 +112,55 @@ public sealed class BrowsingHistory
 
     private void Touch()
     {
-        _dirty = true;
-        _saveTimer.Stop();
-        _saveTimer.Start();
+        _changes++;
+        // Не откладываем запись при каждом переходе — иначе при постоянной работе она не наступила бы никогда.
+        if (!_saveTimer.IsEnabled) _saveTimer.Start();
     }
 
+    /// <summary>Снимок записей (копии: пока пишется файл, у записей в окне программы меняются время и заголовок).</summary>
+    private List<HistoryEntry> Snapshot() =>
+        Items.Select(x => new HistoryEntry { Url = x.Url, Title = x.Title, TimeUtc = x.TimeUtc, SiteId = x.SiteId }).ToList();
+
+    /// <summary>Плановая запись: снимок — здесь, сериализация и запись файла — в фоне.</summary>
+    private void FlushInBackground()
+    {
+        _saveTimer.Stop();
+        if (_files is not { } files) return;
+        var version = _changes;
+        lock (_writeLock) if (version <= _saved) return;
+        if (_writing) { _saveTimer.Start(); return; } // прошлая запись ещё идёт — попробуем позже
+        _writing = true;
+        var snapshot = Snapshot();
+        Task.Run(() =>
+        {
+            try
+            {
+                var json = JsonSerializer.Serialize(snapshot, Json);
+                lock (_writeLock)
+                {
+                    if (version <= _saved) return; // пока сериализовали, Flush уже записал свежее
+                    files.WriteText(FileName, json);
+                    _saved = version;
+                }
+            }
+            catch (Exception ex) { App.Log(ex); }
+            finally { _writing = false; }
+        });
+    }
+
+    /// <summary>Записать сейчас и дождаться (закрытие профиля, выход, очистка): после этого файл на диске свежий.</summary>
     public void Flush()
     {
         _saveTimer.Stop();
-        if (!_dirty || _files == null) return;
-        _dirty = false;
-        try { _files.WriteText(FileName, JsonSerializer.Serialize(Items, Json)); }
-        catch (Exception ex) { App.Log(ex); }
+        if (_files == null) return;
+        // Ждёт фоновую запись, если она идёт, и пишет, только если с тех пор что-то поменялось.
+        lock (_writeLock)
+        {
+            if (_changes <= _saved) return;
+            try { _files.WriteText(FileName, JsonSerializer.Serialize(Items, Json)); }
+            catch (Exception ex) { App.Log(ex); }
+            _saved = _changes;
+        }
     }
 
     public static string DayText(DateTime utc)

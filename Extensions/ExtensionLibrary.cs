@@ -74,15 +74,14 @@ public static class ExtensionLibrary
 
     public static ManifestInfo Info(ExtensionEntry e)
     {
+        var key = e.Id + "/" + e.Folder;
         lock (Gate)
-        {
-            var key = e.Id + "/" + e.Folder;
-            if (_info.TryGetValue(key, out var info)) return info;
-            try { info = ExtensionPackage.ReadInfo(PathOf(e)); }
-            catch { info = new ManifestInfo { Name = e.Name, Version = e.Version }; }
-            _info[key] = info;
-            return info;
-        }
+            if (_info.TryGetValue(key, out var cached)) return cached;
+        // Манифест читается с диска без замка: установка в фоне не держит интерфейс, а интерфейс — установку.
+        ManifestInfo info;
+        try { info = ExtensionPackage.ReadInfo(PathOf(e)); }
+        catch { info = new ManifestInfo { Name = e.Name, Version = e.Version }; }
+        lock (Gate) return _info.TryAdd(key, info) ? info : _info[key];
     }
 
     private static List<ExtensionEntry> Load()

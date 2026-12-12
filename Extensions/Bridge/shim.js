@@ -78,8 +78,10 @@
   const myWindowReady = IS_SW || !C.windows ? Promise.resolve() :
     new Promise((res) => { try { C.windows.getCurrent((w) => { void C.runtime.lastError; myWindow = w ? w.id : null; res(); }); } catch (e) { res(); } });
 
+  let stateMemo = null, stateAt = 0; // см. state()
   // Запрос к MyBrowser через служебную страницу.
   async function req(op, args, timeout) {
+    if (op !== 'state') stateMemo = null; // действие могло поменять вкладки — следующее состояние свежее
     await myWindowReady;
     return new Promise((resolve, reject) => {
       let done = false;
@@ -100,7 +102,12 @@
   // запоминается: служебная страница могла ещё не загрузиться — по её просьбе (announce) всё уходит заново.
   const sent = new Map();
   function report(kind, data, key) {
-    sent.set(kind + '|' + (key || JSON.stringify(data)), { kind, data });
+    const json = JSON.stringify(data);
+    const k = kind + '|' + (key || json);
+    const prev = sent.get(k);
+    sent.set(k, { kind, data, json });
+    // То же значение, что уже ушло (бейдж выставляют каждую секунду), — не слать заново.
+    if (prev && prev.json === json) return;
     send(kind, data);
   }
   function send(kind, data) {
@@ -123,8 +130,14 @@
   } : null;
   const lastWin = new Map(); // tabId → окно MyBrowser (для onRemoved)
 
-  async function state() {
-    try { return await req('state', {}, 4000); } catch (e) { return null; }
+  // Несколько обработчиков одного события (onUpdated и т.п.) в течение ~50 мс получают одно и то же состояние — один запрос.
+  function state() {
+    const now = Date.now();
+    if (stateMemo && now - stateAt < 50) return stateMemo;
+    stateAt = now;
+    const p = stateMemo = req('state', {}, 4000).catch(() => null);
+    p.then((st) => { if (!st && stateMemo === p) stateMemo = null; }); // неудачу не запоминать
+    return p;
   }
   function fixTab(t, st) {
     if (!t || !st) return t;

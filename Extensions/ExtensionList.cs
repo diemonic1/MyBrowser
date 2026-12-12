@@ -44,6 +44,10 @@ public static class ExtensionList
         public bool ShowNumbers { get; init; } = true;
     }
 
+    /// <summary>Закрепить/открепить; сообщение «закреплено уже 10» — как окно-вопрос, чтобы менеджер не закрылся под ним.</summary>
+    private static void TogglePin(ExtensionEntry e, Context ctx) =>
+        _ = ctx.Modal(() => { ExtensionsHub.TogglePinWithMessage(e.Id, ctx.Owner); return Task.CompletedTask; });
+
     // ───────────────────────────── весь список ─────────────────────────────
 
     public static Panel Build(bool pro, Context ctx, string? filter = null)
@@ -243,7 +247,7 @@ public static class ExtensionList
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var pinned = ExtensionsHub.IsPinned(e.Id);
         buttons.Children.Add(SmallButton(PinGlyph(pinned), pinned ? "Открепить от панели" : "Закрепить на панели у строки адреса",
-            () => ExtensionsHub.TogglePinWithMessage(e.Id, ctx.Owner)));
+            () => TogglePin(e, ctx)));
         buttons.Children.Add(SmallButton("", "О расширении", () => ctx.ShowInfo(e)));
         var options = SmallButton("", "Параметры расширения", () => { ctx.BeforeLeave(); ExtensionsHub.OpenOptions(e.Id); });
         options.IsEnabled = enabled && ExtensionsHub.HasOptions(e);
@@ -305,7 +309,7 @@ public static class ExtensionList
 
         // Кнопки — поверх конца строки, на фоне строки (слева — плавный переход, чтобы текст не обрывался резко).
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var pin = FlatButton(PinGlyph(pinned), pinned ? "Открепить" : "Закрепить", () => ExtensionsHub.TogglePinWithMessage(e.Id, ctx.Owner));
+        var pin = FlatButton(PinGlyph(pinned), pinned ? "Открепить" : "Закрепить", () => TogglePin(e, ctx));
         Button? more = null;
         more = FlatButton("\uE712", "Ещё", () => MoreMenu(e, more!, ctx));
         buttons.Children.Add(pin);
@@ -392,7 +396,7 @@ public static class ExtensionList
         var pinned = ExtensionsHub.IsPinned(e.Id);
         var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom };
         menu.Items.Add(Item(enabled ? "Выключить" : "Включить", () => _ = ExtensionsHub.SetEnabledAsync(e.Id, !enabled)));
-        menu.Items.Add(Item(pinned ? "Открепить" : "Закрепить", () => ExtensionsHub.TogglePinWithMessage(e.Id, ctx.Owner)));
+        menu.Items.Add(Item(pinned ? "Открепить" : "Закрепить", () => TogglePin(e, ctx)));
         menu.Items.Add(Item("Параметры", () => { ctx.BeforeLeave(); ExtensionsHub.OpenOptions(e.Id); }, enabled && ExtensionsHub.HasOptions(e)));
         menu.Items.Add(Item("О расширении", () => ctx.ShowInfo(e)));
         menu.Items.Add(new Separator());

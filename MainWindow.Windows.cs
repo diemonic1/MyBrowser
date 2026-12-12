@@ -200,7 +200,7 @@ public partial class MainWindow
             place.Height = r.Height;
         }
         _mainPlace = place;
-        if (save && _edge != null) SaveConfig();
+        if (save && _edge != null) RequestSave();
     }
 
     // ───────────────────────────── новые окна ─────────────────────────────
@@ -276,13 +276,14 @@ public partial class MainWindow
         }
         else await OpenStartAsync();
         UpdateTabStrip();
-        LoadFrameCache();
-        _tintTimer.Start();
+        _tintEnabled = true;
+        LoadFrameCache(); // заодно включает таймер замеров рамки, если он нужен (UpdateTintTimer)
     }
 
     private void OnSecondaryClosed()
     {
         AllWindows.Remove(this);
+        _tintEnabled = false;
         _tintTimer.Stop();
         if (_sidebarWindow == this)
         {
@@ -392,15 +393,25 @@ public partial class MainWindow
     {
         var hwnd = view.Handle;
         if (hwnd == IntPtr.Zero) return;
-        if (!round || _fullscreen)
+        var d = 0; // 0 — без скругления
+        if (round && !_fullscreen)
         {
-            SetWindowRgn(hwnd, IntPtr.Zero, true);
-            return;
+            var k = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
+            d = (int)Math.Round(ContentCornerRadius * 2 * k);
         }
-        var k = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
-        var d = (int)Math.Round(ContentCornerRadius * 2 * k);
-        SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, 32000, 32000, d, d), true); // регион теперь принадлежит окну
+        // Форма уже такая — не трогаем: SetWindowRgn перерисовывает окно страницы целиком, а Activate зовёт это
+        // при каждом переключении вкладки — страница при этом мигала.
+        if (CornerApplied.TryGetValue(view, out var applied) && applied.Hwnd == hwnd && applied.Diameter == d) return;
+        CornerApplied.AddOrUpdate(view, new CornerState(hwnd, d));
+        // Скрытую страницу перерисовывать незачем — она перерисуется сама, когда её покажут.
+        var redraw = view.Visibility == Visibility.Visible;
+        SetWindowRgn(hwnd, d == 0 ? IntPtr.Zero : CreateRoundRectRgn(0, 0, 32000, 32000, d, d), redraw); // регион теперь принадлежит окну
     }
+
+    /// <summary>Какая форма уже стоит у окна страницы (страница может переезжать между окнами — поэтому общее для всех).</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Microsoft.Web.WebView2.Wpf.WebView2, CornerState> CornerApplied = new();
+
+    private sealed record CornerState(IntPtr Hwnd, int Diameter);
 
     // ───────────────────────────── меню шапки окна ─────────────────────────────
 

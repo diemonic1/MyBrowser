@@ -34,9 +34,20 @@ public static class ExtensionsHub
     /// <summary>Значок, бейдж или подпись расширения изменились.</summary>
     public static event Action<string>? ActionChanged;
 
+    private static int _changedPending;
+
+    /// <summary>Сообщить, что список изменился. Несколько изменений подряд (установка, сверка, закрепление) —
+    /// одна перерисовка: подписчики зовутся один раз, в потоке интерфейса, когда он освободится.</summary>
     public static void RaiseChanged()
     {
-        try { Changed?.Invoke(); } catch (Exception ex) { App.Log(ex); }
+        if (Interlocked.Exchange(ref _changedPending, 1) == 1) return;
+        var d = Application.Current?.Dispatcher;
+        if (d == null) { _changedPending = 0; return; }
+        d.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+        {
+            _changedPending = 0;
+            try { Changed?.Invoke(); } catch (Exception ex) { App.Log(ex); }
+        });
     }
 
     public static void RaiseAction(string id)
@@ -47,7 +58,7 @@ public static class ExtensionsHub
     static ExtensionsHub()
     {
         // Библиотека меняется и из фоновых задач (установка, импорт) — интерфейс обновляется в своём потоке.
-        ExtensionLibrary.Changed += () => Application.Current?.Dispatcher.BeginInvoke(() => { _icons.Clear(); RaiseChanged(); });
+        ExtensionLibrary.Changed += () => Application.Current?.Dispatcher.BeginInvoke(() => { _icons.Clear(); _actionIcons.Clear(); RaiseChanged(); });
     }
 
     // ───────────────────────────── список ─────────────────────────────
@@ -102,6 +113,9 @@ public static class ExtensionsHub
     // ───────────────────────────── значки ─────────────────────────────
 
     private static readonly Dictionary<string, ImageSource?> _icons = new();
+    /// <summary>Значки, выставленные расширением (action.setIcon): одна запись на расширение и вкладку (или общий),
+    /// с тем, из чего она сделана. Анимированный значок заменяет свою запись, а не копит новые.</summary>
+    private static readonly Dictionary<string, (string Set, string? Base, ImageSource? Img)> _actionIcons = new();
 
     /// <summary>Значок расширения из манифеста.</summary>
     public static ImageSource? Icon(ExtensionEntry e, int size = 32)
@@ -125,21 +139,29 @@ public static class ExtensionsHub
         var set = a?.Get(tabWindow, p => p.Icon);
         if (set != null)
         {
-            var key = "a|" + e.Id + "|" + set.GetHashCode() + "|" + (a!.Get(tabWindow, p => p.IconBase) ?? "");
-            if (_icons.TryGetValue(key, out var cached) && cached != null) return cached;
-            ImageSource? img = null;
-            try
+            var iconBase = a!.Get(tabWindow, p => p.IconBase);
+            var own = tabWindow is { } tw && a.PerTab.TryGetValue(tw, out var part) && part.Icon != null;
+            var key = e.Id + "|" + (own ? tabWindow!.Value.ToString() : "");
+            ImageSource? img;
+            if (_actionIcons.TryGetValue(key, out var c) && c.Set == set && c.Base == iconBase) img = c.Img;
+            else
             {
-                if (set.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                img = null;
+                try
                 {
-                    var comma = set.IndexOf(',');
-                    if (comma > 0) img = LoadImage(Convert.FromBase64String(set[(comma + 1)..]));
+                    if (set.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var comma = set.IndexOf(',');
+                        if (comma > 0) img = LoadImage(Convert.FromBase64String(set[(comma + 1)..]));
+                    }
+                    else if (ExtensionRuntime.ExtensionFile(e.Id, set, iconBase) is { } file)
+                        img = LoadImage(file);
                 }
-                else if (ExtensionRuntime.ExtensionFile(e.Id, set, a.Get(tabWindow, p => p.IconBase)) is { } file)
-                    img = LoadImage(file);
+                catch { /* значок не прочитался — из манифеста */ }
+                // Запоминается и неудача: нечитаемый значок не декодируется заново при каждой перерисовке.
+                _actionIcons[key] = (set, iconBase, img);
             }
-            catch { /* значок не прочитался — из манифеста */ }
-            if (img != null) return _icons[key] = img;
+            if (img != null) return img;
         }
         try
         {
@@ -171,12 +193,26 @@ public static class ExtensionsHub
         catch { return null; /* svg и прочее, что WPF не читает */ }
     }
 
-    /// <summary>Значок кнопки менеджера: контур пазла или вариант v1–v11.</summary>
+    private static readonly Dictionary<string, ImageSource> _managerIcons = new();
+
+    /// <summary>Значок кнопки менеджера: контур пазла или вариант v1–v11 (один готовый на вариант — перерисовка его не перечитывает).</summary>
     public static ImageSource ManagerIcon(string? variant)
     {
         var v = variant is { Length: > 0 } ? variant : "outline";
-        try { return new BitmapImage(new Uri($"pack://application:,,,/Assets/ext-icons/{v}.png")); }
-        catch { return new BitmapImage(new Uri("pack://application:,,,/Assets/ext-icons/outline.png")); }
+        if (_managerIcons.TryGetValue(v, out var cached)) return cached;
+        BitmapImage img;
+        try { img = new BitmapImage(new Uri($"pack://application:,,,/Assets/ext-icons/{v}.png")); }
+        catch { img = new BitmapImage(new Uri("pack://application:,,,/Assets/ext-icons/outline.png")); }
+        img.Freeze();
+        return _managerIcons[v] = img;
+    }
+
+    /// <summary>Вкладку закрыли: её значки и настройки action больше не нужны.</summary>
+    public static void TabClosed(int window)
+    {
+        Runtime?.TabClosed(window);
+        var suffix = "|" + window;
+        foreach (var key in _actionIcons.Keys.Where(k => k.EndsWith(suffix, StringComparison.Ordinal)).ToList()) _actionIcons.Remove(key);
     }
 
     public static IReadOnlyList<string> ManagerIconVariants { get; } = new[] { "outline" }.Concat(Enumerable.Range(1, 11).Select(i => "v" + i)).ToList();
@@ -239,7 +275,7 @@ public static class ExtensionsHub
         if (Pinned.Remove(id)) Save();
         if (everywhere)
         {
-            ExtensionLibrary.Remove(id);
+            await Task.Run(() => ExtensionLibrary.Remove(id)); // удаление папок — не в потоке интерфейса
             if (Runtime != null) await Runtime.SyncAsync();
         }
         else if (Runtime != null) await Runtime.HideAsync(id);
@@ -283,7 +319,8 @@ public static class ExtensionsHub
                 var dir = File.Exists(Path.Combine(folder, "manifest.json")) ? folder
                     : Directory.EnumerateDirectories(folder).FirstOrDefault(d => File.Exists(Path.Combine(d, "manifest.json")));
                 if (dir == null) { errors.Add(Path.GetFileName(folder) + ": нет manifest.json"); continue; }
-                var entry = ExtensionLibrary.InstallFolder(dir, ExtensionSource.Unpacked, dir);
+                // Копия папки и новый ключ — в фоне: окно не замирает на больших расширениях.
+                var entry = await Task.Run(() => ExtensionLibrary.InstallFolder(dir, ExtensionSource.Unpacked, dir));
                 await InstalledAsync(entry);
             }
             catch (Exception ex) { errors.Add(Path.GetFileName(folder) + ": " + ex.Message); }
@@ -318,8 +355,9 @@ public static class ExtensionsHub
         try
         {
             var updated = await ExtensionLibrary.UpdateFromStoreAsync();
-            if (updated.Count > 0 && Runtime != null) await Runtime.SyncAsync();
-            ExtensionLibrary.CleanupFolders();
+            if (updated.Count == 0) return updated; // ничего не обновилось — перерисовывать и чистить нечего
+            if (Runtime != null) await Runtime.SyncAsync();
+            await Task.Run(() => ExtensionLibrary.CleanupFolders());
             RaiseChanged();
             return updated;
         }
@@ -345,7 +383,8 @@ public static class ExtensionsHub
     // ───────────────────────────── dev-расширения ─────────────────────────────
 
     private static readonly Dictionary<string, FileSystemWatcher> _watchers = new();
-    private static readonly Dictionary<string, System.Windows.Threading.DispatcherTimer> _devTimers = new();
+    /// <summary>Таймер «правки улеглись» у каждой папки: события файлов только переводят его, в интерфейс — одно обращение на пачку.</summary>
+    private static readonly Dictionary<string, System.Threading.Timer> _devTimers = new();
 
     /// <summary>Следить за папками распакованных расширений: правка файла — копия обновляется, расширение перезагружается.</summary>
     public static void WatchUnpacked()
@@ -355,6 +394,7 @@ public static class ExtensionsHub
         {
             _watchers[id].Dispose();
             _watchers.Remove(id);
+            if (_devTimers.Remove(id, out var t)) t.Dispose();
         }
         foreach (var e in dev)
         {
@@ -363,10 +403,16 @@ public static class ExtensionsHub
             {
                 var w = new FileSystemWatcher(e.SourcePath!) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size };
                 var id = e.Id;
+                if (!_devTimers.TryGetValue(id, out var timer))
+                    _devTimers[id] = timer = new System.Threading.Timer(_ => Application.Current?.Dispatcher.BeginInvoke(async () =>
+                    {
+                        try { await RefreshDevAsync(id); } catch (Exception ex) { App.Log(ex); }
+                    }));
+                // События приходят в фоновом потоке и пачками: каждое лишь откладывает таймер (900 мс тишины — обновить).
                 FileSystemEventHandler h = (_, a) =>
                 {
-                    if (a.FullPath.Contains(Path.DirectorySeparatorChar + ".git")) return;
-                    Application.Current?.Dispatcher.BeginInvoke(() => DevChanged(id));
+                    if (ExtensionPackage.InSkippedDir(a.FullPath)) return;
+                    try { timer.Change(900, System.Threading.Timeout.Infinite); } catch (ObjectDisposedException) { /* папку уже не смотрим */ }
                 };
                 w.Changed += h; w.Created += h; w.Deleted += h;
                 w.Renamed += (s, a) => h(s, a);
@@ -377,32 +423,23 @@ public static class ExtensionsHub
         }
     }
 
-    private static void DevChanged(string id)
-    {
-        if (!_devTimers.TryGetValue(id, out var t))
-        {
-            t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
-            t.Tick += async (_, _) =>
-            {
-                t.Stop();
-                await RefreshDevAsync(id);
-            };
-            _devTimers[id] = t;
-        }
-        t.Stop();
-        t.Start();
-    }
-
     /// <summary>Сверить dev-расширения с их папками (при запуске и по правке файла).</summary>
     public static async Task RefreshDevAsync(string? onlyId = null)
     {
-        var changed = false;
-        foreach (var e in ExtensionLibrary.Entries.Where(e => e.IsDev && (onlyId == null || e.Id == onlyId)).ToList())
+        // Отпечатки папок и копирование — в фоне; сверка с движком — в потоке, откуда позвали (интерфейса).
+        var changed = await Task.Run(() =>
         {
-            try { changed |= ExtensionLibrary.RefreshUnpacked(e); }
-            catch (Exception ex) { App.Log(new Exception("Распакованное расширение «" + e.Name + "» не обновилось: " + ex.Message, ex)); }
-        }
-        if (changed && Runtime != null) await Runtime.SyncAsync();
-        if (changed) { ExtensionLibrary.CleanupFolders(); RaiseChanged(); }
+            var any = false;
+            foreach (var e in ExtensionLibrary.Entries.Where(e => e.IsDev && (onlyId == null || e.Id == onlyId)).ToList())
+            {
+                try { any |= ExtensionLibrary.RefreshUnpacked(e); }
+                catch (Exception ex) { App.Log(new Exception("Распакованное расширение «" + e.Name + "» не обновилось: " + ex.Message, ex)); }
+            }
+            return any;
+        });
+        if (!changed) return;
+        if (Runtime != null) await Runtime.SyncAsync();
+        await Task.Run(() => ExtensionLibrary.CleanupFolders());
+        RaiseChanged();
     }
 }

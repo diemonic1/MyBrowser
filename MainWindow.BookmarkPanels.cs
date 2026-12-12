@@ -145,7 +145,7 @@ public partial class MainWindow
         // В окнах папок её нет: там строки подсвечиваются фоном.
         var frame = new Border
         {
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
+            BorderBrush = FrameBrush, BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6), Opacity = 0, IsHitTestVisible = false, SnapsToDevicePixels = true,
         };
         body.Children.Add(frame);
@@ -220,6 +220,7 @@ public partial class MainWindow
     private static readonly Brush PanelBackground = Frozen(Color.FromRgb(0x1E, 0x1E, 0x1E));
     private static readonly Brush PanelBorder = Frozen(Color.FromRgb(0x33, 0x33, 0x33));
     private static readonly Brush IntoBackground = Frozen(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush FrameBrush = Frozen(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
 
     private static Brush Frozen(Color c)
     {
@@ -233,7 +234,7 @@ public partial class MainWindow
         _dwell.Tick += (_, _) => { _dwell.Stop(); DwellElapsed(); };
         _hoverTimer.Tick += (_, _) => { _hoverTimer.Stop(); _hoverAction?.Invoke(); _hoverAction = null; };
 
-        BookmarksBar.MouseMove += (_, e) => DragMove();
+        BookmarksBar.MouseMove += (_, e) => BookmarkDragMove();
         BookmarksBar.MouseLeftButtonUp += (_, e) => { if (_press != null || _drag != null) { e.Handled = true; Release(); } };
         BookmarksBar.LostMouseCapture += (_, _) => { if (!_handingOff) CancelDrag(); };
 
@@ -259,46 +260,85 @@ public partial class MainWindow
 
     private void OpenFolderPanel(BookmarkNode folder, FrameworkElement button)
     {
+        // Переход с открытой папки на другую — без появления: окно просто меняет содержимое.
+        var switching = _panels.Count > 0;
         CloseBookmarkPanels();
-        OpenPanel(folder, () => folder.Children ?? new(), button, 0);
+        OpenPanel(folder, () => folder.Children ?? new(), button, 0, fade: !switching);
         HighlightFolder(button);
     }
 
     private void OpenOverflowPanel()
     {
+        var switching = _panels.Count > 0;
         CloseBookmarkPanels();
-        OpenPanel(null, () => _bookmarkOverflow, BookmarksMore, 0);
+        OpenPanel(null, () => _bookmarkOverflow, BookmarksMore, 0, fade: !switching);
     }
 
-    private FolderPanel OpenPanel(BookmarkNode? folder, Func<List<BookmarkNode>> source, FrameworkElement anchor, int level)
+    /// <summary>Окно папки одного уровня: создаётся один раз и служит всем папкам этого уровня по очереди.</summary>
+    private sealed class PanelShell
+    {
+        public required Popup Popup { get; init; }
+        public required Border Card { get; init; }
+        public required StackPanel Rows { get; init; }
+        public required ScrollViewer Scroll { get; init; }
+        public required Canvas Overlay { get; init; }
+        public required Border Marker { get; init; }
+        public bool Fade { get; set; }
+    }
+
+    /// <summary>
+    /// Окна папок по уровням ([0] — с панели, дальше — вложенные). Не пересоздаются на каждое наведение: новое
+    /// прозрачное окно — заметная задержка и мигание при переходе с папки на папку.
+    /// </summary>
+    private readonly List<PanelShell> _panelShells = new();
+
+    private PanelShell Shell(int level)
+    {
+        while (_panelShells.Count <= level)
+        {
+            var rows = new StackPanel();
+            var scroll = new ScrollViewer
+            {
+                Content = rows, MaxHeight = 640, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            };
+            var marker = new Border
+            {
+                Height = 2, CornerRadius = new CornerRadius(1), Visibility = Visibility.Collapsed, IsHitTestVisible = false,
+            };
+            marker.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
+            var overlay = new Canvas { IsHitTestVisible = false };
+            overlay.Children.Add(marker);
+            var grid = new Grid();
+            grid.Children.Add(scroll);
+            grid.Children.Add(overlay);
+            var card = new Border
+            {
+                Background = PanelBackground, BorderBrush = PanelBorder, BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10), Padding = new Thickness(4), Child = grid, MinWidth = 220,
+            };
+            var popup = new Popup
+            {
+                Child = card, AllowsTransparency = true, StaysOpen = true, Focusable = false,
+                Placement = PlacementMode.Custom, PopupAnimation = PopupAnimation.None,
+            };
+            var shell = new PanelShell { Popup = popup, Card = card, Rows = rows, Scroll = scroll, Overlay = overlay, Marker = marker };
+            // Короткое появление; закрытие — сразу.
+            popup.Opened += (_, _) =>
+            {
+                if (shell.Fade) card.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(110)));
+            };
+            _panelShells.Add(shell);
+        }
+        return _panelShells[level];
+    }
+
+    private FolderPanel OpenPanel(BookmarkNode? folder, Func<List<BookmarkNode>> source, FrameworkElement anchor, int level, bool fade = true)
     {
         ClosePanelsFrom(level);
-        var rows = new StackPanel();
-        var scroll = new ScrollViewer
-        {
-            Content = rows, MaxHeight = 640, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        };
-        var marker = new Border
-        {
-            Height = 2, CornerRadius = new CornerRadius(1), Visibility = Visibility.Collapsed, IsHitTestVisible = false,
-        };
-        marker.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
-        var overlay = new Canvas { IsHitTestVisible = false };
-        overlay.Children.Add(marker);
-        var grid = new Grid();
-        grid.Children.Add(scroll);
-        grid.Children.Add(overlay);
-        var card = new Border
-        {
-            Background = PanelBackground, BorderBrush = PanelBorder, BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10), Padding = new Thickness(4), Child = grid, MinWidth = 220,
-        };
-        var popup = new Popup
-        {
-            Child = card, AllowsTransparency = true, StaysOpen = true, Focusable = false, PlacementTarget = anchor,
-            Placement = PlacementMode.Custom, PopupAnimation = PopupAnimation.None,
-        };
+        var shell = Shell(level);
+        var popup = shell.Popup;
+        popup.PlacementTarget = anchor;
         // Левый край — под левым краем кнопки (у «»» — правый под правым); вложенная — справа от строки
         // (или слева, если справа не помещается). Своё размещение: «меню справа от руки» в Windows его не сбивает.
         popup.CustomPopupPlacementCallback = level > 0
@@ -321,13 +361,17 @@ public partial class MainWindow
         var panel = new FolderPanel
         {
             Folder = folder, Source = source, Anchor = anchor, Level = level, Popup = popup,
-            Rows = rows, Scroll = scroll, Overlay = overlay, Marker = marker,
+            Rows = shell.Rows, Scroll = shell.Scroll, Overlay = shell.Overlay, Marker = shell.Marker,
         };
+        shell.Marker.Visibility = Visibility.Collapsed;
+        // Строки прежней папки — не этого окна: убираем, чтобы SyncChildren не путал их с новыми.
+        shell.Rows.Children.Clear();
         FillPanel(panel);
+        shell.Scroll.ScrollToTop();
         _panels.Add(panel);
-        // Короткое появление; закрытие — сразу.
-        card.Opacity = 0;
-        popup.Opened += (_, _) => card.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(110)));
+        shell.Fade = fade;
+        shell.Card.BeginAnimation(OpacityProperty, null);
+        shell.Card.Opacity = fade ? 0 : 1;
         popup.IsOpen = true;
         if (_panels.Count == 1) StartMouseHook();
         return panel;
@@ -405,7 +449,8 @@ public partial class MainWindow
             }
             target.Add(r.Row);
         }
-        foreach (var gone in panel.RowCache.Keys.Where(k => !nodes.Contains(k)).ToList()) panel.RowCache.Remove(gone);
+        var present = new HashSet<BookmarkNode>(nodes);
+        foreach (var gone in panel.RowCache.Keys.Where(k => !present.Contains(k)).ToList()) panel.RowCache.Remove(gone);
         if (nodes.Count == 0)
         {
             panel.Empty ??= new Border
@@ -481,7 +526,8 @@ public partial class MainWindow
         if (level < 0) return;
         if (level + 1 < _panels.Count && _panels[level + 1].Folder == folder) return;
         if (parent.OpenRow is { } old && old != row && !old.IsMouseOver) old.Background = Brushes.Transparent;
-        OpenPanel(folder, () => folder.Children ?? new(), row, level + 1);
+        // Соседняя подпапка уже была открыта — без появления, окно только меняет содержимое.
+        OpenPanel(folder, () => folder.Children ?? new(), row, level + 1, fade: level + 1 >= _panels.Count);
         parent.OpenRow = row;
         row.SetResourceReference(Border.BackgroundProperty, "CardHoverBrush");
     }
@@ -671,7 +717,7 @@ public partial class MainWindow
     {
         var press = _press;
         _press = null;
-        if (_drag != null) { Drop(); return; }
+        if (_drag != null) { BookmarkDrop(); return; }
         if (BookmarksBar.IsMouseCaptured) BookmarksBar.ReleaseMouseCapture();
         if (press == null) return;
         // Отпустили там же, где нажали, — это щелчок.
@@ -680,7 +726,7 @@ public partial class MainWindow
         if (r is { } rect && rect.Inflate(2).Contains(now)) ClickBookmark(press.Node, press.Element, press.Panel);
     }
 
-    private void DragMove()
+    private void BookmarkDragMove()
     {
         if (_press is { } press && _drag == null)
         {
@@ -889,7 +935,7 @@ public partial class MainWindow
         UpdateSpot(Native.Cursor());
     }
 
-    private void Drop()
+    private void BookmarkDrop()
     {
         var drag = _drag!;
         var spot = drag.Spot;

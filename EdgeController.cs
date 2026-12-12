@@ -32,7 +32,16 @@ public sealed class EdgeController
 
     private readonly EdgePanel _panel;
     private readonly ServicePopup _popup;
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(30) };
+    private readonly DispatcherTimer _timer = new() { Interval = FastTick };
+
+    /// <summary>
+    /// Опрос курсора: часто — когда панель открыта, курсор у края или что-то тащат; редко — когда всплывающая панель
+    /// выключена или курсор далеко от места, где она выезжает (программа не будит процессор зря).
+    /// </summary>
+    private static readonly TimeSpan FastTick = TimeSpan.FromMilliseconds(30), SlowTick = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>На каком расстоянии от зоны у края (в единицах WPF) опрос снова становится частым.</summary>
+    private const double NearDistance = 200;
     private readonly Func<bool> _isInTray;
     private readonly Action<PinnedSite> _takeView;
     private readonly Action<PinnedSite> _closedByCross;
@@ -52,8 +61,11 @@ public sealed class EdgeController
 
     private UiSettings _settings = new();
     private List<Native.Monitor> _monitors = new();
-    private int _ticksSinceRefresh = RefreshEvery;
-    private const int RefreshEvery = 60; // список мониторов перечитываем раз в ~2 секунды
+    private DateTime _monitorsAt = DateTime.MinValue;
+    private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(2); // список мониторов перечитываем раз в ~2 секунды
+
+    /// <summary>Панель убрана, потому что на её мониторе окно во весь экран (игра, видео); вернётся, когда оно уйдёт.</summary>
+    private bool _hiddenForFullscreen;
     private DateTime? _hoverSince;
     private DateTime? _leftSince;
     private DateTime _previewUntil;
@@ -122,10 +134,11 @@ public sealed class EdgeController
         _panel.OpenClicked += () => { CloseAll(); _openInBrowser(null); };
         _panel.LayoutChanged += () =>
         {
-            if (_panel.Monitor != null && _panel.IsVisible && !_panel.IsOpen) _panel.Park(_panel.Monitor);
+            // Ставим заново и открытую панель: иначе она выросла бы только в одну сторону от прежнего места.
+            if (_panel.Monitor != null && _panel.IsVisible) _panel.Park(_panel.Monitor);
         };
 
-        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => _ticksSinceRefresh = RefreshEvery;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => _monitorsAt = DateTime.MinValue;
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
     }
@@ -177,7 +190,7 @@ public sealed class EdgeController
     private void RefreshMonitors()
     {
         _monitors = Native.Monitors();
-        _ticksSinceRefresh = 0;
+        _monitorsAt = DateTime.UtcNow;
         // Монитор могли отключить или поменять ему масштаб.
         if (_panel.Monitor is { } current && _panel.IsVisible)
         {
@@ -194,9 +207,11 @@ public sealed class EdgeController
 
         // Тащат файлы (из проводника и т. п.): панель выезжает и при зажатой кнопке, а задержка над иконкой открывает приложение.
         var dragging = Native.DragInProgress();
-        LogDrag(now);
         if (dragging) DragTick(now, Native.Cursor());
         else if (_dragTarget != null) EndDrag();
+
+        // Пока нет ничего срочного, опрашиваем реже; ниже, где нужно, опрос снова частый.
+        var fast = dragging || previewing || _popup.IsOpen || _panel.IsOpen;
 
         if (!Enabled && !previewing)
         {
@@ -205,18 +220,22 @@ public sealed class EdgeController
             if (_panel.IsOpen) { _panel.Retract(); _hideAt = now + TimeSpan.FromMilliseconds(_settings.AnimationMs + 200); }
             else if (_panel.IsVisible && now >= _hideAt) _panel.HideNow();
             _hoverSince = null;
+            _hiddenForFullscreen = false;
+            // Панель выключена: опрос нужен только для перетаскивания файлов на боковую панель браузера — хватит и редкого.
+            SetRate(dragging || _panel.IsVisible);
             return;
         }
 
-        if (_ticksSinceRefresh++ >= RefreshEvery) RefreshMonitors();
+        if (now - _monitorsAt >= RefreshEvery) RefreshMonitors();
 
         // Пока открыт попап с этой панели, панель остаётся открытой рядом с ним.
-        if (_popup.IsOpen && _anchor?.Source == PopupSource.Edge) { _hoverSince = _leftSince = null; return; }
+        if (_popup.IsOpen && _anchor?.Source == PopupSource.Edge) { _hoverSince = _leftSince = null; SetRate(true); return; }
 
         var p = Native.Cursor();
 
         if (_panel.IsOpen)
         {
+            SetRate(true);
             if (_panel.MenuOpen) { _leftSince = null; return; }
             var scale = _panel.Monitor?.Scale ?? 1;
             if (previewing || _panel.ScreenRect.Inflate((int)(10 * scale)).Contains(p) || _panel.FlyoutContains(p)) _leftSince = null;
@@ -226,16 +245,33 @@ public sealed class EdgeController
 
         // Закрытая панель стоит у края того монитора, где курсор (если он подходит по настройкам).
         var m = _monitors.FirstOrDefault(x => x.Bounds.Contains(p));
-        if (m != null && Eligible(m) && (_panel.Monitor?.Handle != m.Handle || !_panel.IsVisible)) _panel.Park(m);
-        else if (!_panel.IsVisible && _monitors.FirstOrDefault(Eligible) is { } first) _panel.Park(first);
+        var target = m != null && Eligible(m) ? m
+            : _panel.IsVisible ? _panel.Monitor
+            : _monitors.FirstOrDefault(Eligible);
+        if (target == null) { SetRate(fast); return; }
+
+        // На этом мониторе окно во весь экран (игра, видео, презентация): панель и её тень убираем совсем,
+        // а когда окно уйдёт — ставим обратно.
+        if (IsFullscreen(target))
+        {
+            if (_panel.IsVisible) _panel.HideNow();
+            _hiddenForFullscreen = true;
+            _hoverSince = null;
+            SetRate(fast);
+            return;
+        }
+        if (_hiddenForFullscreen || _panel.Monitor?.Handle != target.Handle || !_panel.IsVisible)
+        {
+            _hiddenForFullscreen = false;
+            _panel.Park(target);
+        }
 
         var host = _panel.Monitor;
-        if (host == null) return;
+        if (host == null) { SetRate(fast); return; }
 
-        var fullscreen = Native.FullscreenOn(host);
-        _panel.SetHandleVisible(!fullscreen);
+        SetRate(fast || (m?.Handle == host.Handle && NearTriggerZone(host, p)));
 
-        if (fullscreen || m?.Handle != host.Handle || (Native.MouseButtonDown() && !dragging) || !InTriggerZone(host, p))
+        if (m?.Handle != host.Handle || (Native.MouseButtonDown() && !dragging) || !InTriggerZone(host, p))
         {
             _hoverSince = null;
             return;
@@ -286,20 +322,43 @@ public sealed class EdgeController
         }
     }
 
-    // ВРЕМЕННО: журнал для проверки перетаскивания (drag-debug.log в папке данных), пока держат левую кнопку — раз в 300 мс.
-    private DateTime _dragLogAt;
-    private void LogDrag(DateTime now)
+    private void SetRate(bool fast)
     {
-        if (!Native.MouseButtonDown() || now - _dragLogAt < TimeSpan.FromMilliseconds(300)) return;
-        _dragLogAt = now;
-        try
+        var interval = fast ? FastTick : SlowTick;
+        if (_timer.Interval != interval) _timer.Interval = interval;
+    }
+
+    /// <summary>
+    /// Окно во весь экран на мониторе. Native.FullscreenOn смотрит только на размер окна, а развёрнутое обычное окно
+    /// на мониторе без панели задач тоже накрывает его целиком (с запасом на рамку) — такое окно с заголовком
+    /// во весь экран не считаем.
+    /// </summary>
+    private static bool IsFullscreen(Native.Monitor m)
+    {
+        if (!Native.FullscreenOn(m)) return false;
+        var fg = Native.GetForegroundWindow();
+        if (fg == IntPtr.Zero) return false;
+        const long WsCaption = 0x00C00000;
+        var style = (long)GetWindowLongPtr(fg, -16 /* GWL_STYLE */);
+        return !(IsZoomed(fg) && (style & WsCaption) == WsCaption);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+
+    /// <summary>Курсор недалеко от зоны у края, где выезжает панель: опрос нужен частый, чтобы панель выехала без задержки.</summary>
+    private bool NearTriggerZone(Native.Monitor m, Native.POINT p)
+    {
+        var r = _panel.ScreenRect;
+        var near = (int)Math.Round(NearDistance * m.Scale);
+        var reach = (int)Math.Round(Math.Clamp(_settings.TriggerDistance, 0, 400) * m.Scale) + near;
+        return _settings.EdgeSide switch
         {
-            var p = Native.Cursor();
-            var zone = _panel.Monitor is { } m && InTriggerZone(m, p);
-            System.IO.File.AppendAllText(System.IO.Path.Combine(Store.Dir, "drag-debug.log"),
-                $"{DateTime.Now:HH:mm:ss.fff} p={p.X},{p.Y} zone={zone} enabled={Enabled} panelOpen={_panel.IsOpen} {Native.DragDebug()}" + Environment.NewLine);
-        }
-        catch { /* журнал необязателен */ }
+            EdgeSide.Left => p.Y >= r.Top - near && p.Y < r.Bottom + near && p.X - m.Bounds.Left <= reach,
+            EdgeSide.Right => p.Y >= r.Top - near && p.Y < r.Bottom + near && m.Bounds.Right - 1 - p.X <= reach,
+            EdgeSide.Top => p.X >= r.Left - near && p.X < r.Right + near && p.Y - m.Bounds.Top <= reach,
+            _ => p.X >= r.Left - near && p.X < r.Right + near && m.Bounds.Bottom - 1 - p.Y <= reach,
+        };
     }
 
     private void EndDrag()
@@ -598,7 +657,10 @@ public sealed class EdgeController
 
     private const double SlideDistance = 70;
 
-    /// <summary>Тень попапа — сразу под ним; всплывающая панель — поверх всего, её тень — под тенью попапа.</summary>
+    /// <summary>
+    /// Тень попапа — сразу под ним; её тень панели — под тенью попапа. Поверх всего панель поднимается только при открытии
+    /// попапа (ShowPopup), а не на каждый его сдвиг. Пока попап выезжает или его тащат, тени нет: она вернётся в конце.
+    /// </summary>
     private void UpdatePopupShadow()
     {
         if (!_popup.OnScreen || !_revealed)
@@ -607,12 +669,17 @@ public sealed class EdgeController
             _panel.ShadowBelow(IntPtr.Zero);
             return;
         }
+        if (_popup.Moving)
+        {
+            if (_popupShadow.IsVisible) _popupShadow.Hide();
+            _panel.ShadowBelow(Native.Handle(_popup));
+            return;
+        }
 
         var r = Native.VisibleRect(_popup);
         var scale = _monitors.FirstOrDefault(x => x.Bounds.Contains(new Native.POINT { X = r.Left + r.Width / 2, Y = r.Top + r.Height / 2 }))?.Scale
                     ?? _anchor?.Monitor.Scale ?? 1;
         _popupShadow.Cover(r, scale, Native.Handle(_popup));
-        _panel.BringToTop();
         _panel.ShadowBelow(_popupShadow.IsVisible ? Native.Handle(_popupShadow) : Native.Handle(_popup));
     }
 
@@ -751,6 +818,7 @@ public sealed class EdgeController
     /// </summary>
     private PinnedSite? HidePopup(bool animate = false)
     {
+        // Кто закрыл попап — только в самопроверке (--selftest): стек в обычной работе не собираем.
         if (_selfTestLog != null && _popup.IsOpen)
         {
             var who = string.Join(" ← ", new System.Diagnostics.StackTrace().GetFrames().Skip(1).Take(4)

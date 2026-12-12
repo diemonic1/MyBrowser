@@ -23,10 +23,43 @@ public sealed class ExtensionBookmarks
         _store = store;
         _fire = fire;
         _linkCreated = linkCreated;
+        _saveTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        _saveTimer.Tick += (_, _) => Flush();
+        // Выход из программы — несохранённое пишется сразу.
+        _saveTimer.Dispatcher.ShutdownStarted += (_, _) => Flush();
     }
+
+    // ───────────────────────────── сохранение ─────────────────────────────
+
+    private readonly System.Windows.Threading.DispatcherTimer _saveTimer;
+    private bool _dirty;
+
+    /// <summary>Расширение правит закладки пачкой (импорт, синхронизация): файл пишется один раз, когда правки улеглись.</summary>
+    private void SaveSoon()
+    {
+        _dirty = true;
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    /// <summary>Записать отложенные правки (по таймеру, при выходе и при закрытии профиля).</summary>
+    public void Flush()
+    {
+        _saveTimer.Stop();
+        if (!_dirty) return;
+        _dirty = false;
+        _store.Save();
+        // Иконки новым закладкам — после записи: до неё поиск закладки по адресу их ещё не видит.
+        var links = _newLinks.ToList();
+        _newLinks.Clear();
+        foreach (var url in links) _linkCreated(url);
+    }
+
+    private readonly List<string> _newLinks = new();
 
     public JsonNode? Handle(string method, JsonArray a)
     {
+        _index = null; // закладки могли поменять и вне расширения — индекс строится заново на каждый вызов
         string Arg(int i) => a.Count > i ? a[i]?.ToString() ?? "" : "";
         JsonObject Obj(int i) => a.Count > i && a[i] is JsonObject o ? o : new JsonObject();
         switch (method)
@@ -70,15 +103,41 @@ public sealed class ExtensionBookmarks
 
     // ───────────────────────────── дерево ─────────────────────────────
 
-    private BookmarkNode? Find(string id) => BookmarkStore.Walk(_store.Bar).FirstOrDefault(n => n.Id == id);
-
-    private string ParentId(BookmarkNode node)
+    /// <summary>Id → закладка и закладка → (папка, место): один обход дерева на вызов вместо обхода на каждую закладку.</summary>
+    private sealed class TreeIndex
     {
-        if (_store.Bar.Contains(node)) return BarId;
-        return BookmarkStore.Walk(_store.Bar).FirstOrDefault(n => n.Children?.Contains(node) == true)?.Id ?? BarId;
+        public readonly Dictionary<string, BookmarkNode> ById = new();
+        public readonly Dictionary<BookmarkNode, (string Parent, int Index)> Where = new(ReferenceEqualityComparer.Instance);
     }
 
-    private int IndexOf(BookmarkNode node) => _store.ParentList(node)?.IndexOf(node) ?? 0;
+    private TreeIndex? _index;
+
+    private TreeIndex Index()
+    {
+        if (_index != null) return _index;
+        var ix = new TreeIndex();
+        void Add(List<BookmarkNode> list, string parent)
+        {
+            for (var i = 0; i < list.Count; i++)
+            {
+                var n = list[i];
+                ix.ById.TryAdd(n.Id, n);
+                ix.Where.TryAdd(n, (parent, i));
+                if (n.Children != null) Add(n.Children, n.Id);
+            }
+        }
+        Add(_store.Bar, BarId);
+        return _index = ix;
+    }
+
+    /// <summary>Дерево поменялось — индекс устарел.</summary>
+    private void Changed() => _index = null;
+
+    private BookmarkNode? Find(string id) => Index().ById.GetValueOrDefault(id);
+
+    private string ParentId(BookmarkNode node) => Index().Where.TryGetValue(node, out var w) ? w.Parent : BarId;
+
+    private int IndexOf(BookmarkNode node) => Index().Where.TryGetValue(node, out var w) ? w.Index : 0;
 
     /// <summary>Список детей папки по id (панель — «1»); null — такой папки нет.</summary>
     private List<BookmarkNode>? ListOf(string id)
@@ -179,8 +238,9 @@ public sealed class ExtensionBookmarks
             : BookmarkNode.Folder(o["title"]?.ToString() ?? "", new());
         var index = o["index"]?.GetValueKind() == JsonValueKind.Number ? Math.Clamp(o["index"]!.GetValue<int>(), 0, list.Count) : list.Count;
         list.Insert(index, node);
-        _store.Save();
-        if (!node.IsFolder) _linkCreated(node.Url!);
+        Changed();
+        SaveSoon();
+        if (!node.IsFolder) _newLinks.Add(node.Url!);
         var json = Json(node, parentId == OtherId ? BarId : parentId, index, false);
         _fire("onCreated", new JsonArray(node.Id, json.DeepClone()));
         return json;
@@ -195,6 +255,8 @@ public sealed class ExtensionBookmarks
         var target = ListOf(parentId) ?? throw new InvalidOperationException("Can't find parent bookmark for id.");
         var index = o["index"]?.GetValueKind() == JsonValueKind.Number ? o["index"]!.GetValue<int>() : target.Count;
         _store.Move(node, target, index);
+        Changed();
+        if (_dirty) Flush(); // Move уже сохранил всё дерево — заодно отдать иконки новым закладкам
         var newParent = ParentId(node);
         var newIndex = IndexOf(node);
         _fire("onMoved", new JsonArray(node.Id, new JsonObject { ["parentId"] = newParent, ["index"] = newIndex, ["oldParentId"] = oldParent, ["oldIndex"] = oldIndex }));
@@ -206,7 +268,7 @@ public sealed class ExtensionBookmarks
         var node = Find(id) ?? throw new InvalidOperationException("Can't find bookmark for id.");
         if (o["title"]?.ToString() is { } t) node.Title = t;
         if (!node.IsFolder && o["url"]?.ToString() is { Length: > 0 } u) node.Url = u;
-        _store.Save();
+        SaveSoon();
         var info = new JsonObject { ["title"] = node.Title };
         if (!node.IsFolder) info["url"] = node.Url;
         _fire("onChanged", new JsonArray(node.Id, info));
@@ -222,6 +284,8 @@ public sealed class ExtensionBookmarks
         var index = IndexOf(node);
         var json = Json(node, parent, index, true);
         _store.Remove(node);
+        Changed();
+        if (_dirty) Flush(); // Remove уже сохранил всё дерево — заодно отдать иконки новым закладкам
         _fire("onRemoved", new JsonArray(id, new JsonObject { ["parentId"] = parent, ["index"] = index, ["node"] = json }));
     }
 }

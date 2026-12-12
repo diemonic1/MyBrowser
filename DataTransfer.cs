@@ -132,10 +132,13 @@ public static class DataTransfer
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         var roamingBackup = Store.Dir + ".before-import-" + stamp;
         var localBackup = Store.WebDataDir + ".before-import-" + stamp;
-        var movedRoaming = MoveAside(Store.Dir, roamingBackup);
-        var movedLocal = MoveAside(Store.WebDataDir, localBackup);
+        // Что было до импорта: папки, которых не было, после неудачи просто убираются; отложенные — возвращаются.
+        var existed = new[] { Directory.Exists(Store.Dir), Directory.Exists(Store.WebDataDir) };
+        var moved = new List<(string Dir, string Backup)>();
         try
         {
+            if (MoveAside(Store.Dir, roamingBackup)) moved.Add((Store.Dir, roamingBackup));
+            if (MoveAside(Store.WebDataDir, localBackup)) moved.Add((Store.WebDataDir, localBackup));
             Directory.CreateDirectory(Store.Dir);
             Directory.CreateDirectory(Store.WebDataDir);
             foreach (var entry in zip.Entries)
@@ -152,16 +155,42 @@ public static class DataTransfer
             foreach (var (dir, k) in manifest.CookieKeys ?? new())
                 if (!dir.Contains("..")) CookieKey.Write(LocalStateOf(dir), Convert.FromBase64String(k));
         }
-        catch
+        catch (Exception ex)
         {
-            // Возвращаем всё как было.
-            TryDelete(Store.Dir);
-            TryDelete(Store.WebDataDir);
-            if (movedRoaming) Directory.Move(roamingBackup, Store.Dir);
-            if (movedLocal) Directory.Move(localBackup, Store.WebDataDir);
+            // Возвращаем всё как было. Папку удаляем, только если её содержимое — от импорта: она была отложена или её не было.
+            var problems = new List<string>();
+            var dirs = new[] { Store.Dir, Store.WebDataDir };
+            for (var i = 0; i < dirs.Length; i++)
+            {
+                var backup = moved.FirstOrDefault(m => m.Dir == dirs[i]).Backup;
+                if (backup == null && existed[i]) continue; // не отложена — это прежние данные, не трогаем
+                if (!Retry(() => { if (Directory.Exists(dirs[i])) Directory.Delete(dirs[i], recursive: true); }))
+                {
+                    problems.Add(dirs[i]);
+                    continue;
+                }
+                if (backup != null && !Retry(() => Directory.Move(backup, dirs[i]))) problems.Add(backup);
+            }
+            if (problems.Count > 0)
+                throw new IOException("Импорт не удался, и прежние данные не вернулись на место сами. Они целы и лежат в: " +
+                                      string.Join("; ", moved.Select(m => m.Backup)) + ". Ошибка импорта: " + ex.Message, ex);
             throw;
         }
-        return movedRoaming ? roamingBackup : localBackup;
+        return moved.Count > 0 && moved[0].Dir == Store.Dir ? roamingBackup : localBackup;
+    }
+
+    /// <summary>Повторяет действие с файлами, пока его не перестанут блокировать (до ~5 с). false — так и не вышло.</summary>
+    private static bool Retry(Action action)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { action(); return true; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= 10) { App.Log(ex); return false; }
+                Thread.Sleep(500);
+            }
+        }
     }
 
     // ───────────────────────────── внутреннее ─────────────────────────────
@@ -185,6 +214,8 @@ public static class DataTransfer
                 if (name.Contains(".before-import-")) continue;
                 // Рабочие папки открытых профилей с паролем: при экспорте программа закрыта, и они уже запечатаны.
                 if (browser && name.StartsWith(ProfileStore.WorkPrefix) && Path.GetFileName(dir) == "Profiles") continue;
+                // Уже запечатанные папки, которые не успели удалиться.
+                if (browser && name.StartsWith(ProfileVault.SealedPrefix) && Path.GetFileName(dir) == "Profiles") continue;
                 pending.Push(sub);
             }
             foreach (var file in Directory.GetFiles(dir))
@@ -219,8 +250,4 @@ public static class DataTransfer
         return true;
     }
 
-    private static void TryDelete(string dir)
-    {
-        try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); } catch { /* уберём в следующий раз */ }
-    }
 }

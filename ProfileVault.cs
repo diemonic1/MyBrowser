@@ -105,41 +105,100 @@ public static class ProfileVault
 
     // ───────────────────────────── браузерный движок (рабочая папка) ─────────────────────────────
 
+    /// <summary>Папка, которую уже запечатали и сейчас удаляют, переименовывается с этой приставкой: такие не запечатываются снова.</summary>
+    public const string SealedPrefix = "x-";
+    /// <summary>Отметка внутри папки: «уже запечатана, осталось удалить» (удаляется последней).</summary>
+    public const string SealedMarker = "sealed.flag";
+
     /// <summary>
-    /// Запечатывает рабочую папку браузерного движка в vault (без кэшей) и удаляет её. Ключ cookie, привязанный к пользователю
-    /// Windows, кладётся внутрь открытым — тогда профиль откроется и на другом компьютере (после импорта).
+    /// Запечатывает рабочую папку браузерного движка в vault (без кэшей) и удаляет её (<paramref name="deleteAfter"/>).
+    /// Ключ cookie, привязанный к пользователю Windows, кладётся внутрь открытым — тогда профиль откроется и на другом
+    /// компьютере (после импорта). Хоть один файл не прочитался — исключение: прежний vault остаётся, папка не удаляется.
     /// </summary>
-    public static void SealFolder(string folder, string vaultPath, byte[] publicKey, DateTime stamp)
+    public static void SealFolder(string folder, string vaultPath, byte[] publicKey, DateTime stamp, bool deleteAfter = true)
     {
         var root = Path.GetFullPath(folder);
         var cookieKey = CookieKey.Read(Path.Combine(root, "EBWebView", "Local State"));
-        WriteVault(vaultPath, publicKey, stamp, 4 * 1024 * 1024, archive =>
+        try
         {
-            if (cookieKey != null) WriteEntry(archive, CookieKeyEntry, cookieKey.Length, s => s.Write(cookieKey));
-            var pending = new Stack<string>();
-            pending.Push(root);
-            while (pending.Count > 0)
+            WriteVault(vaultPath, publicKey, stamp, 4 * 1024 * 1024, archive =>
             {
-                var dir = pending.Pop();
-                foreach (var sub in Directory.GetDirectories(dir))
-                    if (!DataTransfer.SkipDirs.Contains(Path.GetFileName(sub))) pending.Push(sub);
-                foreach (var file in Directory.GetFiles(dir))
+                if (cookieKey != null) WriteEntry(archive, CookieKeyEntry, cookieKey.Length, s => s.Write(cookieKey));
+                var pending = new Stack<string>();
+                pending.Push(root);
+                while (pending.Count > 0)
                 {
-                    var name = Path.GetFileName(file);
-                    if (DataTransfer.SkipFiles.Contains(name)) continue;
-                    if (dir == root && name == OwnerFile) continue;
-                    var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
-                    try
+                    var dir = pending.Pop();
+                    foreach (var sub in Directory.GetDirectories(dir))
+                        if (!DataTransfer.SkipDirs.Contains(Path.GetFileName(sub))) pending.Push(sub);
+                    foreach (var file in Directory.GetFiles(dir))
                     {
-                        using var src = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        var name = Path.GetFileName(file);
+                        if (DataTransfer.SkipFiles.Contains(name)) continue;
+                        if (dir == root && name is OwnerFile or SealedMarker) continue;
+                        var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
+                        using var src = OpenForSeal(file);
+                        if (src == null) continue; // файл исчез, пока шли по папке
+                        // Ошибка посреди копирования портит архив — тогда запечатывание срывается целиком (исключение).
                         WriteEntry(archive, relative, src.Length, s => CopyExactly(src, s, src.Length));
                     }
-                    catch (IOException ex) { App.Log(ex); }
                 }
+            });
+        }
+        finally
+        {
+            if (cookieKey != null) CryptographicOperations.ZeroMemory(cookieKey);
+        }
+        if (deleteAfter) DeleteSealed(root);
+    }
+
+    /// <summary>Открывает файл для запечатывания, повторяя, пока его держат; не открылся — исключение, исчез — null.</summary>
+    private static FileStream? OpenForSeal(string file)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { return new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return null; }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < 6)
+            {
+                Thread.Sleep(300 * attempt);
             }
-        });
-        if (cookieKey != null) CryptographicOperations.ZeroMemory(cookieKey);
-        DeleteFolder(root);
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException("Не удалось запечатать файл профиля «" + file + "»: " + ex.Message, ex);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Удаляет уже запечатанную папку так, чтобы её остаток (если что-то не удалилось) никогда не запечатали снова поверх
+    /// настоящих данных: сначала отметка «запечатана», затем переименование с приставкой <see cref="SealedPrefix"/>,
+    /// затем удаление — отметка уходит последней.
+    /// </summary>
+    public static void DeleteSealed(string folder)
+    {
+        if (!Directory.Exists(folder)) return;
+        try { File.WriteAllText(Path.Combine(folder, SealedMarker), ""); } catch (Exception ex) { App.Log(ex); }
+        var target = folder;
+        try
+        {
+            var parent = Path.GetDirectoryName(Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar))!;
+            var renamed = Path.Combine(parent, SealedPrefix + Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar)));
+            if (Directory.Exists(renamed)) renamed += "-" + Guid.NewGuid().ToString("N")[..6];
+            Directory.Move(folder, renamed);
+            target = renamed;
+        }
+        catch (Exception ex) { App.Log(ex); } // не переименовалась (что-то занято) — удаляем как есть, отметка уйдёт последней
+        DeleteFolder(target);
+    }
+
+    /// <summary>Проверяет, что vault целиком читается этим ключом (все блоки и записи на месте) — без распаковки на диск.</summary>
+    public static void Verify(string vaultPath, byte[] privateKey)
+    {
+        using var fs = File.OpenRead(vaultPath);
+        using var dec = new DecryptStream(fs, privateKey);
+        using var inflate = new DeflateStream(dec, CompressionMode.Decompress);
+        foreach (var (_, _, read) in ReadArchive(inflate)) read(Stream.Null);
     }
 
     /// <summary>Распаковывает vault браузерного движка в новую рабочую папку (зашифрованную EFS, скрытую).</summary>
@@ -185,6 +244,10 @@ public static class ProfileVault
         try { info.Attributes |= FileAttributes.Hidden | FileAttributes.NotContentIndexed; } catch { /* не важно */ }
     }
 
+    /// <summary>
+    /// Удаляет папку, повторяя, пока файлы заняты (до 5 секунд, с паузами — вызывать не из потока интерфейса).
+    /// Отметка «запечатана» (<see cref="SealedMarker"/>) удаляется последней.
+    /// </summary>
     public static void DeleteFolder(string folder)
     {
         for (var attempt = 0; attempt < 10; attempt++)
@@ -192,18 +255,32 @@ public static class ProfileVault
             try
             {
                 if (!Directory.Exists(folder)) return;
+                var marker = Path.Combine(folder, SealedMarker);
+                var failed = 0;
                 foreach (var f in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
-                    try { File.SetAttributes(f, FileAttributes.Normal); } catch { /* попробуем удалить так */ }
+                {
+                    if (string.Equals(f, marker, StringComparison.OrdinalIgnoreCase)) continue;
+                    try
+                    {
+                        File.SetAttributes(f, FileAttributes.Normal);
+                        File.Delete(f);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed++; }
+                }
+                if (failed > 0) throw new IOException("Не удалилось файлов: " + failed + " в " + folder);
                 Directory.Delete(folder, recursive: true);
                 return;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 if (attempt == 9) App.Log(ex);
-                Thread.Sleep(500);
+                else Thread.Sleep(500);
             }
         }
     }
+
+    /// <summary>То же в фоне — для вызова из потока интерфейса.</summary>
+    public static Task DeleteFolderAsync(string folder) => Task.Run(() => DeleteFolder(folder));
 
     /// <summary>Ставит файлу и папке даты создания профиля — по ним не видно, когда файл переписывали.</summary>
     public static void Restamp(string path, DateTime stamp)
@@ -228,6 +305,21 @@ public static class ProfileVault
     {
         Directory.CreateDirectory(Path.GetDirectoryName(vaultPath)!);
         var tmp = vaultPath + ".tmp";
+        try
+        {
+            WriteVaultTmp(tmp, publicKey, padUnit, writeArchive);
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch { /* уберёт запуск (SealOrphans) */ }
+            throw; // прежний vault не тронут
+        }
+        File.Move(tmp, vaultPath, overwrite: true);
+        Restamp(vaultPath, stamp);
+    }
+
+    private static void WriteVaultTmp(string tmp, byte[] publicKey, int padUnit, Action<Stream> writeArchive)
+    {
         using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             using (var enc = new EncryptStream(fs, publicKey))
@@ -244,8 +336,6 @@ public static class ProfileVault
             if (pad > 0) fs.Write(RandomNumberGenerator.GetBytes(pad));
             fs.Flush(flushToDisk: true);
         }
-        File.Move(tmp, vaultPath, overwrite: true);
-        Restamp(vaultPath, stamp);
     }
 
     private static void WriteEntry(Stream archive, string path, long length, Action<Stream> writeData)

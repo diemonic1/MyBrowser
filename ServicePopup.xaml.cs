@@ -25,8 +25,16 @@ public partial class ServicePopup : Window
     /// <summary>Пользователь подвинул окно или изменил его размер: размер в единицах WPF, место — в пикселях экрана.</summary>
     public event Action<PopupPlace>? PlaceChanged;
 
-    /// <summary>Окно сдвинулось или изменило размер (тень едет за ним).</summary>
+    /// <summary>
+    /// Окно сдвинулось или изменило размер (тень едет за ним). Приходит не чаще раза за кадр; пока окно выезжает
+    /// или его тащат за шапку (<see cref="Moving"/>), не приходит вовсе — один раз в конце.
+    /// </summary>
     public event Action? Moved;
+
+    /// <summary>Окно сейчас выезжает, уезжает или его тащат за шапку: тень и ручки на это время прячутся.</summary>
+    public bool Moving => _sliding || _dragMoved;
+    private bool _dragging, _dragMoved;
+    private bool _moveQueued;
 
     public const double MinPopupWidth = 320, MinPopupHeight = 360;
     private const double OpenMs = 190, CloseMs = 140;
@@ -67,16 +75,18 @@ public partial class ServicePopup : Window
     private Action? _slideDone;
     private bool _sliding;
 
+    // открытие скрытым: показываем, только когда WPF нарисовал окно в новом размере
+    private int _openSeq;
+    private EventHandler? _reveal;
+    private UIElement? _pendingView;
+
     public ServicePopup()
     {
         InitializeComponent();
         PreviewKeyDown += MainWindow.ProfileHotkeyKeyDown;
         _grips = new ResizeGrips(this, () => _k);
-        _grips.Resizing += r =>
-        {
-            Native.MoveOnly(this, r.Left, r.Top, r.Width, r.Height);
-            Moved?.Invoke();
-        };
+        // Тянут за край: тень и ручки догоняют окно не чаще раза за кадр (через OnMoved).
+        _grips.Resizing += r => Native.MoveOnly(this, r.Left, r.Top, r.Width, r.Height);
         _grips.Resized += RaisePlace;
 
         LocationChanged += (_, _) => OnMoved();
@@ -89,9 +99,30 @@ public partial class ServicePopup : Window
         };
     }
 
+    /// <summary>
+    /// Сдвиг и изменение размера приходят пачками (каждый шаг перетаскивания — по нескольку событий):
+    /// ручки и тень переставляем один раз за кадр, а пока окно выезжает или его тащат — не трогаем вовсе.
+    /// </summary>
     private void OnMoved()
     {
-        if (IsOpen && !_sliding) _grips.Follow(Native.WindowRect(this));
+        if (_dragging && !_dragMoved)
+        {
+            // Окно действительно поехало за шапкой (а не просто щёлкнули по ней): прячем ручки и тень до конца.
+            _dragMoved = true;
+            _grips.Hide();
+            Moved?.Invoke();
+            return;
+        }
+        if (Moving || _moveQueued) return;
+        _moveQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, FlushMoved);
+    }
+
+    private void FlushMoved()
+    {
+        _moveQueued = false;
+        if (Moving) return;
+        if (IsOpen) _grips.Follow(Native.WindowRect(this));
         Moved?.Invoke();
     }
 
@@ -103,16 +134,53 @@ public partial class ServicePopup : Window
     /// </summary>
     public void Attach(PinnedSite site)
     {
+        Watch(site);
         Site = site;
         SiteName.Text = site.Name;
         SiteIcon.Source = site.Icon;
-        if (!Host.Children.Contains(site.View)) Host.Children.Add(site.View);
+        if (!Host.Children.Contains(site.View))
+        {
+            site.View.Visibility = Visibility.Collapsed;
+            Host.Children.Add(site.View);
+        }
+        // Какую страницу показать — решает Open, уже поставив окну новый размер: иначе страница сначала
+        // появилась бы в старом размере и тут же перестраивалась бы под новый.
+        _pendingView = site.View;
+    }
+
+    /// <summary>Показывает страницу, выбранную в Attach, и прячет остальные.</summary>
+    private void ShowPendingView()
+    {
+        if (_pendingView is not { } view) return;
+        _pendingView = null;
         foreach (UIElement child in Host.Children)
-            child.Visibility = child == site.View ? Visibility.Visible : Visibility.Collapsed;
+            child.Visibility = child == view ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Название и значок в шапке меняются вместе с приложением (переименовали, загрузилась иконка).</summary>
+    private PinnedSite? _watched;
+
+    private void Watch(PinnedSite? site)
+    {
+        if (_watched == site) return;
+        if (_watched != null) _watched.PropertyChanged -= Site_PropertyChanged;
+        _watched = site;
+        if (site != null) site.PropertyChanged += Site_PropertyChanged;
+    }
+
+    private void Site_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (sender != Site || sender is not PinnedSite site) return;
+        if (e.PropertyName is nameof(PinnedSite.Name) or null) SiteName.Text = site.Name;
+        if (e.PropertyName is nameof(PinnedSite.Icon) or null) SiteIcon.Source = site.Icon;
     }
 
     /// <summary>Окно закрыто, страницы в нём остаются (скрытыми).</summary>
-    public void Clear() => Site = null;
+    public void Clear()
+    {
+        Site = null;
+        Watch(null);
+    }
 
     public bool Holds(PinnedSite site) => Host.Children.Contains(site.View);
 
@@ -120,7 +188,8 @@ public partial class ServicePopup : Window
     public void Release(PinnedSite site)
     {
         Host.Children.Remove(site.View);
-        if (Site == site) Site = null;
+        if (_pendingView == site.View) _pendingView = null;
+        if (Site == site) Clear();
     }
 
     // ───────────────────────────── открытие и закрытие ─────────────────────────────
@@ -151,11 +220,23 @@ public partial class ServicePopup : Window
             Show();
             _shown = true;
         }
+        else
+        {
+            // Сначала новый размер, потом смена страницы: новая страница сразу встаёт в своём размере.
+            Width = width;
+            Height = height;
+        }
+        if (_pendingView != null)
+        {
+            UpdateLayout();
+            ShowPendingView();
+        }
 
+        var seq = ++_openSeq;
         // После показа (и пересчёта масштаба монитора) ставим точно.
         Dispatcher.BeginInvoke(first ? DispatcherPriority.Loaded : DispatcherPriority.Send, () =>
         {
-            if (!IsOpen) return;
+            if (!IsOpen || seq != _openSeq) return;
             Width = width;
             Height = height;
             var p = place(w, h);
@@ -163,11 +244,29 @@ public partial class ServicePopup : Window
             var offset = animate ? slide!() : default;
             StopSlide();
             Native.MoveTopmost(this, p.X + offset.X, p.Y + offset.Y, w, h);
-            Cloak(false);
-            Moved?.Invoke();
 
-            if (animate) Slide(new Native.POINT { X = p.X + offset.X, Y = p.Y + offset.Y }, p, OpenMs, slideIn: true, Finish);
-            else Finish();
+            if (_cloaked)
+            {
+                // Окно ещё скрыто: даём WPF разложить и нарисовать его в новом размере и показываем кадром позже —
+                // так не видно ни белого, ни прошлого размера.
+                UpdateLayout();
+                RevealNextFrame(seq, Go);
+            }
+            else Go();
+
+            void Go()
+            {
+                Cloak(false);
+                // Сначала активируем (окно встаёт наверх), потом Finish: панель поднимается уже над ним.
+                Activate();
+                Site?.View.Focus();
+                if (animate) Slide(new Native.POINT { X = p.X + offset.X, Y = p.Y + offset.Y }, p, OpenMs, slideIn: true, Finish);
+                else
+                {
+                    Moved?.Invoke();
+                    Finish();
+                }
+            }
 
             void Finish()
             {
@@ -175,10 +274,28 @@ public partial class ServicePopup : Window
                 _grips.Follow(Native.WindowRect(this));
                 opened?.Invoke();
             }
-
-            Activate();
-            Site?.View.Focus();
         });
+    }
+
+    /// <summary>Вызывает <paramref name="action"/> во втором кадре после этого: первый кадр рисует окно скрытым.</summary>
+    private void RevealNextFrame(int seq, Action action)
+    {
+        CancelReveal();
+        var frames = 0;
+        _reveal = (_, _) =>
+        {
+            if (++frames < 2) return;
+            CancelReveal();
+            if (IsOpen && seq == _openSeq) action();
+        };
+        CompositionTarget.Rendering += _reveal;
+    }
+
+    private void CancelReveal()
+    {
+        if (_reveal == null) return;
+        CompositionTarget.Rendering -= _reveal;
+        _reveal = null;
     }
 
     /// <summary>Закрывает окно: уезжает на <paramref name="slide"/> (сдвиг в пикселях) или исчезает сразу.</summary>
@@ -186,6 +303,8 @@ public partial class ServicePopup : Window
     {
         if (!IsOpen) return;
         IsOpen = false;
+        _openSeq++;
+        CancelReveal();
         _grips.Hide();
 
         // Клавиатуру отдаём окну, которое было активным до открытия (скрытое окно её бы забирало).
@@ -221,6 +340,8 @@ public partial class ServicePopup : Window
         _slideIn = slideIn;
         _slideDone = done;
         _sliding = true;
+        _grips.Hide();
+        Moved?.Invoke(); // Moving: тень прячется на время выезда
         _clock.Restart();
         CompositionTarget.Rendering += OnSlideFrame;
     }
@@ -251,6 +372,8 @@ public partial class ServicePopup : Window
     protected override void OnClosed(EventArgs e)
     {
         StopSlide();
+        CancelReveal();
+        Watch(null);
         _grips.Close();
         base.OnClosed(e);
     }
@@ -260,7 +383,18 @@ public partial class ServicePopup : Window
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState != MouseButtonState.Pressed) return;
-        DragMove();
+        _dragging = true;
+        _dragMoved = false;
+        try { DragMove(); }
+        finally
+        {
+            _dragging = false;
+            if (_dragMoved)
+            {
+                _dragMoved = false;
+                OnMoved(); // ручки и тень — на новое место
+            }
+        }
         RaisePlace();
     }
 

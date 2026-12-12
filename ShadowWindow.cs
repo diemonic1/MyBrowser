@@ -58,9 +58,25 @@ public sealed class ShadowWindow : Window
         }
 
         var pad = (int)Math.Ceiling(_size * scale);
-        Width = owner.Width / scale + 2 * _size;
-        Height = owner.Height / scale + 2 * _size;
-        if (!IsVisible) Show();
-        Native.PlaceBelow(this, above, owner.Left - pad, owner.Top - pad, owner.Width + 2 * pad, owner.Height + 2 * pad);
+        var rect = new Native.RECT
+        {
+            Left = owner.Left - pad, Top = owner.Top - pad, Right = owner.Right + pad, Bottom = owner.Bottom + pad,
+        };
+        // Место и размер те же — только подтверждаем место в стопке окон (дёшево): перемещение прозрачного окна — перерисовка всей тени.
+        if (IsVisible && rect.Equals(_placed))
+        {
+            Native.RestackBelow(this, above);
+            return;
+        }
+        _placed = rect;
+
+        // Размер задаём только через SetWindowPos (WPF подхватит его сам); раньше ещё и Width/Height — окно менялось дважды.
+        // Сначала ставим на место, потом показываем: иначе тень на кадр мелькала там, где была в прошлый раз.
+        Native.PlaceBelow(this, above, rect.Left, rect.Top, rect.Width, rect.Height);
+        if (IsVisible) return;
+        Show();
+        Native.PlaceBelow(this, above, rect.Left, rect.Top, rect.Width, rect.Height); // показ мог поднять её над хозяином
     }
+
+    private Native.RECT _placed;
 }

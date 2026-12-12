@@ -16,6 +16,13 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MyBrowser</AssemblyName>
+    <!-- Быстрый запуск и отклик: код заранее скомпилирован (ReadyToRun), горячие места дооптимизируются по ходу работы (PGO),
+         сборка мусора — фоновая, не останавливает интерфейс надолго -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <TieredPGO>true</TieredPGO>
+    <TieredCompilation>true</TieredCompilation>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
     <RootNamespace>MyBrowser</RootNamespace>
     <!-- Склонированные репозитории-образцы не входят в сборку -->
     <DefaultItemExcludes>$(DefaultItemExcludes);nexus/**;WebView2Browser/**;publish/**</DefaultItemExcludes>

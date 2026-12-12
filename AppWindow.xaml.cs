@@ -35,10 +35,10 @@ public partial class AppWindow : Window
         Dwm.Dark(this);
         MaximizeFix.Attach(this, RootGrid);
         Site = site;
-        Title = site.Name;
-        SiteName.Text = site.Name;
-        SiteIcon.Source = site.Icon;
-        Icon = site.Icon as System.Windows.Media.Imaging.BitmapSource ?? TrayIcon.WindowIcon();
+        ShowName();
+        ShowIcon();
+        // Переименовали приложение или загрузилась его иконка — шапка и панель задач обновляются сразу.
+        site.PropertyChanged += Site_PropertyChanged;
         StateChanged += (_, _) =>
         {
             MaxButton.Content = WindowState == WindowState.Maximized ? "" : "";
@@ -52,6 +52,24 @@ public partial class AppWindow : Window
     }
 
     private bool _placing;
+
+    private void ShowName()
+    {
+        Title = Site.Name;
+        SiteName.Text = Site.Name;
+    }
+
+    private void ShowIcon()
+    {
+        SiteIcon.Source = Site.Icon;
+        Icon = Site.Icon as System.Windows.Media.Imaging.BitmapSource ?? TrayIcon.WindowIcon();
+    }
+
+    private void Site_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(PinnedSite.Name) or null) ShowName();
+        if (e.PropertyName is nameof(PinnedSite.Icon) or null) ShowIcon();
+    }
 
     /// <summary>
     /// Страница — отдельное окно поверх нашего и перекрывает рамку, за которую тянут: в оконном режиме
@@ -137,30 +155,63 @@ public partial class AppWindow : Window
 
         _placing = true;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        Left = -32000;
-        Top = -32000;
-        Show();
-
+        // Окно ставится и разворачивается ещё до показа и скрытым (DWM cloak): не видно ни прыжка с края экрана,
+        // ни анимации разворачивания, ни белого первого кадра. Показываем, когда WPF его нарисовал.
+        Native.Handle(this);
+        Native.Cloak(this, true);
+        var placed = false;
         if (saved is { Maximized: false })
+        {
             Native.MoveOnly(this, saved.Left, saved.Top, saved.Width, saved.Height);
+            placed = true;
+        }
         else
         {
             // Развёрнутое: ставим рамку на нужный монитор, а потом разворачиваем — так оно развернётся именно там.
             var target = maxMonitor ?? monitor ?? Native.Primary();
             if (normalOk && OnScreen(saved!.Left + 40, saved.Top + 20)?.Handle == target?.Handle)
+            {
                 Native.MoveOnly(this, saved.Left, saved.Top, saved.Width, saved.Height);
+                placed = true;
+            }
             else if (target != null)
             {
                 var k = target.Scale;
                 var w = Math.Min((int)(Width * k), target.Work.Width);
                 var h = Math.Min((int)(Height * k), target.Work.Height);
                 Native.MoveOnly(this, target.Work.Left + (target.Work.Width - w) / 2, target.Work.Top + (target.Work.Height - h) / 2, w, h);
+                placed = true;
             }
             WindowState = WindowState.Maximized;
         }
+        if (!placed)
+        {
+            Left = -32000;
+            Top = -32000;
+        }
+        ContentRendered += Uncloak;
+        // На случай, если кадр так и не придёт (окно на отключённом мониторе и т. п.), — показать всё равно.
+        var fallback = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+        fallback.Tick += (_, _) => { fallback.Stop(); Uncloak(this, EventArgs.Empty); };
+        fallback.Start();
+        Show();
         _placing = false;
         Activate();
         Site.View.Focus();
+    }
+
+    private bool _uncloaked, _closed;
+
+    private void Uncloak(object? sender, EventArgs e)
+    {
+        ContentRendered -= Uncloak;
+        if (_uncloaked) return;
+        _uncloaked = true;
+        // Кадром позже: первый кадр уже у DWM.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+        {
+            if (!_closed) Native.Cloak(this, false);
+        });
     }
 
     /// <summary>Забирает страницу из окна и закрывает его, не считая это закрытием крестиком.</summary>
@@ -175,13 +226,16 @@ public partial class AppWindow : Window
     protected override void OnClosing(CancelEventArgs e)
     {
         // Страница не должна погибнуть вместе с окном: забираем её до закрытия.
-        Remember(save: true);
+        // Закрытие из программы (ReleaseAndClose) уже запомнило место — второй раз не сохраняем.
+        if (!_closingQuietly) Remember(save: true);
         Host.Children.Remove(Site.View);
         base.OnClosing(e);
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        _closed = true;
+        Site.PropertyChanged -= Site_PropertyChanged;
         base.OnClosed(e);
         if (!_closingQuietly) ClosedByUser?.Invoke(this);
     }

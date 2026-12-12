@@ -71,7 +71,8 @@ public sealed class BookmarkDialog : Window
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.55 },
             Child = stack,
         };
-        MouseLeftButtonDown += (_, e) => { if (e.OriginalSource is Border) DragMove(); };
+        // Окно тянут только за свою подложку: рамки внутри полей ввода тоже Border, но за них не тянуть.
+        MouseLeftButtonDown += (_, e) => { if (ReferenceEquals(e.OriginalSource, Content)) DragMove(); };
         Loaded += (_, _) => { _title.Focus(); _title.SelectAll(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) DialogResult = false; };
     }

@@ -372,18 +372,39 @@ public static class ExtensionPackage
         return r.ReadToEnd();
     }
 
-    /// <summary>Отпечаток папки (время, размер и число файлов): изменились ли файлы распакованного расширения.</summary>
+    /// <summary>Отпечаток папки (время, размер и число файлов): изменились ли файлы распакованного расширения.
+    /// Папки .git и node_modules не обходятся: в них тысячи файлов, а на расширение они не влияют.</summary>
     public static string Stamp(string folder)
     {
         long ticks = 0, size = 0; var count = 0;
-        foreach (var f in new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories))
+        var stack = new Stack<DirectoryInfo>();
+        stack.Push(new DirectoryInfo(folder));
+        while (stack.Count > 0)
         {
-            if (f.FullName.Contains(Path.DirectorySeparatorChar + ".git" + Path.DirectorySeparatorChar)) continue;
-            ticks = Math.Max(ticks, f.LastWriteTimeUtc.Ticks);
-            size += f.Length;
-            count++;
+            var dir = stack.Pop();
+            foreach (var f in dir.EnumerateFiles())
+            {
+                ticks = Math.Max(ticks, f.LastWriteTimeUtc.Ticks);
+                size += f.Length;
+                count++;
+            }
+            foreach (var d in dir.EnumerateDirectories())
+                if (!IsSkippedDir(d.Name)) stack.Push(d);
         }
         return $"{ticks:x}-{size:x}-{count:x}";
+    }
+
+    /// <summary>Служебные папки разработки, правки в которых не меняют расширение.</summary>
+    public static bool IsSkippedDir(string name) =>
+        name.Equals(".git", StringComparison.OrdinalIgnoreCase) || name.Equals("node_modules", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Путь лежит внутри .git или node_modules (целым сегментом пути, а не «.github» или «.gitignore»).</summary>
+    public static bool InSkippedDir(string path)
+    {
+        var sep = Path.DirectorySeparatorChar;
+        var p = path + sep;
+        return p.Contains(sep + ".git" + sep, StringComparison.OrdinalIgnoreCase)
+            || p.Contains(sep + "node_modules" + sep, StringComparison.OrdinalIgnoreCase);
     }
 }
 

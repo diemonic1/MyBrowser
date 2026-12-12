@@ -14,12 +14,20 @@ namespace MyBrowser;
 /// <summary>Список загрузок (в попапе менеджера загрузок и на странице настроек): обновляется сам.</summary>
 public static class DownloadsView
 {
-    private static readonly Brush Text = new SolidColorBrush(Color.FromRgb(0xE8, 0xE8, 0xE8));
-    private static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A));
-    private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xF0, 0x7A, 0x7A));
-    private static readonly Brush Hover = new SolidColorBrush(Color.FromRgb(0x2C, 0x2C, 0x2C));
-    private static readonly Brush Track = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A));
-    private static readonly Brush NewDot = new SolidColorBrush(Color.FromRgb(0x4C, 0xA8, 0xFF));
+    private static readonly Brush Text = Frozen(0xE8, 0xE8, 0xE8);
+    private static readonly Brush Muted = Frozen(0x9A, 0x9A, 0x9A);
+    private static readonly Brush ErrorBrush = Frozen(0xF0, 0x7A, 0x7A);
+    private static readonly Brush Hover = Frozen(0x2C, 0x2C, 0x2C);
+    private static readonly Brush Track = Frozen(0x3A, 0x3A, 0x3A);
+    private static readonly Brush NewDot = Frozen(0x4C, 0xA8, 0xFF);
+    private static readonly IValueConverter BoolToVisibility = new BooleanToVisibilityConverter();
+
+    private static Brush Frozen(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
 
     /// <summary>Список загрузок; <paramref name="beforeOpen"/> — перед открытием файла (закрыть попап).</summary>
     public static FrameworkElement Build(Action? beforeOpen = null)
@@ -30,14 +38,43 @@ public static class DownloadsView
             Text = "Загрузок пока нет", Foreground = Muted, FontSize = 13, Margin = new Thickness(8, 18, 8, 18),
             HorizontalAlignment = HorizontalAlignment.Center,
         };
+        // Строки по загрузкам не пересоздаются при каждой правке списка — только новые; лишние уходят.
+        var rows = new Dictionary<DownloadRecord, FrameworkElement>();
         void Fill()
         {
-            list.Children.Clear();
-            foreach (var d in Downloads.Items) list.Children.Add(Row(d, beforeOpen));
-            if (Downloads.Items.Count == 0) list.Children.Add(empty);
+            var target = new List<UIElement>();
+            foreach (var d in Downloads.Items)
+            {
+                if (!rows.TryGetValue(d, out var row)) rows[d] = row = Row(d, beforeOpen);
+                target.Add(row);
+            }
+            if (Downloads.Items.Count == 0) target.Add(empty);
+            var wanted = new HashSet<UIElement>(target);
+            foreach (var gone in rows.Where(r => !wanted.Contains(r.Value)).Select(r => r.Key).ToList()) rows.Remove(gone);
+            for (var i = list.Children.Count - 1; i >= 0; i--)
+                if (!wanted.Contains(list.Children[i])) list.Children.RemoveAt(i);
+            for (var i = 0; i < target.Count; i++)
+            {
+                if (i < list.Children.Count && list.Children[i] == target[i]) continue;
+                if (list.Children.Contains(target[i])) list.Children.Remove(target[i]);
+                list.Children.Insert(Math.Min(i, list.Children.Count), target[i]);
+            }
         }
-        NotifyCollectionChangedEventHandler changed = (_, _) => list.Dispatcher.BeginInvoke(Fill);
-        list.Loaded += (_, _) => { Downloads.Items.CollectionChanged -= changed; Downloads.Items.CollectionChanged += changed; Fill(); };
+        // Несколько правок подряд (очистка, повтор) — одно обновление списка.
+        var pending = false;
+        NotifyCollectionChangedEventHandler changed = (_, _) =>
+        {
+            if (pending) return;
+            pending = true;
+            list.Dispatcher.BeginInvoke(() => { pending = false; Fill(); }, System.Windows.Threading.DispatcherPriority.Background);
+        };
+        list.Loaded += (_, _) =>
+        {
+            Downloads.Items.CollectionChanged -= changed;
+            Downloads.Items.CollectionChanged += changed;
+            Fill();
+            Downloads.CheckFiles(); // на месте ли скачанные файлы — в фоне
+        };
         list.Unloaded += (_, _) => Downloads.Items.CollectionChanged -= changed;
         Fill();
         return list;
@@ -57,7 +94,7 @@ public static class DownloadsView
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var nameLine = new DockPanel();
         var dot = new Ellipse(6, NewDot) { Margin = new Thickness(0, 0, 6, 0), ToolTip = "Новый файл: ещё не открывали" };
-        dot.SetBinding(UIElement.VisibilityProperty, new Binding(nameof(DownloadRecord.IsNew)) { Source = d, Converter = new BooleanToVisibilityConverter() });
+        dot.SetBinding(UIElement.VisibilityProperty, new Binding(nameof(DownloadRecord.IsNew)) { Source = d, Converter = BoolToVisibility });
         DockPanel.SetDock(dot, Dock.Left);
         nameLine.Children.Add(dot);
         var name = new TextBlock { Text = d.FileName, Foreground = Text, FontSize = 13.5, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = d.Path };
@@ -111,10 +148,27 @@ public static class DownloadsView
                     break;
             }
         }
-        d.PropertyChanged += (_, e) =>
+        // Подписка — только пока строка на экране: загрузки живут всё время работы программы, и подписки строк
+        // закрытых попапов копились бы (а с ними и сами строки).
+        System.ComponentModel.PropertyChangedEventHandler changed = (_, e) =>
         {
-            if (e.PropertyName is nameof(DownloadRecord.State) or nameof(DownloadRecord.IsNew) or nameof(DownloadRecord.HasTotal))
+            if (e.PropertyName is nameof(DownloadRecord.State) or nameof(DownloadRecord.IsNew) or nameof(DownloadRecord.HasTotal)
+                or nameof(DownloadRecord.FileExists))
                 row.Dispatcher.BeginInvoke(Refresh);
+        };
+        var subscribed = false;
+        row.Loaded += (_, _) =>
+        {
+            if (subscribed) return;
+            subscribed = true;
+            d.PropertyChanged += changed;
+            Refresh(); // пока строки не было на экране, загрузка могла поменяться
+        };
+        row.Unloaded += (_, _) =>
+        {
+            if (!subscribed) return;
+            subscribed = false;
+            d.PropertyChanged -= changed;
         };
         Refresh();
 

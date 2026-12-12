@@ -86,11 +86,15 @@ public partial class SettingsView
     {
         if (!_extSubscribed)
         {
+            // Подписка на общее (static) событие живёт, только пока настройки на экране: закрытые настройки не держатся в памяти.
             _extSubscribed = true;
-            ExtensionsHub.Changed += () => Dispatcher.BeginInvoke(() =>
+            Action changed = () => Dispatcher.BeginInvoke(() =>
             {
                 if (IsVisible && !Searching && _pages[_page].Build == BuildExtensions && !Body.IsKeyboardFocusWithin) Rebuild();
             });
+            if (IsLoaded) ExtensionsHub.Changed += changed;
+            Loaded += (_, _) => { ExtensionsHub.Changed -= changed; ExtensionsHub.Changed += changed; };
+            Unloaded += (_, _) => ExtensionsHub.Changed -= changed;
         }
         var owner = Window.GetWindow(this);
 

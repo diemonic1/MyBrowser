@@ -151,7 +151,11 @@ public partial class MainWindow
         }
         var title = _active.View.CoreWebView2?.DocumentTitle ?? _active.Title;
         _bookmarks.Bar.Add(BookmarkNode.Link(string.IsNullOrWhiteSpace(title) ? HostOf(url) : title.Trim(), url));
-        if (_active.Icon is { } icon) _bookmarkIcons[IconKey(url)] = icon;
+        if (_active.Icon is { } icon)
+        {
+            _bookmarkIcons[IconKey(url)] = icon;
+            _iconMisses.Remove(IconKey(url));
+        }
         _bookmarks.Save();
     }
 
@@ -170,7 +174,8 @@ public partial class MainWindow
 
     // Иконки, которые ждут загрузки: когда она придёт, картинка подставится на место, без перерисовки панели и меню
     // (перерисовка закрывала бы открытое меню папки и сбивала его место).
-    private static readonly Dictionary<string, List<(Image Image, TextBlock Globe)>> _iconWaiters = new(StringComparer.OrdinalIgnoreCase);
+    // Слабые ссылки: строки закрытых папок и пересозданные кнопки не держатся в памяти до прихода иконки.
+    private static readonly Dictionary<string, List<(WeakReference<Image> Image, WeakReference<TextBlock> Globe)>> _iconWaiters = new(StringComparer.OrdinalIgnoreCase);
 
     private FrameworkElement SiteIcon(string url)
     {
@@ -194,7 +199,8 @@ public partial class MainWindow
         };
         cell.Children.Add(globe);
         if (!_iconWaiters.TryGetValue(key, out var list)) _iconWaiters[key] = list = new();
-        list.Add((image, globe));
+        list.RemoveAll(w => !w.Image.TryGetTarget(out _));
+        list.Add((new(image), new(globe)));
         // Сами адреса закладок программа НИКОГДА не запрашивает: за адресом может быть действие (вебхук, кнопка,
         // отписка), и запрос его выполнит. Иконка появляется, только когда вы сами открыли страницу (RememberBookmarkIcon).
         return cell;
@@ -203,10 +209,10 @@ public partial class MainWindow
     private void IconArrived(string key)
     {
         if (!_iconWaiters.Remove(key, out var list) || IconFor(key) is not { } icon) return;
-        foreach (var (image, globe) in list)
+        foreach (var (imageRef, globeRef) in list)
         {
-            image.Source = icon;
-            globe.Visibility = Visibility.Collapsed;
+            if (imageRef.TryGetTarget(out var image)) image.Source = icon;
+            if (globeRef.TryGetTarget(out var globe)) globe.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -217,12 +223,7 @@ public partial class MainWindow
     /// Иконка запоминается для каждой страницы отдельно (адрес без #якоря и «/» в конце): у страниц одного сайта
     /// бывают разные иконки (например, разные страницы на github.io).
     /// </summary>
-    private static string IconKey(string url)
-    {
-        var hash = url.IndexOf('#');
-        if (hash >= 0) url = url[..hash];
-        return url.TrimEnd('/').ToLowerInvariant();
-    }
+    private static string IconKey(string url) => BookmarkStore.Key(url);
 
     private static string IconFile(string key)
     {
@@ -230,28 +231,72 @@ public partial class MainWindow
         return BookmarkIconDir + "p_" + Convert.ToHexString(digest).ToLowerInvariant() + ".png";
     }
 
+    /// <summary>Ключи, для которых иконки в файлах профиля нет: файлы не читаются заново на каждую строку истории и закладку.</summary>
+    private static readonly HashSet<string> _iconMisses = new(StringComparer.OrdinalIgnoreCase);
+
     private ImageSource? IconFor(string key)
     {
         if (key.Length == 0) return null;
         if (UrlUtil.IsSettings(key)) return SettingsIcon;
         if (_bookmarkIcons.TryGetValue(key, out var cached)) return cached;
+        if (_iconMisses.Contains(key)) return null;
         try
         {
             if (_files?.Read(IconFile(key)) is { } bytes) return _bookmarkIcons[key] = IconService.Decode(bytes);
         }
         catch { /* испорченный файл — скачаем заново */ }
+        if (_files != null) _iconMisses.Add(key);
         return null;
+    }
+
+    /// <summary>Хэш записанной иконки по ключу: favicon приходит на каждую загрузку, а ту же самую незачем писать и декодировать.</summary>
+    private static readonly Dictionary<string, int> _savedIconHash = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Файлы иконок пишутся в фоне, по очереди: один файл не пишется дважды одновременно.</summary>
+    private static Task _iconWrites = Task.CompletedTask;
+
+    /// <summary>Дождаться фоновой записи иконок закладок (перед закрытием профиля).</summary>
+    private static async Task AwaitBookmarkIconWrites()
+    {
+        try { await _iconWrites; } catch (Exception ex) { App.Log(ex); }
+    }
+
+    private static int HashOf(byte[] data)
+    {
+        var h = new HashCode();
+        h.AddBytes(data);
+        return h.ToHashCode();
     }
 
     private void SaveBookmarkIcon(string key, byte[] png)
     {
         try
         {
-            if (_files == null) return;
-            _files.Write(IconFile(key), png);
+            if (_files is not { } files) return;
+            var hash = HashOf(png);
+            var path = IconFile(key);
+            int? saved = _savedIconHash.TryGetValue(key, out var h) ? h : files.Read(path) is { } existing ? HashOf(existing) : null;
+            _savedIconHash[key] = hash;
+            if (saved == hash && IconFor(key) != null) return; // та же иконка уже записана
+            _iconMisses.Remove(key);
             _bookmarkIcons[key] = IconService.Decode(png);
+            // Обычная папка профиля — запись в фоне; файлы профиля с паролем пишутся в память, это быстро.
+            if (files is FolderFiles)
+                _iconWrites = _iconWrites.ContinueWith(_ => files.Write(path, png), TaskScheduler.Default);
+            else files.Write(path, png);
         }
         catch (Exception ex) { App.Log(ex); }
+    }
+
+    /// <summary>Сменился профиль: кэши иконок закладок были от прежнего.</summary>
+    private static void ResetBookmarkIconCaches()
+    {
+        _bookmarkIcons.Clear();
+        _iconMisses.Clear();
+        _savedIconHash.Clear();
+        _iconWaiters.Clear();
+        _sharpIconHosts.Clear();
+        _borrowedKeys = null;
+        _sharpKeys = null;
     }
 
     /// <summary>
@@ -266,28 +311,41 @@ public partial class MainWindow
     /// </summary>
     private const string BorrowedIconsFile = BookmarkIconDir + "borrowed.txt";
 
-    private HashSet<string> BorrowedIcons() =>
-        new((_files?.ReadText(BorrowedIconsFile) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-
-    private void SetBorrowed(string key, bool borrowed)
-    {
-        var set = BorrowedIcons();
-        if (borrowed ? set.Add(key) : set.Remove(key)) _files?.WriteText(BorrowedIconsFile, string.Join('\n', set));
-    }
-
-    /// <summary>Favicon открытой страницы — самая точная иконка для её закладки: заменяет скачанную.</summary>
     /// <summary>Иконки закладок, взятые покрупнее у самой страницы закладки (SharperBookmarkIconAsync): favicon 16 px их не заменяет.</summary>
     private const string SharpIconsFile = BookmarkIconDir + "sharp.txt";
 
-    private HashSet<string> SharpIcons() =>
-        new((_files?.ReadText(SharpIconsFile) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+    // Списки читаются из файлов профиля один раз (а не на каждый favicon) и пишутся, только когда поменялись.
+    private static HashSet<string>? _borrowedKeys, _sharpKeys;
+    private static bool _borrowedDirty, _sharpDirty;
 
-    private void SetSharp(string key, bool sharp)
+    private static HashSet<string> LoadKeys(string file) =>
+        new((_files?.ReadText(file) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    private static HashSet<string> BorrowedIcons() => _files == null ? new() : _borrowedKeys ??= LoadKeys(BorrowedIconsFile);
+
+    private static HashSet<string> SharpIcons() => _files == null ? new() : _sharpKeys ??= LoadKeys(SharpIconsFile);
+
+    private static void SetBorrowed(string key, bool borrowed)
     {
-        var set = SharpIcons();
-        if (sharp ? set.Add(key) : set.Remove(key)) _files?.WriteText(SharpIconsFile, string.Join('\n', set));
+        var set = BorrowedIcons();
+        if (borrowed ? set.Add(key) : set.Remove(key)) _borrowedDirty = true;
     }
 
+    private static void SetSharp(string key, bool sharp)
+    {
+        var set = SharpIcons();
+        if (sharp ? set.Add(key) : set.Remove(key)) _sharpDirty = true;
+    }
+
+    /// <summary>Записывает поменявшиеся списки — один раз за обработку favicon, а не на каждую закладку.</summary>
+    private static void SaveIconLists()
+    {
+        if (_borrowedDirty && _borrowedKeys != null) _files?.WriteText(BorrowedIconsFile, string.Join('\n', _borrowedKeys));
+        if (_sharpDirty && _sharpKeys != null) _files?.WriteText(SharpIconsFile, string.Join('\n', _sharpKeys));
+        _borrowedDirty = _sharpDirty = false;
+    }
+
+    /// <summary>Favicon открытой страницы — самая точная иконка для её закладки: заменяет скачанную.</summary>
     /// <param name="sharp">Иконка покрупнее, объявленная самой страницей (а не её favicon).</param>
     private void RememberBookmarkIcon(PageHost page, string? url, byte[] png, bool sharp = false)
     {
@@ -332,6 +390,7 @@ public partial class MainWindow
                 if (IconFor(key) == null || borrowed.Contains(key)) Save(key, true);
             }
         }
+        SaveIconLists();
     }
 
     /// <summary>
@@ -582,8 +641,7 @@ public partial class MainWindow
         e.Effects = node != null ? DragDropEffects.Move : DragDropEffects.Copy;
         var (_, into, x) = DropTarget(e);
         foreach (FrameworkElement el in BookmarkItems.Children)
-            el.SetValue(Border.BackgroundProperty, el.Tag == into && into != null
-                ? new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)) : Brushes.Transparent);
+            el.SetValue(Border.BackgroundProperty, el.Tag == into && into != null ? IntoBackground : Brushes.Transparent);
         if (into == null)
         {
             DropMarker.Margin = new Thickness(Math.Max(0, x - 1), 0, 0, 0);

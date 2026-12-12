@@ -22,6 +22,7 @@ public sealed class ExtensionsManagerPopup : Window
     private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly TextBlock _count = new() { Foreground = ExtensionList.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBox? _search;
+    private readonly System.Windows.Threading.DispatcherTimer? _searchTimer;
     private int _modal;
     private bool _closing;
 
@@ -77,7 +78,10 @@ public sealed class ExtensionsManagerPopup : Window
                 Background = ExtensionList.RowBg, Foreground = ExtensionList.Text, BorderThickness = new Thickness(0),
                 CaretBrush = ExtensionList.Text, HorizontalAlignment = HorizontalAlignment.Right, ToolTip = "Поиск по названию",
             };
-            _search.TextChanged += (_, _) => Fill();
+            // Список перестраивается не на каждую букву, а когда набор приостановился.
+            _searchTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); if (!_closing) Fill(); };
+            _search.TextChanged += (_, _) => { _searchTimer.Stop(); _searchTimer.Start(); };
             DockPanel.SetDock(_search, Dock.Right);
             head.Children.Add(_search);
         }
@@ -114,24 +118,34 @@ public sealed class ExtensionsManagerPopup : Window
             BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
             slide.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(-8, 0, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
         };
-        Content = new Border
+        // Тень — у отдельной подложки под карточкой: наведение на строки списка не пересчитывает размытие всего содержимого.
+        var shadow = new Border
         {
-            RenderTransform = slide,
+            Background = ExtensionList.Bg, CornerRadius = new CornerRadius(12), Margin = new Thickness(8),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 2, Opacity = 0.5 },
+        };
+        var card = new Border
+        {
             Background = ExtensionList.Bg, CornerRadius = new CornerRadius(12), Margin = new Thickness(8),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33)), BorderThickness = new Thickness(1),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 2, Opacity = 0.5 },
             Child = root,
         };
+        var layers = new Grid { RenderTransform = slide };
+        layers.Children.Add(shadow);
+        layers.Children.Add(card);
+        Content = layers;
 
         Fill();
         Place();
         ExtensionsHub.Changed += OnChanged;
-        Deactivated += (_, _) => { if (_modal == 0) CloseNow(); };
+        // Окно-вопрос над менеджером (например «закреплено уже 10») уводит фокус — менеджер под ним не закрывается.
+        Deactivated += (_, _) => { if (_modal == 0 && OwnedWindows.Count == 0) CloseNow(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; CloseNow(); } };
         SizeChanged += (_, _) => { if (IsLoaded) Remember(); };
         Closed += (_, _) =>
         {
             ExtensionsHub.Changed -= OnChanged;
+            _searchTimer?.Stop();
             if (_open == this) _open = null;
         };
         Loaded += (_, _) => { if (_search != null) _search.Focus(); };

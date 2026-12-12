@@ -21,26 +21,93 @@ public partial class MainWindow
     private readonly DispatcherTimer _netSettle = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly DispatcherTimer _netRetry = new() { Interval = TimeSpan.FromSeconds(30) };
 
+    /// <summary>Сеть, какой она была после прошлого восстановления связи (см. NetSignature); null — ещё не знаем.</summary>
+    private string? _netBaseline;
+    /// <summary>За время ожидания сеть хоть раз была не такой, как раньше (VPN пропал и вернулся — в конце всё как было, но связь рвалась).</summary>
+    private bool _netChanged;
+    /// <summary>Компьютер проснулся: восстанавливаем связь, даже если сеть выглядит так же.</summary>
+    private bool _netForce;
+    private DateTime _lastRecoverUtc;
+    private bool _recovering;
+    private static readonly TimeSpan RecoverMinInterval = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan ReloadStagger = TimeSpan.FromMilliseconds(500);
+
     /// <summary>Только у основного окна: следит за сетью и сном компьютера.</summary>
     private void WatchNetwork()
     {
         // Смена сети приходит пачкой событий (адаптер VPN пропал, появился, получил адрес) — ждём, пока она уляжется.
-        _netSettle.Tick += (_, _) =>
+        _netSettle.Tick += async (_, _) =>
         {
             _netSettle.Stop();
-            RecoverConnections();
+            await SettleNetworkAsync();
         };
         // Страницы, которые не загрузились из-за сети, пробуем снова, даже если Windows не сообщила о смене сети.
         _netRetry.Tick += (_, _) => RetryFailedApps();
         _netRetry.Start();
 
-        NetworkChange.NetworkAddressChanged += (_, _) => Dispatcher.BeginInvoke(QueueRecover);
-        NetworkChange.NetworkAvailabilityChanged += (_, _) => Dispatcher.BeginInvoke(QueueRecover);
-        SystemEvents.PowerModeChanged += (_, e) =>
+        // События сети приходят в фоновом потоке — там же и смотрим, какая сеть теперь (это может занять десятки мс).
+        NetworkAddressChangedEventHandler onAddress = (_, _) => OnNetworkEvent();
+        NetworkAvailabilityChangedEventHandler onAvailability = (_, _) => OnNetworkEvent();
+        PowerModeChangedEventHandler onPower = (_, e) =>
         {
-            if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke(QueueRecover);
+            if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke(() => { _netForce = true; QueueRecover(); });
         };
-        Closed += (_, _) => { _netSettle.Stop(); _netRetry.Stop(); };
+        NetworkChange.NetworkAddressChanged += onAddress;
+        NetworkChange.NetworkAvailabilityChanged += onAvailability;
+        SystemEvents.PowerModeChanged += onPower;
+        _ = Task.Run(() =>
+        {
+            var sig = NetSignature();
+            Dispatcher.BeginInvoke(() => _netBaseline ??= sig);
+        });
+        // Подписки статические: без отписки они держали бы окно (и вызывали его) и после закрытия.
+        Closed += (_, _) =>
+        {
+            _netSettle.Stop();
+            _netRetry.Stop();
+            NetworkChange.NetworkAddressChanged -= onAddress;
+            NetworkChange.NetworkAvailabilityChanged -= onAvailability;
+            SystemEvents.PowerModeChanged -= onPower;
+        };
+    }
+
+    /// <summary>Событие сети (фоновый поток): запоминаем, стала ли сеть другой, и ждём, пока всё уляжется.</summary>
+    private void OnNetworkEvent()
+    {
+        var sig = NetSignature();
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (sig != _netBaseline) _netChanged = true;
+            QueueRecover();
+        });
+    }
+
+    /// <summary>
+    /// Как выглядит сеть сейчас: есть ли она, какие адаптеры работают, их IPv4-адреса и шлюзы. События сети приходят
+    /// и без настоящих изменений (обновился адрес IPv6, виртуальный адаптер), а перезагрузка приложений из-за них — лишняя.
+    /// </summary>
+    private static string NetSignature()
+    {
+        try
+        {
+            var sb = new System.Text.StringBuilder(NetworkInterface.GetIsNetworkAvailable() ? "1" : "0");
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces()
+                         .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                         .OrderBy(n => n.Id))
+            {
+                sb.Append('|').Append(ni.Id);
+                var ip = ni.GetIPProperties();
+                foreach (var a in ip.UnicastAddresses.Where(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork))
+                    sb.Append(',').Append(a.Address);
+                foreach (var g in ip.GatewayAddresses) sb.Append(";g").Append(g.Address);
+            }
+            return sb.ToString();
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            return Guid.NewGuid().ToString(); // не узнали — считаем, что сеть поменялась (как раньше)
+        }
     }
 
     private void QueueRecover()
@@ -49,21 +116,59 @@ public partial class MainWindow
         _netSettle.Start();
     }
 
-    /// <summary>Сеть поменялась и снова есть: приложения заново устанавливают связь.</summary>
-    private void RecoverConnections()
+    /// <summary>Сеть улеглась: если она правда менялась (или компьютер проснулся) — восстанавливаем связь приложений.</summary>
+    private async Task SettleNetworkAsync()
     {
-        if (!NetworkInterface.GetIsNetworkAvailable()) return; // сети нет — дождёмся, когда появится
-        foreach (var site in AllSites)
+        var sig = await Task.Run(NetSignature);
+        if (sig != _netBaseline) _netChanged = true;
+        _netBaseline = sig;
+        if (!_netChanged && !_netForce) return;
+        if (!NetworkInterface.GetIsNetworkAvailable()) return; // сети нет — дождёмся, когда появится (флаги остаются)
+        // Не чаще раза в 15 секунд (кроме пробуждения): сеть, которая «дребезжит», не должна без конца перезагружать приложения.
+        var wait = RecoverMinInterval - (DateTime.UtcNow - _lastRecoverUtc);
+        if (!_netForce && wait > TimeSpan.Zero)
         {
-            var cw = site.View.CoreWebView2;
-            if (!site.IsAlive || cw == null) continue;
-            try
-            {
-                if (site.LoadFailed || !IsOnScreen(site)) cw.Reload();
-                else _ = cw.ExecuteScriptAsync("window.dispatchEvent(new Event('online'))");
-            }
-            catch (Exception ex) { App.Log(ex); }
+            _netSettle.Interval = wait < TimeSpan.FromSeconds(4) ? TimeSpan.FromSeconds(4) : wait;
+            _netSettle.Start();
+            return;
         }
+        _netSettle.Interval = TimeSpan.FromSeconds(4);
+        _netChanged = false;
+        _netForce = false;
+        _lastRecoverUtc = DateTime.UtcNow;
+        await RecoverConnectionsAsync();
+    }
+
+    /// <summary>
+    /// Сеть поменялась и снова есть: приложения заново устанавливают связь. Перезагрузки — по одной, с паузой
+    /// в полсекунды: все сразу нагружали компьютер и подвешивали окно.
+    /// </summary>
+    private async Task RecoverConnectionsAsync()
+    {
+        if (_recovering) return;
+        _recovering = true;
+        try
+        {
+            var reloaded = false;
+            foreach (var site in AllSites.ToList())
+            {
+                var cw = site.View.CoreWebView2;
+                if (!site.IsAlive || cw == null) continue;
+                try
+                {
+                    if (site.LoadFailed || !IsOnScreen(site))
+                    {
+                        if (reloaded) await Task.Delay(ReloadStagger);
+                        if (!site.IsAlive || site.View.CoreWebView2 != cw) continue; // пока ждали, приложение выгрузили
+                        cw.Reload();
+                        reloaded = true;
+                    }
+                    else _ = cw.ExecuteScriptAsync("window.dispatchEvent(new Event('online'))");
+                }
+                catch (Exception ex) { App.Log(ex); }
+            }
+        }
+        finally { _recovering = false; }
     }
 
     private void RetryFailedApps()

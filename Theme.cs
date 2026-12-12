@@ -16,20 +16,33 @@ public static class Theme
         var bar = s.ActiveStyle == ActiveStyle.Bar;
         var backdrop = s.ActiveStyle == ActiveStyle.Backdrop;
         var length = Math.Clamp(s.ActiveBarLength, 4, 40);
-        res["ActiveBarVisibility"] = bar ? Visibility.Visible : Visibility.Collapsed;
-        res["ActiveBarWidth"] = barAcross ? length : 3.0;
-        res["ActiveBarHeight"] = barAcross ? 3.0 : length;
-        var barBrush = new SolidColorBrush(EdgePanel.ParseColor(s.ActiveBarColor, Colors.White));
-        barBrush.Freeze();
-        res["ActiveBarBrush"] = barBrush;
+        Set(res, "ActiveBarVisibility", bar ? Visibility.Visible : Visibility.Collapsed);
+        Set(res, "ActiveBarWidth", barAcross ? length : 3.0);
+        Set(res, "ActiveBarHeight", barAcross ? 3.0 : length);
+        SetBrush(res, "ActiveBarBrush", EdgePanel.ParseColor(s.ActiveBarColor, Colors.White));
 
-        res["ActiveBackdropVisibility"] = backdrop ? Visibility.Visible : Visibility.Collapsed;
-        res["ActiveBackdropSize"] = Math.Round(highlight * Math.Clamp(s.ActiveBackdropSize, 50, 160) / 100);
+        Set(res, "ActiveBackdropVisibility", backdrop ? Visibility.Visible : Visibility.Collapsed);
+        Set(res, "ActiveBackdropSize", Math.Round(highlight * Math.Clamp(s.ActiveBackdropSize, 50, 160) / 100));
         var c = EdgePanel.ParseColor(s.ActiveBackdropColor, Colors.White);
         c.A = (byte)Math.Round(255 * Math.Clamp(s.ActiveBackdropOpacity, 0.02, 1));
-        var backdropBrush = new SolidColorBrush(c);
-        backdropBrush.Freeze();
-        res["ActiveBackdropBrush"] = backdropBrush;
+        SetBrush(res, "ActiveBackdropBrush", c);
+    }
+
+    /// <summary>
+    /// Кладёт значение в ресурсы, только если оно другое: замена ресурса — даже на равный — заново пересчитывает
+    /// все элементы, которые на него ссылаются (DynamicResource), и окно лишний раз перекладывается.
+    /// </summary>
+    public static void Set(ResourceDictionary res, object key, object value)
+    {
+        if (res.Contains(key) && Equals(res[key], value)) return;
+        res[key] = value;
+    }
+
+    /// <summary>Сплошная кисть в ресурсах (замороженная); тот же цвет — кисть не меняется.</summary>
+    public static void SetBrush(ResourceDictionary res, object key, Color color)
+    {
+        if (res.Contains(key) && res[key] is SolidColorBrush old && old.Color == color) return;
+        res[key] = Frozen(color);
     }
 
     /// <summary>Готовые акцентные цвета — те же, что в Lokal.</summary>
@@ -47,14 +60,14 @@ public static class Theme
         accent.A = 255;
         Accent = accent;
         var res = Application.Current.Resources;
-        res["AccentBrush"] = Frozen(accent);
-        res["AccentSoftBrush"] = Frozen(Color.FromArgb(0x33, accent.R, accent.G, accent.B));
+        SetBrush(res, "AccentBrush", accent);
+        SetBrush(res, "AccentSoftBrush", Color.FromArgb(0x33, accent.R, accent.G, accent.B));
         // Текст на акцентном фоне: тёмный на светлом акценте, белый на тёмном.
         var light = 0.2126 * accent.R + 0.7152 * accent.G + 0.0722 * accent.B > 140;
-        res["OnAccentBrush"] = Frozen(light ? Color.FromRgb(0x11, 0x11, 0x11) : Colors.White);
+        SetBrush(res, "OnAccentBrush", light ? Color.FromRgb(0x11, 0x11, 0x11) : Colors.White);
     }
 
-    private static SolidColorBrush Frozen(Color c)
+    public static SolidColorBrush Frozen(Color c)
     {
         var b = new SolidColorBrush(c);
         b.Freeze();
@@ -81,9 +94,10 @@ public static class MaximizeFix
     {
         void Update()
         {
+            // Работа (запрос монитора) — только у развёрнутого окна; у оконного отступ просто нулевой.
             if (w.WindowState != WindowState.Maximized || w.WindowStyle == WindowStyle.None)
             {
-                root.Margin = new Thickness(0);
+                if (root.Margin != default) root.Margin = new Thickness(0);
                 return;
             }
             var h = new WindowInteropHelper(w).Handle;
@@ -91,11 +105,12 @@ public static class MaximizeFix
             var m = Native.MonitorOf(h);
             if (m == null) return;
             var k = m.Scale;
-            root.Margin = new Thickness(
+            var margin = new Thickness(
                 Math.Max(0, m.Work.Left - r.Left) / k,
                 Math.Max(0, m.Work.Top - r.Top) / k,
                 Math.Max(0, r.Right - m.Work.Right) / k,
                 Math.Max(0, r.Bottom - m.Work.Bottom) / k);
+            if (root.Margin != margin) root.Margin = margin;
         }
 
         w.StateChanged += (_, _) => Update();

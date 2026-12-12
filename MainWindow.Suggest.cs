@@ -82,7 +82,8 @@ public partial class MainWindow
             ShowSuggestions(q, list);
         }
         catch (OperationCanceledException) { }
-        catch { HideSuggestions(); } // нет сети и т. п. — просто без подсказок
+        // Нет сети и т. п. — просто без подсказок. Но ошибка старого запроса не прячет подсказки более нового.
+        catch { if (cts == _suggestCts && !cts.IsCancellationRequested) HideSuggestions(); }
     }
 
     /// <summary>Подсказки для запроса от поисковика строки адреса. Оба отвечают в одном виде: ["запрос", ["подсказка", …]].</summary>
@@ -111,11 +112,10 @@ public partial class MainWindow
         _suggestActive = -1;
         _suggestItems.Clear();
         SuggestList.Children.Clear();
-        if (list.Count == 0)
-        {
-            SuggestPopup.IsOpen = false;
-            return;
-        }
+        // Подсказок нет — содержимое прячется, а сам попап остаётся открытым: закрывать и открывать его заново на каждую
+        // букву — мигание. Закрывает его HideSuggestions (ушли из строки, Esc, Enter).
+        if (SuggestPopup.Child is UIElement content) content.Visibility = list.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (list.Count == 0) return;
         foreach (var text in list)
         {
             var row = new DockPanel();

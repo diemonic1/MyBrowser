@@ -69,9 +69,10 @@ public static class AppIdentity
 
     private static string? LinkTarget(string link)
     {
+        IShellLinkW? shell = null;
         try
         {
-            var shell = (IShellLinkW)new ShellLink();
+            shell = (IShellLinkW)new ShellLink();
             ((IPersistFile)shell).Load(link, 0);
             var sb = new System.Text.StringBuilder(1024);
             shell.GetPath(sb, sb.Capacity, IntPtr.Zero, 0);
@@ -83,25 +84,30 @@ public static class AppIdentity
             return id == AppId ? sb.ToString() : null;
         }
         catch { return null; }
+        finally { if (shell != null) Marshal.FinalReleaseComObject(shell); } // объект ярлыка — COM, освобождаем сразу
     }
 
     private static void CreateLink(string link, string exe)
     {
         var shell = (IShellLinkW)new ShellLink();
-        shell.SetPath(exe);
-        shell.SetWorkingDirectory(Path.GetDirectoryName(exe)!);
-        shell.SetIconLocation(exe, 0);
-        shell.SetDescription(Name);
-        var store = (IPropertyStore)shell;
-        var key = AppUserModelIdKey;
-        var value = PropVariant.FromString(AppId);
         try
         {
-            store.SetValue(ref key, ref value);
-            store.Commit();
+            shell.SetPath(exe);
+            shell.SetWorkingDirectory(Path.GetDirectoryName(exe)!);
+            shell.SetIconLocation(exe, 0);
+            shell.SetDescription(Name);
+            var store = (IPropertyStore)shell;
+            var key = AppUserModelIdKey;
+            var value = PropVariant.FromString(AppId);
+            try
+            {
+                store.SetValue(ref key, ref value);
+                store.Commit();
+            }
+            finally { value.Free(); }
+            ((IPersistFile)shell).Save(link, true);
         }
-        finally { value.Free(); }
-        ((IPersistFile)shell).Save(link, true);
+        finally { Marshal.FinalReleaseComObject(shell); }
     }
 
     // ───────────────────────────── COM ─────────────────────────────

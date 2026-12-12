@@ -85,7 +85,7 @@ public sealed class NotchSurface : FrameworkElement
 
     /// <summary>0 — закрыта, 1 — открыта: от неё зависят блик и прозрачность содержимого.</summary>
     public static readonly DependencyProperty RevealProperty = DependencyProperty.Register(
-        nameof(Reveal), typeof(double), typeof(NotchSurface), new FrameworkPropertyMetadata(0d, Changed));
+        nameof(Reveal), typeof(double), typeof(NotchSurface), new FrameworkPropertyMetadata(0d, RevealChanged));
 
     public double Length { get => (double)GetValue(LengthProperty); set => SetValue(LengthProperty, value); }
     public double Depth { get => (double)GetValue(DepthProperty); set => SetValue(DepthProperty, value); }
@@ -158,7 +158,61 @@ public sealed class NotchSurface : FrameworkElement
         Refresh();
     }
 
-    private static void Changed(DependencyObject d, DependencyPropertyChangedEventArgs e) => ((NotchSurface)d).Refresh();
+    private static void Changed(DependencyObject d, DependencyPropertyChangedEventArgs e) => ((NotchSurface)d).Invalidate(geometry: true);
+
+    /// <summary>Reveal на контур не влияет: контур не перестраиваем, только сообщаем содержимому (прозрачность, сдвиг).</summary>
+    private static void RevealChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) => ((NotchSurface)d).Invalidate(geometry: false);
+
+    /// <summary>Длина и глубина сразу, с одной перестройкой контура (вместо двух — по свойству).</summary>
+    public void SetShape(double length, double depth)
+    {
+        BeginBatch();
+        try
+        {
+            Length = length;
+            Depth = depth;
+        }
+        finally { EndBatch(); }
+    }
+
+    // Пока идёт пакет (кадр анимации SpringMotion, SetShape), изменения копятся, и в конце каждый контур перестраивается один раз.
+    private static int _batch;
+    private static readonly List<NotchSurface> _pending = new();
+    private bool _geometryDirty, _queued;
+
+    internal static void BeginBatch() => _batch++;
+
+    internal static void EndBatch()
+    {
+        if (_batch > 1) { _batch--; return; }
+        try
+        {
+            // Пока пакет открыт, изменения из обработчиков (тень панели меняется вслед за панелью) тоже попадают в очередь.
+            while (_pending.Count > 0)
+            {
+                var list = _pending.ToArray();
+                _pending.Clear();
+                foreach (var s in list) s.Flush();
+            }
+        }
+        finally { _batch--; }
+    }
+
+    private void Invalidate(bool geometry)
+    {
+        _geometryDirty |= geometry;
+        if (_batch == 0) { Flush(); return; }
+        if (_queued) return;
+        _queued = true;
+        _pending.Add(this);
+    }
+
+    private void Flush()
+    {
+        _queued = false;
+        if (_geometryDirty) Refresh();
+        else ContourChanged?.Invoke();
+    }
 
     protected override void OnRenderSizeChanged(SizeChangedInfo info)
     {
@@ -168,6 +222,7 @@ public sealed class NotchSurface : FrameworkElement
 
     public void Refresh()
     {
+        _geometryDirty = false;
         var size = new Size(ActualWidth, ActualHeight);
         var center = Side is EdgeSide.Left or EdgeSide.Right ? size.Height / 2 : size.Width / 2;
         Contour = NotchGeometry.Create(Side, Length, Depth, center, size, Radius, Notch, out _rim);
@@ -186,12 +241,13 @@ public sealed class NotchSurface : FrameworkElement
         if (glow > 0.01)
         {
             var a = (byte)Math.Round(60 * glow);
-            _lightBrush.GradientStops = new GradientStopCollection
-            {
-                new(Color.FromArgb(a, _lightColor.R, _lightColor.G, _lightColor.B), 0),
-                new(Color.FromArgb((byte)(a / 3), _lightColor.R, _lightColor.G, _lightColor.B), 0.45),
-                new(Color.FromArgb(0, _lightColor.R, _lightColor.G, _lightColor.B), 1),
-            };
+            // Точки градиента одни и те же, меняется только цвет — без новой коллекции на каждый кадр.
+            if (_lightBrush.GradientStops.Count != 3)
+                _lightBrush.GradientStops = new GradientStopCollection { new(Colors.Transparent, 0), new(Colors.Transparent, 0.45), new(Colors.Transparent, 1) };
+            var stops = _lightBrush.GradientStops;
+            stops[0].Color = Color.FromArgb(a, _lightColor.R, _lightColor.G, _lightColor.B);
+            stops[1].Color = Color.FromArgb((byte)(a / 3), _lightColor.R, _lightColor.G, _lightColor.B);
+            stops[2].Color = Color.FromArgb(0, _lightColor.R, _lightColor.G, _lightColor.B);
             _lightBrush.Center = _lightBrush.GradientOrigin = _light;
             dc.PushClip(Contour);
             dc.DrawRectangle(_lightBrush, null, new Rect(0, 0, ActualWidth, ActualHeight));
@@ -273,21 +329,26 @@ public sealed class SpringMotion
         if (dt <= 0) return;
 
         var finished = true;
-        foreach (var c in _channels)
+        NotchSurface.BeginBatch(); // длина, глубина и Reveal одного кадра — одна перестройка контура
+        try
         {
-            var delta = c.Value - c.Destination;
-            var temp = (c.Velocity + _omega * delta) * dt;
-            var decay = Math.Exp(-_omega * dt);
-            c.Value = c.Destination + (delta + temp) * decay;
-            c.Velocity = (c.Velocity - _omega * temp) * decay;
-            if (Math.Abs(c.Value - c.Destination) < 0.05 && Math.Abs(c.Velocity) < 0.5)
+            foreach (var c in _channels)
             {
-                c.Value = c.Destination;
-                c.Velocity = 0;
+                var delta = c.Value - c.Destination;
+                var temp = (c.Velocity + _omega * delta) * dt;
+                var decay = Math.Exp(-_omega * dt);
+                c.Value = c.Destination + (delta + temp) * decay;
+                c.Velocity = (c.Velocity - _omega * temp) * decay;
+                if (Math.Abs(c.Value - c.Destination) < 0.05 && Math.Abs(c.Velocity) < 0.5)
+                {
+                    c.Value = c.Destination;
+                    c.Velocity = 0;
+                }
+                else finished = false;
+                c.Target.SetValue(c.Property, c.Value);
             }
-            else finished = false;
-            c.Target.SetValue(c.Property, c.Value);
         }
+        finally { NotchSurface.EndBatch(); }
 
         if (!finished) return;
         Stop();

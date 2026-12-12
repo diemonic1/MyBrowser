@@ -42,35 +42,102 @@ public partial class MainWindow
     private static Hotkey? ProfileHotkey => Hotkey.Parse(_ui.ProfileHotkey);
 
     // ───────────────────────────── сохранение ─────────────────────────────
+    //
+    // Снимок данных делается сразу в потоке интерфейса, а на диск пишется в фоне по очереди (SaveQueue): интерфейс
+    // не ждёт диска. RequestSave — то же, но с задержкой в полсекунды, чтобы частые мелкие изменения (ползунки,
+    // перетаскивание) сохранялись одним разом. Перед сменой профиля, перезапуском и выходом всё дописывается (FlushSaves).
 
+    /// <summary>Сохранить общие настройки и данные профиля (снимок — сейчас, запись — в фоне).</summary>
     private void SaveConfig()
     {
+        CancelRequestedSave();
         SaveGlobal();
         SaveProfile();
     }
 
-    /// <summary>Общие настройки (config.json): интерфейс, окно, «не беспокоить», список профилей.</summary>
-    private static void SaveGlobal()
+    private static System.Windows.Threading.DispatcherTimer? _saveTimer;
+    private static DateTime _saveRequestedAt;
+
+    /// <summary>
+    /// Сохранить чуть позже (~0,5 с после последнего изменения, но не позже чем через 2 с после первого) — для частых
+    /// изменений, которым не нужна немедленная запись.
+    /// </summary>
+    public static void RequestSave()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null) return;
+        if (!dispatcher.CheckAccess()) { dispatcher.BeginInvoke(RequestSave); return; }
+        if (_saveTimer == null)
+        {
+            _saveTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(500),
+            };
+            _saveTimer.Tick += (_, _) => RunRequestedSave();
+            // Программа закрывается, а сохранение ещё ждёт таймера — записать сразу.
+            dispatcher.ShutdownStarted += (_, _) => FlushSaves();
+        }
+        if (!_saveTimer.IsEnabled) _saveRequestedAt = DateTime.UtcNow;
+        if (DateTime.UtcNow - _saveRequestedAt > TimeSpan.FromSeconds(2)) { RunRequestedSave(); return; }
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    private static void RunRequestedSave()
+    {
+        CancelRequestedSave();
+        SaveGlobal();
+        SaveProfile();
+    }
+
+    private static void CancelRequestedSave() => _saveTimer?.Stop();
+
+    /// <summary>
+    /// Дописать всё сейчас: отложенное сохранение и очередь фоновой записи. Перед сменой профиля, перезапуском
+    /// и выходом из программы.
+    /// </summary>
+    public static void FlushSaves()
+    {
+        if (_saveTimer?.IsEnabled == true) RunRequestedSave();
+        SaveQueue.Flush();
+    }
+
+    /// <summary>Снимок общих настроек (config.json): интерфейс, окно, «не беспокоить», список профилей.</summary>
+    private static AppConfig GlobalSnapshot()
     {
         var ui = _ui.Clone();
         // Синхронизация закладок у каждого профиля своя — в общий файл она не попадает.
         ui.BookmarkSync = BookmarkSyncInterval.Off;
         ui.BookmarkSyncFile = null;
         ui.BookmarkLastImportUtc = null;
-        Store.Save(new AppConfig
+        return new AppConfig
         {
             Profiles = _profiles,
             LastPlainProfileId = _lastPlainId,
             DndUntilUtc = _dndUntilUtc,
             Ui = ui,
             MainWindow = _mainPlace,
-        });
+        };
     }
 
-    /// <summary>Данные открытого профиля; <paramref name="withTabs"/> — запомнить открытые вкладки (при уходе из профиля).</summary>
+    /// <summary>Общие настройки (config.json) — в фоне.</summary>
+    private static void SaveGlobal() => Store.SaveLater(GlobalSnapshot());
+
+    /// <summary>
+    /// Общие настройки — сразу и с проверкой: ошибка — исключение. Для пароля профиля: ключи должны лечь на диск
+    /// раньше, чем удаляются открытые данные.
+    /// </summary>
+    private static void SaveGlobalChecked() => Store.SaveChecked(GlobalSnapshot());
+
+    /// <summary>
+    /// Данные открытого профиля (снимок — сейчас, запись — в фоне); <paramref name="withTabs"/> — запомнить открытые
+    /// вкладки (при уходе из профиля).
+    /// </summary>
     private static void SaveProfile(bool withTabs = false)
     {
         if (_files == null) return;
+        var notifications = _notifier?.History.ToList() ?? new();
+        foreach (var r in notifications) r.ShrinkAvatar(); // большие аватарки — один раз до 64 px, чтобы файл не разрастался
         var data = new ProfileData
         {
             Sites = AllSites.Select(s => new SiteConfig
@@ -79,7 +146,7 @@ public partial class MainWindow
                 Preload = s.Preload, KeepAlive = s.KeepAlive, Extra = s.IsExtra,
                 Popup = s.Popup, SidebarPopup = s.SidebarPopup, Window = s.Window,
             }).ToList(),
-            Notifications = _notifier?.History.ToList() ?? new(),
+            Notifications = notifications,
             BookmarkSync = _ui.BookmarkSync,
             BookmarkSyncFile = _ui.BookmarkSyncFile,
             BookmarkLastImportUtc = _ui.BookmarkLastImportUtc,
@@ -95,7 +162,7 @@ public partial class MainWindow
                     data.Tabs.Add(new TabState { Url = t.Url, Title = t.Title });
                 }
         }
-        ProfileStore.SaveData(_files, data);
+        ProfileStore.SaveDataLater(_files, data);
     }
 
     // ───────────────────────────── открытие и закрытие профиля ─────────────────────────────
@@ -119,9 +186,10 @@ public partial class MainWindow
         _profile = profile;
         ExtensionsHub.ProfileId = profile.Id;
         _files = files;
-        // Ошибки, пока открыт профиль с паролем, пишутся в его зашифрованные файлы, а не в общий журнал.
-        App.LogSink = profile.HasPassword
-            ? text => { try { files.WriteText("errors.log", (files.ReadText("errors.log") ?? "") + text); } catch { /* журнал не критичен */ } }
+        // Ошибки, пока открыт профиль с паролем, пишутся в его зашифрованные файлы, а не в общий журнал
+        // (дописывание под замком, размер журнала ограничен, запись на диск не откладывается бесконечно).
+        App.LogSink = files is VaultFiles vaultLog
+            ? text => { try { vaultLog.AppendLog("errors.log", text); } catch { /* журнал не критичен */ } }
             : null;
 
         var data = ProfileStore.LoadData(files);
@@ -135,7 +203,7 @@ public partial class MainWindow
         foreach (var sc in data.Sites) AddSiteInternal(sc);
         _notifier?.LoadHistory(data.Notifications);
         if (_notifier != null) foreach (var r in _notifier.History) r.AppIcon = FindSite(r.SiteId)?.Icon;
-        _bookmarkIcons.Clear();
+        ResetBookmarkIconCaches();
         _bookmarks.Reload(files);
         _history.Reload(files);
         Downloads.Reload(files);
@@ -184,6 +252,7 @@ public partial class MainWindow
     /// </summary>
     private async Task CloseProfileAsync()
     {
+        CancelRequestedSave(); // данные профиля сохраняются здесь же, общие — после открытия следующего (SaveGlobal)
         SaveProfile(withTabs: true);
         _history.Flush();
         Downloads.Flush();
@@ -212,13 +281,16 @@ public partial class MainWindow
         UpdateHistoryEmpty();
         _badgeSeen.Clear();
         _lastSiteNotice.Clear();
-        _bookmarkIcons.Clear();
+        // Расширения — до закладок: их отложенные правки закладок дописываются в этот профиль, а не в пустоту.
+        StopExtensions();
+        // Иконки закладок пишутся в фоне — дождаться, пока лягут в файлы этого профиля.
+        await AwaitBookmarkIconWrites();
+        ResetBookmarkIconCaches();
         _bookmarks.Reload(null);
         _history.Reload(null);
         Downloads.Reload(null);
         UpdateTrayBadge();
 
-        StopExtensions();
         _extStates = new();
         _pinnedExt = new();
         ExtensionsHub.Pinned = _pinnedExt;
@@ -227,8 +299,11 @@ public partial class MainWindow
         _browserPid = 0;
         await WaitForProcessExitAsync(pid, TimeSpan.FromSeconds(30));
         App.LogSink = null;
-        if (files is VaultFiles vault) vault.Close();
+        // Шифрование и запись — в фоне. Не записалось — данные не теряются: VaultFiles держит их и повторяет запись.
+        if (files is VaultFiles vault) await Task.Run(vault.Close);
         else files?.Flush();
+        // Всё, что стоит в очереди записи, — на диск, прежде чем файлы профиля прочитает кто-то другой.
+        await Task.Run(() => SaveQueue.Flush());
     }
 
     private static async Task WaitForProcessExitAsync(int pid, TimeSpan timeout)
@@ -245,26 +320,74 @@ public partial class MainWindow
         catch (Exception ex) { App.Log(ex); }
     }
 
+    /// <summary>
+    /// Рабочие папки, которые не удалось запечатать (id профиля → папка). Папка при этом не удаляется — в ней свежие
+    /// данные; перед новым открытием профиля запечатывание повторяется (иначе открылась бы старая копия).
+    /// </summary>
+    private static readonly Dictionary<string, string> _sealFailed = new();
+
     /// <summary>Запечатывает рабочую папку профиля с паролем в фоне (без пароля — открытым ключом).</summary>
     private static void StartSealing(ProfileInfo p, string work)
     {
-        var publicKey = Convert.FromBase64String(p.Crypto!.PublicKey);
         var task = Task.Run(() =>
         {
-            using var lk = ProfileRecovery.Lock(work);
-            if (Directory.Exists(work)) ProfileVault.SealFolder(work, ProfileStore.WebVaultPath(p.Id), publicKey, p.CreatedUtc);
+            try { SealWork(p, work); }
+            catch
+            {
+                lock (_sealFailed) _sealFailed[p.Id] = work;
+                throw;
+            }
         });
         _sealing[p.Id] = task;
         task.ContinueWith(t => { if (t.Exception != null) App.Log(t.Exception); }, TaskScheduler.Default);
     }
 
-    private static async Task WaitSealedAsync(string id)
+    private static void SealWork(ProfileInfo p, string work)
     {
+        using var lk = ProfileRecovery.Lock(work);
+        if (Directory.Exists(work))
+            ProfileVault.SealFolder(work, ProfileStore.WebVaultPath(p.Id), Convert.FromBase64String(p.Crypto!.PublicKey), p.CreatedUtc);
+    }
+
+    /// <summary>Ждёт запечатывания профиля; false — не запечаталось (рабочая папка осталась).</summary>
+    private static async Task<bool> WaitSealedAsync(string id)
+    {
+        var ok = true;
         if (_sealing.TryGetValue(id, out var task))
         {
-            try { await task; } catch { /* ошибка уже в журнале */ }
+            try { await task; } catch { ok = false; /* ошибка уже в журнале */ }
             _sealing.Remove(id);
         }
+        lock (_sealFailed) if (ok && _sealFailed.ContainsKey(id)) ok = false;
+        return ok;
+    }
+
+    /// <summary>
+    /// Ждёт запечатывания; если прошлое не удалось — пробует ещё раз. false — данные профиля остались в рабочей папке
+    /// (их запечатает следующий запуск), открывать или переделывать профиль сейчас нельзя.
+    /// </summary>
+    private static async Task<bool> EnsureSealedAsync(ProfileInfo p)
+    {
+        if (await WaitSealedAsync(p.Id)) return true;
+        string? work;
+        lock (_sealFailed) _sealFailed.TryGetValue(p.Id, out work);
+        if (work == null) return false;
+        // Файл обычно держит ещё не закрывшийся процесс движка — несколько попыток с паузой.
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            try
+            {
+                await Task.Run(() => SealWork(p, work));
+                lock (_sealFailed) _sealFailed.Remove(p.Id);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (attempt == 3) { App.Log(ex); return false; }
+                await Task.Delay(2000 * attempt);
+            }
+        }
+        return false;
     }
 
     /// <summary>Переключение на профиль (с паролем — после ввода пароля).</summary>
@@ -298,11 +421,17 @@ public partial class MainWindow
 
             if (!await OpenAnyAsync(target, key))
             {
-                Dialogs.Info(this, "Профиль не открылся", "Не удалось открыть профиль «" + target.Name + "». Открываю основной.\n\nПодробности — в errors.log.");
+                bool sealFailed;
+                lock (_sealFailed) sealFailed = _sealFailed.ContainsKey(target.Id);
+                Dialogs.Info(this, "Профиль не открылся", sealFailed
+                    ? "Данные прошлого сеанса профиля «" + target.Name + "» ещё заняты браузерным движком и не зашифровались. " +
+                      "Они не потеряны: перезапустите программу — она зашифрует их сама, и профиль откроется. Пока открываю основной."
+                    : "Не удалось открыть профиль «" + target.Name + "». Открываю основной.\n\nПодробности — в errors.log.");
                 if (target.IsDefault || !await OpenAnyAsync(DefaultProfile, null)) { ExitApp(); return; }
             }
             SaveGlobal();
             BackgroundRefresh();
+            ProfilesChanged(); // открытые настройки — со значениями нового профиля
             if (wasShown && !AllWindows.Any(w => w.IsVisible)) ShowFromTray(null);
         }
         finally
@@ -326,7 +455,8 @@ public partial class MainWindow
         }
         if (key == null) return false;
 
-        await WaitSealedAsync(p.Id);
+        // Прошлый сеанс не запечатался — сначала он, иначе откроется старая копия, а свежие данные позже лягут поверх новых.
+        if (!await EnsureSealedAsync(p)) return false;
         var work = System.IO.Path.Combine(ProfileStore.WebRoot, ProfileStore.WorkPrefix + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant());
         VaultFiles? files = null;
         var recovered = false;
@@ -353,7 +483,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             App.Log(ex);
-            ProfileVault.DeleteFolder(work);
+            await ProfileVault.DeleteFolderAsync(work);
             return false;
         }
 
@@ -361,7 +491,7 @@ public partial class MainWindow
         ProfileRecovery.StartGuard(work);
         if (!await OpenProfileAsync(p, files!, work))
         {
-            files!.Close();
+            await Task.Run(files!.Close);
             StartSealing(p, work);
             _workFolder = null;
             return false;
@@ -387,6 +517,14 @@ public partial class MainWindow
         else SaveProfile();
         await BackgroundStopAsync(null);
         foreach (var id in _sealing.Keys.ToList()) await WaitSealedAsync(id);
+        // Всё отложенное — на диск: настройки, данные профилей и то, что не записалось при закрытии профилей с паролем.
+        CancelRequestedSave();
+        SaveGlobal();
+        await Task.Run(() =>
+        {
+            VaultFiles.FlushPending();
+            SaveQueue.Flush();
+        });
     }
 
     // ───────────────────────────── кнопка и меню профиля ─────────────────────────────
@@ -514,6 +652,8 @@ public partial class MainWindow
 
     public IReadOnlyList<ProfileInfo> Profiles => _profiles;
     public ProfileInfo? CurrentProfile => _profile;
+    /// <summary>Текущие настройки интерфейса (в них и значения открытого профиля — синхронизация закладок).</summary>
+    public UiSettings CurrentUi => _ui;
     public bool IsProfileBusy(ProfileInfo p) => _sealing.TryGetValue(p.Id, out var t) && !t.IsCompleted;
 
     public void AddProfile()
@@ -593,7 +733,11 @@ public partial class MainWindow
             pw => (key = ProfileVault.Unlock(p.Crypto!, pw)) == null ? "Неверный пароль." : null) == null ? null : key;
     }
 
-    /// <summary>Задать пароль профилю без пароля: все его данные шифруются, открытые файлы удаляются.</summary>
+    /// <summary>
+    /// Задать пароль профилю без пароля: все его данные шифруются, открытые файлы удаляются. Порядок такой, чтобы сбой
+    /// на любом шаге не терял данные: зашифровать и проверить (открытые данные на месте) → записать ключи в config.json
+    /// с проверкой (с этого момента профиль с паролем) → только потом удалить открытые данные.
+    /// </summary>
     public async void SetProfilePassword(ProfileInfo p)
     {
         if (p.IsDefault || _switching) return;
@@ -606,39 +750,78 @@ public partial class MainWindow
         _switching = true;
         Mouse.OverrideCursor = Cursors.Wait;
         byte[]? key = null;
+        var current = p == _profile;
+        var committed = false;
         try
         {
-            var current = p == _profile;
             if (current) await CloseProfileAsync();
             await BackgroundStopAsync(p.Id);
-            var (crypto, priv) = ProfileVault.Create(password);
+            // Сеанс прошлого пароля, так и не записавшийся, не должен потом затереть новый data.vault.
+            VaultFiles.DiscardPending(p.Id);
+            var (crypto, priv) = await Task.Run(() => ProfileVault.Create(password));
             key = priv;
             var dir = ProfileStore.ProfileDir(p.Id);
+            var web = ProfileStore.PlainWebDir(p);
+            var dataVault = ProfileStore.DataVaultPath(p.Id);
+            var webVault = ProfileStore.WebVaultPath(p.Id);
+            var publicKey = Convert.FromBase64String(crypto.PublicKey);
+
+            // 1. Шифруем и проверяем, что зашифрованное читается и совпадает. Открытые данные пока не трогаем.
             await Task.Run(() =>
             {
-                // Свои файлы профиля → data.vault (аватарка остаётся открытой).
                 var plain = new FolderFiles(dir);
                 var files = new Dictionary<string, byte[]>();
                 foreach (var f in plain.List(""))
                 {
-                    if (f == "avatar.png" || f.EndsWith(".tmp") || f.EndsWith(".bak")) continue;
-                    if (plain.Read(f) is { } b) files[f] = b;
+                    if (f is "avatar.png" or "data.vault" || f.EndsWith(".tmp") || f.EndsWith(".bak")) continue;
+                    files[f] = File.ReadAllBytes(plain.PathOf(f)); // не прочиталось — исключение, а не тихий пропуск
                 }
-                var probe = new ProfileInfo { Id = p.Id, CreatedUtc = p.CreatedUtc, Crypto = crypto };
-                VaultFiles.Create(probe, files).Close();
-                foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
-                    if (System.IO.Path.GetFileName(f) is not ("avatar.png" or "data.vault")) File.Delete(f);
-                foreach (var d in Directory.GetDirectories(dir)) ProfileVault.DeleteFolder(d);
-                // Браузерный движок → vault.
-                var web = ProfileStore.PlainWebDir(p);
+                ProfileVault.WriteFiles(dataVault, files, publicKey, p.CreatedUtc);
+                var back = ProfileVault.ReadFiles(dataVault, priv);
+                if (back.Count != files.Count || files.Any(kv => !back.TryGetValue(kv.Key, out var b) || !b.AsSpan().SequenceEqual(kv.Value)))
+                    throw new InvalidDataException("Зашифрованная копия данных профиля не совпала с исходной.");
                 if (Directory.Exists(web))
-                    ProfileVault.SealFolder(web, ProfileStore.WebVaultPath(p.Id), Convert.FromBase64String(crypto.PublicKey), p.CreatedUtc);
-                ProfileVault.DeleteFolder(System.IO.Path.Combine(ProfileStore.WebRoot, p.Id));
+                {
+                    ProfileVault.SealFolder(web, webVault, publicKey, p.CreatedUtc, deleteAfter: false);
+                    ProfileVault.Verify(webVault, priv);
+                }
             });
+
+            // 2. Ключи — в config.json, сразу и с проверкой. Не записались — всё как было.
+            var oldNotify = p.NotifyInBackground;
+            var oldLast = _lastPlainId;
             p.Crypto = crypto;
             p.NotifyInBackground = false;
             if (_lastPlainId == p.Id) _lastPlainId = DefaultProfile.Id;
-            SaveGlobal();
+            try { SaveGlobalChecked(); }
+            catch
+            {
+                p.Crypto = null;
+                p.NotifyInBackground = oldNotify;
+                _lastPlainId = oldLast;
+                await Task.Run(() =>
+                {
+                    try { File.Delete(dataVault); } catch (Exception e) { App.Log(e); }
+                    try { File.Delete(webVault); } catch (Exception e) { App.Log(e); }
+                });
+                throw;
+            }
+            committed = true;
+
+            // 3. Только теперь удаляем открытые данные. Что-то не удалилось — данные целы (они в шифре), в журнал.
+            await Task.Run(() =>
+            {
+                try
+                {
+                    foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                        if (System.IO.Path.GetFileName(f) is not ("avatar.png" or "data.vault"))
+                            try { File.Delete(f); } catch (Exception e) { App.Log(e); }
+                    foreach (var d in Directory.GetDirectories(dir)) ProfileVault.DeleteFolder(d);
+                    if (Directory.Exists(web)) ProfileVault.DeleteSealed(web);
+                    ProfileVault.DeleteFolder(System.IO.Path.Combine(ProfileStore.WebRoot, p.Id));
+                }
+                catch (Exception e) { App.Log(e); }
+            });
             if (current)
             {
                 _switching = false;
@@ -649,8 +832,14 @@ public partial class MainWindow
         catch (Exception ex)
         {
             App.Log(ex);
-            Dialogs.Info(this, "Не удалось зашифровать профиль", ex.Message);
-            if (_profile == null || _files == null) await OpenAnyAsync(DefaultProfile, null);
+            Dialogs.Info(this, "Не удалось зашифровать профиль",
+                ex.Message + (committed ? "" : "\n\nПрофиль остался без пароля, его данные не тронуты."));
+            if (_profile == null || _files == null)
+            {
+                _switching = false;
+                // Пароль не задан — открываем тот же профиль, как был; иначе — основной.
+                if (!(current && !committed && await OpenAnyAsync(p, null))) await OpenAnyAsync(DefaultProfile, null);
+            }
         }
         finally
         {
@@ -661,7 +850,8 @@ public partial class MainWindow
         }
     }
 
-    private void ChangeProfilePassword(ProfileInfo p)
+    /// <summary>Сменить пароль: закрытый ключ шифруется новым паролем; не записалось в config.json — действует прежний.</summary>
+    private async void ChangeProfilePassword(ProfileInfo p)
     {
         var key = AskKey(p, "Сменить пароль профиля «" + p.Name + "»", "Сначала введите текущий пароль.");
         if (key == null) return;
@@ -669,13 +859,31 @@ public partial class MainWindow
         {
             var password = PasswordDialog.AskNew(this, "Новый пароль профиля «" + p.Name + "»", "");
             if (password == null) return;
-            ProfileVault.Rewrap(p.Crypto!, key, password);
-            SaveGlobal();
+            var old = p.Crypto!;
+            var updated = new ProfileCrypto { PublicKey = old.PublicKey };
+            Mouse.OverrideCursor = Cursors.Wait;
+            try { await Task.Run(() => ProfileVault.Rewrap(updated, key, password)); }
+            finally { Mouse.OverrideCursor = null; }
+            p.Crypto = updated;
+            try { SaveGlobalChecked(); }
+            catch (Exception ex)
+            {
+                p.Crypto = old;
+                Dialogs.Info(this, "Пароль не сменился", "Не удалось записать настройки: " + ex.Message + "\n\nДействует прежний пароль.");
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            Dialogs.Info(this, "Пароль не сменился", ex.Message);
         }
         finally { CryptographicOperations.ZeroMemory(key); }
     }
 
-    /// <summary>Снять пароль: данные профиля расшифровываются в обычные папки.</summary>
+    /// <summary>
+    /// Снять пароль: данные профиля расшифровываются в обычные папки. Порядок обратный установке: расшифровать и
+    /// проверить (шифр на месте) → записать config.json без ключей с проверкой → только потом удалить зашифрованное.
+    /// </summary>
     public async void RemoveProfilePassword(ProfileInfo p)
     {
         if (!p.HasPassword || _switching) return;
@@ -684,40 +892,70 @@ public partial class MainWindow
         if (key == null) return;
         _switching = true;
         Mouse.OverrideCursor = Cursors.Wait;
+        var current = p == _profile;
+        var committed = false;
+        var unsealed = false;
+        var written = new List<string>();
+        var dir = ProfileStore.ProfileDir(p.Id);
+        var web = ProfileStore.PlainWebDir(p);
         try
         {
-            var current = p == _profile;
             if (current)
             {
                 await CloseProfileAsync();
                 if (_workFolder != null) StartSealing(p, _workFolder);
                 _workFolder = null;
             }
-            await WaitSealedAsync(p.Id);
+            if (!await EnsureSealedAsync(p))
+                throw new IOException("Данные последнего сеанса профиля не запечатались — снять пароль сейчас нельзя. " +
+                                      "Перезапустите программу (она запечатает их сама) и попробуйте снова.");
+            var main = ProfileStore.WebVaultPath(p.Id);
+            var recovery = ProfileStore.RecoveryVaultPath(p.Id);
+
+            // 1. Расшифровываем в открытые папки и проверяем. Зашифрованное пока на месте.
             await Task.Run(() =>
             {
-                var dir = ProfileStore.ProfileDir(p.Id);
                 var vault = VaultFiles.Open(p, key);
                 var plain = new FolderFiles(dir);
-                foreach (var (path, data) in vault.Snapshot()) plain.Write(path, data);
-                vault.Close();
-                var main = ProfileStore.WebVaultPath(p.Id);
-                var recovery = ProfileStore.RecoveryVaultPath(p.Id);
+                foreach (var (path, data) in vault.Snapshot())
+                {
+                    plain.WriteChecked(path, data, durable: true);
+                    written.Add(path);
+                    if (!File.ReadAllBytes(plain.PathOf(path)).AsSpan().SequenceEqual(data))
+                        throw new InvalidDataException("Расшифрованный файл профиля не совпал: " + path);
+                }
+                // Остаток прошлой неудачной попытки — не смешиваем с данными из шифра.
+                if (Directory.Exists(web)) ProfileVault.DeleteFolder(web);
                 var source = File.Exists(recovery) ? recovery : main;
-                if (File.Exists(source)) ProfileVault.UnsealFolder(source, ProfileStore.PlainWebDir(p), key);
-                // Папка движка без пароля — обычная: снимаем EFS и скрытость, которые ставит распаковка.
+                if (File.Exists(source))
+                {
+                    unsealed = true;
+                    ProfileVault.UnsealFolder(source, web, key);
+                }
+                // Папка движка без пароля — обычная: снимаем скрытость, которую ставит распаковка.
                 try
                 {
-                    var info = new DirectoryInfo(ProfileStore.PlainWebDir(p));
+                    var info = new DirectoryInfo(web);
                     if (info.Exists) info.Attributes &= ~FileAttributes.Hidden;
                 }
                 catch { /* не важно */ }
-                File.Delete(ProfileStore.DataVaultPath(p.Id));
-                if (File.Exists(main)) File.Delete(main);
-                if (File.Exists(recovery)) File.Delete(recovery);
+                // Всё перенесено и проверено — сейф выбрасываем без записи (отложенная запись не воскресит data.vault).
+                vault.Discard();
             });
+
+            // 2. config.json без ключей — сразу и с проверкой. Не записалось — профиль остаётся с паролем.
+            var crypto = p.Crypto;
             p.Crypto = null;
-            SaveGlobal();
+            try { SaveGlobalChecked(); }
+            catch { p.Crypto = crypto; throw; }
+            committed = true;
+
+            // 3. Только теперь удаляем зашифрованное.
+            await Task.Run(() =>
+            {
+                foreach (var f in new[] { ProfileStore.DataVaultPath(p.Id), main, recovery })
+                    try { if (File.Exists(f)) File.Delete(f); } catch (Exception e) { App.Log(e); }
+            });
             if (current)
             {
                 _switching = false;
@@ -728,7 +966,22 @@ public partial class MainWindow
         catch (Exception ex)
         {
             App.Log(ex);
-            Dialogs.Info(this, "Не удалось снять пароль", ex.Message);
+            Dialogs.Info(this, "Не удалось снять пароль",
+                ex.Message + (committed ? "" : "\n\nПрофиль остался с паролем, его зашифрованные данные не тронуты."));
+            if (!committed)
+            {
+                // Убираем то, что успели расшифровать: профиль с паролем не должен оставлять открытых копий.
+                await Task.Run(() =>
+                {
+                    var plain = new FolderFiles(dir);
+                    foreach (var path in written)
+                    {
+                        plain.Delete(path);
+                        try { File.Delete(plain.PathOf(path) + ".bak"); } catch { /* не важно */ }
+                    }
+                    if (unsealed) ProfileVault.DeleteFolder(web);
+                });
+            }
             if (_profile == null || _files == null) { _switching = false; await OpenAnyAsync(DefaultProfile, null); }
         }
         finally
@@ -774,23 +1027,46 @@ public partial class MainWindow
         _history.Record(url, host.Title, (host as PinnedSite)?.Id);
     }
 
+    /// <summary>Когда закрылся попап истории: щелчок по кнопке при открытом попапе сначала закрывает его (StaysOpen=False).</summary>
+    private DateTime _historyClosedAt;
+    private bool _historyClosedHooked;
+
     private void History_Click(object sender, RoutedEventArgs e)
     {
+        if (!_historyClosedHooked)
+        {
+            _historyClosedHooked = true;
+            HistoryPopup.Closed += (_, _) => _historyClosedAt = DateTime.UtcNow;
+        }
         if (HistoryPopup.IsOpen) { HistoryPopup.IsOpen = false; return; }
+        // Этот же щелчок только что закрыл попап (щелчок мимо) — не открывать его снова.
+        if ((DateTime.UtcNow - _historyClosedAt).TotalMilliseconds < 300) return;
         HistoryCalendar.Visibility = Visibility.Collapsed;
-        FillHistory();
-        // Попап на всю высоту окна, справа от боковой панели, с отступом 8 сверху и снизу.
+        // Попап на всю высоту окна, справа от боковой панели, с отступом 8 сверху и снизу. Поля вокруг рамки
+        // (место для тени) тоже входят в попап — вычитаем их, чтобы он не вылезал за окно.
         const double gap = 8;
+        double margins = 0;
+        for (DependencyObject? el = HistoryBox; el is FrameworkElement fe && el != HistoryPopup; el = LogicalTreeHelper.GetParent(el))
+            margins += fe.Margin.Top + fe.Margin.Bottom;
         var x = HistoryButton.TranslatePoint(new Point(HistoryButton.ActualWidth, 0), RootGrid).X + 6;
         HistoryPopup.HorizontalOffset = x;
         HistoryPopup.VerticalOffset = gap;
-        HistoryBox.Height = Math.Max(200, RootGrid.ActualHeight - gap * 2);
+        HistoryBox.Height = Math.Max(200, RootGrid.ActualHeight - gap * 2 - margins);
+        // Список заполняется до открытия и сразу на всю высоту: подгрузка сразу после открытия перерисовывала попап.
+        FillHistory();
         HistoryPopup.IsOpen = true;
     }
 
-    // Список истории подгружается по 20 записей, по мере прокрутки: все сразу (тысячи строк с иконками) подвешивали окно.
+    // Список истории подгружается порциями, по мере прокрутки: все сразу (тысячи строк с иконками) подвешивали окно.
     private const int HistoryPage = 20;
-    private readonly System.Collections.ObjectModel.ObservableCollection<object> _historyItems = new();
+    /// <summary>Примерная высота строки истории — сколько строк нужно, чтобы заполнить попап с запасом.</summary>
+    private const double HistoryRowHeight = 34;
+    private System.Collections.ObjectModel.ObservableCollection<object> _historyItems = new();
+    /// <summary>
+    /// Записи, с которыми работает открытый список: снимок истории на момент заполнения. Новые посещения вставляются
+    /// в начало истории, и номера в живом списке сдвигались бы — подгрузка повторяла бы строки.
+    /// </summary>
+    private List<HistoryEntry> _historyShown = new();
     private int _historyNext;
     private string? _historyDay;
     private DateTime _calendarMonth;
@@ -798,35 +1074,41 @@ public partial class MainWindow
     /// <summary>Заполняет список истории: с самых новых записей или, если выбран день, — с этого дня и раньше.</summary>
     private void FillHistory(DateTime? day = null)
     {
-        _historyItems.Clear();
+        _historyShown = _history.Items.ToList();
         _historyDay = null;
         _historyNext = 0;
         if (day is { } d)
         {
             var limit = d.Date.AddDays(1);
-            _historyNext = _history.Items.FindIndex(x => x.TimeUtc.ToLocalTime() < limit);
-            if (_historyNext < 0) _historyNext = _history.Items.Count;
+            _historyNext = _historyShown.FindIndex(x => x.TimeUtc.ToLocalTime() < limit);
+            if (_historyNext < 0) _historyNext = _historyShown.Count;
         }
+        // Сразу столько строк, чтобы заполнить попап с запасом, и одним набором (одна перерисовка, а не по строке).
+        var height = double.IsNaN(HistoryBox.Height) ? RootGrid.ActualHeight : HistoryBox.Height;
+        var rows = new List<object>();
+        MoreHistory(rows, Math.Max(HistoryPage, (int)((height + 400) / HistoryRowHeight)));
+        _historyItems = new(rows);
         BrowseList.ItemsSource = _historyItems;
-        MoreHistory();
         BrowseScroll.ScrollToTop();
         var empty = _historyItems.Count == 0;
-        BrowseEmpty.Text = _history.Items.Count == 0 ? "История пуста" : "Раньше этого дня записей нет";
+        BrowseEmpty.Text = _historyShown.Count == 0 ? "История пуста" : "Раньше этого дня записей нет";
         BrowseEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-        ClearBrowseButton.Visibility = _history.Items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ClearBrowseButton.Visibility = _historyShown.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         HistoryCalendarButton.Visibility = ClearBrowseButton.Visibility;
     }
 
-    private void MoreHistory()
+    /// <summary>Следующие <paramref name="count"/> записей (с заголовками дней) — в <paramref name="into"/>.</summary>
+    private void MoreHistory(IList<object> into, int count = HistoryPage)
     {
-        var end = Math.Min(_history.Items.Count, _historyNext + HistoryPage);
+        var end = Math.Min(_historyShown.Count, _historyNext + count);
         for (var i = _historyNext; i < end; i++)
         {
-            var entry = _history.Items[i];
+            var entry = _historyShown[i];
             var d = BrowsingHistory.DayText(entry.TimeUtc);
-            if (d != _historyDay) { _historyItems.Add(new HistoryDay(d)); _historyDay = d; }
+            if (d != _historyDay) { into.Add(new HistoryDay(d)); _historyDay = d; }
+            // IconFor помнит, у каких адресов иконки нет, — файлы не перечитываются при каждой подгрузке.
             entry.Icon ??= (entry.SiteId != null ? FindSite(entry.SiteId)?.Icon : null) ?? IconFor(IconKey(entry.Url));
-            _historyItems.Add(entry);
+            into.Add(entry);
         }
         _historyNext = end;
     }
@@ -835,16 +1117,25 @@ public partial class MainWindow
 
     private void BrowseScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        if (_historyMorePending || _historyNext >= _history.Items.Count) return;
+        // Изменился только размер окна просмотра (раскладка), а не прокрутка и не содержимое — не повод подгружать.
+        if (e.VerticalChange == 0 && e.ExtentHeightChange == 0) return;
+        if (_historyMorePending || _historyNext >= _historyShown.Count) return;
         if (e.VerticalOffset + e.ViewportHeight < e.ExtentHeight - 300) return;
         _historyMorePending = true;
-        Dispatcher.BeginInvoke(() => { _historyMorePending = false; MoreHistory(); }, System.Windows.Threading.DispatcherPriority.Background);
+        Dispatcher.BeginInvoke(() =>
+        {
+            _historyMorePending = false;
+            var items = _historyItems;
+            var rows = new List<object>();
+            MoreHistory(rows);
+            foreach (var row in rows) items.Add(row);
+        }, System.Windows.Threading.DispatcherPriority.Background);
     }
 
     private void HistoryCalendar_Click(object sender, RoutedEventArgs e)
     {
         if (HistoryCalendar.Visibility == Visibility.Visible) { HistoryCalendar.Visibility = Visibility.Collapsed; return; }
-        var first = _historyNext > 0 && _historyNext - 1 < _history.Items.Count ? _history.Items[Math.Max(0, _historyNext - 1)].TimeUtc.ToLocalTime() : DateTime.Now;
+        var first = _historyNext > 0 && _historyNext - 1 < _historyShown.Count ? _historyShown[Math.Max(0, _historyNext - 1)].TimeUtc.ToLocalTime() : DateTime.Now;
         _calendarMonth = new DateTime(first.Year, first.Month, 1);
         BuildHistoryCalendar();
         HistoryCalendar.Visibility = Visibility.Visible;
@@ -992,17 +1283,25 @@ public static class ProfileRecovery
         SealOrphan(work);
     }
 
-    /// <summary>Запуск программы: запечатать рабочие папки, оставшиеся после падения.</summary>
+    /// <summary>
+    /// Запуск программы: запечатать рабочие папки, оставшиеся после падения, и доудалить уже запечатанные
+    /// (с приставкой ProfileVault.SealedPrefix — их не запечатывают снова). Может ждать движок до минуты на папку.
+    /// </summary>
     public static void SealOrphans()
     {
         try
         {
             if (!Directory.Exists(ProfileStore.WebRoot)) return;
             foreach (var dir in Directory.GetDirectories(ProfileStore.WebRoot, ProfileStore.WorkPrefix + "*")) SealOrphan(dir);
-            foreach (var f in Directory.GetFiles(ProfileStore.WebRoot, "*.vault.tmp")) File.Delete(f);
+            foreach (var dir in Directory.GetDirectories(ProfileStore.WebRoot, ProfileVault.SealedPrefix + "*")) ProfileVault.DeleteFolder(dir);
+            foreach (var f in Directory.GetFiles(ProfileStore.WebRoot, "*.vault.tmp"))
+                try { File.Delete(f); } catch (Exception ex) { App.Log(ex); }
         }
         catch (Exception ex) { App.Log(ex); }
     }
+
+    /// <summary>То же в фоне — чтобы не держать поток интерфейса.</summary>
+    public static Task SealOrphansAsync() => Task.Run(SealOrphans);
 
     private static void SealOrphan(string work)
     {
@@ -1010,6 +1309,8 @@ public static class ProfileRecovery
         {
             using var lk = Lock(work);
             if (!Directory.Exists(work)) return;
+            // Папку уже запечатали, но не успели удалить: это остаток, запечатать его — затереть настоящие данные.
+            if (File.Exists(System.IO.Path.Combine(work, ProfileVault.SealedMarker))) { ProfileVault.DeleteFolder(work); return; }
             DataTransfer.WaitForBrowserExit(System.IO.Path.Combine(work, "EBWebView", "lockfile"), TimeSpan.FromSeconds(60));
             string? id = null;
             try
@@ -1018,8 +1319,16 @@ public static class ProfileRecovery
                 if (File.Exists(owner)) id = JsonDocument.Parse(File.ReadAllText(owner)).RootElement.GetProperty("Id").GetString();
             }
             catch { /* маркер испорчен */ }
-            var profile = Store.Load().Profiles.FirstOrDefault(p => p.Id == id && p.HasPassword);
-            if (profile == null) { ProfileVault.DeleteFolder(work); return; } // профиль удалили или сняли пароль
+            // Настройки не прочитались целиком (испорчены или пропали) — не знаем, чей это профиль: папку не трогаем.
+            var config = Store.Load(out var state);
+            var profile = config.Profiles.FirstOrDefault(p => p.Id == id && p.HasPassword);
+            if (profile == null)
+            {
+                if (state is (StoreState.Ok or StoreState.FromBackup) && id != null && config.Profiles.Count > 0)
+                    ProfileVault.DeleteFolder(work); // профиль удалили или сняли пароль
+                else App.Log(new InvalidOperationException("Рабочая папка профиля оставлена как есть (не ясно, чья): " + work));
+                return;
+            }
             ProfileVault.SealFolder(work, ProfileStore.RecoveryVaultPath(profile.Id),
                 Convert.FromBase64String(profile.Crypto!.PublicKey), profile.CreatedUtc);
         }

@@ -52,13 +52,7 @@ public partial class EdgePanel : Window
         _flyout = new HoverFlyout(MoreCell, ExtraFlyout);
         MoreCell.MouseEnter += (s, e) => { Tile_MouseEnter(s, e); MoreHighlight.Background = (Brush)Resources["TileHoverBrush"]; };
         MoreCell.MouseLeave += (s, e) => { Tile_MouseLeave(s, e); MoreHighlight.Background = Brushes.Transparent; };
-        extra.Items.CollectionChanged += (_, _) => Dispatcher.BeginInvoke(() =>
-        {
-            MoreCell.Visibility = extra.HasAny ? Visibility.Visible : Visibility.Collapsed;
-            if (!extra.HasAny) _flyout.Close();
-            Measure();
-            LayoutChanged?.Invoke();
-        });
+        extra.Items.CollectionChanged += (_, _) => QueueRelayout();
         MoreCell.Visibility = extra.HasAny ? Visibility.Visible : Visibility.Collapsed;
         _shadowShape.SetColor(Colors.Black, 1);
         _shadowShape.Glass = false;
@@ -66,7 +60,7 @@ public partial class EdgePanel : Window
         Closed += (_, _) => _shadow.Close();
         SitesList.ItemsSource = sites;
         if (sites is INotifyCollectionChanged changes)
-            changes.CollectionChanged += (_, _) => Dispatcher.BeginInvoke(() => { Measure(); LayoutChanged?.Invoke(); });
+            changes.CollectionChanged += (_, _) => QueueRelayout();
 
         Surface.ContourChanged += SyncContent;
 
@@ -208,12 +202,42 @@ public partial class EdgePanel : Window
         ExtraBox.LayoutTransform = new ScaleTransform(k, k);
         _shadowShape.LayoutTransform = new ScaleTransform(k, k);
 
-        Measure();
+        MeasurePanel();
         SnapToState();
     }
 
+    private bool _relayoutQueued;
+
+    /// <summary>
+    /// Приложения добавили или убрали (часто пачкой — при перестановке, смене профиля): размер панели пересчитываем
+    /// один раз, когда пачка закончилась. Открытая панель плавно меняет длину, а ставит её заново EdgeController (LayoutChanged).
+    /// </summary>
+    private void QueueRelayout()
+    {
+        if (_relayoutQueued) return;
+        _relayoutQueued = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _relayoutQueued = false;
+            MoreCell.Visibility = _extra.HasAny ? Visibility.Visible : Visibility.Collapsed;
+            if (!_extra.HasAny) _flyout.Close();
+            MeasurePanel();
+            if (IsOpen)
+            {
+                _motion.Go(Surface, NotchSurface.LengthProperty, _openLength, Math.Max(160, Duration * 0.6));
+                _motion.Go(Surface, NotchSurface.DepthProperty, _openDepth, Math.Max(160, Duration * 0.6));
+            }
+            else
+            {
+                _motion.Go(Surface, NotchSurface.LengthProperty, ClosedLength, Math.Max(160, Duration * 0.6));
+            }
+            _motion.OnComplete(() => { });
+            LayoutChanged?.Invoke();
+        });
+    }
+
     /// <summary>Пересчитывает размер открытой панели по числу сервисов.</summary>
-    private void Measure()
+    private void MeasurePanel()
     {
         var tile = Math.Clamp(_s.TileSize, 24, 96);
         var gap = Math.Clamp(_s.TileGap, 0, 40);
@@ -386,8 +410,8 @@ public partial class EdgePanel : Window
     /// <summary>Содержимое обрезается по контуру, проявляется и чуть выезжает из-за края вместе с ним.</summary>
     private void SyncContent()
     {
-        _shadowShape.Length = Surface.Length;
-        _shadowShape.Depth = Surface.Depth;
+        // Длина и глубина тени — одной перестройкой контура, а не двумя.
+        _shadowShape.SetShape(Surface.Length, Surface.Depth);
         Body.Clip = Surface.Contour;
         var r = Math.Clamp(Surface.Reveal, 0, 1);
         Body.Opacity = Math.Clamp((r - 0.3) / 0.7, 0, 1);

@@ -65,26 +65,28 @@ public partial class AddSiteWindow : Window
             try
             {
                 var path = Store.CatalogIconPath(card.Entry.Name);
-                byte[]? png = null;
+                // Диск читаем и пишем вне потока интерфейса: окно открывается без подвисания.
+                var png = await Task.Run(() =>
+                    File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < TimeSpan.FromDays(30)
+                        ? File.ReadAllBytes(path)
+                        : null);
 
-                if (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < TimeSpan.FromDays(30))
-                {
-                    png = File.ReadAllBytes(path);
-                }
-                else
+                if (png == null)
                 {
                     var r = await IconService.FetchBestAsync(card.Entry.Url, null, card.Entry.IconUrl);
                     if (r != null)
                     {
                         png = r.Png;
-                        try { File.WriteAllBytes(path, png); } catch { /* кэш необязателен */ }
+                        var bytes = png;
+                        _ = Task.Run(() => { try { File.WriteAllBytes(path, bytes); } catch { /* кэш необязателен */ } });
                     }
                 }
 
                 if (png != null)
                 {
+                    var image = await Task.Run(() => IconService.Decode(png)); // замороженная — годится для интерфейса
                     card.Png = png;
-                    card.Icon = IconService.Decode(png);
+                    card.Icon = image;
                 }
             }
             catch { /* нет иконки — останутся инициалы */ }
