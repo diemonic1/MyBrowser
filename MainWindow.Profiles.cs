@@ -1058,11 +1058,23 @@ public partial class MainWindow
         return w;
     }
 
+    private bool _historyHiding;
+
     private void CloseHistory()
     {
-        if (!HistoryOpen) return;
+        if (!HistoryOpen || _historyHiding) return;
         _historyClosedAt = DateTime.UtcNow;
-        _historyWindow!.Hide();
+        var w = _historyWindow!;
+        // Спрятанное активное окно, в отличие от закрытого, не отдаёт фокус владельцу: Windows активирует следующее окно
+        // по порядку — чаще всего чужую программу (как Alt+Tab). Поэтому сначала активируем браузер, потом прячем.
+        // Если фокус уже ушёл (щелчок в другую программу) — окно не активно, и ничего не трогаем.
+        _historyHiding = true; // активация браузера вызовет Deactivated истории — второй раз сюда не входить
+        try
+        {
+            if (w.IsActive) base.Activate();
+            w.Hide();
+        }
+        finally { _historyHiding = false; }
     }
 
     private void History_Click(object sender, RoutedEventArgs e)
