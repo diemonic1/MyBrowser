@@ -570,6 +570,7 @@ public partial class MainWindow : Window, ISettingsHost
         cw.NewWindowRequested += (_, e) => W().OnNewWindow(host, e);
         cw.ContainsFullScreenElementChanged += (_, _) => W().OnFullScreen(host, cw.ContainsFullScreenElement);
         cw.WebMessageReceived += (_, e) => W().OnWebMessage(host, e);
+        cw.ContextMenuRequested += (_, e) => W().OnPageContextMenu(host, cw, e); // «Искать …» для выделенного текста
         if (host is BrowserTab audioTab) W().WireAudio(audioTab, cw); // динамик на вкладке, «отключить звук насовсем»
 
         // Уведомления обычных вкладок (у приложений Notification API подменён скриптом, см. NotifyScript).
@@ -851,6 +852,31 @@ public partial class MainWindow : Window, ISettingsHost
         }
     }
 
+    /// <summary>Контекстное меню страницы: при выделенном тексте сверху пункт «Искать «…» в Google/Яндексе».</summary>
+    private void OnPageContextMenu(PageHost host, CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e)
+    {
+        try
+        {
+            var target = e.ContextMenuTarget;
+            if (!target.HasSelection) return;
+            var text = System.Text.RegularExpressions.Regex.Replace(target.SelectionText ?? "", @"\s+", " ").Trim();
+            if (text.Length == 0) return;
+            var shown = text.Length > 32 ? text[..32].TrimEnd() + "…" : text;
+            var engine = _ui.SearchEngine == SearchEngine.Yandex ? "Яндексе" : "Google";
+            var item = cw.Environment.CreateContextMenuItem($"Искать «{shown.Replace("&", "&&")}» в {engine}", null,
+                CoreWebView2ContextMenuItemKind.Command);
+            item.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(() =>
+            {
+                OpenUrlInNewTab(UrlUtil.SearchUrl(_ui.SearchEngine, text));
+                if (host is not BrowserTab) ShowThisWindow(); // искали из приложения (попап, окно) — показываем браузер
+            });
+            var separator = cw.Environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator);
+            e.MenuItems.Insert(0, separator);
+            e.MenuItems.Insert(0, item);
+        }
+        catch (Exception ex) { App.Log(ex); }
+    }
+
     // ───────────────────────────── вкладки ─────────────────────────────
 
     private BrowserTab CreateTab(bool isNew = false, BrowserTab? insertAfter = null)
@@ -926,7 +952,8 @@ public partial class MainWindow : Window, ISettingsHost
     }
 
     /// <summary>Убирает вкладку из окна: закрывает её (dispose) или отдаёт другому окну (страница остаётся жива).</summary>
-    private void RemoveTab(BrowserTab tab, bool dispose)
+    /// <param name="keepWindow">Не закрывать дополнительное окно, даже если из него унесли последнюю вкладку (останется стартовая).</param>
+    private void RemoveTab(BrowserTab tab, bool dispose, bool keepWindow = false)
     {
         var index = _tabs.IndexOf(tab);
         if (index < 0) return;
@@ -940,7 +967,7 @@ public partial class MainWindow : Window, ISettingsHost
         ExtensionsHub.Runtime?.StateChanged();
 
         // Из дополнительного окна унесли последнюю вкладку — окно больше не нужно.
-        if (!dispose && !_isPrimary && _tabs.Count == 0 && _home == null) { Close(); return; }
+        if (!dispose && !keepWindow && !_isPrimary && _tabs.Count == 0 && _home == null) { Close(); return; }
         if (!wasActive) return;
         if (_tabs.Count == 0) { _ = OpenStartAsync(); return; } // последнюю вкладку закрыть нельзя: показывается стартовая
         switch (_ui.TabCloseTarget)
@@ -2441,6 +2468,13 @@ public partial class MainWindow : Window, ISettingsHost
     {
         if (e.ChangedButton == MouseButton.Middle && (sender as FrameworkElement)?.DataContext is BrowserTab tab)
             CloseTab(tab);
+    }
+
+    private void Tab_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not BrowserTab tab) return;
+        e.Handled = true;
+        ShowTabMenu(tab);
     }
 
     private void TabClose_Click(object sender, RoutedEventArgs e)

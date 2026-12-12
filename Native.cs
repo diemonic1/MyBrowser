@@ -68,6 +68,28 @@ public static class Native
         return list;
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MONITORINFOEX
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetMonitorInfoW")]
+    private static extern bool GetMonitorInfoEx(IntPtr hMonitor, ref MONITORINFOEX info);
+
+    /// <summary>Номер монитора в Windows (из имени устройства «\\.\DISPLAY2» → 2); не узнали — int.MaxValue.</summary>
+    public static int SystemNumber(Monitor m)
+    {
+        var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+        if (!GetMonitorInfoEx(m.Handle, ref info) || string.IsNullOrEmpty(info.szDevice)) return int.MaxValue;
+        var digits = new string(info.szDevice.Reverse().TakeWhile(char.IsDigit).Reverse().ToArray());
+        return int.TryParse(digits, out var n) ? n : int.MaxValue;
+    }
+
     public static POINT Cursor() => GetCursorPos(out var p) ? p : default;
 
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);

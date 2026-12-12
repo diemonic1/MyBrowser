@@ -213,7 +213,8 @@
                      между фоновыми вкладками — тонкая черта -->
                 <Border x:Name="Root" Width="{DynamicResource TabWidth}" VerticalAlignment="Stretch" Background="Transparent"
                         ToolTip="{Binding DisplayTitle}" WindowChrome.IsHitTestVisibleInChrome="True"
-                        MouseLeftButtonDown="Tab_MouseLeftButtonDown" MouseUp="Tab_MouseUp">
+                        MouseLeftButtonDown="Tab_MouseLeftButtonDown" MouseUp="Tab_MouseUp"
+                        MouseRightButtonUp="Tab_MouseRightButtonUp">
                   <Grid>
                   <Rectangle x:Name="Divider" Width="1" Height="16" HorizontalAlignment="Left" Fill="#4DFFFFFF"
                              Visibility="{Binding ShowDivider, Converter={StaticResource BoolToVis}}"/>

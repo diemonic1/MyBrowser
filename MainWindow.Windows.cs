@@ -453,35 +453,7 @@ public partial class MainWindow
             VerticalOffset = atCursor ? 0 : 8,
         };
 
-        void Add(string glyph, string text, string? keys, Action action)
-        {
-            var header = new System.Windows.Controls.DockPanel { LastChildFill = true };
-            if (keys != null)
-            {
-                var k = new System.Windows.Controls.TextBlock
-                {
-                    Text = keys, Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"), FontSize = 12,
-                };
-                System.Windows.Controls.DockPanel.SetDock(k, System.Windows.Controls.Dock.Right);
-                header.Children.Add(k);
-            }
-            header.Children.Add(new System.Windows.Controls.TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
-            var item = new System.Windows.Controls.MenuItem
-            {
-                Style = (Style)FindResource("BookmarkMenuItem"),
-                Header = header,
-                Cursor = Cursors.Hand,
-                Icon = new System.Windows.Controls.TextBlock
-                {
-                    Text = glyph, FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                    FontSize = 13, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
-                    Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"),
-                },
-            };
-            item.Click += (_, _) => action();
-            menu.Items.Add(item);
-        }
+        void Add(string glyph, string text, string? keys, Action action) => AddMenuItem(menu, glyph, text, keys, action);
 
         Add("", "Новое окно", "Ctrl+N", () => OpenWindow(from: this));
         Add("", "Новая вкладка", "Ctrl+T", () => _ = OpenStartAsync());
@@ -495,6 +467,112 @@ public partial class MainWindow
         Add("", "Закрыть окно", "Alt+F4", Close);
         if (_isPrimary || AllWindows.Count > 1) Add("", "Выйти из программы", null, ExitApp);
         menu.IsOpen = true;
+    }
+
+    /// <summary>Пункт меню в оформлении программы: значок, текст и (если есть) сочетание клавиш справа.</summary>
+    private System.Windows.Controls.MenuItem AddMenuItem(System.Windows.Controls.ContextMenu menu, string glyph, string text, string? keys, Action action)
+    {
+        var header = new System.Windows.Controls.DockPanel { LastChildFill = true };
+        if (keys != null)
+        {
+            var k = new System.Windows.Controls.TextBlock
+            {
+                Text = keys, Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"), FontSize = 12,
+            };
+            System.Windows.Controls.DockPanel.SetDock(k, System.Windows.Controls.Dock.Right);
+            header.Children.Add(k);
+        }
+        header.Children.Add(new System.Windows.Controls.TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
+        var item = new System.Windows.Controls.MenuItem
+        {
+            Style = (Style)FindResource("BookmarkMenuItem"),
+            Header = header,
+            Cursor = Cursors.Hand,
+            Icon = new System.Windows.Controls.TextBlock
+            {
+                Text = glyph, FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 13, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+                Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"),
+            },
+        };
+        item.Click += (_, _) => action();
+        menu.Items.Add(item);
+        return item;
+    }
+
+    // ───────────────────────────── меню вкладки ─────────────────────────────
+
+    /// <summary>Правый щелчок по вкладке: закрыть все / все, кроме этой, дублировать, перенести на другой монитор.</summary>
+    private void ShowTabMenu(BrowserTab tab)
+    {
+        var menu = new System.Windows.Controls.ContextMenu
+        {
+            Style = (Style)FindResource("BookmarkMenu"),
+            PlacementTarget = this,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint,
+        };
+        if (!tab.IsSettings) AddMenuItem(menu, "\uE8C8", "Дублировать вкладку", null, () => DuplicateTab(tab));
+        if (OtherMonitor() != null) AddMenuItem(menu, "\uE7F4", "Перенести на другой монитор", null, () => MoveTabToOtherMonitor(tab));
+        if (menu.Items.Count > 0) menu.Items.Add(new System.Windows.Controls.Separator());
+        if (_tabs.Count > 1) AddMenuItem(menu, "\uE8BB", "Закрыть все вкладки, кроме этой", null, () => CloseOtherTabs(tab));
+        AddMenuItem(menu, "\uE711", "Закрыть все вкладки", null, CloseAllTabs);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Копия вкладки (тот же адрес) рядом с ней.</summary>
+    private void DuplicateTab(BrowserTab tab)
+    {
+        if (!_tabs.Contains(tab)) return;
+        var url = tab.View.CoreWebView2?.Source is { Length: > 0 } src ? src : tab.Url;
+        var copy = CreateTab(isNew: tab.IsNewTab, insertAfter: tab);
+        Activate(copy, focusView: !tab.IsNewTab);
+        _ = InitAsync(copy, tab.IsNewTab || string.IsNullOrEmpty(url) ? StartUrl : url);
+    }
+
+    private void CloseOtherTabs(BrowserTab keep)
+    {
+        if (!_tabs.Contains(keep)) return;
+        Activate(keep);
+        foreach (var t in _tabs.Where(t => t != keep).ToList()) CloseTab(t);
+        UpdateTabStrip();
+    }
+
+    /// <summary>Закрывает все вкладки окна; остаётся одна новая (стартовая).</summary>
+    private void CloseAllTabs()
+    {
+        var active = _active as BrowserTab;
+        // Сначала фоновые, открытую — последней: тогда после неё откроется ровно одна стартовая.
+        foreach (var t in _tabs.Where(t => t != active).ToList()) CloseTab(t);
+        if (active != null && _tabs.Contains(active)) CloseTab(active);
+        UpdateTabStrip();
+    }
+
+    /// <summary>Монитор, на который переносить вкладку: первый по номеру в Windows, кроме того, где стоит это окно.</summary>
+    private Native.Monitor? OtherMonitor()
+    {
+        var current = Native.MonitorOf(Native.Handle(this))?.Handle;
+        return Native.Monitors().Where(m => m.Handle != current)
+            .OrderBy(Native.SystemNumber).ThenBy(m => m.Bounds.Left).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Вкладка переезжает на другой монитор: в окно браузера, которое там уже открыто, или в новое окно.
+    /// Была единственной — в этом окне остаётся новая вкладка, окно не закрывается.
+    /// </summary>
+    private void MoveTabToOtherMonitor(BrowserTab tab)
+    {
+        if (!_tabs.Contains(tab) || OtherMonitor() is not { } target) return;
+        var there = AllWindows.FirstOrDefault(w => w != this && w.IsVisible && !w._inTray
+            && w.WindowState != WindowState.Minimized && Native.MonitorOf(Native.Handle(w))?.Handle == target.Handle);
+        RemoveTab(tab, dispose: false, keepWindow: true);
+        if (there != null)
+        {
+            there.AdoptTab(tab);
+            there.ShowThisWindow();
+        }
+        else OpenWindow(target, tab: tab);
+        UpdateTabStrip();
     }
 
     // ───────────────────────────── команды от повторного запуска ─────────────────────────────
