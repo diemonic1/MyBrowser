@@ -165,9 +165,21 @@ public partial class MainWindow
     private void RenderBookmarks()
     {
         BookmarksBar.Height = BookmarkItemHeight + 4;
-        BookmarkItems.Children.Clear();
+        // Кнопку папки, у которой сейчас открыто меню, не пересоздаём: убери её из окна — меню закроется
+        // (например, после удаления закладки из этой папки).
+        var keep = _openFolderMenu is { IsOpen: true, PlacementTarget: FrameworkElement { Tag: BookmarkNode kept } target }
+                   && _bookmarks.Bar.Contains(kept) && BookmarkItems.Children.Contains(target) ? target : null;
+        var keepLight = keep != null && _folderFrames.TryGetValue(keep, out var light) ? light : null;
+        for (var i = BookmarkItems.Children.Count - 1; i >= 0; i--)
+            if (BookmarkItems.Children[i] != keep) BookmarkItems.Children.RemoveAt(i);
         _folderFrames.Clear();
-        foreach (var node in _bookmarks.Bar) BookmarkItems.Children.Add(BookmarkButton(node));
+        if (keep != null && keepLight != null) _folderFrames[keep] = keepLight;
+        var pos = 0;
+        foreach (var node in _bookmarks.Bar)
+        {
+            if (keep != null && keep.Tag == node) { pos++; continue; }
+            BookmarkItems.Children.Insert(pos++, BookmarkButton(node));
+        }
         BookmarksEmpty.Visibility = _bookmarks.Bar.Count == 0 && !_ui.BookmarksHintHidden ? Visibility.Visible : Visibility.Collapsed;
         Dispatcher.BeginInvoke(LayoutBookmarks, DispatcherPriority.Loaded);
     }
@@ -583,6 +595,7 @@ public partial class MainWindow
             ],
         };
         menu.Tag = (Func<List<BookmarkNode>>)(() => folder.Children ?? new());
+        menu.DataContext = folder;
         FillMenu(menu.Items, folder.Children ?? new(), menu);
         // Пока меню открыто, оно забирает себе мышь: следим за курсором над панелью сами и, если он над другой папкой,
         // сразу открываем её — как в меню программ и в Яндексе.
@@ -908,12 +921,17 @@ public partial class MainWindow
                 Dispatcher.BeginInvoke(() =>
                 {
                     a.Click!();
+                    if (!a.Changes) return;
                     // Закладки поменялись — пункты открытой папки пересобираем, чтобы она показывала новое.
-                    if (a.Changes && root.IsOpen && root.Tag is Func<List<BookmarkNode>> source)
+                    if (root.IsOpen && root.Tag is Func<List<BookmarkNode>> source)
                     {
                         root.Items.Clear();
                         FillMenu(root.Items, source(), root);
                     }
+                    // Папка всё же закрылась (например, на время окна правки) — открываем её снова.
+                    else if (!root.IsOpen && _openFolderMenu == null && root.DataContext is BookmarkNode folder
+                             && BookmarkItems.Children.OfType<FrameworkElement>().FirstOrDefault(b => b.Tag == folder && b.IsVisible) is { } button)
+                        ShowFolderMenu(folder, button);
                 });
             };
             rows.Children.Add(row);
