@@ -572,6 +572,16 @@ public sealed class UiSettings
     /// </summary>
     public bool HardwareAcceleration { get; set; } = true;
 
+    // ── прокрутка колесом (см. SmoothScroll) ──
+    /// <summary>Плавная прокрутка колесом мыши — своя, вместо встроенной в движок.</summary>
+    public bool SmoothScroll { get; set; } = true;
+    /// <summary>За сколько миллисекунд прокрутка почти доходит до цели после шага колеса.</summary>
+    public double SmoothScrollMs { get; set; } = 260;
+    /// <summary>Длина шага колеса относительно обычной (1 — как в Windows).</summary>
+    public double SmoothScrollStep { get; set; } = 1;
+    /// <summary>Гасить рывки: после подвисания страницы прокрутка продолжается плавно, без скачка на пропущенное.</summary>
+    public bool SmoothScrollDamp { get; set; } = true;
+
     /// <summary>Не показывать значок в трее: программа работает в фоне без значка (вернуть окно — запустить её снова).</summary>
     public bool HideTrayIcon { get; set; }
 

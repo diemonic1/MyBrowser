@@ -542,6 +542,7 @@ public partial class MainWindow : Window, ISettingsHost
         // User-Agent без «Edg/»: иначе Google на главной предлагает «Выбирайте Chrome», а часть сайтов ведёт себя иначе.
         cw.Settings.UserAgent = System.Text.RegularExpressions.Regex.Replace(cw.Settings.UserAgent, @"\s+Edg/[\d.]+", "");
         LinkStatus.Attach(host.View); // адрес ссылки под курсором — в цвет панелей, а не чёрный
+        await SmoothScroll.AttachAsync(cw, _ui); // плавная прокрутка колесом (настройка «Прокрутка»)
         ScriptDialogs.Attach(host.View); // alert/confirm/prompt страницы — в оформлении программы
 
         cw.DocumentTitleChanged += (_, _) =>
@@ -1864,6 +1865,8 @@ public partial class MainWindow : Window, ISettingsHost
         if (old.BookmarkSync != _ui.BookmarkSync || old.BookmarkSyncFile != _ui.BookmarkSyncFile) _primaryWindow?.StartBookmarkSync();
         Theme.Apply(_ui);
         _edge?.Apply(_ui, preview: previewEdge);
+        if (old.SmoothScroll != _ui.SmoothScroll || old.SmoothScrollMs != _ui.SmoothScrollMs
+            || old.SmoothScrollStep != _ui.SmoothScrollStep || old.SmoothScrollDamp != _ui.SmoothScrollDamp) SmoothScroll.Apply(_ui);
         _tray.SetVisible(!_ui.HideTrayIcon);
         foreach (var w in AllWindows.ToList())
         {
