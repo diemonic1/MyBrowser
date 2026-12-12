@@ -1027,54 +1027,54 @@ public partial class MainWindow
         _history.Record(url, host.Title, (host as PinnedSite)?.Id);
     }
 
-    /// <summary>Когда спрятался попап истории: щелчок по кнопке при открытом попапе сначала уводит из него фокус.</summary>
+    /// <summary>Когда закрылся попап истории: щелчок по кнопке при открытом попапе сначала уводит из него фокус.</summary>
     private DateTime _historyClosedAt;
 
     /// <summary>
     /// Попап истории — отдельное окно без рамки (как менеджер расширений), а не WPF Popup: прозрачный Popup поверх
     /// страницы при открытии и при каждой подгрузке строк заставлял окно страницы перерисоваться — она моргала белым.
     /// Содержимое описано в MainWindow.xaml внутри HistoryPopup и при первом открытии переезжает сюда.
-    /// Окно не закрывается, а прячется: строки и иконки не создаются заново.
+    /// Окно при каждом открытии новое и закрывается, а не прячется: когда закрывается активное окно, Windows отдаёт
+    /// фокус его владельцу (браузеру), а спрятанное отдавало фокус «следующему» окну — часто чужой программе.
     /// </summary>
     private Window? _historyWindow;
+    private UIElement? _historyContent;
 
-    private bool HistoryOpen => _historyWindow?.IsVisible == true;
+    private bool HistoryOpen => _historyWindow != null;
 
-    private Window HistoryWindow()
+    private Window NewHistoryWindow()
     {
-        if (_historyWindow != null) return _historyWindow;
-        var content = HistoryPopup.Child;
-        HistoryPopup.Child = null;
+        if (_historyContent == null)
+        {
+            _historyContent = HistoryPopup.Child;
+            HistoryPopup.Child = null;
+        }
+        // Прошлое окно ещё не успело закрыться (закрытие отложено) — содержимое забираем у него.
+        if (_historyContent is FrameworkElement { Parent: Window old }) old.Content = null;
         var w = new Window
         {
             Owner = this, Title = "История", WindowStyle = WindowStyle.None, AllowsTransparency = true,
             Background = Brushes.Transparent, ShowInTaskbar = false, ResizeMode = ResizeMode.NoResize,
-            SizeToContent = SizeToContent.WidthAndHeight, Content = content,
+            SizeToContent = SizeToContent.WidthAndHeight, Content = _historyContent,
         };
-        // Ушёл фокус — прячется (как StaysOpen=False у попапа); окно-вопрос над историей («Очистить историю?») — не повод.
-        w.Deactivated += (_, _) => { if (w.OwnedWindows.Count == 0) CloseHistory(); };
+        // Ушёл фокус — закрывается (как StaysOpen=False у попапа); окно-вопрос над историей («Очистить историю?») — не повод.
+        w.Deactivated += (_, _) => { if (w == _historyWindow && w.OwnedWindows.Count == 0) CloseHistory(); };
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; CloseHistory(); } };
-        _historyWindow = w;
+        w.Closed += (_, _) =>
+        {
+            if (w.Content == _historyContent) w.Content = null; // содержимое понадобится следующему окну
+            if (_historyWindow == w) _historyWindow = null;
+        };
         return w;
     }
 
-    private bool _historyHiding;
-
     private void CloseHistory()
     {
-        if (!HistoryOpen || _historyHiding) return;
+        if (_historyWindow is not { } w) return;
+        _historyWindow = null;
         _historyClosedAt = DateTime.UtcNow;
-        var w = _historyWindow!;
-        // Спрятанное активное окно, в отличие от закрытого, не отдаёт фокус владельцу: Windows активирует следующее окно
-        // по порядку — чаще всего чужую программу (как Alt+Tab). Поэтому сначала активируем браузер, потом прячем.
-        // Если фокус уже ушёл (щелчок в другую программу) — окно не активно, и ничего не трогаем.
-        _historyHiding = true; // активация браузера вызовет Deactivated истории — второй раз сюда не входить
-        try
-        {
-            if (w.IsActive) base.Activate();
-            w.Hide();
-        }
-        finally { _historyHiding = false; }
+        // Закрытие — после текущего события (как у менеджера расширений): из обработчика Deactivated окно не закрыть.
+        Dispatcher.BeginInvoke(() => { try { w.Close(); } catch { /* уже */ } });
     }
 
     private void History_Click(object sender, RoutedEventArgs e)
@@ -1082,7 +1082,8 @@ public partial class MainWindow
         if (HistoryOpen) { CloseHistory(); return; }
         // Этот же щелчок только что спрятал попап (увёл из него фокус) — не открывать его снова.
         if ((DateTime.UtcNow - _historyClosedAt).TotalMilliseconds < 300) return;
-        var w = HistoryWindow();
+        var w = NewHistoryWindow();
+        _historyWindow = w;
         HistoryCalendar.Visibility = Visibility.Collapsed;
         // Попап на всю высоту окна, справа от боковой панели, с отступом 8 сверху и снизу. Поля вокруг рамки
         // (место для тени) тоже входят в окно — вычитаем их, чтобы оно не вылезало за окно браузера.
