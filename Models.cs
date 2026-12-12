@@ -572,9 +572,21 @@ public sealed class UiSettings
     /// </summary>
     public bool HardwareAcceleration { get; set; } = true;
 
+    /// <summary>
+    /// Прокрутка не ждёт страницу: движок рисует прокручиваемое и фон «background-attachment: fixed» отдельными слоями,
+    /// и прокрутка идёт мимо скриптов страницы (на Steam фон body — fixed, и при смене направления, пока страница
+    /// анимирует меню, прокрутка вставала). Текст при этом сглаживается в оттенках серого, без ClearType.
+    /// Действует после перезапуска программы (см. <see cref="Gpu"/>).
+    /// </summary>
+    public bool ScrollCompositing { get; set; } = true;
+
     // ── прокрутка колесом (см. SmoothScroll) ──
-    /// <summary>Плавная прокрутка колесом мыши — своя, вместо встроенной в движок.</summary>
-    public bool SmoothScroll { get; set; } = true;
+    /// <summary>
+    /// Своя плавная прокрутка колесом скриптом в странице. По умолчанию выключена: колесо тогда ждёт скрипты страницы,
+    /// и на тяжёлых страницах рывков больше. Ключ в config.json новый: в прежней версии она была включена у всех.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonPropertyName("SmoothWheel")]
+    public bool SmoothScroll { get; set; }
     /// <summary>За сколько миллисекунд прокрутка почти доходит до цели после шага колеса.</summary>
     public double SmoothScrollMs { get; set; } = 260;
     /// <summary>Длина шага колеса относительно обычной (1 — как в Windows).</summary>
