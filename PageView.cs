@@ -19,7 +19,12 @@ public sealed class PageView : WebView2
     {
         // Страницу показали после скрытия или перенесли в другое окно (то же место внутри нового окна —
         // это другое место на экране): следующее место сообщаем движку обязательно.
-        IsVisibleChanged += (_, _) => { _last = null; EnsureCorner(); };
+        IsVisibleChanged += (_, _) =>
+        {
+            _last = null;
+            EnsureCorner();
+            if (IsVisible) QueueCornerCheck(); // окно страницы показывается асинхронно — интерфейс под углом дорисуем после
+        };
         PresentationSource.AddSourceChangedHandler(this, (_, _) => _last = null);
     }
 
@@ -77,17 +82,50 @@ public sealed class PageView : WebView2
             var want = CreateRoundRectRgn(0, 0, 32000, 32000, _corner, _corner);
             if (has && EqualRgn(current, want)) { DeleteObject(want); return; }
             SetWindowRgn(hwnd, want, redraw); // регион теперь принадлежит окну
+            if (redraw) RepaintUnderCorner();
         }
         finally { DeleteObject(current); }
     }
 
-    /// <summary>Форму окна сменили (в том числе сбросили) — проверить угол, когда закончится текущая обработка.</summary>
+    /// <summary>
+    /// Перерисовать интерфейс под скруглённым углом. Подложка страницы — обычное (не «прозрачное») окно, поэтому
+    /// интерфейс под ней не рисуется; если она хоть на кадр закрыла угол (страницу только что показали, форму окна
+    /// сбросили и вернули), там оставалась её тёмная заливка вместо боковой панели. Трогаем только угол в окне
+    /// программы — саму страницу это не перерисовывает и не мигает.
+    /// </summary>
+    private void RepaintUnderCorner()
+    {
+        var hwnd = Handle;
+        if (hwnd == IntPtr.Zero || _corner == 0 || !IsVisible) return;
+        var parent = GetParent(hwnd);
+        if (parent == IntPtr.Zero || !GetWindowRect(hwnd, out var r)) return;
+        var pts = new RECT { Left = r.Left, Top = r.Top, Right = r.Left + _corner + 2, Bottom = r.Top + _corner + 2 };
+        MapWindowPoints(IntPtr.Zero, parent, ref pts, 2);
+        RedrawWindowRect(parent, ref pts, IntPtr.Zero, 0x1 | 0x100); // RDW_INVALIDATE | RDW_UPDATENOW, без дочерних окон
+    }
+
+    /// <summary>Форму окна сменили или окно показали — проверить угол и дорисовать интерфейс под ним.</summary>
     private void QueueCornerCheck()
     {
         if (_cornerQueued) return;
         _cornerQueued = true;
-        Dispatcher.BeginInvoke(() => { _cornerQueued = false; EnsureCorner(); }, System.Windows.Threading.DispatcherPriority.Render);
+        Dispatcher.BeginInvoke(() =>
+        {
+            _cornerQueued = false;
+            EnsureCorner();
+            RepaintUnderCorner();
+        }, System.Windows.Threading.DispatcherPriority.Render);
+        // Движок показывает свои окна чуть позже — ещё раз, когда всё уляжется.
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            await System.Threading.Tasks.Task.Delay(200);
+            RepaintUnderCorner();
+        });
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int MapWindowPoints(IntPtr from, IntPtr to, ref RECT points, int count);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "RedrawWindow")] private static extern bool RedrawWindowRect(IntPtr hwnd, ref RECT rect, IntPtr region, int flags);
 
     [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int w, int h);
     [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
