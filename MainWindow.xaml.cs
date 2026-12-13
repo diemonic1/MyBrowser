@@ -1180,6 +1180,8 @@ public partial class MainWindow : Window, ISettingsHost
         foreach (var s in AllSites) s.IsActive = s == host || AllWindows.Any(w => w != this && w._active == s);
         foreach (var t in _tabs) t.IsActive = t == host;
         UpdateTabDividers();
+        // Форма страницы — до её показа, а не после: иначе при переключении видно, как появляется скруглённый угол.
+        if (host != null && ContentHost.Children.Contains(host.View)) ApplyContentCorner(host.View);
         foreach (var view in ContentHost.Children.OfType<WebView2>())
             view.Visibility = host != null && view == host.View ? Visibility.Visible : Visibility.Collapsed;
 

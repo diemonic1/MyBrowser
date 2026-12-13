@@ -49,13 +49,23 @@ public sealed class PageView : WebView2
 
     // ───────────── скруглённый левый верхний угол ─────────────
 
-    private int _corner; // диаметр скругления в пикселях экрана, 0 — без скругления
+    private int? _cornerSet; // диаметр скругления в пикселях экрана, 0 — без скругления; null — ещё не задавали
     private bool _cornerQueued;
+
+    /// <summary>
+    /// Последнее скругление, заданное странице в браузере. Новая страница получает его сразу, при создании своего
+    /// окна, — ещё до первого показа: иначе на кадр-другой угол был прямым и залитым тёмным, а скругление
+    /// появлялось у всех на глазах.
+    /// </summary>
+    private static int _defaultCorner;
+
+    private int _corner => _cornerSet ?? _defaultCorner;
 
     /// <summary>Скруглить левый верхний угол страницы (диаметр в пикселях экрана; 0 — прямой угол).</summary>
     public void SetCorner(int diameter)
     {
-        _corner = diameter;
+        _cornerSet = diameter;
+        if (diameter != 0) _defaultCorner = diameter;
         EnsureCorner();
     }
 
@@ -160,6 +170,8 @@ public sealed class PageView : WebView2
         // Подложка без WS_CLIPCHILDREN закрашивает и место под окнами движка — в такой кадр там будет её тёмный цвет.
         var style = GetWindowLong(handle.Handle, GwlStyle);
         if ((style & WsClipChildren) != 0) SetWindowLong(handle.Handle, GwlStyle, style & ~WsClipChildren);
+        // Скругление — сразу, пока окно ещё не показано (см. _defaultCorner).
+        if (_corner != 0) SetWindowRgn(handle.Handle, CreateRoundRectRgn(0, 0, 32000, 32000, _corner, _corner), false);
         Repaint(handle.Handle);
         return handle;
     }
