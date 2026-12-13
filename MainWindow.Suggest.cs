@@ -175,7 +175,7 @@ public partial class MainWindow
         return result;
     }
 
-    /// <summary>Рисует список: сверху закладки (значок закладки), тонкая черта, ниже подсказки поисковика (лупа).</summary>
+    /// <summary>Рисует список: сверху закладки (их иконки), тонкая черта, ниже подсказки поисковика (лупа).</summary>
     private void ShowSuggestions(string typed)
     {
         _suggestTyped = AddressBox.Text;
@@ -205,27 +205,33 @@ public partial class MainWindow
                 Text = node.Title.Length > 0 ? node.Title : url, FontSize = 14, Foreground = (Brush)FindResource("TextBrush"),
                 TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
             });
-            AddSuggestRow("\uE734", text, url);
+            // Иконка самой закладки (сайта), как на панели закладок.
+            var icon = SiteIcon(url);
+            icon.Margin = new Thickness(0, 0, 12, 0);
+            AddSuggestRow(icon, text, url);
         }
         if (_suggestBookmarks.Count > 0 && _suggestWeb.Count > 0)
             SuggestList.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Color.FromArgb(0x4D, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(10, 4, 10, 4) });
         foreach (var text in _suggestWeb)
-            AddSuggestRow("\uE721", SuggestText(typed, text), text);
+            AddSuggestRow(GlyphIcon("\uE721"), SuggestText(typed, text), text);
 
         SuggestBox.Width = AddressFrame.ActualWidth;
         SuggestPopup.IsOpen = true;
     }
 
+    /// <summary>Значок-глиф для строки подсказки (лупа у подсказок поисковика).</summary>
+    private TextBlock GlyphIcon(string glyph) => new()
+    {
+        Text = glyph, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13,
+        Foreground = (Brush)FindResource("MutedBrush"), VerticalAlignment = VerticalAlignment.Center,
+        // Ширина как у иконок закладок: тексты закладок и подсказок начинаются на одной линии.
+        Width = _ui.BookmarkIconPx, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 0, 12, 0),
+    };
+
     /// <summary>Строка списка: значок слева, содержимое; выбор подставляет <paramref name="fill"/> в строку адреса.</summary>
-    private void AddSuggestRow(string glyph, FrameworkElement body, string fill)
+    private void AddSuggestRow(FrameworkElement icon, FrameworkElement body, string fill)
     {
         var row = new DockPanel();
-        var icon = new TextBlock
-        {
-            Text = glyph, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13,
-            Foreground = (Brush)FindResource("MutedBrush"), VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 12, 0),
-        };
         DockPanel.SetDock(icon, Dock.Left);
         row.Children.Add(icon);
         row.Children.Add(body);
