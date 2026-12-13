@@ -981,9 +981,9 @@ public partial class MainWindow : Window, ISettingsHost
             Attach(_home);
             _ = InitAsync(_home, StartUrl);
         }
-        // Строка адреса фокус не забирает: он у стартовой страницы (у неё может быть своё поле поиска).
+        // Фокус — в строку адреса: сразу печатать или вставлять адрес.
         Activate(_home, focusView: false);
-        FocusStartPage(_home);
+        FocusAddressForNewTab(_home);
     }
 
     /// <summary>Режим «сколько угодно»: новая стартовая вкладка, как в Chrome.</summary>
@@ -991,17 +991,23 @@ public partial class MainWindow : Window, ISettingsHost
     {
         var tab = CreateTab(isNew: true);
         Activate(tab, focusView: false);
-        FocusStartPage(tab);
+        FocusAddressForNewTab(tab);
         await InitAsync(tab, StartUrl);
-        FocusStartPage(tab);
+        // Пока грузилась страница, фокус мог уйти в её окно — вернуть, если вкладка всё ещё открыта.
+        FocusAddressForNewTab(tab);
     }
 
-    /// <summary>Фокус — открытой стартовой странице, а не строке адреса (страница ещё грузится — просто убрать его из строки).</summary>
-    private void FocusStartPage(BrowserTab tab)
+    /// <summary>Новая вкладка: курсор в строке адреса — сразу печатать или вставлять адрес.</summary>
+    private void FocusAddressForNewTab(BrowserTab tab)
     {
-        if (_active != tab) return;
-        if (tab.View.CoreWebView2 != null) tab.View.Focus();
-        else if (AddressBox.IsKeyboardFocusWithin) Keyboard.ClearFocus();
+        if (_active != tab || AddressBox.IsKeyboardFocusWithin) return;
+        AddressBox.Focus();
+        Keyboard.Focus(AddressBox);
+        // Окно страницы (WebView2) может забрать фокус уже после показа — повторить, когда интерфейс устоится.
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_active == tab && !AddressBox.IsKeyboardFocusWithin) { AddressBox.Focus(); Keyboard.Focus(AddressBox); }
+        }, DispatcherPriority.Input);
     }
 
     private string StartUrl => UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl;
