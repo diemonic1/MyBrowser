@@ -1322,6 +1322,7 @@ public partial class MainWindow : Window, ISettingsHost
         var loading = _active?.IsLoading ?? false;
         ReloadButton.Content = loading ? "" : "";
         ReloadButton.ToolTip = loading ? "Остановить" : "Обновить";
+        UpdateAutoReloadLabel();
     }
 
     private void NavigateFromAddress()

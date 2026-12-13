@@ -499,6 +499,14 @@ public partial class MainWindow
             PlacementTarget = this,
             Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint,
         };
+        if (!tab.IsSettings && tab.View.CoreWebView2 != null)
+        {
+            // То же, что щелчок по динамику на вкладке
+            if (tab.IsMuted) AddMenuItem(menu, "\uE767", "Включить звук", null, () => ToggleTabMute(tab));
+            else AddMenuItem(menu, "\uE74F", "Выключить звук", null, () => ToggleTabMute(tab));
+        }
+        if (!tab.IsSettings) AddAutoReloadMenu(menu, tab);
+        if (menu.Items.Count > 0) menu.Items.Add(new System.Windows.Controls.Separator());
         if (!tab.IsSettings) AddMenuItem(menu, "\uE8C8", "Дублировать вкладку", null, () => DuplicateTab(tab));
         if (OtherMonitor() != null) AddMenuItem(menu, "\uE7F4", "Перенести на другой монитор", null, () => MoveTabToOtherMonitor(tab));
         if (menu.Items.Count > 0) menu.Items.Add(new System.Windows.Controls.Separator());

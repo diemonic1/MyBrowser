@@ -366,8 +366,14 @@
                 Content="&#xE72B;" ToolTip="Назад" Click="Back_Click"/>
         <Button x:Name="ForwardButton" WindowChrome.IsHitTestVisibleInChrome="True" Grid.Column="1" Style="{StaticResource IconButton}" Width="32" Height="30" FontSize="13"
                 Content="&#xE72A;" ToolTip="Вперёд" Click="Forward_Click"/>
-        <Button x:Name="ReloadButton" WindowChrome.IsHitTestVisibleInChrome="True" Grid.Column="2" Style="{StaticResource IconButton}" Width="32" Height="30" FontSize="13"
-                Content="&#xE72C;" ToolTip="Обновить" Click="Reload_Click"/>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="ReloadButton" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource IconButton}" Width="32" Height="30" FontSize="13"
+                  Content="&#xE72C;" ToolTip="Обновить" Click="Reload_Click"/>
+          <!-- Отсчёт автообновления открытой вкладки (MainWindow.AutoReload.cs); щелчок выключает автообновление -->
+          <Button x:Name="AutoReloadButton" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource IconButton}" Width="Auto" MinWidth="38"
+                  Height="30" Padding="6,0" FontFamily="Segoe UI" FontSize="12" Foreground="{StaticResource MutedBrush}" Visibility="Collapsed"
+                  ToolTip="Время до автообновления страницы. Щёлкните, чтобы выключить автообновление" Click="AutoReload_Click"/>
+        </StackPanel>
 
         <!-- Адресная строка — как поиск в Lokal -->
         <!-- Полупрозрачная: сквозь неё виден градиент верхней панели. Акцентной рамки при фокусе нет. -->

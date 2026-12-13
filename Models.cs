@@ -275,6 +275,14 @@ public sealed class BrowserTab : PageHost
 
     /// <summary>Когда звук со вкладки перестал идти (значок держится ещё 2 секунды).</summary>
     public DateTime AudioStoppedUtc { get; set; }
+
+    // ── автообновление (MainWindow.AutoReload.cs) ──
+
+    /// <summary>Вкладка сама обновляется каждые столько секунд (0 — выключено). Не сохраняется между запусками.</summary>
+    public int AutoReloadSeconds { get; set; }
+
+    /// <summary>Когда вкладка обновится в следующий раз (таймер справа от кнопки «Обновить»).</summary>
+    public DateTime AutoReloadAtUtc { get; set; }
 }
 
 public static class BrandBrush

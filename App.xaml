@@ -275,6 +275,9 @@
                   <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="&#xE76C;" Margin="14,0,0,0" FontSize="10"
                              FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center"
                              Foreground="{StaticResource MutedBrush}" Visibility="Collapsed"/>
+                  <TextBlock x:Name="Check" DockPanel.Dock="Right" Text="&#xE73E;" Margin="16,0,0,0" FontSize="12"
+                             FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center"
+                             Foreground="{DynamicResource AccentBrush}" Visibility="Collapsed"/>
                   <ContentPresenter ContentSource="Header" RecognizesAccessKey="False" VerticalAlignment="Center"
                                     TextElement.Foreground="{TemplateBinding Foreground}"/>
                 </DockPanel>
@@ -291,6 +294,9 @@
             <ControlTemplate.Triggers>
               <Trigger Property="Role" Value="SubmenuHeader">
                 <Setter TargetName="Arrow" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
               </Trigger>
               <Trigger Property="IsHighlighted" Value="True">
                 <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardHoverBrush}"/>
