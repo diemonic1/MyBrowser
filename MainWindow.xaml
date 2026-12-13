@@ -388,8 +388,9 @@
             </StackPanel>
             <Border Width="16"/>
             <Grid Grid.Column="1">
+              <!-- Отступ слева: мигающий курсор стоит перед подсказкой, а не поверх её первой буквы. -->
               <TextBlock Text="Введите запрос или адрес" Foreground="#8CFFFFFF" FontSize="14"
-                         VerticalAlignment="Center" IsHitTestVisible="False">
+                         VerticalAlignment="Center" IsHitTestVisible="False" Margin="5,0,0,0">
                 <TextBlock.Style>
                   <Style TargetType="TextBlock">
                     <Setter Property="Visibility" Value="Collapsed"/>
