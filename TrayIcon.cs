@@ -1,6 +1,6 @@
-using System.Drawing;
+﻿using System.Drawing;
 using System.Drawing.Drawing2D;
-using Image = System.Drawing.Image;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -71,22 +71,13 @@ public sealed class TrayIcon : IDisposable
 
     private static readonly Dictionary<int, Icon> WindowIcons = new();
 
-    /// <summary>Значок нужного размера из Assets/app.png (живёт до конца работы программы, окна держат его handle).</summary>
+    /// <summary>Значок нужного размера из Assets/app.ico (живёт до конца работы программы, окна держат его handle).</summary>
     private static IntPtr IconHandle(int size)
     {
         if (size <= 0) size = 32;
         if (!WindowIcons.TryGetValue(size, out var icon))
         {
-            // Рисуем из PNG тем же способом, что и значок в трее (32 бита с прозрачностью).
-            using var png = LoadPng();
-            using var bmp = new Bitmap(size, size);
-            using (var g = Graphics.FromImage(bmp))
-            {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.Clear(Color.Transparent);
-                g.DrawImage(png, 0, 0, size, size);
-            }
+            using var bmp = AppIconBitmap(size);
             icon = Icon.FromHandle(bmp.GetHicon());
             WindowIcons[size] = icon;
         }
@@ -130,28 +121,20 @@ public sealed class TrayIcon : IDisposable
         menu.IsOpen = true;
     }
 
-    /// <summary>Значок для трея из Assets/app.png под размер значков трея; для непрочитанных — красная точка.</summary>
+    /// <summary>Значок для трея из Assets/app.ico под размер значков трея; для непрочитанных — красная точка.</summary>
     private static Icon Draw(bool unread)
     {
         var size = Math.Max(16, Forms.SystemInformation.SmallIconSize.Width);
-        using var source = LoadPng();
-        using var bmp = new Bitmap(size, size);
-        using (var g = Graphics.FromImage(bmp))
+        using var bmp = AppIconBitmap(size);
+        if (unread)
         {
+            using var g = Graphics.FromImage(bmp);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.Clear(Color.Transparent);
-            g.DrawImage(source, 0, 0, size, size);
-
-            if (unread)
-            {
-                float k = size / 32f;
-                using var border = new SolidBrush(Color.FromArgb(0x1B, 0x1B, 0x1F));
-                using var red = new SolidBrush(Color.FromArgb(0xE5, 0x48, 0x4D));
-                g.FillEllipse(border, 18 * k, 0, 14 * k, 14 * k);
-                g.FillEllipse(red, 20 * k, 2 * k, 10 * k, 10 * k);
-            }
+            float k = size / 32f;
+            using var border = new SolidBrush(Color.FromArgb(0x1B, 0x1B, 0x1F));
+            using var red = new SolidBrush(Color.FromArgb(0xE5, 0x48, 0x4D));
+            g.FillEllipse(border, 18 * k, 0, 14 * k, 14 * k);
+            g.FillEllipse(red, 20 * k, 2 * k, 10 * k, 10 * k);
         }
 
         var handle = bmp.GetHicon();
@@ -160,13 +143,34 @@ public sealed class TrayIcon : IDisposable
         return icon;
     }
 
-    private static Bitmap LoadPng()
+    /// <summary>
+    /// Значок программы из Assets/app.ico размером size×size (32 бита с прозрачностью). Берётся кадр ровно этого размера,
+    /// а если такого в .ico нет — самый крупный, уменьшенный до нужного. Единственный источник значка программы:
+    /// окна, панель задач, трей, медиапанель Windows (exe получает тот же файл через ApplicationIcon при сборке).
+    /// </summary>
+    public static Bitmap AppIconBitmap(int size)
     {
-        var info = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.png"))
-                   ?? throw new InvalidOperationException("Нет Assets/app.png");
-        using var stream = info.Stream;
-        using var image = Image.FromStream(stream);
-        return new Bitmap(image);
+        var info = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"))
+                   ?? throw new InvalidOperationException("Нет Assets/app.ico");
+        using var ms = new MemoryStream();
+        using (var stream = info.Stream) stream.CopyTo(ms);
+
+        ms.Position = 0;
+        using (var exact = new Icon(ms, size, size))
+            if (exact.Width == size && exact.Height == size) return exact.ToBitmap();
+
+        ms.Position = 0;
+        using var largest = new Icon(ms, 256, 256);
+        using var source = largest.ToBitmap();
+        var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.Clear(Color.Transparent);
+            g.DrawImage(source, 0, 0, size, size);
+        }
+        return bmp;
     }
 
     public void Dispose()

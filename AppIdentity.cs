@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using Microsoft.Win32;
@@ -7,7 +7,7 @@ namespace MyBrowser;
 
 /// <summary>
 /// Имя и значок программы для Windows (медиапанель с кнопками «пауза», «дальше»). Чтобы переименовать программу,
-/// достаточно поменять <see cref="Name"/> (и при желании значок Assets/app.png).
+/// достаточно поменять <see cref="Name"/> (значок — файл Assets/app.ico, он зашивается при сборке).
 /// </summary>
 public static class AppIdentity
 {
@@ -27,12 +27,17 @@ public static class AppIdentity
         {
             var exe = Environment.ProcessPath;
             if (string.IsNullOrEmpty(exe)) return;
+            // Картинка для медиапанели Windows — из того же app.ico; переписывается, когда значок в сборке сменился.
             var icon = Path.Combine(Store.Dir, "app-icon.png");
-            if (!File.Exists(icon))
+            byte[] png;
+            using (var bmp = TrayIcon.AppIconBitmap(256))
+            using (var ms = new MemoryStream())
             {
-                using var src = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.png"))?.Stream;
-                if (src != null) { using var dst = File.Create(icon); src.CopyTo(dst); }
+                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                png = ms.ToArray();
             }
+            var iconChanged = !File.Exists(icon) || !File.ReadAllBytes(icon).AsSpan().SequenceEqual(png);
+            if (iconChanged) File.WriteAllBytes(icon, png);
             using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Classes\AppUserModelId\" + AppId))
             {
                 key.SetValue("DisplayName", Name);
@@ -42,6 +47,9 @@ public static class AppIdentity
             var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
             var link = Path.Combine(programs, Name + ".lnk");
             if (!File.Exists(link) || !string.Equals(LinkTarget(link), exe, StringComparison.OrdinalIgnoreCase)) CreateLink(link, exe);
+
+            // Значок сменился — просим Проводник обновить кэш значков (exe, ярлыки, закреплённые на панели задач).
+            if (iconChanged) SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0, IntPtr.Zero, IntPtr.Zero);
         }
         catch (Exception ex) { App.Log(new Exception("Имя программы для Windows не записалось: " + ex.Message, ex)); }
     }
@@ -140,6 +148,9 @@ public static class AppIdentity
             Type = 0;
         }
     }
+
+    [DllImport("shell32.dll")]
+    private static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
 
     [DllImport("shell32.dll")]
     private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore? store);
