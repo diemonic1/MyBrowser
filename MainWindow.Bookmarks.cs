@@ -554,11 +554,10 @@ public partial class MainWindow
         var after = _backgroundFrom == _active && _backgroundTail != null && _tabs.Contains(_backgroundTail)
             ? _backgroundTail
             : _active as BrowserTab;
-        var tab = CreateTab(insertAfter: after);
+        var tab = CreatePendingTab(url, _bookmarks?.FindByUrl(url)?.Title, after);
         _backgroundTail = tab;
         _backgroundFrom = _active;
         _openedFromBookmark.AddOrUpdate(tab, url);
-        _ = InitAsync(tab, url);
     }
 
     /// <summary>Средняя кнопка по папке: все её закладки — каждая в своей фоновой вкладке, по порядку.</summary>

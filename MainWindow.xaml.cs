@@ -524,14 +524,11 @@ public partial class MainWindow : Window, ISettingsHost
 
     // ───────────────────────────── страницы ─────────────────────────────
 
-    /// <summary>
-    /// Новая (или вернувшаяся из попапа) страница ждёт показа в скрытом окне <see cref="PageNursery"/>, а не в окне
-    /// браузера: иначе её создание заставляло открытую страницу мигнуть белым. В окно браузера её переносит Activate.
-    /// </summary>
     private void Attach(PageHost host)
     {
+        host.View.Visibility = Visibility.Collapsed;
         host.View.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 0x16, 0x16, 0x16);
-        PageNursery.Add(host.View);
+        ContentHost.Children.Add(host.View);
     }
 
     private void Detach(PageHost host)
@@ -540,7 +537,6 @@ public partial class MainWindow : Window, ISettingsHost
         MediaControls.Detach(host);
         if (host is PinnedSite site) _edge?.Release(site);
         ContentHost.Children.Remove(host.View);
-        PageNursery.Remove(host.View);
         host.View.Dispose();
     }
 
@@ -854,9 +850,13 @@ public partial class MainWindow : Window, ISettingsHost
                 var after = _backgroundFrom == _active && _backgroundTail != null && _tabs.Contains(_backgroundTail)
                     ? _backgroundTail
                     : _active as BrowserTab;
-                tab = CreateTab(insertAfter: after);
+                // Страницу движка сейчас не создаём (иначе открытая страница мигает): вкладка загрузит адрес,
+                // когда её откроют. Ссылка в фоне — обычный переход по адресу, связь с открывшей страницей ей не нужна.
+                tab = CreatePendingTab(e.Uri, null, after);
                 _backgroundTail = tab;
                 _backgroundFrom = _active;
+                e.Handled = true;
+                return;
             }
             else
             {
@@ -919,6 +919,20 @@ public partial class MainWindow : Window, ISettingsHost
         var index = insertAfter != null ? _tabs.IndexOf(insertAfter) : -1;
         if (index >= 0) _tabs.Insert(index + 1, tab);
         else _tabs.Add(tab);
+        return tab;
+    }
+
+    /// <summary>
+    /// Фоновая вкладка без страницы (см. <see cref="BrowserTab.PendingUrl"/>): название — из закладки или адрес,
+    /// иконка — запомненная для этого адреса; страница загрузится, когда вкладку откроют (Activate).
+    /// </summary>
+    private BrowserTab CreatePendingTab(string url, string? title, BrowserTab? insertAfter)
+    {
+        var tab = CreateTab(insertAfter: insertAfter);
+        tab.Url = url;
+        if (!string.IsNullOrWhiteSpace(title)) tab.Title = title;
+        if (IsWebUrl(url)) tab.Icon = IconFor(IconKey(url)) ?? IconFor(IconKey(new Uri(url).GetLeftPart(UriPartial.Authority)));
+        tab.PendingUrl = url;
         return tab;
     }
 
@@ -995,7 +1009,7 @@ public partial class MainWindow : Window, ISettingsHost
         _tabHistory.Remove(tab);
         if (wasActive) _active = null;
         if (dispose) Detach(tab);
-        else { ContentHost.Children.Remove(tab.View); PageNursery.Remove(tab.View); }
+        else ContentHost.Children.Remove(tab.View);
         ExtensionsHub.Runtime?.StateChanged();
 
         // Из дополнительного окна унесли последнюю вкладку — окно больше не нужно.
@@ -1106,13 +1120,6 @@ public partial class MainWindow : Window, ISettingsHost
             _tabHistory.Remove(opened);
             _tabHistory.Add(opened);
         }
-        // Страница ещё ни разу не показывалась (открыта в фоне) — переезжает из скрытого окна в это, пока скрытой:
-        // ниже она станет видимой одновременно с тем, как спрячется прежняя.
-        if (host is BrowserTab && PageNursery.Holds(host.View))
-        {
-            PageNursery.Remove(host.View);
-            ContentHost.Children.Add(host.View);
-        }
         if (host is PinnedSite site)
         {
             EnsureLoaded(site);
@@ -1153,6 +1160,12 @@ public partial class MainWindow : Window, ISettingsHost
         if (settings) SettingsPage.Focus();
         else if (host != null && focusView) host.View.Focus();
         ExtActivated();
+        // Вкладку открыли в фоне — её страница создаётся только сейчас.
+        if (host is BrowserTab { PendingUrl: { } pending } lazy)
+        {
+            lazy.PendingUrl = null;
+            _ = InitAsync(lazy, pending);
+        }
     }
 
     /// <summary>Открытую страницу забрали (в попап): показываем вкладку или стартовую.</summary>
@@ -1736,7 +1749,6 @@ public partial class MainWindow : Window, ISettingsHost
     {
         EnsureLoaded(site);
         ApplyContentCorner(site.View, round: false); // в попапе и отдельном окне угол не скругляем
-        PageNursery.Remove(site.View);
         foreach (var w in AllWindows)
         {
             w.ContentHost.Children.Remove(site.View);

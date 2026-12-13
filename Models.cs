@@ -233,6 +233,13 @@ public sealed class BrowserTab : PageHost
     /// <summary>Вкладка настроек (адрес mybrowser://settings): вместо страницы в ней показываются настройки.</summary>
     public bool IsSettings { get; init; }
 
+    /// <summary>
+    /// Вкладка открыта в фоне, а страницы движка у неё ещё нет — этот адрес загрузится при первом показе вкладки.
+    /// Создание новой страницы движка заставляет открытую страницу мигнуть (сбой самого WebView2, не зависит от видеокарты),
+    /// поэтому фоновые вкладки создают страницу, только когда их открывают — тогда смена страницы мигание и так скрывает.
+    /// </summary>
+    public string? PendingUrl { get; set; }
+
     private bool _isDragged;
     /// <summary>Вкладку тащат мышью: её место в полосе полупрозрачное, за курсором едет её копия (TabGhost).</summary>
     public bool IsDragged { get => _isDragged; set => Set(ref _isDragged, value); }
