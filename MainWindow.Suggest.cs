@@ -60,8 +60,7 @@ public partial class MainWindow
     {
         _suggestTimer.Stop();
         _suggestCts?.Cancel();
-        _suggestWindow?.Hide();
-        StopSuggestAnimation();
+        CloakSuggestWindow();
         _suggestActive = -1;
         _suggestBookmarks.Clear();
         _suggestWeb.Clear();
@@ -229,7 +228,24 @@ public partial class MainWindow
     private Window? _suggestWindow;
     private FrameworkElement? _suggestContent;
 
-    private bool SuggestOpen => _suggestWindow is { IsVisible: true };
+    /// <summary>Список виден (окно не спрятано).</summary>
+    private bool _suggestShown;
+
+    private bool SuggestOpen => _suggestShown;
+
+    /// <summary>
+    /// Спрятать список. Окно не закрывается и не прячется (Hide), а скрывается средствами DWM, и содержимое в нём
+    /// срезается в пустоту: прозрачное окно при показе сначала показывает последний нарисованный кадр — после Hide это
+    /// был бы прошлый список, мелькающий на кадр до выезда. Теперь последний кадр — пустой.
+    /// </summary>
+    private void CloakSuggestWindow()
+    {
+        if (_suggestWindow == null) return;
+        _suggestShown = false;
+        StopSuggestAnimation();
+        if (_suggestContent != null) _suggestContent.Clip = Geometry.Empty;
+        Native.Cloak(_suggestWindow, true);
+    }
 
     private FrameworkElement SuggestContent()
     {
@@ -253,17 +269,23 @@ public partial class MainWindow
                 Content = SuggestContent(),
             };
             Native.MakeNoActivate(w);
+            // Окно показывается один раз и дальше живёт скрытым средствами DWM (см. CloakSuggestWindow).
+            SuggestContent().Clip = Geometry.Empty;
+            Native.Cloak(w, true);
             _suggestWindow = w;
+            w.Show();
         }
-        if (_suggestWindow.IsVisible) return;
+        if (_suggestShown) return;
+        _suggestShown = true;
         // Под строкой адреса с зазором 4; место на экране — в единицах WPF (с учётом масштаба монитора).
         var screen = AddressFrame.PointToScreen(new Point(0, AddressFrame.ActualHeight + 4));
         if (PresentationSource.FromVisual(AddressFrame)?.CompositionTarget is { } target)
             screen = target.TransformFromDevice.Transform(screen);
         _suggestWindow.Left = screen.X;
         _suggestWindow.Top = screen.Y;
-        _suggestWindow.Show();
+        // Сначала — исходное состояние выезда (список ещё целиком за строкой адреса), потом окно открывается.
         AnimateSuggestOpen();
+        Native.Cloak(_suggestWindow, false);
     }
 
     private readonly TranslateTransform _suggestSlide = new();
