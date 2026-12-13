@@ -383,36 +383,22 @@ public partial class MainWindow
 
     private const double ContentCornerRadius = 10;
 
-    [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int w, int h);
-    [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
-
     /// <summary>
     /// Страница — отдельное окно Windows поверх интерфейса, WPF её не обрезает. Поэтому даём её окну форму:
     /// скруглённый прямоугольник, выходящий далеко вправо и вниз, — скруглённым остаётся только левый верхний угол.
+    /// Саму форму ставит и держит страница (<see cref="PageView.SetCorner"/>): её окно форму иногда теряет.
     /// </summary>
     private void ApplyContentCorner(Microsoft.Web.WebView2.Wpf.WebView2 view, bool round = true)
     {
-        var hwnd = view.Handle;
-        if (hwnd == IntPtr.Zero) return;
+        if (view is not PageView page) return;
         var d = 0; // 0 — без скругления
         if (round && !_fullscreen)
         {
             var k = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
             d = (int)Math.Round(ContentCornerRadius * 2 * k);
         }
-        // Форма уже такая — не трогаем: SetWindowRgn перерисовывает окно страницы целиком, а Activate зовёт это
-        // при каждом переключении вкладки — страница при этом мигала.
-        if (CornerApplied.TryGetValue(view, out var applied) && applied.Hwnd == hwnd && applied.Diameter == d) return;
-        CornerApplied.AddOrUpdate(view, new CornerState(hwnd, d));
-        // Скрытую страницу перерисовывать незачем — она перерисуется сама, когда её покажут.
-        var redraw = view.Visibility == Visibility.Visible;
-        SetWindowRgn(hwnd, d == 0 ? IntPtr.Zero : CreateRoundRectRgn(0, 0, 32000, 32000, d, d), redraw); // регион теперь принадлежит окну
+        page.SetCorner(d);
     }
-
-    /// <summary>Какая форма уже стоит у окна страницы (страница может переезжать между окнами — поэтому общее для всех).</summary>
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Microsoft.Web.WebView2.Wpf.WebView2, CornerState> CornerApplied = new();
-
-    private sealed record CornerState(IntPtr Hwnd, int Diameter);
 
     // ───────────────────────────── меню шапки окна ─────────────────────────────
 

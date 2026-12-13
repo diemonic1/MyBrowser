@@ -19,12 +19,13 @@ public sealed class PageView : WebView2
     {
         // Страницу показали после скрытия или перенесли в другое окно (то же место внутри нового окна —
         // это другое место на экране): следующее место сообщаем движку обязательно.
-        IsVisibleChanged += (_, _) => _last = null;
+        IsVisibleChanged += (_, _) => { _last = null; EnsureCorner(); };
         PresentationSource.AddSourceChangedHandler(this, (_, _) => _last = null);
     }
 
     protected override void OnWindowPositionChanged(Rect rcBoundingBox)
     {
+        EnsureCorner();
         // Страницы движка ещё нет: сообщать некому — запоминать нечего (при её создании место сообщается заново).
         if (!HasPage)
         {
@@ -40,6 +41,59 @@ public sealed class PageView : WebView2
         _last = now;
         base.OnWindowPositionChanged(rcBoundingBox);
     }
+
+    // ───────────── скруглённый левый верхний угол ─────────────
+
+    private int _corner; // диаметр скругления в пикселях экрана, 0 — без скругления
+    private bool _cornerQueued;
+
+    /// <summary>Скруглить левый верхний угол страницы (диаметр в пикселях экрана; 0 — прямой угол).</summary>
+    public void SetCorner(int diameter)
+    {
+        _corner = diameter;
+        EnsureCorner();
+    }
+
+    /// <summary>
+    /// Поставить окну страницы нужную форму, если сейчас у него другая. Форму окна сбрасывают и без нас (WPF при
+    /// показе и перекладке, движок) — раньше запомненное «уже стоит» после этого врало, и при переключении вкладок
+    /// угол пропадал. Поэтому сверяем с настоящей формой окна; если она уже такая — не трогаем: SetWindowRgn
+    /// перерисовывает окно страницы целиком, и страница мигала бы.
+    /// </summary>
+    private void EnsureCorner()
+    {
+        var hwnd = Handle;
+        if (hwnd == IntPtr.Zero) return;
+        var current = CreateRectRgn(0, 0, 0, 0);
+        try
+        {
+            var has = GetWindowRgn(hwnd, current) != 0; // 0 (ERROR) — формы нет, окно прямоугольное
+            var redraw = IsVisible; // скрытая страница перерисуется сама, когда её покажут
+            if (_corner == 0)
+            {
+                if (has) SetWindowRgn(hwnd, IntPtr.Zero, redraw);
+                return;
+            }
+            var want = CreateRoundRectRgn(0, 0, 32000, 32000, _corner, _corner);
+            if (has && EqualRgn(current, want)) { DeleteObject(want); return; }
+            SetWindowRgn(hwnd, want, redraw); // регион теперь принадлежит окну
+        }
+        finally { DeleteObject(current); }
+    }
+
+    /// <summary>Форму окна сменили (в том числе сбросили) — проверить угол, когда закончится текущая обработка.</summary>
+    private void QueueCornerCheck()
+    {
+        if (_cornerQueued) return;
+        _cornerQueued = true;
+        Dispatcher.BeginInvoke(() => { _cornerQueued = false; EnsureCorner(); }, System.Windows.Threading.DispatcherPriority.Render);
+    }
+
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int w, int h);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern bool EqualRgn(IntPtr a, IntPtr b);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetWindowRgn(IntPtr hwnd, IntPtr region);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
 
     /// <summary>Страница движка создана и жива (CoreWebView2 бросает исключение у закрытой страницы и после сбоя движка).</summary>
     private bool HasPage
@@ -88,6 +142,8 @@ public sealed class PageView : WebView2
         }
         var result = base.WndProc(hwnd, msg, wParam, lParam, ref handled);
         if (msg == WmSize) Repaint(hwnd); // подложка выросла — закрашиваем и новое место под страницей
+        // SetWindowRgn (кто бы его ни звал) и показ окна присылают WM_WINDOWPOSCHANGED — форма могла смениться.
+        if (msg == WmWindowPosChanged && _corner != 0) QueueCornerCheck();
         return result;
     }
 
@@ -186,7 +242,7 @@ public sealed class PageView : WebView2
     [System.Runtime.InteropServices.DllImport("uxtheme.dll")] private static extern int BufferedPaintSetAlpha(IntPtr paint, IntPtr rect, byte alpha);
     [System.Runtime.InteropServices.DllImport("uxtheme.dll")] private static extern int EndBufferedPaint(IntPtr paint, bool update);
 
-    private const int GwlExStyle = -20, WsExTransparent = 0x20, WmEraseBkgnd = 0x0014, WmSize = 0x0005;
+    private const int GwlExStyle = -20, WsExTransparent = 0x20, WmEraseBkgnd = 0x0014, WmSize = 0x0005, WmWindowPosChanged = 0x0047;
     private const int GwlStyle = -16, WsClipChildren = 0x02000000;
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr hwnd, IntPtr rect, IntPtr region, int flags);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
