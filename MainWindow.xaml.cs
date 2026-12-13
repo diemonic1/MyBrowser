@@ -1180,10 +1180,14 @@ public partial class MainWindow : Window, ISettingsHost
         foreach (var s in AllSites) s.IsActive = s == host || AllWindows.Any(w => w != this && w._active == s);
         foreach (var t in _tabs) t.IsActive = t == host;
         UpdateTabDividers();
+        // Фоновая вкладка, чья страница создаётся только сейчас: её окно показываем, когда движок её подготовит
+        // (OpenLazyAsync). Пока на месте страницы — пустой фон со скруглённым углом. Показанная сразу, свежая
+        // страница первые кадры рисовалась без скругления — угол на глазах «появлялся».
+        var revealLater = host is BrowserTab { PendingUrl: not null };
         // Форма страницы — до её показа, а не после: иначе при переключении видно, как появляется скруглённый угол.
         if (host != null && ContentHost.Children.Contains(host.View)) ApplyContentCorner(host.View);
         foreach (var view in ContentHost.Children.OfType<WebView2>())
-            view.Visibility = host != null && view == host.View ? Visibility.Visible : Visibility.Collapsed;
+            view.Visibility = host != null && view == host.View && !revealLater ? Visibility.Visible : Visibility.Collapsed;
 
         UpdateAddress(true);
         UpdateNav();
@@ -1202,8 +1206,34 @@ public partial class MainWindow : Window, ISettingsHost
         if (host is BrowserTab { PendingUrl: { } pending } lazy)
         {
             lazy.PendingUrl = null;
-            _ = InitAsync(lazy, pending);
+            _ = OpenLazyAsync(lazy, pending, focusView && !settings);
         }
+    }
+
+    /// <summary>
+    /// Создать страницу фоновой вкладки, которую открыли впервые, и показать её, когда движок начнёт её рисовать
+    /// (или через полторы секунды, если медлит) — и только если вкладка всё ещё открыта.
+    /// </summary>
+    private async Task OpenLazyAsync(BrowserTab tab, string url, bool focus)
+    {
+        await InitAsync(tab, url);
+        CoreWebView2? cw = null;
+        try { cw = tab.View.CoreWebView2; } catch { }
+        if (cw != null)
+        {
+            var ready = new TaskCompletionSource();
+            void OnLoading(object? s, CoreWebView2ContentLoadingEventArgs e) => ready.TrySetResult();
+            void OnCompleted(object? s, CoreWebView2NavigationCompletedEventArgs e) => ready.TrySetResult();
+            cw.ContentLoading += OnLoading;
+            cw.NavigationCompleted += OnCompleted;
+            await Task.WhenAny(ready.Task, Task.Delay(1500));
+            try { cw.ContentLoading -= OnLoading; cw.NavigationCompleted -= OnCompleted; } catch { }
+        }
+        var w = WindowOf(tab) ?? this;
+        if (w._active != tab || tab.View.Visibility == Visibility.Visible || !w.ContentHost.Children.Contains(tab.View)) return;
+        w.ApplyContentCorner(tab.View);
+        tab.View.Visibility = Visibility.Visible;
+        if (focus) tab.View.Focus();
     }
 
     /// <summary>Открытую страницу забрали (в попап): показываем вкладку или стартовую.</summary>
