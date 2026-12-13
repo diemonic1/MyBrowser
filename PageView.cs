@@ -220,7 +220,7 @@ public sealed class PageView : WebView2
 
     private static bool _paintReady;
 
-    // ───────────── снимок страницы на подложке (на время открытия новой вкладки) ─────────────
+    // ───────────── снимок страницы на подложке (открытие новой вкладки, набор в строке адреса) ─────────────
 
     private IntPtr _snap; // картинка (HBITMAP) того, что сейчас на экране на месте страницы
     private int _snapW, _snapH, _snapGen;
@@ -251,15 +251,36 @@ public sealed class PageView : WebView2
         return System.Threading.Tasks.Task.FromResult(true);
     }
 
-    /// <summary>Убрать снимок через <paramref name="delayMs"/> мс, если за это время его не попросили снова.</summary>
+    /// <summary>Убрать снимок через <paramref name="delayMs"/> мс, если за это время его не попросили снова и не держат.</summary>
     public async void UnfreezeLater(int delayMs)
     {
         var gen = _snapGen;
-        await System.Threading.Tasks.Task.Delay(delayMs);
-        if (gen != _snapGen || _snap == IntPtr.Zero) return;
+        if (delayMs > 0) await System.Threading.Tasks.Task.Delay(delayMs);
+        if (gen != _snapGen || _snap == IntPtr.Zero || _snapHeld) return;
         DeleteObject(_snap);
         _snap = IntPtr.Zero;
         if (Handle != IntPtr.Zero) Repaint(Handle);
+    }
+
+    private bool _snapHeld;
+
+    /// <summary>
+    /// Держать снимок, пока не отпустят (<see cref="ReleaseSnapshot"/>): на всё время, пока курсор в строке адреса.
+    /// Набор текста перерисовывает строку и список подсказок над страницей, и движок изредка пропускал кадр —
+    /// страница мигала. Снимок берётся в момент фокуса, пока списка подсказок над страницей ещё нет.
+    /// Чужое <see cref="UnfreezeLater"/> (новая вкладка) удерживаемый снимок не убирает.
+    /// </summary>
+    public void HoldSnapshot()
+    {
+        _snapHeld = FreezeAsync().Result || _snap != IntPtr.Zero;
+    }
+
+    /// <summary>Отпустить снимок, взятый <see cref="HoldSnapshot"/>: убрать его через <paramref name="delayMs"/> мс.</summary>
+    public void ReleaseSnapshot(int delayMs)
+    {
+        if (!_snapHeld) return;
+        _snapHeld = false;
+        UnfreezeLater(delayMs);
     }
 
     private void DrawSnapshot(IntPtr hdc, RECT rect)
