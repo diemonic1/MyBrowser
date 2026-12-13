@@ -59,13 +59,13 @@ public abstract class Notify : INotifyPropertyChanged
 /// <summary>Страница со своим WebView2: либо приложение (PinnedSite), либо вкладка (BrowserTab).</summary>
 public abstract class PageHost : Notify
 {
-    public WebView2 View { get; private set; } = new();
+    public WebView2 View { get; private set; } = new PageView();
 
     /// <summary>Заменяет страницу новой, ещё не созданной: старую нужно освободить самому.</summary>
     public WebView2 ResetView()
     {
         var old = View;
-        View = new WebView2();
+        View = new PageView();
         return old;
     }
 
