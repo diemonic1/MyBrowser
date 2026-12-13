@@ -15,6 +15,9 @@ namespace MyBrowser;
 /// подсказку и подставляют её в строку, Enter — искать, Esc — закрыть список, щелчок — искать выбранное.
 /// Запросы к поисковику уходят только из набранного вами текста.
 ///
+/// Сверху списка — до пяти подходящих закладок (сразу, без сети; с учётом другой раскладки), под тонкой чертой —
+/// подсказки поисковика, когда придут.
+///
 /// Справа в строке — кнопки поиска (как на стартовой): обычный поиск, Claude, ChatGPT, YouTube и свои
 /// (настраиваются там же). Видны, только пока курсор в строке адреса.
 /// </summary>
@@ -39,8 +42,7 @@ public partial class MainWindow
         AddressBox.TextChanged += (_, _) =>
         {
             if (_suggestSetting || !AddressBox.IsKeyboardFocusWithin) return;
-            _suggestTimer.Stop();
-            _suggestTimer.Start();
+            OnAddressTyped();
         };
         _suggestTimer.Tick += async (_, _) =>
         {
@@ -62,28 +64,95 @@ public partial class MainWindow
         _suggestCts?.Cancel();
         SuggestPopup.IsOpen = false;
         _suggestActive = -1;
+        _suggestBookmarks.Clear();
+        _suggestWeb.Clear();
+    }
+
+    // ───────────────────────────── закладки в подсказках ─────────────────────────────
+
+    private const int SuggestBookmarksMax = 5;
+    /// <summary>Подходящие закладки — сверху списка. Ищутся сразу на каждую букву: они свои, без сети.</summary>
+    private readonly List<BookmarkNode> _suggestBookmarks = new();
+    /// <summary>Подсказки поисковика — под чертой. Остаются от прошлой буквы, пока не придут новые (без мигания).</summary>
+    private readonly List<string> _suggestWeb = new();
+    /// <summary>Что подставить в строку при выборе стрелками: адрес закладки или текст подсказки.</summary>
+    private readonly List<string> _suggestFill = new();
+
+    /// <summary>Набрали букву: закладки — сразу, подсказки поисковика — после короткой паузы (таймер).</summary>
+    private void OnAddressTyped()
+    {
+        var q = AddressBox.Text.Trim();
+        if (q.Length == 0) { HideSuggestions(); return; }
+        _suggestBookmarks.Clear();
+        _suggestBookmarks.AddRange(MatchBookmarks(q));
+        // Адрес сайта — не поисковый запрос: подсказки поисковика не нужны (закладки — нужны).
+        if (q.Length < 2 || UrlUtil.IsSettings(q) || UrlUtil.TryNormalizeSite(q) != null) _suggestWeb.Clear();
+        ShowSuggestions(q);
+        _suggestTimer.Stop();
+        _suggestTimer.Start();
+    }
+
+    /// <summary>
+    /// До пяти закладок, которые лучше всего подходят к набранному: по названию и адресу, и так же — набранное
+    /// в другой раскладке («ghbdtn» найдёт «привет», «куьфлу» — «remake»).
+    /// </summary>
+    private static List<BookmarkNode> MatchBookmarks(string q)
+    {
+        var variants = new[] { q.ToLowerInvariant(), KeyboardLayout.ToRussian(q), KeyboardLayout.ToEnglish(q) }
+            .Distinct().Select(v => v.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Where(w => w.Length > 0).ToList();
+        var seen = new HashSet<string>();
+        return _bookmarks.AllLinks()
+            .Select((n, i) => (Node: n, Index: i, Score: variants.Max(w => BookmarkScore(n, w))))
+            .Where(x => x.Score > 0 && seen.Add(BookmarkStore.Key(x.Node.Url!)))
+            .OrderByDescending(x => x.Score).ThenBy(x => x.Index)
+            .Take(SuggestBookmarksMax).Select(x => x.Node).ToList();
+    }
+
+    /// <summary>Насколько закладка подходит: каждое слово запроса должно найтись в названии или адресе; начало слова ценнее.</summary>
+    private static int BookmarkScore(BookmarkNode n, string[] words)
+    {
+        var title = n.Title.ToLowerInvariant();
+        var url = n.Url!.ToLowerInvariant();
+        foreach (var prefix in new[] { "https://", "http://" })
+            if (url.StartsWith(prefix)) { url = url[prefix.Length..]; break; }
+        if (url.StartsWith("www.")) url = url[4..];
+        var score = 0;
+        foreach (var w in words)
+        {
+            var at = title.IndexOf(w, StringComparison.Ordinal);
+            if (at == 0) score += 30;
+            else if (at > 0 && !char.IsLetterOrDigit(title[at - 1])) score += 22;
+            else if (at > 0) score += 10;
+            else if (url.StartsWith(w, StringComparison.Ordinal)) score += 18;
+            else if (url.Contains(w, StringComparison.Ordinal)) score += 5;
+            else return 0;
+        }
+        if (title.StartsWith(string.Join(' ', words), StringComparison.Ordinal)) score += 20;
+        return score;
     }
 
     private async Task LoadSuggestionsAsync()
     {
         var q = AddressBox.Text.Trim();
         _suggestCts?.Cancel();
-        // Адрес сайта и адрес настроек — не поисковый запрос: подсказки не нужны.
-        if (q.Length < 2 || UrlUtil.IsSettings(q) || UrlUtil.TryNormalizeSite(q) != null)
-        {
-            HideSuggestions();
-            return;
-        }
+        if (q.Length < 2 || UrlUtil.IsSettings(q) || UrlUtil.TryNormalizeSite(q) != null) return;
         var cts = _suggestCts = new CancellationTokenSource();
         try
         {
             var list = await FetchSuggestionsAsync(_ui.SearchEngine, q, cts.Token);
             if (cts.IsCancellationRequested || !AddressBox.IsKeyboardFocusWithin || AddressBox.Text.Trim() != q) return;
-            ShowSuggestions(q, list);
+            _suggestWeb.Clear();
+            _suggestWeb.AddRange(list);
+            ShowSuggestions(q);
         }
         catch (OperationCanceledException) { }
-        // Нет сети и т. п. — просто без подсказок. Но ошибка старого запроса не прячет подсказки более нового.
-        catch { if (cts == _suggestCts && !cts.IsCancellationRequested) HideSuggestions(); }
+        // Нет сети и т. п. — просто без подсказок поисковика (закладки остаются).
+        catch
+        {
+            if (cts != _suggestCts || cts.IsCancellationRequested) return;
+            _suggestWeb.Clear();
+            ShowSuggestions(q);
+        }
     }
 
     /// <summary>Подсказки для запроса от поисковика строки адреса. Оба отвечают в одном виде: ["запрос", ["подсказка", …]].</summary>
@@ -106,48 +175,86 @@ public partial class MainWindow
         return result;
     }
 
-    private void ShowSuggestions(string typed, List<string> list)
+    /// <summary>Рисует список: сверху закладки (значок закладки), тонкая черта, ниже подсказки поисковика (лупа).</summary>
+    private void ShowSuggestions(string typed)
     {
         _suggestTyped = AddressBox.Text;
         _suggestActive = -1;
         _suggestItems.Clear();
+        _suggestFill.Clear();
         SuggestList.Children.Clear();
+        var any = _suggestBookmarks.Count + _suggestWeb.Count > 0;
         // Подсказок нет — содержимое прячется, а сам попап остаётся открытым: закрывать и открывать его заново на каждую
         // букву — мигание. Закрывает его HideSuggestions (ушли из строки, Esc, Enter).
-        if (SuggestPopup.Child is UIElement content) content.Visibility = list.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (list.Count == 0) return;
-        foreach (var text in list)
+        if (SuggestPopup.Child is UIElement content) content.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        if (!any) return;
+
+        foreach (var node in _suggestBookmarks)
         {
-            var row = new DockPanel();
-            var icon = new TextBlock
+            var url = node.Url!;
+            var text = new DockPanel();
+            var host = new TextBlock
             {
-                Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13,
-                Foreground = (Brush)FindResource("MutedBrush"), VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 12, 0),
+                Text = BookmarkHost(url), FontSize = 12.5, Foreground = (Brush)FindResource("MutedBrush"),
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0),
             };
-            DockPanel.SetDock(icon, Dock.Left);
-            row.Children.Add(icon);
-            row.Children.Add(SuggestText(typed, text));
-            var item = new Border
+            DockPanel.SetDock(host, Dock.Right);
+            text.Children.Add(host);
+            text.Children.Add(new TextBlock
             {
-                Child = row, Padding = new Thickness(12, 7, 12, 7), CornerRadius = new CornerRadius(7),
-                Background = Brushes.Transparent, Cursor = Cursors.Hand,
-            };
-            var index = _suggestItems.Count;
-            item.MouseEnter += (_, _) => SelectSuggestion(index, fillText: false);
-            // По нажатию, а не по отпусканию: к отпусканию строка могла бы уже потерять фокус и закрыть список.
-            item.PreviewMouseLeftButtonDown += (_, e) =>
-            {
-                e.Handled = true;
-                SetAddressText(text);
-                HideSuggestions();
-                NavigateFromAddress();
-            };
-            _suggestItems.Add(item);
-            SuggestList.Children.Add(item);
+                Text = node.Title.Length > 0 ? node.Title : url, FontSize = 14, Foreground = (Brush)FindResource("TextBrush"),
+                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+            });
+            AddSuggestRow("\uE734", text, url);
         }
+        if (_suggestBookmarks.Count > 0 && _suggestWeb.Count > 0)
+            SuggestList.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Color.FromArgb(0x4D, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(10, 4, 10, 4) });
+        foreach (var text in _suggestWeb)
+            AddSuggestRow("\uE721", SuggestText(typed, text), text);
+
         SuggestBox.Width = AddressFrame.ActualWidth;
         SuggestPopup.IsOpen = true;
+    }
+
+    /// <summary>Строка списка: значок слева, содержимое; выбор подставляет <paramref name="fill"/> в строку адреса.</summary>
+    private void AddSuggestRow(string glyph, FrameworkElement body, string fill)
+    {
+        var row = new DockPanel();
+        var icon = new TextBlock
+        {
+            Text = glyph, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13,
+            Foreground = (Brush)FindResource("MutedBrush"), VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0),
+        };
+        DockPanel.SetDock(icon, Dock.Left);
+        row.Children.Add(icon);
+        row.Children.Add(body);
+        var item = new Border
+        {
+            Child = row, Padding = new Thickness(12, 7, 12, 7), CornerRadius = new CornerRadius(7),
+            Background = Brushes.Transparent, Cursor = Cursors.Hand,
+        };
+        var index = _suggestItems.Count;
+        item.MouseEnter += (_, _) => SelectSuggestion(index, fillText: false);
+        // По нажатию, а не по отпусканию: к отпусканию строка могла бы уже потерять фокус и закрыть список.
+        item.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            SetAddressText(fill);
+            HideSuggestions();
+            NavigateFromAddress();
+        };
+        _suggestItems.Add(item);
+        _suggestFill.Add(fill);
+        SuggestList.Children.Add(item);
+    }
+
+    /// <summary>Сайт закладки для строки подсказки: без «https://» и «www.».</summary>
+    private static string BookmarkHost(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || string.IsNullOrEmpty(uri.Host)) return url;
+        var host = uri.Host;
+        return host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? host[4..] : host;
     }
 
     /// <summary>Текст подсказки: набранная часть обычным шрифтом, дописанная поисковиком — жирным (как у Google).</summary>
@@ -173,9 +280,7 @@ public partial class MainWindow
         for (var i = 0; i < _suggestItems.Count; i++)
             _suggestItems[i].Background = i == index ? (Brush)FindResource("CardHoverBrush") : Brushes.Transparent;
         if (!fillText) return;
-        SetAddressText(index >= 0 && _suggestItems[index].Child is DockPanel { Children.Count: > 1 } row && row.Children[1] is TextBlock tb
-            ? tb.Text.Length > 0 ? tb.Text : string.Concat(tb.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text))
-            : _suggestTyped);
+        SetAddressText(index >= 0 && index < _suggestFill.Count ? _suggestFill[index] : _suggestTyped);
     }
 
     private void SetAddressText(string text)
