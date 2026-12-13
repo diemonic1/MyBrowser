@@ -92,12 +92,14 @@ public partial class MainWindow
     private void UpdateTopLayout()
     {
         if (_fullscreen) return;
-        Grid.SetRow(ToolBar, 1);
-        TitleRow.Height = new GridLength(38);
-        ToolBar.Margin = new Thickness(0);
+        // Зовётся при каждом изменении списка вкладок: трогаем только то, что поменялось. Смена WindowChrome
+        // перестраивает рамку окна (SWP_FRAMECHANGED) — окно перерисовывается целиком, и страница мигает.
+        if (Grid.GetRow(ToolBar) != 1) Grid.SetRow(ToolBar, 1);
+        if (TitleRow.Height != new GridLength(38)) TitleRow.Height = new GridLength(38);
+        if (ToolBar.Margin != new Thickness(0)) ToolBar.Margin = new Thickness(0);
         WindowButtons.VerticalAlignment = VerticalAlignment.Top;
-        WindowButtons.Margin = new Thickness(8, 4, 6, 0);
-        if (WindowChrome.GetWindowChrome(this) is { } chrome) chrome.CaptionHeight = 38;
+        if (WindowButtons.Margin != new Thickness(8, 4, 6, 0)) WindowButtons.Margin = new Thickness(8, 4, 6, 0);
+        if (WindowChrome.GetWindowChrome(this) is { } chrome && chrome.CaptionHeight != 38) chrome.CaptionHeight = 38;
     }
 
     // ───────────────────────────── видимость панели и звёздочка ─────────────────────────────

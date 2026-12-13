@@ -524,11 +524,14 @@ public partial class MainWindow : Window, ISettingsHost
 
     // ───────────────────────────── страницы ─────────────────────────────
 
+    /// <summary>
+    /// Новая (или вернувшаяся из попапа) страница ждёт показа в скрытом окне <see cref="PageNursery"/>, а не в окне
+    /// браузера: иначе её создание заставляло открытую страницу мигнуть белым. В окно браузера её переносит Activate.
+    /// </summary>
     private void Attach(PageHost host)
     {
-        host.View.Visibility = Visibility.Collapsed;
         host.View.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 0x16, 0x16, 0x16);
-        ContentHost.Children.Add(host.View);
+        PageNursery.Add(host.View);
     }
 
     private void Detach(PageHost host)
@@ -537,6 +540,7 @@ public partial class MainWindow : Window, ISettingsHost
         MediaControls.Detach(host);
         if (host is PinnedSite site) _edge?.Release(site);
         ContentHost.Children.Remove(host.View);
+        PageNursery.Remove(host.View);
         host.View.Dispose();
     }
 
@@ -991,7 +995,7 @@ public partial class MainWindow : Window, ISettingsHost
         _tabHistory.Remove(tab);
         if (wasActive) _active = null;
         if (dispose) Detach(tab);
-        else ContentHost.Children.Remove(tab.View);
+        else { ContentHost.Children.Remove(tab.View); PageNursery.Remove(tab.View); }
         ExtensionsHub.Runtime?.StateChanged();
 
         // Из дополнительного окна унесли последнюю вкладку — окно больше не нужно.
@@ -1101,6 +1105,13 @@ public partial class MainWindow : Window, ISettingsHost
         {
             _tabHistory.Remove(opened);
             _tabHistory.Add(opened);
+        }
+        // Страница ещё ни разу не показывалась (открыта в фоне) — переезжает из скрытого окна в это, пока скрытой:
+        // ниже она станет видимой одновременно с тем, как спрячется прежняя.
+        if (host is BrowserTab && PageNursery.Holds(host.View))
+        {
+            PageNursery.Remove(host.View);
+            ContentHost.Children.Add(host.View);
         }
         if (host is PinnedSite site)
         {
@@ -1725,6 +1736,7 @@ public partial class MainWindow : Window, ISettingsHost
     {
         EnsureLoaded(site);
         ApplyContentCorner(site.View, round: false); // в попапе и отдельном окне угол не скругляем
+        PageNursery.Remove(site.View);
         foreach (var w in AllWindows)
         {
             w.ContentHost.Children.Remove(site.View);

@@ -20,7 +20,7 @@ public static class ScriptDialogs
             var deferral = e.GetDeferral();
             view.Dispatcher.BeginInvoke(() =>
             {
-                try { Answer(Window.GetWindow(view), e); }
+                try { Answer(PageNursery.OwnerOf(view), e); }
                 catch { /* окно не показалось — страница получит «отмену» */ }
                 finally { deferral.Complete(); }
             });
