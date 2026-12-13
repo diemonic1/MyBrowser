@@ -416,6 +416,8 @@
         </Border>
 
         <!-- Поисковые подсказки под строкой адреса (код — MainWindow.Suggest.cs) -->
+        <!-- Подсказки строки адреса. Сам Popup не открывается: содержимое при первом показе переезжает в отдельное окно
+             (OpenSuggestWindow в MainWindow.Suggest.cs) — Popup поверх страницы мигал её на каждую букву. -->
         <Popup x:Name="SuggestPopup" Grid.Column="3" PlacementTarget="{Binding ElementName=AddressFrame}" Placement="Custom"
                AllowsTransparency="True" StaysOpen="True" Focusable="False" PopupAnimation="None">
           <!-- Тень — у пустой подложки: подсказки меняются на каждую букву, эффект на них растеризовался бы заново -->

@@ -37,8 +37,6 @@ public partial class MainWindow
 
     private void InitSuggest()
     {
-        SuggestPopup.CustomPopupPlacementCallback = (_, box, _) =>
-            [new CustomPopupPlacement(new Point(0, box.Height + 4), PopupPrimaryAxis.Horizontal)];
         AddressBox.TextChanged += (_, _) =>
         {
             if (_suggestSetting || !AddressBox.IsKeyboardFocusWithin) return;
@@ -62,7 +60,7 @@ public partial class MainWindow
     {
         _suggestTimer.Stop();
         _suggestCts?.Cancel();
-        SuggestPopup.IsOpen = false;
+        _suggestWindow?.Hide();
         _suggestActive = -1;
         _suggestBookmarks.Clear();
         _suggestWeb.Clear();
@@ -186,7 +184,7 @@ public partial class MainWindow
         var any = _suggestBookmarks.Count + _suggestWeb.Count > 0;
         // Подсказок нет — содержимое прячется, а сам попап остаётся открытым: закрывать и открывать его заново на каждую
         // букву — мигание. Закрывает его HideSuggestions (ушли из строки, Esc, Enter).
-        if (SuggestPopup.Child is UIElement content) content.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        SuggestContent().Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         if (!any) return;
 
         foreach (var node in _suggestBookmarks)
@@ -216,7 +214,54 @@ public partial class MainWindow
             AddSuggestRow(GlyphIcon("\uE721"), SuggestText(typed, text), text);
 
         SuggestBox.Width = AddressFrame.ActualWidth;
-        SuggestPopup.IsOpen = true;
+        OpenSuggestWindow();
+    }
+
+    // ───────────────────────────── окно списка ─────────────────────────────
+
+    /// <summary>
+    /// Список подсказок — отдельное окно без рамки (как история), а не WPF Popup: прозрачный Popup поверх страницы
+    /// при каждой перерисовке (а подсказки меняются на каждую букву) заставлял окно страницы перерисоваться — страница
+    /// мигала. Окно не берёт фокус (WS_EX_NOACTIVATE): курсор остаётся в строке адреса, щелчки по строкам доходят.
+    /// Содержимое описано в MainWindow.xaml внутри SuggestPopup и при первом показе переезжает сюда.
+    /// </summary>
+    private Window? _suggestWindow;
+    private FrameworkElement? _suggestContent;
+
+    private bool SuggestOpen => _suggestWindow is { IsVisible: true };
+
+    private FrameworkElement SuggestContent()
+    {
+        if (_suggestContent == null)
+        {
+            _suggestContent = (FrameworkElement)SuggestPopup.Child;
+            SuggestPopup.Child = null;
+        }
+        return _suggestContent;
+    }
+
+    private void OpenSuggestWindow()
+    {
+        if (_suggestWindow == null)
+        {
+            var w = new Window
+            {
+                Owner = this, Title = "Подсказки", WindowStyle = WindowStyle.None, AllowsTransparency = true,
+                Background = Brushes.Transparent, ShowInTaskbar = false, ResizeMode = ResizeMode.NoResize,
+                ShowActivated = false, Focusable = false, SizeToContent = SizeToContent.WidthAndHeight,
+                Content = SuggestContent(),
+            };
+            Native.MakeNoActivate(w);
+            _suggestWindow = w;
+        }
+        if (_suggestWindow.IsVisible) return;
+        // Под строкой адреса с зазором 4; место на экране — в единицах WPF (с учётом масштаба монитора).
+        var screen = AddressFrame.PointToScreen(new Point(0, AddressFrame.ActualHeight + 4));
+        if (PresentationSource.FromVisual(AddressFrame)?.CompositionTarget is { } target)
+            screen = target.TransformFromDevice.Transform(screen);
+        _suggestWindow.Left = screen.X;
+        _suggestWindow.Top = screen.Y;
+        _suggestWindow.Show();
     }
 
     /// <summary>Значок-глиф для строки подсказки (лупа у подсказок поисковика).</summary>
@@ -299,7 +344,7 @@ public partial class MainWindow
 
     private void AddressSuggest_KeyDown(object sender, KeyEventArgs e)
     {
-        if (!SuggestPopup.IsOpen || _suggestItems.Count == 0) return;
+        if (!SuggestOpen || _suggestItems.Count == 0) return;
         switch (e.Key)
         {
             case Key.Down or Key.Up:
