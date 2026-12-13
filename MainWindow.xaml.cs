@@ -847,7 +847,7 @@ public partial class MainWindow : Window, ISettingsHost
             BrowserTab tab;
             if (background)
             {
-                var after = _backgroundFrom == _active && _backgroundTail != null && _tabs.Contains(_backgroundTail)
+                var after = _backgroundFrom == _active && IsOpenOrInserting(_backgroundTail)
                     ? _backgroundTail
                     : _active as BrowserTab;
                 // Страницу движка сейчас не создаём (иначе открытая страница мигает): вкладка загрузит адрес,
@@ -926,9 +926,37 @@ public partial class MainWindow : Window, ISettingsHost
     /// Фоновая вкладка без страницы (см. <see cref="BrowserTab.PendingUrl"/>): название — из закладки или адрес,
     /// иконка — запомненная для этого адреса; страница загрузится, когда вкладку откроют (Activate).
     /// </summary>
+    /// <summary>Фоновые вкладки, которые ещё ждут снимка открытой страницы и пока не стоят в полосе вкладок.</summary>
+    private readonly HashSet<BrowserTab> _insertingTabs = new();
+    private Task _tabInserts = Task.CompletedTask;
+
+    /// <summary>Вкладка открыта или вот-вот встанет в полосу (ждёт снимка страницы).</summary>
+    private bool IsOpenOrInserting(BrowserTab? tab) => tab != null && (_tabs.Contains(tab) || _insertingTabs.Contains(tab));
+
+    /// <summary>
+    /// Вкладка встаёт в полосу, только когда под открытой страницей уже нарисован её снимок: перерисовка окна при
+    /// новой вкладке изредка оставляла на кадр на месте страницы дыру насквозь, теперь в такой кадр видна та же
+    /// страница. Снимок убирается вскоре после того, как вкладка встала. Вкладки ставятся строго по очереди.
+    /// </summary>
+    private async Task InsertPendingTabAsync(Task before, BrowserTab tab, BrowserTab? insertAfter)
+    {
+        try { await before; } catch { }
+        var view = _active?.View as PageView;
+        var frozen = view != null && await view.FreezeAsync();
+        _insertingTabs.Remove(tab);
+        var index = insertAfter != null ? _tabs.IndexOf(insertAfter) : -1;
+        if (index >= 0) _tabs.Insert(index + 1, tab);
+        else _tabs.Add(tab);
+        if (frozen) view!.UnfreezeLater(700);
+    }
+
     private BrowserTab CreatePendingTab(string url, string? title, BrowserTab? insertAfter)
     {
-        var tab = CreateTab(insertAfter: insertAfter);
+        // Даже пустое окно под будущую страницу (WebView2 — окно Windows) в окно браузера пока не кладём: его
+        // появление рядом с открытой страницей тоже заставляло её мигнуть. Его добавит Activate при первом показе.
+        var tab = new BrowserTab { ProfileName = MainProfile };
+        _insertingTabs.Add(tab);
+        _tabInserts = InsertPendingTabAsync(_tabInserts, tab, insertAfter);
         tab.Url = url;
         if (!string.IsNullOrWhiteSpace(title)) tab.Title = title;
         if (IsWebUrl(url)) tab.Icon = IconFor(IconKey(url)) ?? IconFor(IconKey(new Uri(url).GetLeftPart(UriPartial.Authority)));
@@ -1099,9 +1127,15 @@ public partial class MainWindow : Window, ISettingsHost
         if (room <= 0) return;
         var width = Math.Clamp(Math.Floor(room / count) - 2, 44, 220);
         // Та же ширина — ресурс не трогаем: его замена перекладывает все вкладки.
-        if (Resources["TabWidth"] is double old && Math.Abs(old - width) < 0.5) return;
-        Resources["TabWidth"] = width;
+        if (Math.Abs(TabWidth - width) < 0.5) return;
+        TabsList.Resources["TabWidth"] = width;
     }
+
+    /// <summary>
+    /// Ширина вкладки. Хранится в ресурсах полосы вкладок, а не окна: смена ресурса окна заставляет WPF перерисовать
+    /// всё окно, в том числе прозрачное место под страницей, — и страница на кадр пропадала (чёрное и «дыра» насквозь).
+    /// </summary>
+    private double TabWidth => TabsList.Resources["TabWidth"] is double w && w > 0 ? w : 200;
 
     private void CycleTab(int direction)
     {
@@ -1115,6 +1149,8 @@ public partial class MainWindow : Window, ISettingsHost
 
     private void Activate(PageHost? host, bool focusView = true)
     {
+        // Фоновая вкладка, которую открывают впервые: её страница ещё нигде не лежит (см. CreatePendingTab).
+        if (host is BrowserTab { PendingUrl: not null } fresh && fresh.View.Parent == null) Attach(fresh);
         if (host is BrowserTab opened && opened != _home)
         {
             _tabHistory.Remove(opened);
@@ -2560,7 +2596,7 @@ public partial class MainWindow : Window, ISettingsHost
         var outside = y < -30 || y > TabsList.ActualHeight + 30;
         MoveTabGhost(outside);
         if (outside) return;
-        var width = Resources["TabWidth"] is double w && w > 0 ? w : 200;
+        var width = TabWidth;
         var from = _tabs.IndexOf(_tabDrag);
         var to = Math.Clamp((int)(x / width), 0, _tabs.Count - 1);
         if (from >= 0 && to != from)

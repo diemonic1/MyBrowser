@@ -338,7 +338,7 @@ public partial class MainWindow
             var index = -1;
             if (Native.ElementRect(w.TabsList) is { } list && w.TabsList.ActualWidth > 0)
             {
-                var width = (w.Resources["TabWidth"] is double tw && tw > 0 ? tw : 200) * list.Width / w.TabsList.ActualWidth;
+                var width = w.TabWidth * list.Width / w.TabsList.ActualWidth;
                 index = Math.Clamp((int)((p.X - list.Left) / Math.Max(1, width)), 0, w._tabs.Count);
             }
             EndTabDrag();
@@ -364,7 +364,7 @@ public partial class MainWindow
         if (_tabDrag is not { } tab || !Native.GetCursorPos(out var p)) return;
         if (_tabGhost == null)
         {
-            var width = Resources["TabWidth"] is double tw && tw > 0 ? tw : 200;
+            var width = TabWidth;
             _tabGhost = new TabGhost(tab, width, Math.Clamp(_ui.BookmarkIconPx, 12, 28), Math.Clamp(_ui.TabTextSize, 9, 18));
         }
         string? hint = null;

@@ -551,7 +551,7 @@ public partial class MainWindow
     private void OpenBookmarkInBackground(string url)
     {
         if (UrlUtil.IsSettings(url)) { OpenSettings(url); return; }
-        var after = _backgroundFrom == _active && _backgroundTail != null && _tabs.Contains(_backgroundTail)
+        var after = _backgroundFrom == _active && IsOpenOrInserting(_backgroundTail)
             ? _backgroundTail
             : _active as BrowserTab;
         var tab = CreatePendingTab(url, _bookmarks?.FindByUrl(url)?.Title, after);

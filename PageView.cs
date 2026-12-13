@@ -51,6 +51,147 @@ public sealed class PageView : WebView2
         }
     }
 
+    /// <summary>
+    /// Окно-подложка страницы, которое создаёт WebView2, — «прозрачное» (WS_EX_TRANSPARENT). Для такого дочернего окна
+    /// Windows не вырезает его место из отрисовки родителя, и каждая перерисовка интерфейса программы (добавилась
+    /// вкладка, сменилась ширина вкладок, навели на кнопку) рисовала и поверх страницы — движок закрашивал это своим
+    /// кадром, но иногда не успевал: страница мигала цветом интерфейса (а пока подложка заливала себя сама — белым).
+    /// Делаем её обычным окном, которое интерфейс не закрашивает.
+    /// </summary>
+    protected override System.Runtime.InteropServices.HandleRef BuildWindowCore(System.Runtime.InteropServices.HandleRef hwndParent)
+    {
+        var handle = base.BuildWindowCore(hwndParent);
+        var ex = GetWindowLong(handle.Handle, GwlExStyle);
+        if ((ex & WsExTransparent) != 0) SetWindowLong(handle.Handle, GwlExStyle, ex & ~WsExTransparent);
+        // Окна движка рисуют страницу мимо обычной отрисовки окон Windows, поэтому под ними в картинке окна программы
+        // остаётся пустое (прозрачное) место — его и видно дырой, когда движок на кадр не успевает показать страницу.
+        // Подложка без WS_CLIPCHILDREN закрашивает и место под окнами движка — в такой кадр там будет её тёмный цвет.
+        var style = GetWindowLong(handle.Handle, GwlStyle);
+        if ((style & WsClipChildren) != 0) SetWindowLong(handle.Handle, GwlStyle, style & ~WsClipChildren);
+        Repaint(handle.Handle);
+        return handle;
+    }
+
+    /// <summary>
+    /// Место под страницей заливаем цветом фона страницы, непрозрачно. Окно программы учитывает прозрачность
+    /// (своя рамка), а обычная заливка Windows пишет «прозрачный» цвет: если движок на кадр не успевал
+    /// нарисовать страницу, на её месте была чёрная заливка или дыра насквозь в окна позади. Теперь в этот кадр
+    /// видно ровный фон страницы.
+    /// </summary>
+    protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmEraseBkgnd)
+        {
+            FillOpaque(hwnd, wParam);
+            handled = true;
+            return (IntPtr)1;
+        }
+        var result = base.WndProc(hwnd, msg, wParam, lParam, ref handled);
+        if (msg == WmSize) Repaint(hwnd); // подложка выросла — закрашиваем и новое место под страницей
+        return result;
+    }
+
+    /// <summary>Перерисовать фон подложки сразу, не трогая окна движка (их перерисовка и дала бы мигание).</summary>
+    private static void Repaint(IntPtr hwnd) => RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero, 0x1 | 0x4 | 0x40 | 0x200);
+
+    private void FillOpaque(IntPtr hwnd, IntPtr hdc)
+    {
+        if (!GetClientRect(hwnd, out var rect) || rect.Right <= rect.Left || rect.Bottom <= rect.Top) return;
+        var c = DefaultBackgroundColor;
+        var brush = CreateSolidBrush(c.R | (c.G << 8) | (c.B << 16));
+        try
+        {
+            if (!_paintReady) { BufferedPaintInit(); _paintReady = true; }
+            var paint = BeginBufferedPaint(hdc, ref rect, 0, IntPtr.Zero, out var mem);
+            if (paint == IntPtr.Zero) { FillRect(hdc, ref rect, brush); return; }
+            FillRect(mem, ref rect, brush);
+            DrawSnapshot(mem, rect);
+            BufferedPaintSetAlpha(paint, IntPtr.Zero, 255); // заливка непрозрачная, а не «прозрачный чёрный»
+            EndBufferedPaint(paint, true);
+        }
+        finally { DeleteObject(brush); }
+    }
+
+    private static bool _paintReady;
+
+    // ───────────── снимок страницы на подложке (на время открытия новой вкладки) ─────────────
+
+    private IntPtr _snap; // картинка (HBITMAP) того, что сейчас на экране на месте страницы
+    private int _snapW, _snapH, _snapGen;
+
+    /// <summary>
+    /// Скопировать с экрана то, что сейчас видно на месте страницы, и нарисовать это на подложке под ней. Если движок
+    /// на кадр не успеет показать страницу, на её месте будет её же снимок, а не пустота. Копия с экрана занимает
+    /// миллисекунды (снимок средствами движка — сотни, и вкладка заметно запаздывала). false — снять не удалось.
+    /// </summary>
+    public System.Threading.Tasks.Task<bool> FreezeAsync()
+    {
+        _snapGen++;
+        if (_snap != IntPtr.Zero) return System.Threading.Tasks.Task.FromResult(true); // уже лежит (вкладки подряд)
+        if (Handle == IntPtr.Zero || !IsVisible || !GetWindowRect(Handle, out var r)) return System.Threading.Tasks.Task.FromResult(false);
+        int w = r.Right - r.Left, h = r.Bottom - r.Top;
+        if (w <= 0 || h <= 0) return System.Threading.Tasks.Task.FromResult(false);
+        var screen = GetDC(IntPtr.Zero);
+        var mem = CreateCompatibleDC(screen);
+        var bmp = CreateCompatibleBitmap(screen, w, h);
+        var old = SelectObject(mem, bmp);
+        var ok = BitBlt(mem, 0, 0, w, h, screen, r.Left, r.Top, 0x00CC0020);
+        SelectObject(mem, old);
+        DeleteDC(mem);
+        ReleaseDC(IntPtr.Zero, screen);
+        if (!ok) { DeleteObject(bmp); return System.Threading.Tasks.Task.FromResult(false); }
+        _snap = bmp; _snapW = w; _snapH = h;
+        Repaint(Handle);
+        return System.Threading.Tasks.Task.FromResult(true);
+    }
+
+    /// <summary>Убрать снимок через <paramref name="delayMs"/> мс, если за это время его не попросили снова.</summary>
+    public async void UnfreezeLater(int delayMs)
+    {
+        var gen = _snapGen;
+        await System.Threading.Tasks.Task.Delay(delayMs);
+        if (gen != _snapGen || _snap == IntPtr.Zero) return;
+        DeleteObject(_snap);
+        _snap = IntPtr.Zero;
+        if (Handle != IntPtr.Zero) Repaint(Handle);
+    }
+
+    private void DrawSnapshot(IntPtr hdc, RECT rect)
+    {
+        if (_snap == IntPtr.Zero) return;
+        var src = CreateCompatibleDC(hdc);
+        var old = SelectObject(src, _snap);
+        BitBlt(hdc, 0, 0, Math.Min(_snapW, rect.Right - rect.Left), Math.Min(_snapH, rect.Bottom - rect.Top), src, 0, 0, 0x00CC0020);
+        SelectObject(src, old);
+        DeleteDC(src);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int w, int h);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hdc);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int rop);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int FillRect(IntPtr hdc, ref RECT rect, IntPtr brush);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern IntPtr CreateSolidBrush(int color);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
+    [System.Runtime.InteropServices.DllImport("uxtheme.dll")] private static extern int BufferedPaintInit();
+    [System.Runtime.InteropServices.DllImport("uxtheme.dll")] private static extern IntPtr BeginBufferedPaint(IntPtr hdc, ref RECT target, int format, IntPtr parameters, out IntPtr memDc);
+    [System.Runtime.InteropServices.DllImport("uxtheme.dll")] private static extern int BufferedPaintSetAlpha(IntPtr paint, IntPtr rect, byte alpha);
+    [System.Runtime.InteropServices.DllImport("uxtheme.dll")] private static extern int EndBufferedPaint(IntPtr paint, bool update);
+
+    private const int GwlExStyle = -20, WsExTransparent = 0x20, WmEraseBkgnd = 0x0014, WmSize = 0x0005;
+    private const int GwlStyle = -16, WsClipChildren = 0x02000000;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr hwnd, IntPtr rect, IntPtr region, int flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
         _last = null;
