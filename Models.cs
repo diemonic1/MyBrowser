@@ -650,6 +650,10 @@ public sealed class UiSettings
 
     public BookmarksBarMode BookmarksBar { get; set; } = BookmarksBarMode.StartPage;
     public SearchEngine SearchEngine { get; set; } = SearchEngine.Google;
+    /// <summary>Сколько длится выезд списка подсказок из-под строки адреса (мс); 0 — появляется сразу.</summary>
+    public double SuggestAnimationMs { get; set; } = 180;
+    /// <summary>Список подсказок при выезде ещё и плавно проявляется.</summary>
+    public bool SuggestAnimationFade { get; set; } = true;
     /// <summary>Сайты, у которых звук отключён насовсем (домен вместе с поддоменами: vk.com — и m.vk.com, и vk.com/mail).</summary>
     public List<string> MutedSites { get; set; } = new();
     /// <summary>Кнопки поиска в строке адреса, по порядку слева направо (null — набор по умолчанию).</summary>

@@ -379,12 +379,6 @@ public partial class MainWindow : Window, ISettingsHost
                 Dispatcher.BeginInvoke(AddressBox.SelectAll, DispatcherPriority.Input);
             }
         };
-        // Пока курсор в строке адреса, под открытой страницей лежит её снимок (см. PageView.HoldSnapshot): набор
-        // текста и список подсказок над страницей заставляли её мигать.
-        AddressBox.GotKeyboardFocus += (_, _) => HoldAddressSnapshot();
-        AddressBox.LostKeyboardFocus += (_, _) => ReleaseAddressSnapshot();
-        LocationChanged += (_, _) => ReleaseAddressSnapshot(0); // снимок лёг бы не на своё место
-        SizeChanged += (_, _) => ReleaseAddressSnapshot(0);
         AddressBox.LostKeyboardFocus += (_, _) =>
         {
             // Адрес не меняли — снова только сайт и заголовок страницы по центру.
@@ -1328,24 +1322,6 @@ public partial class MainWindow : Window, ISettingsHost
         var loading = _active?.IsLoading ?? false;
         ReloadButton.Content = loading ? "" : "";
         ReloadButton.ToolTip = loading ? "Остановить" : "Обновить";
-    }
-
-    /// <summary>Страница, под которой держат снимок, пока курсор в строке адреса.</summary>
-    private PageView? _addressSnapView;
-
-    private void HoldAddressSnapshot()
-    {
-        if (_active?.View is not PageView view || !view.IsVisible) return;
-        if (_addressSnapView != view) ReleaseAddressSnapshot(0);
-        _addressSnapView = view;
-        view.HoldSnapshot();
-    }
-
-    /// <summary>Убрать снимок чуть позже: страница, куда ушёл фокус или перешли по адресу, успеет нарисоваться.</summary>
-    private void ReleaseAddressSnapshot(int delayMs = 300)
-    {
-        _addressSnapView?.ReleaseSnapshot(delayMs);
-        _addressSnapView = null;
     }
 
     private void NavigateFromAddress()

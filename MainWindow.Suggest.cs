@@ -61,6 +61,7 @@ public partial class MainWindow
         _suggestTimer.Stop();
         _suggestCts?.Cancel();
         _suggestWindow?.Hide();
+        StopSuggestAnimation();
         _suggestActive = -1;
         _suggestBookmarks.Clear();
         _suggestWeb.Clear();
@@ -262,6 +263,49 @@ public partial class MainWindow
         _suggestWindow.Left = screen.X;
         _suggestWindow.Top = screen.Y;
         _suggestWindow.Show();
+        AnimateSuggestOpen();
+    }
+
+    private readonly TranslateTransform _suggestSlide = new();
+
+    /// <summary>
+    /// Список выезжает вниз из-под строки адреса: сдвинут вверх на свою высоту и срезан по верхнему краю окна — виден
+    /// только выехавший кусок. Длительность и проявление — в настройках («Поиск» → «Список подсказок»).
+    /// </summary>
+    private void AnimateSuggestOpen()
+    {
+        var content = SuggestContent();
+        StopSuggestAnimation();
+        var ms = _ui.SuggestAnimationMs;
+        if (ms < 1) return;
+        _suggestWindow!.UpdateLayout();
+        var height = content.ActualHeight;
+        if (height <= 0) return;
+        content.RenderTransform = _suggestSlide;
+        // Срез только сверху (по строке адреса); с боков и снизу — с запасом под тень.
+        content.Clip = new RectangleGeometry(new Rect(-40, 0, content.ActualWidth + 80, height + 80));
+        // Срез движется вместе с содержимым — сдвигаем его навстречу, чтобы край стоял на месте.
+        var clipShift = new TranslateTransform();
+        content.Clip.Transform = clipShift;
+        var duration = new Duration(TimeSpan.FromMilliseconds(ms));
+        var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+        var slide = new System.Windows.Media.Animation.DoubleAnimation(-height, 0, duration) { EasingFunction = ease };
+        slide.Completed += (_, _) => { if (content.Clip?.Transform == clipShift) StopSuggestAnimation(); };
+        _suggestSlide.BeginAnimation(TranslateTransform.YProperty, slide);
+        clipShift.BeginAnimation(TranslateTransform.YProperty,
+            new System.Windows.Media.Animation.DoubleAnimation(height, 0, duration) { EasingFunction = ease });
+        if (_ui.SuggestAnimationFade)
+            content.BeginAnimation(UIElement.OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, duration) { EasingFunction = ease });
+    }
+
+    private void StopSuggestAnimation()
+    {
+        if (_suggestContent is not { } content) return;
+        _suggestSlide.BeginAnimation(TranslateTransform.YProperty, null);
+        _suggestSlide.Y = 0;
+        content.BeginAnimation(UIElement.OpacityProperty, null);
+        content.Opacity = 1;
+        content.Clip = null;
     }
 
     /// <summary>Значок-глиф для строки подсказки (лупа у подсказок поисковика).</summary>

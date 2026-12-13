@@ -931,6 +931,12 @@ public partial class SettingsView : UserControl
             s.SearchEngine, v => s.SearchEngine = v,
             (SearchEngine.Google, "Google"), (SearchEngine.Yandex, "Яндекс"));
 
+        Group("Список подсказок");
+        Slider("Анимация выезда", "Сколько длится выезд списка подсказок (закладки и поиск) из-под строки адреса. 0 — появляется сразу.",
+            0, 600, 20, s.SuggestAnimationMs, v => s.SuggestAnimationMs = v, v => v < 1 ? "без анимации" : $"{v:0} мс");
+        Switch("Плавное проявление", "При выезде список ещё и плавно проявляется из прозрачного.",
+            s.SuggestAnimationFade, v => s.SuggestAnimationFade = v);
+
         Group("Кнопки в строке адреса");
         Note("Кнопки справа в строке адреса ищут набранный текст на своём сайте. Видны, только пока курсор в строке адреса. " +
              "Ctrl или колёсико — открыть в новой вкладке.");
