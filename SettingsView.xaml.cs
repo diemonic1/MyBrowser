@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
@@ -492,6 +492,13 @@ public partial class SettingsView : UserControl
             "«Сколько угодно» — как в Chrome: каждая стартовая — отдельная вкладка, закрытая выгружается из памяти.",
             s.StartMode, v => s.StartMode = v,
             (StartTabMode.Single, "Одна"), (StartTabMode.Multiple, "Сколько угодно"));
+        Switch("Поиск по картинке из буфера", "Ctrl+V на стартовой вкладке, когда в буфере обмена картинка (скриншот, " +
+            "скопированное изображение или файл-картинка), открывает поиск по картинке в новой вкладке и сразу ищет по ней. " +
+            "Выключено — картинка вставляется в стартовую страницу как обычно.",
+            s.PasteImageSearch, v => s.PasteImageSearch = v);
+        Chips("Где искать по картинке", "Сайт, который открывает поиск по картинке из буфера.",
+            s.ImageSearchEngine, v => s.ImageSearchEngine = v,
+            (ImageSearchEngine.Yandex, "Яндекс Картинки"), (ImageSearchEngine.Google, "Google"));
 
         Group("Вкладки");
         Chips("После закрытия вкладки", "Какая вкладка открывается, когда закрыли открытую.",

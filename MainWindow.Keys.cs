@@ -130,6 +130,7 @@ public partial class MainWindow
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (TryProfileHotkey(Hotkey.FromEvent(e))) { e.Handled = true; return; }
+        if (TryImageSearchPaste(e)) { e.Handled = true; return; } // Ctrl+V с картинкой на стартовой — поиск по картинке
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (BrowserShortcut.CodeOf(key) is not { } code) return;
         var mods = Keyboard.Modifiers;

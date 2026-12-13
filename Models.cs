@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -558,6 +558,9 @@ public enum LinkTarget { Internal, External }
 /// <summary>Стартовая вкладка: одна на весь браузер (не выгружается) или сколько угодно, как в Chrome.</summary>
 public enum StartTabMode { Single, Multiple }
 
+/// <summary>Сайт для поиска по картинке из буфера обмена.</summary>
+public enum ImageSearchEngine { Yandex, Google }
+
 /// <summary>Вид попапа менеджера расширений: список как в D!EMONIC Extension Manager или короткий, как в Яндекс Браузере.</summary>
 public enum ExtPopupMode { Professional, Compact }
 
@@ -580,6 +583,10 @@ public sealed class UiSettings
     /// <summary>Адрес стартовой вкладки.</summary>
     public string StartUrl { get; set; } = DefaultStartUrl;
     public StartTabMode StartMode { get; set; } = StartTabMode.Single;
+    /// <summary>Ctrl+V с картинкой на стартовой вкладке открывает поиск по картинке (MainWindow.ImageSearch).</summary>
+    public bool PasteImageSearch { get; set; } = true;
+    /// <summary>Где искать по картинке из буфера: Яндекс Картинки или Google (Lens).</summary>
+    public ImageSearchEngine ImageSearchEngine { get; set; } = ImageSearchEngine.Yandex;
 
     /// <summary>
     /// Аппаратное ускорение: интерфейс и страницы рисует видеокарта. Выключать, только если с драйвером видеокарты
