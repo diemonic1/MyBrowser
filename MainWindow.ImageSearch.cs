@@ -178,20 +178,129 @@ public partial class MainWindow
     private void AddImageItems(PageHost host, CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e)
     {
         var target = e.ContextMenuTarget;
-        var items = e.MenuItems;
-        var at = -1;
-        for (var i = 0; i < items.Count; i++)
-            if (items[i].Name is "saveImageAs" or "copyImage" or "copyImageLocation") { at = i; break; }
+        var at = ImageItemsIndex(e.MenuItems);
         if (target.Kind != CoreWebView2ContextMenuTargetKind.Image && at < 0) return;
         var src = target.HasSourceUri ? target.SourceUri : "";
-        var web = Uri.TryCreate(src, UriKind.Absolute, out var u) && u.Scheme is "http" or "https";
-        var data = src.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase);
-        if (!web && !data)
+        if (UsableImageSrc(src))
         {
-            // Адреса картинки нет или он одноразовый (blob:) — открыть и искать нечего. Пишем в журнал, чтобы было видно, что за картинка.
-            App.Log(new Exception($"Меню картинки без адреса: вид {target.Kind}, адрес «{(src.Length > 60 ? src[..60] : src)}», страница {target.PageUri}"));
+            InsertImageItems(host, cw, e, src);
             return;
         }
+        // Движок часто отдаёт картинку без адреса (VK, russianfood): адрес берём у самой страницы — скрипт
+        // ContextImageScript запомнил, по какой картинке щёлкнули. Меню ждёт ответа (deferral), это миллисекунды.
+        var deferral = e.GetDeferral();
+        _ = Fill();
+
+        async Task Fill()
+        {
+            try
+            {
+                var found = await ContextImageSrcAsync(cw);
+                if (UsableImageSrc(found)) InsertImageItems(host, cw, e, found);
+                else App.Log(new Exception($"Меню картинки без адреса: вид {target.Kind}, страница {target.PageUri}"));
+            }
+            catch (Exception ex) { App.Log(ex); }
+            finally { deferral.Complete(); }
+        }
+    }
+
+    private static int ImageItemsIndex(IList<CoreWebView2ContextMenuItem> items)
+    {
+        for (var i = 0; i < items.Count; i++)
+            if (items[i].Name is "saveImageAs" or "copyImage" or "copyImageLocation") return i;
+        return -1;
+    }
+
+    /// <summary>Адрес картинки, который можно открыть или по которому искать: http(s) или встроенная (data:image).</summary>
+    private static bool UsableImageSrc(string? src) =>
+        !string.IsNullOrEmpty(src)
+        && (Uri.TryCreate(src, UriKind.Absolute, out var u) && u.Scheme is "http" or "https"
+            || src.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Запоминает в странице (и в рамках с других сайтов) адрес картинки под курсором при правом щелчке — с временем,
+    /// чтобы взять самый свежий. Картинку ищет и под прозрачными слоями поверх неё (как у VK).
+    /// </summary>
+    private const string ContextImageScript = """
+        (function () {
+          if (window.__mbCtxImgOn) return;
+          window.__mbCtxImgOn = 1;
+          function srcOf(el) {
+            if (!el || el.nodeType !== 1) return '';
+            var tag = el.tagName.toLowerCase();
+            if (tag === 'img') return el.currentSrc || el.src || '';
+            if (tag === 'image') return (el.href && el.href.baseVal) || el.getAttribute('href') || el.getAttribute('xlink:href') || '';
+            if (tag === 'video') return el.poster || '';
+            if (tag === 'picture') { var i = el.querySelector('img'); return i ? (i.currentSrc || i.src) : ''; }
+            return '';
+          }
+          window.addEventListener('contextmenu', function (e) {
+            var src = '';
+            var path = e.composedPath ? e.composedPath() : [e.target];
+            for (var n = 0; n < path.length && !src; n++) src = srcOf(path[n]);
+            if (!src && document.elementsFromPoint) {
+              var list = document.elementsFromPoint(e.clientX, e.clientY);
+              for (var k = 0; k < list.length && !src; k++) src = srcOf(list[k]);
+            }
+            try { src = src ? new URL(src, location.href).href : ''; } catch (x) { src = ''; }
+            window.__mbCtxImg = JSON.stringify({ s: src, t: Date.now() });
+          }, true);
+        })();
+        """;
+
+    /// <summary>Рамки страниц (iframe): адрес картинки в рамке с другого сайта спрашиваем у самой рамки.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CoreWebView2, List<CoreWebView2Frame>> _frames = new();
+
+    private static void TrackFrames(CoreWebView2 cw)
+    {
+        var list = _frames.GetOrCreateValue(cw);
+        cw.FrameCreated += (_, e) =>
+        {
+            var frame = e.Frame;
+            list.Add(frame);
+            frame.Destroyed += (_, _) => list.Remove(frame);
+            // На случай, если скрипт страницы в рамку не попал: повторно он ничего не делает.
+            frame.DOMContentLoaded += async (_, _) =>
+            {
+                try { await frame.ExecuteScriptAsync(ContextImageScript); } catch { /* рамка закрыта */ }
+            };
+        };
+    }
+
+    /// <summary>Адрес картинки последнего правого щелчка — из страницы или из рамки, где щёлкнули позже всего.</summary>
+    private static async Task<string> ContextImageSrcAsync(CoreWebView2 cw)
+    {
+        const string read = "window.__mbCtxImg || ''";
+        var answers = new List<Task<string>> { cw.ExecuteScriptAsync(read) };
+        if (_frames.TryGetValue(cw, out var frames))
+            foreach (var f in frames.ToList())
+            {
+                try { answers.Add(f.ExecuteScriptAsync(read)); } catch { /* рамка уже закрыта */ }
+            }
+        var best = ""; long bestTime = 0;
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        foreach (var answer in answers)
+        {
+            try
+            {
+                var json = System.Text.Json.JsonSerializer.Deserialize<string>(await answer);
+                if (string.IsNullOrEmpty(json)) continue;
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                var src = doc.RootElement.GetProperty("s").GetString() ?? "";
+                var time = (long)doc.RootElement.GetProperty("t").GetDouble();
+                if (src.Length > 0 && time > bestTime && Math.Abs(now - time) < 5000) { best = src; bestTime = time; }
+            }
+            catch { /* рамка не ответила */ }
+        }
+        return best;
+    }
+
+    private void InsertImageItems(PageHost host, CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, string src)
+    {
+        var target = e.ContextMenuTarget;
+        var items = e.MenuItems;
+        var at = ImageItemsIndex(items);
+        var web = !src.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
         if (at < 0) at = 0;
         var page = target.PageUri;
         var w = WindowOf(host) ?? this;

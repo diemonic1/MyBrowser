@@ -604,6 +604,9 @@ public partial class MainWindow : Window, ISettingsHost
 
         await cw.AddScriptToExecuteOnDocumentCreatedAsync(KeyScript);
         await cw.AddScriptToExecuteOnDocumentCreatedAsync(SelectionScript); // лупа и «Копировать» над выделенным текстом
+        // Адрес картинки под правым щелчком: движок часто отдаёт картинку в меню без адреса (AddImageItems).
+        TrackFrames(cw);
+        await cw.AddScriptToExecuteOnDocumentCreatedAsync(ContextImageScript);
         if (host is PinnedSite)
         {
             await cw.AddScriptToExecuteOnDocumentCreatedAsync(BadgeScript);
