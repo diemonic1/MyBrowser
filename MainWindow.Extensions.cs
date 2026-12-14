@@ -410,6 +410,11 @@ public partial class MainWindow
                 ShowInTaskbar = false, ShowActivated = false, Focusable = false,
                 Left = -32000, Top = -32000, Width = 400, Height = 300, Content = view,
             };
+            // Одного места за экраном мало: после сна или смены мониторов Windows переносит такие окна на экран.
+            // Поэтому окно ещё и спрятано средствами DWM (живёт и работает, но не видно и не ловит мышь),
+            // не берёт фокус и не появляется в Alt+Tab.
+            Native.Cloak(_extBridgeWindow, true);
+            Native.MakeNoActivate(_extBridgeWindow);
             _extBridgeWindow.Show();
             var options = env.CreateCoreWebView2ControllerOptions();
             options.ProfileName = MainProfile;

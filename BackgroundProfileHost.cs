@@ -61,6 +61,9 @@ internal sealed class BackgroundProfileHost
             var env = await CoreWebView2Environment.CreateAsync(null, ProfileStore.PlainWebDir(Profile),
                 new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = browserArgs, AreBrowserExtensionsEnabled = true });
             if (_stopped) return;
+            // После сна или смены мониторов Windows переносит окна из-за экрана на экран — прятать ещё и средствами DWM.
+            Native.Cloak(_window, true);
+            Native.MakeNoActivate(_window);
             _window.Show();
             foreach (var sc in sites)
             {
