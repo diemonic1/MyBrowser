@@ -761,7 +761,7 @@ public sealed class UiSettings
     /// <summary>Размер значка кнопки «Открыть браузер» на панели.</summary>
     public double OpenButtonSize { get; set; } = 16;
     /// <summary>Расстояние между иконками приложений (на всплывающей и на боковой панели).</summary>
-    public double TileGap { get; set; } = 7;
+    public double TileGap { get; set; } = 5;
     /// <summary>Расстояние от последнего приложения до кнопки «Открыть браузер» на всплывающей панели.</summary>
     public double OpenButtonGap { get; set; } = 11;
     /// <summary>Цвет счётчика непрочитанных — на обеих панелях.</summary>
