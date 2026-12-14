@@ -338,6 +338,10 @@ public sealed class EdgeController
         }
         target ??= _sidebarDragTarget(p);
 
+        // Файлы над иконкой приложения: рядом с курсором подсказка «Открыть в …» (сами иконки файлы не принимают).
+        if (target?.Key is PinnedSite hinted) FileDropHint.Show(hinted.Name);
+        else FileDropHint.Hide();
+
         if (!Equals(target?.Key, _dragTarget?.Key))
         {
             _dragTarget?.Highlight?.Invoke(false);
@@ -465,6 +469,7 @@ public sealed class EdgeController
 
     private void EndDrag()
     {
+        FileDropHint.Hide();
         _dragTarget?.Highlight?.Invoke(false);
         _dragTarget = null;
     }

@@ -318,9 +318,6 @@ public partial class MainWindow : Window, ISettingsHost
         MoreCell.DataContext = _extra;
         TabsList.ItemsSource = _tabs;
         _sidebarFlyout = new HoverFlyout(MoreCell, ExtraFlyout);
-        // Файлы над иконкой приложения: курсор «откроется в приложении»; отпустили на иконке — оно открывается.
-        FileDropHint.Attach(SitesList, OpenDroppedOn);
-        FileDropHint.Attach(ExtraList, OpenDroppedOn);
         MoreCell.MouseEnter += (_, _) => MoreHighlight.Background = (Brush)FindResource("SidebarHoverBrush");
         MoreCell.MouseLeave += (_, _) => MoreHighlight.Background = Brushes.Transparent;
         _extra.PropertyChanged += (_, _) => UpdateMoreCell();
@@ -1848,14 +1845,6 @@ public partial class MainWindow : Window, ISettingsHost
         }
         if (_extra.HasAny && _sidebarFlyout.AnchorContains(p)) return new EdgeController.DragTarget(MoreCell, _sidebarFlyout.Open);
         return null;
-    }
-
-    /// <summary>Файлы отпустили прямо на иконке приложения на боковой панели: открыть его (если ещё не открыто).</summary>
-    private void OpenDroppedOn(PinnedSite site)
-    {
-        if (_edge == null || (_edge.IsShowing(site) && _edge.SourceOf(site) == PopupSource.Sidebar)) return;
-        _sidebarWindow = this;
-        _edge.OpenFromSidebar(site);
     }
 
     private bool SidebarContains(Native.POINT p)
