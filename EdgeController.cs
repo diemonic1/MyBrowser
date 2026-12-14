@@ -643,8 +643,15 @@ public sealed class EdgeController
             {
                 UpdatePopupShadow();
                 _panel.BringToTop();
-            }, _panel.BringToTop);
+                FileDropHint.Raise();
+            }, () =>
+            {
+                _panel.BringToTop();
+                FileDropHint.Raise();
+            });
         _panel.BringToTop();
+        // Приложение открыли, пока тащат файлы: подсказка «Открыть в …» остаётся над его попапом.
+        FileDropHint.Raise();
     }
 
     /// <summary>
@@ -695,6 +702,7 @@ public sealed class EdgeController
         site.IsInPopup = true;
         _panel.Retract();
         w.ShowOn(anchor.Monitor);
+        FileDropHint.Raise();
     }
 
     /// <summary>В окне на весь экран выбрали другую раскладку: окно закрывается, приложение открывается попапом.</summary>

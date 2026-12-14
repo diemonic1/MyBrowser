@@ -50,6 +50,12 @@ public static class FileDropHint
         Place(w, raise: false);
     }
 
+    /// <summary>Над подсказкой появилось новое окно (попап открытого приложения): поднять её снова поверх.</summary>
+    public static void Raise()
+    {
+        if (_shown && _hint != null) Place(_hint, raise: true);
+    }
+
     public static void Hide()
     {
         if (!_shown || _hint == null) return;
