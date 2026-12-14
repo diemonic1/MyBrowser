@@ -79,6 +79,7 @@ public partial class SettingsView : UserControl
     public SettingsView()
     {
         InitializeComponent();
+        VersionText.Text = "Версия " + App.Version;
         _pages =
         [
             ("", "Общие", "Запуск браузера и стартовая вкладка.", false, BuildGeneral),
@@ -500,7 +501,8 @@ public partial class SettingsView : UserControl
             "скопированное изображение или файл-картинка), открывает поиск по картинке в новой вкладке и сразу ищет по ней. " +
             "Выключено — картинка вставляется в стартовую страницу как обычно.",
             s.PasteImageSearch, v => s.PasteImageSearch = v);
-        Chips("Где искать по картинке", "Сайт, который открывает поиск по картинке из буфера.",
+        Chips("Где искать по картинке", "Сайт для поиска по картинке: из буфера на стартовой вкладке и пункт «Найти по картинке» " +
+            "в меню правой кнопки у картинки на странице (он есть всегда, даже если поиск из буфера выключен).",
             s.ImageSearchEngine, v => s.ImageSearchEngine = v,
             (ImageSearchEngine.Yandex, "Яндекс Картинки"), (ImageSearchEngine.Google, "Google"));
 

@@ -318,6 +318,16 @@ public partial class App : Application
     /// <summary>Журнал больше этого обрезается до последней половины — не растёт бесконечно.</summary>
     private const long LogMaxBytes = 1_000_000;
 
+    /// <summary>Версия программы из трёх чисел (1.0.5): Version в MyBrowser.csproj, её поднимает release.ps1.</summary>
+    public static string Version
+    {
+        get
+        {
+            var v = typeof(App).Assembly.GetName().Version;
+            return v == null ? "" : $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
+        }
+    }
+
     public static void Log(Exception? ex)
     {
         try

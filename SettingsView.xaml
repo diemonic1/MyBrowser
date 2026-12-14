@@ -184,7 +184,11 @@
         </Border>
         <Button DockPanel.Dock="Bottom" Style="{StaticResource DialogButton}" Content="Вернуть всё по умолчанию"
                 HorizontalAlignment="Stretch" Click="ResetAll_Click"/>
-        <StackPanel x:Name="Nav"/>
+        <StackPanel>
+          <StackPanel x:Name="Nav"/>
+          <!-- Версия программы (release.ps1 поднимает последнюю цифру при каждой сборке) -->
+          <TextBlock x:Name="VersionText" Foreground="{StaticResource SubtleBrush}" FontSize="12" Margin="12,14,0,0"/>
+        </StackPanel>
       </DockPanel>
     </Border>
 

@@ -890,7 +890,7 @@ public partial class MainWindow : Window, ISettingsHost
         // Пункты расширений (chrome.contextMenus) — для вкладок и приложений.
         try { ExtensionMenus.AddPageItems(cw, e, host.EngineWindow > 0 ? host.EngineWindow : null); }
         catch (Exception ex) { App.Log(ex); }
-        try { AddOpenImageItem(host, cw, e); }
+        try { AddImageItems(host, cw, e); }
         catch (Exception ex) { App.Log(ex); }
         try
         {
@@ -912,34 +912,6 @@ public partial class MainWindow : Window, ISettingsHost
             e.MenuItems.Insert(0, item);
         }
         catch (Exception ex) { App.Log(ex); }
-    }
-
-    /// <summary>
-    /// Картинка на странице: «Открыть картинку в новой вкладке» — рядом с «Копировать ссылку на изображение».
-    /// Из вкладки картинка открывается в фоне (как в Chrome), из приложения — в браузере, сразу.
-    /// </summary>
-    private void AddOpenImageItem(PageHost host, CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e)
-    {
-        var target = e.ContextMenuTarget;
-        if (target.Kind != CoreWebView2ContextMenuTargetKind.Image || !target.HasSourceUri) return;
-        var src = target.SourceUri;
-        // data: и blob: движок не даёт открыть отдельной страницей — пункт был бы пустым.
-        if (!Uri.TryCreate(src, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return;
-        var item = cw.Environment.CreateContextMenuItem("Открыть картинку в новой вкладке", null, CoreWebView2ContextMenuItemKind.Command);
-        item.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(() =>
-        {
-            if (host is BrowserTab && WindowOf(host) is { } w) w.OpenUrlInBackground(src);
-            else
-            {
-                OpenUrlInNewTab(src);
-                ShowThisWindow();
-            }
-        });
-        var items = e.MenuItems;
-        var at = 0;
-        for (var i = 0; i < items.Count; i++)
-            if (items[i].Name is "saveImageAs" or "copyImage" or "copyImageLocation") { at = i; break; }
-        items.Insert(at, item);
     }
 
     /// <summary>Адрес — в новой фоновой вкладке рядом с открытой (следующие — за ней по порядку), как средним щелчком по ссылке.</summary>
@@ -1092,12 +1064,13 @@ public partial class MainWindow : Window, ISettingsHost
         // Даже пустое окно под будущую страницу (WebView2 — окно Windows) в окно браузера пока не кладём: его
         // появление рядом с открытой страницей тоже заставляло её мигнуть. Его добавит Activate при первом показе.
         var tab = new BrowserTab { ProfileName = MainProfile };
-        _insertingTabs.Add(tab);
-        _tabInserts = InsertPendingTabAsync(_tabInserts, tab, insertAfter);
         tab.Url = url;
         if (!string.IsNullOrWhiteSpace(title)) tab.Title = title;
         if (IsWebUrl(url)) tab.Icon = IconFor(IconKey(url)) ?? IconFor(IconKey(new Uri(url).GetLeftPart(UriPartial.Authority))) ?? IconFor(HostIconKey(HostOf(url)));
+        // Адрес — до постановки в полосу: InsertPendingTabAsync может дойти до загрузки страницы сразу, не дожидаясь.
         tab.PendingUrl = url;
+        _insertingTabs.Add(tab);
+        _tabInserts = InsertPendingTabAsync(_tabInserts, tab, insertAfter);
         return tab;
     }
 
