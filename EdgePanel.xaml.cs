@@ -17,8 +17,11 @@ public partial class EdgePanel : Window
 {
     private const double HandleLength = 84, HandleDepth = 5, SlideDistance = 10;
 
-    /// <summary>Длина ручки перетаскивания на каждом конце панели (за ней — к углу экрана).</summary>
-    private const double GripLength = 14;
+    /// <summary>
+    /// Сколько ручка перетаскивания добавляет к длине панели на каждом конце; браться за неё можно ещё на GripReach
+    /// дальше — в отступе у конца панели (так панель не длиннее, чем нужно, а ручка не узкая).
+    /// </summary>
+    private const double GripLength = 7, GripReach = 7;
 
     private readonly SpringMotion _motion = new();
     private UiSettings _s = new();
@@ -117,8 +120,11 @@ public partial class EdgePanel : Window
         // Ручки перетаскивания — на обоих концах панели, поперёк неё — короткая чёрточка, видная при наведении.
         foreach (var (grip, mark) in new[] { (GripStart, GripStartMark), (GripEnd, GripEndMark) })
         {
-            grip.Width = vertical ? tile : GripLength;
-            grip.Height = vertical ? GripLength : tile;
+            grip.Width = vertical ? tile : GripLength + GripReach;
+            grip.Height = vertical ? GripLength + GripReach : tile;
+            var outward = grip == GripStart ? -GripReach : 0;
+            var outwardEnd = grip == GripEnd ? -GripReach : 0;
+            grip.Margin = vertical ? new Thickness(0, outward, 0, outwardEnd) : new Thickness(outward, 0, outwardEnd, 0);
             mark.Width = vertical ? 14 : 3;
             mark.Height = vertical ? 3 : 14;
             // Чёрточка ближе к краю экрана и прижата к соседнему значку (а не посередине ручки).
