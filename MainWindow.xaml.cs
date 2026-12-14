@@ -449,6 +449,15 @@ public partial class MainWindow : Window, ISettingsHost
             p => AllWindows.Any(w => w.SidebarContains(p)),
             p => AllWindows.Select(w => w.SidebarDragTarget(p)).FirstOrDefault(t => t != null));
         _edge.PopupPlaceChanged += RequestSave;
+        // Всплывающую панель перетащили за ручку — это те же настройки «Край экрана» и «Положение вдоль края».
+        _edge.PlacementChanged += (side, offset) =>
+        {
+            _ui.EdgeSide = side;
+            _ui.EdgeOffset = offset;
+            RequestSave();
+            foreach (var w in AllWindows)
+                if (w.SettingsOpen) w.SettingsPage.EdgePlacementChanged(side, offset);
+        };
         EdgePanel.SiteMenuFill = FillSiteMenu;
         _edge.Apply(_ui);
 

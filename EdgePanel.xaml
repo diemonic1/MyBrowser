@@ -136,6 +136,13 @@
       </Grid.RenderTransform>
 
       <StackPanel x:Name="Stack" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <!-- Ручки на концах панели: за них панель перетаскивают к другому краю или вдоль края (размеры — в Configure) -->
+        <Border x:Name="GripStart" Background="Transparent" Cursor="SizeAll" ToolTip="Перетащите, чтобы передвинуть панель"
+                MouseLeftButtonDown="Grip_MouseDown" MouseMove="Grip_MouseMove" MouseLeftButtonUp="Grip_MouseUp"
+                LostMouseCapture="Grip_LostCapture" MouseEnter="Grip_MouseEnter" MouseLeave="Grip_MouseLeave">
+          <Border x:Name="GripStartMark" CornerRadius="1.5" Background="#B8B8C4" Opacity="0" IsHitTestVisible="False"
+                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
         <ItemsControl x:Name="SitesList" ItemsPanel="{StaticResource VerticalItems}" ItemTemplate="{StaticResource SiteTile}"/>
 
         <!-- «⋯» — дополнительные приложения: при наведении открывается их список. Видна, только если они заданы. -->
@@ -173,6 +180,13 @@
                        Foreground="#B8B8C4" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Grid>
         </Grid>
+
+        <Border x:Name="GripEnd" Background="Transparent" Cursor="SizeAll" ToolTip="Перетащите, чтобы передвинуть панель"
+                MouseLeftButtonDown="Grip_MouseDown" MouseMove="Grip_MouseMove" MouseLeftButtonUp="Grip_MouseUp"
+                LostMouseCapture="Grip_LostCapture" MouseEnter="Grip_MouseEnter" MouseLeave="Grip_MouseLeave">
+          <Border x:Name="GripEndMark" CornerRadius="1.5" Background="#B8B8C4" Opacity="0" IsHitTestVisible="False"
+                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
       </StackPanel>
     </Grid>
 

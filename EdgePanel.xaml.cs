@@ -17,6 +17,9 @@ public partial class EdgePanel : Window
 {
     private const double HandleLength = 84, HandleDepth = 5, SlideDistance = 10;
 
+    /// <summary>Длина ручки перетаскивания на каждом конце панели (за ней — к углу экрана).</summary>
+    private const double GripLength = 14;
+
     private readonly SpringMotion _motion = new();
     private UiSettings _s = new();
     private double _openLength, _openDepth;
@@ -33,6 +36,14 @@ public partial class EdgePanel : Window
 
     /// <summary>Размер панели изменился (добавили или убрали сайт): её нужно поставить заново.</summary>
     public event Action? LayoutChanged;
+
+    /// <summary>Панель взяли за ручку на конце и тащат: начало, каждое движение (курсор в пикселях экрана) и конец.</summary>
+    public event Action? MoveStarted;
+    public event Action<Native.POINT>? MoveDragged;
+    public event Action? MoveEnded;
+
+    /// <summary>Панель сейчас перетаскивают за ручку.</summary>
+    public bool Moving { get; private set; }
 
     public EdgeSide Side => _s.EdgeSide;
     public bool IsOpen { get; private set; }
@@ -102,6 +113,15 @@ public partial class EdgePanel : Window
         Resources["CellWidth"] = vertical ? tile : cell;
         Resources["CellHeight"] = vertical ? cell : tile;
         Resources["TileRadius"] = new CornerRadius(tile / 2);
+
+        // Ручки перетаскивания — на обоих концах панели, поперёк неё — короткая чёрточка, видная при наведении.
+        foreach (var (grip, mark) in new[] { (GripStart, GripStartMark), (GripEnd, GripEndMark) })
+        {
+            grip.Width = vertical ? tile : GripLength;
+            grip.Height = vertical ? GripLength : tile;
+            mark.Width = vertical ? 14 : 3;
+            mark.Height = vertical ? 3 : 14;
+        }
 
         var panelColor = ParseColor(s.PanelColor, Colors.Black);
         Resources["PanelBrush"] = Frozen(new SolidColorBrush(panelColor));
@@ -248,7 +268,7 @@ public partial class EdgePanel : Window
 
         _openDepth = tile + 2 * pad;
         var shoulder = _s.PanelNotch ? Math.Min(16, _openDepth * 0.36) : 0;
-        _openLength = Math.Max(cell, count * cell + openShift) + 2 * pad + 2 * shoulder;
+        _openLength = Math.Max(cell, count * cell + openShift) + 2 * GripLength + 2 * pad + 2 * shoulder;
 
         var k = Math.Clamp(_s.EdgeScale, 0.5, 3);
         var vertical = _s.EdgeSide is EdgeSide.Left or EdgeSide.Right;
@@ -298,6 +318,9 @@ public partial class EdgePanel : Window
             UpdateShadow();
         });
     }
+
+    /// <summary>Длина открытой панели вдоль края на мониторе, в пикселях (одинакова у всех краёв).</summary>
+    public int LengthPx(Native.Monitor m) => (int)Math.Ceiling(_openLength * Math.Clamp(_s.EdgeScale, 0.5, 3) * m.Scale);
 
     /// <summary>Прямоугольник открытой панели на экране, в пикселях.</summary>
     public Native.RECT ScreenRect => _placedRect;
@@ -505,6 +528,53 @@ public partial class EdgePanel : Window
     {
         ScaleTo(sender, 1, 160);
         OpenClicked?.Invoke();
+    }
+
+    // ───────────────────────────── перетаскивание за ручку ─────────────────────────────
+
+    private void Grip_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!IsOpen || sender is not UIElement grip) return;
+        e.Handled = true;
+        _flyout.Close();
+        Moving = true;
+        grip.CaptureMouse();
+        MoveStarted?.Invoke();
+    }
+
+    private void Grip_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!Moving) return;
+        if (e.LeftButton != MouseButtonState.Pressed) { EndMove(sender); return; }
+        MoveDragged?.Invoke(Native.Cursor());
+    }
+
+    private void Grip_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!Moving) return;
+        e.Handled = true;
+        EndMove(sender);
+    }
+
+    private void Grip_LostCapture(object sender, MouseEventArgs e) => EndMove(sender);
+
+    private void EndMove(object sender)
+    {
+        if (!Moving) return;
+        Moving = false;
+        if (sender is UIElement { IsMouseCaptured: true } grip) grip.ReleaseMouseCapture();
+        GripMark(GripStart, GripStart.IsMouseOver);
+        GripMark(GripEnd, GripEnd.IsMouseOver);
+        MoveEnded?.Invoke();
+    }
+
+    private void Grip_MouseEnter(object sender, MouseEventArgs e) => GripMark(sender, true);
+    private void Grip_MouseLeave(object sender, MouseEventArgs e) => GripMark(sender, Moving && ((UIElement)sender).IsMouseCaptured);
+
+    private void GripMark(object grip, bool on)
+    {
+        var mark = grip == GripStart ? GripStartMark : GripEndMark;
+        mark.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0.55 : 0, TimeSpan.FromMilliseconds(160)));
     }
 
     // ───────────────────────────── цвета ─────────────────────────────

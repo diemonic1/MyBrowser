@@ -167,6 +167,14 @@ public partial class SettingsView : UserControl
         if (IsVisible) Rebuild();
     }
 
+    /// <summary>Всплывающую панель перетащили к другому месту: открытая страница показывает новые край и сдвиг.</summary>
+    public void EdgePlacementChanged(EdgeSide side, double offset)
+    {
+        _settings.EdgeSide = side;
+        _settings.EdgeOffset = offset;
+        if (IsVisible) Rebuild();
+    }
+
     /// <summary>
     /// Открывает страницу с текущими настройками. <paramref name="keepScroll"/> — вернулись на ту же вкладку настроек
     /// (с другой вкладки): страница остаётся прокрученной, где была. Вкладку открыли заново — с начала.

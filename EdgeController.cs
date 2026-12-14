@@ -86,6 +86,19 @@ public sealed class EdgeController
     /// <summary>Пользователь подвинул попап, изменил его размер или раскладку (запомнено в приложении).</summary>
     public event Action? PopupPlaceChanged;
 
+    /// <summary>Всплывающую панель перетащили за ручку: новый край экрана и сдвиг от центра (их нужно сохранить в настройках).</summary>
+    public event Action<EdgeSide, double>? PlacementChanged;
+
+    /// <summary>
+    /// Перетаскивание панели за ручку. Притягивание к центру края и к углам — на столько пикселей (при масштабе 100%);
+    /// край меняется, только когда другой ближе к курсору хотя бы на SideHysteresis, чтобы у угла панель не дёргалась.
+    /// </summary>
+    private const double SnapDistance = 24, SideHysteresis = 30;
+    private bool _moving;
+
+    /// <summary>За какое место панели её взяли: доля длины от начала (сверху или слева).</summary>
+    private double _grabAt;
+
     /// <param name="takeView">Забрать страницу приложения из браузера (загрузив, если надо).</param>
     /// <param name="closedByCross">Попап или окно приложения закрыли крестиком.</param>
     /// <param name="sidebarAnchor">Где сейчас боковая панель браузера (null — окно браузера не на экране).</param>
@@ -136,6 +149,9 @@ public sealed class EdgeController
         _panel = new EdgePanel(sites, extra);
         _panel.SiteClicked += OpenFromEdge;
         _panel.OpenClicked += () => { CloseAll(); _openInBrowser(null); };
+        _panel.MoveStarted += BeginMove;
+        _panel.MoveDragged += MoveTo;
+        _panel.MoveEnded += EndMove;
         _panel.LayoutChanged += () =>
         {
             // Ставим заново и открытую панель: иначе она выросла бы только в одну сторону от прежнего места.
@@ -208,6 +224,14 @@ public sealed class EdgeController
     {
         var now = DateTime.UtcNow;
         var previewing = now < _previewUntil;
+
+        // Панель тащат за ручку: она открыта и стоит там, куда её ведут; зажатая кнопка — не перетаскивание файлов.
+        if (_moving)
+        {
+            _hoverSince = _leftSince = null;
+            SetRate(true);
+            return;
+        }
 
         // Тащат файлы (из проводника и т. п.): панель выезжает и при зажатой кнопке, а задержка над иконкой открывает приложение.
         // Начатое перетаскивание идёт, пока зажата кнопка: открывшийся попап становится активным окном, и над панелью
@@ -328,6 +352,76 @@ public sealed class EdgeController
             _dragFired = true;
             target.Open();
         }
+    }
+
+    // ───────────────────────────── перетаскивание панели за ручку ─────────────────────────────
+
+    private void BeginMove()
+    {
+        if (_panel.Monitor == null) return;
+        if (_popup.IsOpen && _anchor?.Source == PopupSource.Edge) HidePopup(animate: true);
+        _moving = true;
+        _previewUntil = default;
+        var r = _panel.ScreenRect;
+        var p = Native.Cursor();
+        var vertical = _settings.EdgeSide is EdgeSide.Left or EdgeSide.Right;
+        var length = vertical ? r.Height : r.Width;
+        var along = vertical ? p.Y - r.Top : p.X - r.Left;
+        _grabAt = length > 0 ? Math.Clamp(along / (double)length, 0, 1) : 0.5;
+    }
+
+    /// <summary>
+    /// Панель идёт за курсором по своему монитору: прижимается к ближайшему к курсору краю, а вдоль края место, за
+    /// которое её взяли, остаётся под курсором. Рядом с центром края и с углами — притягивается к ним.
+    /// </summary>
+    private void MoveTo(Native.POINT cursor)
+    {
+        if (!_moving || _panel.Monitor is not { } m) return;
+        var b = m.Bounds;
+        var p = new Native.POINT
+        {
+            X = Math.Clamp(cursor.X, b.Left, b.Right - 1),
+            Y = Math.Clamp(cursor.Y, b.Top, b.Bottom - 1),
+        };
+
+        double Distance(EdgeSide side) => side switch
+        {
+            EdgeSide.Left => p.X - b.Left,
+            EdgeSide.Right => b.Right - 1 - p.X,
+            EdgeSide.Top => p.Y - b.Top,
+            _ => b.Bottom - 1 - p.Y,
+        };
+        var current = _settings.EdgeSide;
+        var nearest = new[] { EdgeSide.Top, EdgeSide.Bottom, EdgeSide.Left, EdgeSide.Right }.MinBy(Distance);
+        var side = Distance(nearest) + SideHysteresis * m.Scale < Distance(current) ? nearest : current;
+
+        var vertical = side is EdgeSide.Left or EdgeSide.Right;
+        var length = _panel.LengthPx(m);
+        var (start, room) = vertical ? (m.Work.Top, m.Work.Height - length) : (m.Work.Left, m.Work.Width - length);
+        room = Math.Max(0, room);
+        var at = (vertical ? p.Y : p.X) - _grabAt * length - start;
+
+        var snap = SnapDistance * m.Scale;
+        if (Math.Abs(at - room / 2.0) <= snap) at = room / 2.0;
+        else if (at <= snap) at = 0;
+        else if (room - at <= snap) at = room;
+        at = Math.Clamp(at, 0, room);
+        var offset = room > 0 ? Math.Round(at / room * 2 - 1, 3) : 0;
+
+        if (side == _settings.EdgeSide && Math.Abs(offset - _settings.EdgeOffset) < 0.0005) return;
+        var sideChanged = side != _settings.EdgeSide;
+        _settings.EdgeSide = side;
+        _settings.EdgeOffset = offset;
+        if (sideChanged) _panel.Configure(_settings); // раскладка панели (вдоль или поперёк) меняется вместе с краем
+        _panel.Park(m);
+    }
+
+    private void EndMove()
+    {
+        if (!_moving) return;
+        _moving = false;
+        _leftSince = _hoverSince = null;
+        PlacementChanged?.Invoke(_settings.EdgeSide, _settings.EdgeOffset);
     }
 
     private void SetRate(bool fast)
