@@ -19,7 +19,7 @@
     <AssemblyName>MyBrowser</AssemblyName>
     <!-- Версия программы: видна в настройках (под разделами) и в свойствах exe («Версия файла»).
          release.ps1 перед каждой сборкой поднимает последнюю цифру; первые две меняются вручную -->
-    <Version>1.0.15</Version>
+    <Version>1.0.16</Version>
     <!-- «Версия продукта» у exe — те же три цифры, без хэша коммита -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- Быстрый запуск и отклик: код заранее скомпилирован (ReadyToRun), горячие места дооптимизируются по ходу работы (PGO),
