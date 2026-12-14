@@ -533,7 +533,11 @@ public partial class MainWindow
     }
 
     // Задержка наведения (как у меню Windows): не дёргать окна, пока курсор просто проезжает.
-    private readonly DispatcherTimer _hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
+    // Приоритет таймера — обычный, а не фоновый (по умолчанию у DispatcherTimer): фоновые дела WPF выполняет, только
+    // когда в очереди ввода окна ничего нет, а очередь ввода у окна браузера общая с окнами движка страниц. Пока
+    // страница играет видео, в ней почти всегда что-то лежит — и папка под курсором раскрывалась с опозданием
+    // на секунды. Так же — у других таймеров наведения (HoverFlyout, EdgeController, подсказки строки адреса).
+    private readonly DispatcherTimer _hoverTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(220) };
     private Action? _hoverAction;
 
     private void Hover(Action action)
@@ -702,7 +706,7 @@ public partial class MainWindow
 
     private DragState? _drag;
     private bool _handingOff;
-    private readonly DispatcherTimer _dwell = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private readonly DispatcherTimer _dwell = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(450) };
 
     private void Press(BookmarkNode node, FrameworkElement element, FolderPanel? panel = null)
     {

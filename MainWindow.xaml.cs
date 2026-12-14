@@ -399,9 +399,6 @@ public partial class MainWindow : Window, ISettingsHost
         };
 
         _tintTimer.Tick += async (_, _) => await SampleTintAsync();
-        // Щелчок по колокольчику при открытом попапе: попап сам закрывается на нажатие (StaysOpen=False) —
-        // запоминаем когда, чтобы тот же щелчок не открыл его снова.
-        BellPopup.Closed += (_, _) => _bellClosedAt = DateTime.UtcNow;
         // Другой масштаб экрана — радиус скругления страницы в пикселях другой.
         DpiChanged += (_, _) => { if (_active?.View is { } v && ContentHost.Children.Contains(v)) ApplyContentCorner(v); };
         InitBookmarks();
@@ -528,6 +525,8 @@ public partial class MainWindow : Window, ISettingsHost
     {
         host.View.Visibility = Visibility.Collapsed;
         host.View.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 0x16, 0x16, 0x16);
+        if (host.View.Parent == ContentHost) return;
+        (host.View.Parent as Panel)?.Children.Remove(host.View); // страница фоновой вкладки — из скрытого окна (TabParking)
         ContentHost.Children.Add(host.View);
     }
 
@@ -537,6 +536,7 @@ public partial class MainWindow : Window, ISettingsHost
         MediaControls.Detach(host);
         if (host is PinnedSite site) _edge?.Release(site);
         ContentHost.Children.Remove(host.View);
+        if (host.View.Parent is Panel parked) parked.Children.Remove(host.View); // фоновая вкладка, которую так и не открыли
         host.View.Dispose();
     }
 
@@ -603,6 +603,7 @@ public partial class MainWindow : Window, ISettingsHost
         if (host is PinnedSite) cw.IsMuted = IsDnd;
 
         await cw.AddScriptToExecuteOnDocumentCreatedAsync(KeyScript);
+        await cw.AddScriptToExecuteOnDocumentCreatedAsync(SelectionScript); // лупа и «Копировать» над выделенным текстом
         if (host is PinnedSite)
         {
             await cw.AddScriptToExecuteOnDocumentCreatedAsync(BadgeScript);
@@ -775,6 +776,8 @@ public partial class MainWindow : Window, ISettingsHost
             host.Icon = image;
             host.IconWidth = image.PixelWidth;
             RememberBookmarkIcon(host, host.Url, bytes);
+            // Иконка сайта — для записей истории (страниц, на которые нет закладок).
+            if (IsWebUrl(host.Url)) SaveBookmarkIcon(HostIconKey(HostOf(host.Url)), bytes);
             if (image.PixelWidth < 48) _ = SharperBookmarkIconAsync(host, cw, bytes);
             if (host is PinnedSite site) _files?.Write(Store.IconFile(site.Id), bytes);
         }
@@ -887,6 +890,8 @@ public partial class MainWindow : Window, ISettingsHost
         // Пункты расширений (chrome.contextMenus) — для вкладок и приложений.
         try { ExtensionMenus.AddPageItems(cw, e, host.EngineWindow > 0 ? host.EngineWindow : null); }
         catch (Exception ex) { App.Log(ex); }
+        try { AddOpenImageItem(host, cw, e); }
+        catch (Exception ex) { App.Log(ex); }
         try
         {
             var target = e.ContextMenuTarget;
@@ -907,6 +912,45 @@ public partial class MainWindow : Window, ISettingsHost
             e.MenuItems.Insert(0, item);
         }
         catch (Exception ex) { App.Log(ex); }
+    }
+
+    /// <summary>
+    /// Картинка на странице: «Открыть картинку в новой вкладке» — рядом с «Копировать ссылку на изображение».
+    /// Из вкладки картинка открывается в фоне (как в Chrome), из приложения — в браузере, сразу.
+    /// </summary>
+    private void AddOpenImageItem(PageHost host, CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e)
+    {
+        var target = e.ContextMenuTarget;
+        if (target.Kind != CoreWebView2ContextMenuTargetKind.Image || !target.HasSourceUri) return;
+        var src = target.SourceUri;
+        // data: и blob: движок не даёт открыть отдельной страницей — пункт был бы пустым.
+        if (!Uri.TryCreate(src, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return;
+        var item = cw.Environment.CreateContextMenuItem("Открыть картинку в новой вкладке", null, CoreWebView2ContextMenuItemKind.Command);
+        item.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (host is BrowserTab && WindowOf(host) is { } w) w.OpenUrlInBackground(src);
+            else
+            {
+                OpenUrlInNewTab(src);
+                ShowThisWindow();
+            }
+        });
+        var items = e.MenuItems;
+        var at = 0;
+        for (var i = 0; i < items.Count; i++)
+            if (items[i].Name is "saveImageAs" or "copyImage" or "copyImageLocation") { at = i; break; }
+        items.Insert(at, item);
+    }
+
+    /// <summary>Адрес — в новой фоновой вкладке рядом с открытой (следующие — за ней по порядку), как средним щелчком по ссылке.</summary>
+    private void OpenUrlInBackground(string url)
+    {
+        var after = _backgroundFrom == _active && IsOpenOrInserting(_backgroundTail)
+            ? _backgroundTail
+            : _active as BrowserTab;
+        var tab = CreatePendingTab(url, null, after);
+        _backgroundTail = tab;
+        _backgroundFrom = _active;
     }
 
     // ───────────────────────────── вкладки ─────────────────────────────
@@ -947,7 +991,100 @@ public partial class MainWindow : Window, ISettingsHost
         var index = insertAfter != null ? _tabs.IndexOf(insertAfter) : -1;
         if (index >= 0) _tabs.Insert(index + 1, tab);
         else _tabs.Add(tab);
+        // Страница вкладки создаётся сразу, пока снимок открытой страницы ещё лежит под ней (создание страницы движка
+        // заставляет открытую мигнуть), и грузится в фоне — к открытию вкладки она уже готова.
+        if (tab.PendingUrl is { } url)
+        {
+            try { await PreloadTabAsync(tab, url); }
+            catch (Exception ex) { App.Log(ex); }
+        }
         if (frozen) view!.UnfreezeLater(700);
+    }
+
+    /// <summary>
+    /// Фоновая вкладка: страница создаётся в скрытом окне (TabParking) и грузит адрес сразу, но без звука, а видео
+    /// и аудио не запускаются, пока вкладку не откроют (HoldMediaScript). Открыли — всё играет как обычно (ReleaseHold).
+    /// </summary>
+    private async Task PreloadTabAsync(BrowserTab tab, string url)
+    {
+        if (tab.PendingUrl != url || WindowOf(tab) is not { } w) return; // уже открыли (страница создана в Activate) или закрыли
+        tab.PendingUrl = null;
+        tab.Parked = true;
+        tab.View.Visibility = Visibility.Collapsed;
+        tab.View.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 0x16, 0x16, 0x16);
+        TabParking.Park(tab.View, new Size(w.ContentHost.ActualWidth, w.ContentHost.ActualHeight));
+        await InitAsync(tab, null);
+        CoreWebView2? cw = null;
+        try { cw = tab.View.CoreWebView2; } catch { /* вкладку закрыли, пока создавалась страница */ }
+        if (cw == null) return;
+        if (tab.Parked)
+        {
+            tab.Held = true;
+            tab.MuteAfterHold = false;
+            cw.IsMuted = true;
+            try
+            {
+                var id = await cw.AddScriptToExecuteOnDocumentCreatedAsync(HoldMediaScript);
+                // Пока скрипт добавлялся, вкладку уже открыли — новым страницам он не нужен.
+                if (tab.Held) tab.HoldScriptId = id;
+                else cw.RemoveScriptToExecuteOnDocumentCreated(id);
+            }
+            catch { /* страницу закрыли */ }
+        }
+        try { cw.Navigate(url); } catch { /* закрыли */ }
+    }
+
+    /// <summary>
+    /// Пока фоновую вкладку не показывали (страница скрыта), её видео и аудио не запускаются: play() ждёт, а то, что
+    /// запустилось само (autoplay), ставится на паузу. При первом показе всё отложенное запускается.
+    /// </summary>
+    private const string HoldMediaScript = """
+        (function () {
+          if (document.visibilityState !== 'hidden') return;
+          var P = HTMLMediaElement.prototype, play = P.play, held = true, waiting = [];
+          P.play = function () {
+            if (!held) return play.apply(this, arguments);
+            var el = this;
+            return new Promise(function (res, rej) { waiting.push([el, res, rej]); });
+          };
+          function stop(e) {
+            var el = e.target;
+            if (!held || !(el instanceof HTMLMediaElement)) return;
+            el.pause();
+            waiting.push([el, null, null]);
+          }
+          window.addEventListener('play', stop, true);
+          document.addEventListener('visibilitychange', function on() {
+            if (document.visibilityState !== 'visible') return;
+            document.removeEventListener('visibilitychange', on);
+            window.removeEventListener('play', stop, true);
+            held = false;
+            var list = waiting, seen = [];
+            waiting = [];
+            list.forEach(function (w) {
+              var p = seen.indexOf(w[0]) >= 0 && !w[0].paused ? Promise.resolve() : play.call(w[0]);
+              seen.push(w[0]);
+              if (w[1]) p.then(w[1], w[2]); else p.catch(function () {});
+            });
+          });
+        })();
+        """;
+
+    /// <summary>Фоновую вкладку открыли впервые: звук — как выбран для неё, скрипт придержки новым страницам не нужен.</summary>
+    private static void ReleaseHold(BrowserTab tab)
+    {
+        if (!tab.Held) return;
+        tab.Held = false;
+        CoreWebView2? cw = null;
+        try { cw = tab.View.CoreWebView2; } catch { }
+        if (cw == null) return;
+        if (tab.HoldScriptId is { } id)
+        {
+            try { cw.RemoveScriptToExecuteOnDocumentCreated(id); } catch { }
+            tab.HoldScriptId = null;
+        }
+        cw.IsMuted = tab.MuteAfterHold || tab.MutedBySite;
+        tab.IsMuted = cw.IsMuted;
     }
 
     private BrowserTab CreatePendingTab(string url, string? title, BrowserTab? insertAfter)
@@ -959,7 +1096,7 @@ public partial class MainWindow : Window, ISettingsHost
         _tabInserts = InsertPendingTabAsync(_tabInserts, tab, insertAfter);
         tab.Url = url;
         if (!string.IsNullOrWhiteSpace(title)) tab.Title = title;
-        if (IsWebUrl(url)) tab.Icon = IconFor(IconKey(url)) ?? IconFor(IconKey(new Uri(url).GetLeftPart(UriPartial.Authority)));
+        if (IsWebUrl(url)) tab.Icon = IconFor(IconKey(url)) ?? IconFor(IconKey(new Uri(url).GetLeftPart(UriPartial.Authority))) ?? IconFor(HostIconKey(HostOf(url)));
         tab.PendingUrl = url;
         return tab;
     }
@@ -1155,8 +1292,14 @@ public partial class MainWindow : Window, ISettingsHost
 
     private void Activate(PageHost? host, bool focusView = true)
     {
-        // Фоновая вкладка, которую открывают впервые: её страница ещё нигде не лежит (см. CreatePendingTab).
+        // Фоновая вкладка, которую открывают впервые: её страница ещё нигде не лежит (см. CreatePendingTab)
+        // или уже загрузилась в скрытом окне (PreloadTabAsync) — переезжает сюда.
         if (host is BrowserTab { PendingUrl: not null } fresh && fresh.View.Parent == null) Attach(fresh);
+        if (host is BrowserTab { Parked: true } parked)
+        {
+            parked.Parked = false;
+            if (parked.View.Parent != ContentHost) Attach(parked);
+        }
         if (host is BrowserTab opened && opened != _home)
         {
             _tabHistory.Remove(opened);
@@ -1207,6 +1350,8 @@ public partial class MainWindow : Window, ISettingsHost
         }
         if (settings) SettingsPage.Focus();
         else if (host != null && focusView) host.View.Focus();
+        // Страница уже видна (visibilitychange запустит отложенные видео) — включаем звук.
+        if (host is BrowserTab { Held: true } held) ReleaseHold(held);
         ExtActivated();
         // Вкладку открыли в фоне — её страница создаётся только сейчас.
         if (host is BrowserTab { PendingUrl: { } pending } lazy)
@@ -2213,16 +2358,68 @@ public partial class MainWindow : Window, ISettingsHost
         }
     }
 
+    /// <summary>Когда закрылся попап уведомлений: щелчок по колокольчику при открытом попапе сначала уводит из него фокус.</summary>
     private DateTime _bellClosedAt;
+
+    /// <summary>
+    /// Попап уведомлений — отдельное окно без рамки, как история (NewHistoryWindow), а не WPF Popup: прозрачный Popup
+    /// поверх страницы при открытии и при каждой своей перерисовке (наведение на строку) заставлял окно страницы
+    /// перерисоваться — она мерцала. Содержимое описано в MainWindow.xaml внутри BellPopup и при первом открытии
+    /// переезжает сюда. Окно при каждом открытии новое и закрывается (фокус после этого возвращается браузеру).
+    /// </summary>
+    private Window? _bellWindow;
+    private UIElement? _bellContent;
 
     private void Bell_Click(object sender, RoutedEventArgs e)
     {
-        if (BellPopup.IsOpen) { BellPopup.IsOpen = false; return; }
-        // Попап только что закрылся от этого же щелчка (щелчок мимо попапа) — значит, его закрывали, а не открывали.
+        if (_bellWindow != null) { CloseBell(); return; }
+        // Попап только что закрылся от этого же щелчка (ушёл фокус) — значит, его закрывали, а не открывали.
         if (DateTime.UtcNow - _bellClosedAt < TimeSpan.FromMilliseconds(300)) return;
         UpdateBell();
         UpdateHistoryEmpty();
-        BellPopup.IsOpen = true;
+        if (_bellContent == null)
+        {
+            _bellContent = BellPopup.Child;
+            BellPopup.Child = null;
+        }
+        // Прошлое окно ещё не успело закрыться (закрытие отложено) — содержимое забираем у него.
+        if (_bellContent is FrameworkElement { Parent: Window old }) old.Content = null;
+        var w = new Window
+        {
+            Owner = this, Title = "Уведомления", WindowStyle = WindowStyle.None, AllowsTransparency = true,
+            Background = Brushes.Transparent, ShowInTaskbar = false, ResizeMode = ResizeMode.NoResize,
+            SizeToContent = SizeToContent.WidthAndHeight, Content = _bellContent,
+        };
+        // Ушёл фокус — закрывается (как StaysOpen=False у попапа).
+        w.Deactivated += (_, _) => { if (w == _bellWindow && w.OwnedWindows.Count == 0) CloseBell(); };
+        w.PreviewKeyDown += (_, k) => { if (k.Key == Key.Escape) { k.Handled = true; CloseBell(); } };
+        w.Closed += (_, _) =>
+        {
+            if (w.Content == _bellContent) w.Content = null; // содержимое понадобится следующему окну
+            if (_bellWindow == w) _bellWindow = null;
+        };
+        _bellWindow = w;
+        // Справа от колокольчика, верхом вровень с ним; не ниже окна браузера (снизу у содержимого поле для тени).
+        _bellContent.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var height = _bellContent.DesiredSize.Height;
+        var at = BellButton.TranslatePoint(new Point(BellButton.ActualWidth + 6, 0), RootGrid);
+        var y = Math.Max(8, Math.Min(at.Y, RootGrid.ActualHeight - height + 6));
+        var source = PresentationSource.FromVisual(RootGrid);
+        var screen = RootGrid.PointToScreen(new Point(at.X, y));
+        if (source?.CompositionTarget != null) screen = source.CompositionTarget.TransformFromDevice.Transform(screen);
+        w.Left = screen.X;
+        w.Top = screen.Y;
+        w.Show();
+        w.Activate();
+    }
+
+    private void CloseBell()
+    {
+        if (_bellWindow is not { } w) return;
+        _bellWindow = null;
+        _bellClosedAt = DateTime.UtcNow;
+        // Закрытие — после текущего события: из обработчика Deactivated окно не закрыть.
+        Dispatcher.BeginInvoke(() => { try { w.Close(); } catch { /* уже */ } });
     }
 
     private void UpdateHistoryEmpty()
@@ -2237,7 +2434,7 @@ public partial class MainWindow : Window, ISettingsHost
     private void HistoryItem_Click(object sender, MouseButtonEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not NotificationRecord r) return;
-        BellPopup.IsOpen = false;
+        CloseBell();
         if (FindSite(r.SiteId) is { } site) OpenFromNotification(site, null);
     }
 
@@ -2686,6 +2883,7 @@ public partial class MainWindow : Window, ISettingsHost
         try { message = e.TryGetWebMessageAsString(); } catch { return; }
         if (message == null) return;
 
+        if (HandleSelectionMessage(host, message)) return;
         if (HandleExtensionMessage(host, message)) return;
 
         if (message == "bgopen")

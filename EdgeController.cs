@@ -32,7 +32,7 @@ public sealed class EdgeController
 
     private readonly EdgePanel _panel;
     private readonly ServicePopup _popup;
-    private readonly DispatcherTimer _timer = new() { Interval = FastTick };
+    private readonly DispatcherTimer _timer = new(DispatcherPriority.Normal) { Interval = FastTick };
 
     /// <summary>
     /// Опрос курсора: часто — когда панель открыта, курсор у края или что-то тащат; редко — когда всплывающая панель

@@ -214,6 +214,7 @@ public partial class MainWindow
             w.UpdateHistoryEmpty();
             w.UpdateProfileButton();
             w.CloseHistory();
+            w.CloseBell();
         }
 
         // Страницы: стартовая, затем вкладки, которые были открыты, когда из профиля уходили.
@@ -1085,6 +1086,11 @@ public partial class MainWindow
         var w = NewHistoryWindow();
         _historyWindow = w;
         HistoryCalendar.Visibility = Visibility.Collapsed;
+        // Поиск каждый раз с чистого листа; FillHistory ниже заполнит список целиком.
+        _historyFilling = true;
+        HistorySearchBox.Text = "";
+        _historyFilling = false;
+        UpdateHistorySearchHint();
         // Попап на всю высоту окна, справа от боковой панели, с отступом 8 сверху и снизу. Поля вокруг рамки
         // (место для тени) тоже входят в окно — вычитаем их, чтобы оно не вылезало за окно браузера.
         const double gap = 8;
@@ -1103,6 +1109,44 @@ public partial class MainWindow
         w.Top = screen.Y;
         w.Show();
         w.Activate();
+        HistorySearchBox.Focus(); // сразу можно печатать запрос
+    }
+
+    // ───── поиск по истории ─────
+
+    /// <summary>Список заполняется сам (открытие попапа) — TextChanged поиска не перезаполняет его ещё раз.</summary>
+    private bool _historyFilling;
+    /// <summary>День, выбранный в календаре: поиск ищет с него и раньше.</summary>
+    private DateTime? _historyDayFilter;
+
+    private void HistorySearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateHistorySearchHint();
+        if (_historyFilling || !HistoryOpen) return;
+        FillHistory(_historyDayFilter);
+    }
+
+    private void HistorySearchClear_Click(object sender, RoutedEventArgs e)
+    {
+        HistorySearchBox.Text = "";
+        HistorySearchBox.Focus();
+    }
+
+    private void UpdateHistorySearchHint()
+    {
+        var empty = HistorySearchBox.Text.Length == 0;
+        HistorySearchHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        HistorySearchClear.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>Запись подходит под запрос: каждое слово запроса есть в названии или адресе (без учёта регистра).</summary>
+    private static bool HistoryMatches(HistoryEntry entry, string[] words)
+    {
+        foreach (var word in words)
+            if (!entry.Title.Contains(word, StringComparison.CurrentCultureIgnoreCase)
+                && !entry.Url.Contains(word, StringComparison.OrdinalIgnoreCase))
+                return false;
+        return true;
     }
 
     // Список истории подгружается порциями, по мере прокрутки: все сразу (тысячи строк с иконками) подвешивали окно.
@@ -1122,7 +1166,10 @@ public partial class MainWindow
     /// <summary>Заполняет список истории: с самых новых записей или, если выбран день, — с этого дня и раньше.</summary>
     private void FillHistory(DateTime? day = null)
     {
-        _historyShown = _history.Items.ToList();
+        _historyDayFilter = day;
+        var words = HistorySearchBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var searching = words.Length > 0;
+        _historyShown = searching ? _history.Items.Where(x => HistoryMatches(x, words)).ToList() : _history.Items.ToList();
         _historyDay = null;
         _historyNext = 0;
         if (day is { } d)
@@ -1139,9 +1186,11 @@ public partial class MainWindow
         BrowseList.ItemsSource = _historyItems;
         BrowseScroll.ScrollToTop();
         var empty = _historyItems.Count == 0;
-        BrowseEmpty.Text = _historyShown.Count == 0 ? "История пуста" : "Раньше этого дня записей нет";
+        BrowseEmpty.Text = searching
+            ? (_historyShown.Count == 0 ? "Ничего не найдено" : "Раньше этого дня ничего не найдено")
+            : _historyShown.Count == 0 ? "История пуста" : "Раньше этого дня записей нет";
         BrowseEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-        ClearBrowseButton.Visibility = _historyShown.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ClearBrowseButton.Visibility = _history.Items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         HistoryCalendarButton.Visibility = ClearBrowseButton.Visibility;
     }
 
@@ -1155,10 +1204,24 @@ public partial class MainWindow
             var d = BrowsingHistory.DayText(entry.TimeUtc);
             if (d != _historyDay) { into.Add(new HistoryDay(d)); _historyDay = d; }
             // IconFor помнит, у каких адресов иконки нет, — файлы не перечитываются при каждой подгрузке.
-            entry.Icon ??= (entry.SiteId != null ? FindSite(entry.SiteId)?.Icon : null) ?? IconFor(IconKey(entry.Url));
+            entry.Icon ??= HistoryIcon(entry);
             into.Add(entry);
         }
         _historyNext = end;
+    }
+
+    /// <summary>
+    /// Иконка записи истории: приложения, в котором её открыли; запомненная для самой страницы (закладки); запомненная
+    /// для сайта (любая открытая страница сайта, OnFaviconAsync); иконка приложения с этого сайта.
+    /// </summary>
+    private ImageSource? HistoryIcon(HistoryEntry entry)
+    {
+        if (entry.SiteId != null && FindSite(entry.SiteId)?.Icon is { } own) return own;
+        if (IconFor(IconKey(entry.Url)) is { } page) return page;
+        if (!IsWebUrl(entry.Url)) return null;
+        var host = HostOf(entry.Url);
+        return IconFor(HostIconKey(host))
+            ?? AllSites.FirstOrDefault(s => s.Icon != null && IsWebUrl(s.StartUrl) && HostOf(s.StartUrl) == host)?.Icon;
     }
 
     private bool _historyMorePending;

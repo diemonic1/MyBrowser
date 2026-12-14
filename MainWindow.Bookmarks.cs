@@ -230,6 +230,12 @@ public partial class MainWindow
     /// </summary>
     private static string IconKey(string url) => BookmarkStore.Key(url);
 
+    /// <summary>
+    /// Ключ иконки сайта целиком (для истории просмотров): её запоминает любая открытая страница сайта, а не только
+    /// страница закладки. Не похож на адрес страницы, поэтому с иконками закладок не смешивается.
+    /// </summary>
+    private static string HostIconKey(string host) => "host:" + host.ToLowerInvariant();
+
     private static string IconFile(string key)
     {
         var digest = System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(key));

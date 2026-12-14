@@ -59,7 +59,7 @@ public sealed class HoverFlyout
 {
     private readonly FrameworkElement _anchor;
     private readonly Popup _popup;
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(80) };
+    private readonly DispatcherTimer _timer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(80) };
     private DateTime? _outSince;
 
     public HoverFlyout(FrameworkElement anchor, Popup popup)

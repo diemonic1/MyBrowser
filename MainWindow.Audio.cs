@@ -30,7 +30,7 @@ public partial class MainWindow
         };
         cw.IsMutedChanged += (_, _) =>
         {
-            tab.IsMuted = cw.IsMuted;
+            tab.IsMuted = ShownMuted(tab, cw);
             (WindowOf(tab) ?? this).UpdateAudio(tab);
         };
         cw.SourceChanged += (_, _) => ApplySiteMute(tab);
@@ -63,10 +63,16 @@ public partial class MainWindow
         else if (tab.MutedBySite)
         {
             tab.MutedBySite = false;
-            if (cw.IsMuted) cw.IsMuted = false;
+            if (cw.IsMuted && !tab.Held) cw.IsMuted = false;
         }
-        tab.IsMuted = cw.IsMuted;
+        tab.IsMuted = ShownMuted(tab, cw);
     }
+
+    /// <summary>
+    /// Выключен ли звук вкладки — для значка. Пока фоновую вкладку не открыли, звук в движке выключен всегда
+    /// (PreloadTabAsync), а на значке — так, как будет после открытия.
+    /// </summary>
+    private static bool ShownMuted(BrowserTab tab, CoreWebView2 cw) => tab.Held ? tab.MuteAfterHold || tab.MutedBySite : cw.IsMuted;
 
     /// <summary>Виден ли динамик: звук идёт, недавно шёл или выключен.</summary>
     private void UpdateAudio(BrowserTab tab)
@@ -97,17 +103,25 @@ public partial class MainWindow
     {
         var cw = tab.View.CoreWebView2;
         if (cw == null) return;
-        if (cw.IsMuted)
+        if (ShownMuted(tab, cw))
         {
             if (SiteKey(cw.Source) is { } key && _ui.MutedSites.Remove(key))
             {
                 RequestSave();
-                ForEachSiteTab(key, t => { t.MutedBySite = false; if (t != tab && t.View.CoreWebView2 is { } other) other.IsMuted = false; });
+                ForEachSiteTab(key, t =>
+                {
+                    t.MutedBySite = false;
+                    if (t != tab && t.View.CoreWebView2 is { } other) { other.IsMuted = t.Held; t.IsMuted = ShownMuted(t, other); }
+                });
             }
             tab.MutedBySite = false;
-            cw.IsMuted = false;
+            tab.MuteAfterHold = false;
+            if (!tab.Held) cw.IsMuted = false;
         }
+        else if (tab.Held) tab.MuteAfterHold = true;
         else cw.IsMuted = true;
+        tab.IsMuted = ShownMuted(tab, cw);
+        UpdateAudio(tab);
     }
 
     /// <summary>Галочка «Отключить звук насовсем» в меню динамика.</summary>
@@ -121,7 +135,8 @@ public partial class MainWindow
         {
             if (t.View.CoreWebView2 is not { } cw) return;
             t.MutedBySite = muted;
-            cw.IsMuted = muted;
+            cw.IsMuted = muted || t.Held;
+            t.IsMuted = ShownMuted(t, cw);
         });
     }
 

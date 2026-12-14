@@ -26,7 +26,7 @@ public partial class MainWindow
     private static readonly HttpClient SuggestHttp = new() { Timeout = TimeSpan.FromSeconds(4) };
     private const int SuggestMax = 8;
 
-    private readonly DispatcherTimer _suggestTimer = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    private readonly DispatcherTimer _suggestTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(120) };
     private CancellationTokenSource? _suggestCts;
     private readonly List<Border> _suggestItems = new();
     private int _suggestActive = -1;
