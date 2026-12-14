@@ -44,6 +44,9 @@ public sealed class BookmarkStore
 
     private ProfileFiles? _files;
 
+    /// <summary>Файлы открытого профиля (null — профиль не открыт); по ним синхронизация понимает, что профиль сменился.</summary>
+    public ProfileFiles? Files => _files;
+
     /// <summary>Закладки и папки на панели — по порядку слева направо.</summary>
     public List<BookmarkNode> Bar { get; private set; } = new();
 

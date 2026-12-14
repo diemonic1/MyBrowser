@@ -1864,6 +1864,7 @@ public partial class MainWindow : Window, ISettingsHost
         if (!_isPrimary) { _primaryWindow?.ExitApp(); return; }
         if (_exitStarted) return;
         _exitStarted = true;
+        BookmarkSync.Stop();
         RememberPlace(save: false);
         FlushSettingsSave(); // изменения настроек, ещё ждущие отложенного сохранения
         SaveGlobal();

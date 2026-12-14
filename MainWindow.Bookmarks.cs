@@ -38,6 +38,12 @@ public partial class MainWindow
 
         // Автоимпорт: проверяем при запуске и раз в 10 минут, не пора ли (срок считается от последнего импорта).
         if (!_isPrimary) return;
+        BookmarkSync.Start(_bookmarks, () => AllWindows.FirstOrDefault(w => w.IsActive) ?? _primaryWindow, () => _profile?.Name);
+        BookmarkSync.StatusChanged += () =>
+        {
+            foreach (var w in AllWindows)
+                if (w.SettingsOpen) w.SettingsPage.RefreshPage();
+        };
         _bookmarkSyncTimer.Tick += async (_, _) => await SyncBookmarksAsync();
         _bookmarkSyncTimer.Start();
     }
@@ -60,6 +66,7 @@ public partial class MainWindow
     /// </summary>
     private async Task SyncBookmarksAsync()
     {
+        if (BookmarkSync.IsEnabled) return; // закладки и так синхронизируются с браузером
         if (_bookmarkSyncing || SyncPeriod(_ui.BookmarkSync) is not { } period || string.IsNullOrEmpty(_ui.BookmarkSyncFile)) return;
         if (_ui.BookmarkLastImportUtc is { } last && DateTime.UtcNow - last < period) return;
         var source = BookmarkTransfer.FindSources().FirstOrDefault(src =>
@@ -1000,8 +1007,19 @@ public partial class MainWindow
 
     public IReadOnlyList<BookmarkTransfer.Source> BookmarkSources() => BookmarkTransfer.FindSources();
 
+    /// <summary>Пока включена синхронизация с браузером, импорт мог бы перепутать закладки — объясняем и не импортируем.</summary>
+    private bool ImportBlockedBySync()
+    {
+        if (!BookmarkSync.IsEnabled) return false;
+        Dialogs.Info(this, "Импорт недоступен",
+            $"Закладки синхронизируются с «{BookmarkSync.Browser}». Пока синхронизация включена, импорт закладок недоступен: " +
+            "он мог бы перепутать закладки в обоих браузерах. Чтобы импортировать, отключите синхронизацию в разделе «Закладки».");
+        return true;
+    }
+
     public void ImportBookmarks(BookmarkTransfer.Source source)
     {
+        if (ImportBlockedBySync()) return;
         try
         {
             var imported = BookmarkTransfer.ReadChromium(source.File);
@@ -1018,6 +1036,7 @@ public partial class MainWindow
 
     public void ImportBookmarksHtml()
     {
+        if (ImportBlockedBySync()) return;
         var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Импорт закладок", Filter = "Файл закладок|*.html;*.htm|Все файлы|*.*" };
         if (dialog.ShowDialog(this) != true) return;
         try
