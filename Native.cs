@@ -314,6 +314,23 @@ public static class Native
         SetWindowPos(Handle(w), above == IntPtr.Zero ? HWND_TOPMOST : above, x, y, width, height, SWP_NOACTIVATE);
     }
 
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+
+    /// <summary>Окно <paramref name="upper"/> выше окна <paramref name="lower"/> в стопке окон.</summary>
+    public static bool IsAbove(IntPtr upper, IntPtr lower)
+    {
+        if (upper == IntPtr.Zero || lower == IntPtr.Zero || upper == lower) return false;
+        const uint GW_HWNDNEXT = 2;
+        var h = upper;
+        for (var i = 0; i < 5000; i++)
+        {
+            h = GetWindow(h, GW_HWNDNEXT);
+            if (h == IntPtr.Zero) return false;
+            if (h == lower) return true;
+        }
+        return false;
+    }
+
     /// <summary>Только место в стопке окон (сразу под <paramref name="above"/>), без перемещения и перерисовки.</summary>
     public static void RestackBelow(Window w, IntPtr above)
     {

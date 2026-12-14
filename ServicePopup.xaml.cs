@@ -48,7 +48,7 @@ public partial class ServicePopup : Window
     public bool IsOpen { get; private set; }
 
     /// <summary>Окно сейчас видно на экране (открыто, выезжает или уезжает).</summary>
-    public bool OnScreen => _shown && !_cloaked;
+    public bool OnScreen => _shown && !_cloaked && !_veiled;
     private bool _cloaked;
 
     private void Cloak(bool cloak)
@@ -153,6 +153,12 @@ public partial class ServicePopup : Window
     {
         if (_pendingView is not { } view) return;
         _pendingView = null;
+        // Окно открыто и в нём другое приложение: новая страница встаёт на то же место, а движок рисует её не сразу —
+        // на её подложку кладём снимок того, что сейчас видно (прежнюю страницу), чтобы не мелькал пустой фон.
+        if (OnScreen && view is PageView next && view.Visibility != Visibility.Visible
+            && Host.Children.OfType<PageView>().FirstOrDefault(c => c != view && c.Visibility == Visibility.Visible) is { } current
+            && next.FreezeFrom(current))
+            next.UnfreezeLater(500);
         foreach (UIElement child in Host.Children)
             child.Visibility = child == view ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -256,13 +262,25 @@ public partial class ServicePopup : Window
 
             void Go()
             {
+                // Пока окно было скрыто (DWM cloak), движок считал страницу невидимой и не рисовал её; после показа ему
+                // нужно несколько кадров, и всё это время на месте страницы был пустой фон — окно мигало. Поэтому
+                // окно сначала показываем полностью прозрачным (для движка оно уже видно), а проявляем, когда
+                // страница успела нарисоваться.
+                var veil = _cloaked;
+                if (veil) Veil();
                 Cloak(false);
                 // Сначала активируем (окно встаёт наверх), потом Finish: панель поднимается уже над ним.
                 Activate();
-                // Окно встало поверх панели — панель поднимаем сразу, до выезда: иначе на время выезда тень
-                // панели (её ставят под этим окном) ложится поверх самой панели и та на миг становится чёрной.
+                // Окно встало поверх панели — панель поднимаем сразу, до выезда.
                 raised?.Invoke();
                 Site?.View.Focus();
+                if (veil) RevealNextFrame(seq, Appear, VeilFrames);
+                else Appear();
+            }
+
+            void Appear()
+            {
+                Unveil();
                 if (animate) Slide(new Native.POINT { X = p.X + offset.X, Y = p.Y + offset.Y }, p, OpenMs, slideIn: true, Finish);
                 else
                 {
@@ -280,14 +298,33 @@ public partial class ServicePopup : Window
         });
     }
 
-    /// <summary>Вызывает <paramref name="action"/> во втором кадре после этого: первый кадр рисует окно скрытым.</summary>
-    private void RevealNextFrame(int seq, Action action)
+    /// <summary>Сколько кадров прозрачное окно ждёт, пока движок нарисует страницу (~65 мс при 60 Гц).</summary>
+    private const int VeilFrames = 4;
+
+    /// <summary>Окно на экране, но полностью прозрачное (ждёт, пока движок нарисует страницу).</summary>
+    private bool _veiled;
+
+    private void Veil()
+    {
+        _veiled = true;
+        Native.SetAlpha(this, 0);
+    }
+
+    private void Unveil()
+    {
+        if (!_veiled) return;
+        _veiled = false;
+        Native.SetAlpha(this, 255);
+    }
+
+    /// <summary>Вызывает <paramref name="action"/> через <paramref name="wait"/> кадров (по умолчанию во втором: первый рисует окно скрытым).</summary>
+    private void RevealNextFrame(int seq, Action action, int wait = 2)
     {
         CancelReveal();
         var frames = 0;
         _reveal = (_, _) =>
         {
-            if (++frames < 2) return;
+            if (++frames < wait) return;
             CancelReveal();
             if (IsOpen && seq == _openSeq) action();
         };
@@ -314,6 +351,9 @@ public partial class ServicePopup : Window
         if (Native.GetForegroundWindow() == Native.Handle(this) && _previousForeground != IntPtr.Zero)
             Native.SetForegroundWindow(_previousForeground);
 
+        // Закрыли, пока окно ещё прозрачное (не успело проявиться): уезжать нечему — прячем сразу.
+        if (_veiled) slide = null;
+
         if (slide is { } s)
         {
             var r = Native.WindowRect(this);
@@ -329,6 +369,7 @@ public partial class ServicePopup : Window
         {
             StopSlide();
             Cloak(true);
+            Unveil();
             done?.Invoke();
         }
     }

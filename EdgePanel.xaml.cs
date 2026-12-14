@@ -321,10 +321,14 @@ public partial class EdgePanel : Window
     {
         if (!IsVisible || Monitor == null)
         {
-            if (_shadow.IsVisible) _shadow.Hide();
+            _shadow.Conceal();
             return;
         }
-        _shadow.Cover(_placedRect, Monitor.Scale, _shadowAbove != IntPtr.Zero ? _shadowAbove : Native.Handle(this));
+        // Тень держим под окном попапа (чтобы не затемняла его), но никогда не выше самой панели: если попап сейчас
+        // над панелью (его только что активировали), тень под ним легла бы на панель — та на миг становилась чёрной.
+        var me = Native.Handle(this);
+        var above = _shadowAbove != IntPtr.Zero && Native.IsAbove(me, _shadowAbove) ? _shadowAbove : me;
+        _shadow.Cover(_placedRect, Monitor.Scale, above);
     }
 
     /// <summary>Курсор над списком дополнительных приложений (он выходит за пределы панели).</summary>
@@ -437,7 +441,7 @@ public partial class EdgePanel : Window
         _flyout.Close();
         SnapToState();
         if (IsVisible) Hide();
-        if (_shadow.IsVisible) _shadow.Hide();
+        _shadow.Conceal();
         Monitor = null;
     }
 

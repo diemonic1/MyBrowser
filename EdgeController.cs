@@ -20,10 +20,13 @@ public sealed class EdgeController
     /// Куда можно «занести» перетаскиваемые файлы: иконка приложения или «⋯» на панели. Задержались над ней — Open
     /// (открыть приложение или список); Highlight — подсветить, пока над ней.
     /// </summary>
-    public sealed record DragTarget(object Key, Action Open, Action<bool>? Highlight = null);
+    public sealed record DragTarget(object Key, Action Open, Action<bool>? Highlight = null, TimeSpan? Delay = null);
 
     /// <summary>Сколько держать файлы над иконкой, чтобы открылось приложение.</summary>
     private static readonly TimeSpan DragOpenDelay = TimeSpan.FromSeconds(1);
+
+    /// <summary>То же для приложения на всплывающей панели, которое уже загружено в память: оно откроется сразу.</summary>
+    private static readonly TimeSpan DragOpenAliveDelay = TimeSpan.FromMilliseconds(150);
 
     /// <summary>Край экрана общий с соседним монитором: курсор часто просто проходит мимо — ждём дольше.</summary>
     private static readonly TimeSpan SharedEdgeExtra = TimeSpan.FromMilliseconds(230);
@@ -300,7 +303,7 @@ public sealed class EdgeController
                 {
                     if (_popup.IsOpen && _popup.Site == site && _anchor?.Source == PopupSource.Edge) return;
                     OpenFromEdge(site);
-                }, on => _panel.DragHighlight(on ? site : null));
+                }, on => _panel.DragHighlight(on ? site : null), site.IsAlive ? DragOpenAliveDelay : DragOpenDelay);
             else if (_panel.MoreAt(p))
                 target = new DragTarget("edge-more", _panel.OpenFlyout);
         }
@@ -315,7 +318,7 @@ public sealed class EdgeController
             target?.Highlight?.Invoke(true);
             return;
         }
-        if (target != null && !_dragFired && now - _dragSince >= DragOpenDelay)
+        if (target != null && !_dragFired && now - _dragSince >= (target.Delay ?? DragOpenDelay))
         {
             _dragFired = true;
             target.Open();
@@ -665,13 +668,13 @@ public sealed class EdgeController
     {
         if (!_popup.OnScreen || !_revealed)
         {
-            if (_popupShadow.IsVisible) _popupShadow.Hide();
+            _popupShadow.Conceal();
             _panel.ShadowBelow(IntPtr.Zero);
             return;
         }
         if (_popup.Moving)
         {
-            if (_popupShadow.IsVisible) _popupShadow.Hide();
+            _popupShadow.Conceal();
             _panel.ShadowBelow(Native.Handle(_popup));
             return;
         }
@@ -680,7 +683,7 @@ public sealed class EdgeController
         var scale = _monitors.FirstOrDefault(x => x.Bounds.Contains(new Native.POINT { X = r.Left + r.Width / 2, Y = r.Top + r.Height / 2 }))?.Scale
                     ?? _anchor?.Monitor.Scale ?? 1;
         _popupShadow.Cover(r, scale, Native.Handle(_popup));
-        _panel.ShadowBelow(_popupShadow.IsVisible ? Native.Handle(_popupShadow) : Native.Handle(_popup));
+        _panel.ShadowBelow(_popupShadow.Showing ? Native.Handle(_popupShadow) : Native.Handle(_popup));
     }
 
     /// <summary>Размер (в единицах WPF) и место попапа для раскладки — относительно панели, с которой его открыли.</summary>
@@ -836,7 +839,7 @@ public sealed class EdgeController
         {
             if (_popup.OnScreen) return;
             _revealed = false;
-            if (_popupShadow.IsVisible) _popupShadow.Hide();
+            _popupShadow.Conceal();
         });
         var site = _popup.Site;
         if (site != null) site.IsInPopup = false;
@@ -877,10 +880,10 @@ public sealed class EdgeController
             OpenFromEdge(site);
             await Task.Delay(1500);
             var r = Native.WindowRect(_popup);
-            Write($"открыто: {site.Name} open={_popup.IsOpen} onScreen={_popup.OnScreen} rect={r.Left},{r.Top} {r.Width}x{r.Height} shadow={_popupShadow.IsVisible}");
+            Write($"открыто: {site.Name} open={_popup.IsOpen} onScreen={_popup.OnScreen} rect={r.Left},{r.Top} {r.Width}x{r.Height} shadow={_popupShadow.Showing}");
             CloseAll();
             await Task.Delay(800);
-            Write($"закрыто: open={_popup.IsOpen} onScreen={_popup.OnScreen} shadow={_popupShadow.IsVisible}");
+            Write($"закрыто: open={_popup.IsOpen} onScreen={_popup.OnScreen} shadow={_popupShadow.Showing}");
             OpenFromSidebar(site);
             await Task.Delay(1000);
             Write($"с боковой панели: open={_popup.IsOpen} onScreen={_popup.OnScreen}");

@@ -235,8 +235,26 @@ public sealed class PageView : WebView2
         _snapGen++;
         if (_snap != IntPtr.Zero) return System.Threading.Tasks.Task.FromResult(true); // уже лежит (вкладки подряд)
         if (Handle == IntPtr.Zero || !IsVisible || !GetWindowRect(Handle, out var r)) return System.Threading.Tasks.Task.FromResult(false);
+        return System.Threading.Tasks.Task.FromResult(Capture(r));
+    }
+
+    /// <summary>
+    /// Положить на подложку этой страницы снимок того, что сейчас на экране на месте другой страницы (<paramref name="from"/>).
+    /// Так делается смена страницы на том же месте (приложение в попапе): пока движок не нарисовал новую страницу,
+    /// под ней видна прежняя, а не пустой фон. Снимок убрать — <see cref="UnfreezeLater"/>.
+    /// </summary>
+    public bool FreezeFrom(PageView from)
+    {
+        _snapGen++;
+        if (_snap != IntPtr.Zero) { DeleteObject(_snap); _snap = IntPtr.Zero; }
+        if (from.Handle == IntPtr.Zero || !from.IsVisible || !GetWindowRect(from.Handle, out var r)) return false;
+        return Capture(r);
+    }
+
+    private bool Capture(RECT r)
+    {
         int w = r.Right - r.Left, h = r.Bottom - r.Top;
-        if (w <= 0 || h <= 0) return System.Threading.Tasks.Task.FromResult(false);
+        if (w <= 0 || h <= 0) return false;
         var screen = GetDC(IntPtr.Zero);
         var mem = CreateCompatibleDC(screen);
         var bmp = CreateCompatibleBitmap(screen, w, h);
@@ -245,10 +263,10 @@ public sealed class PageView : WebView2
         SelectObject(mem, old);
         DeleteDC(mem);
         ReleaseDC(IntPtr.Zero, screen);
-        if (!ok) { DeleteObject(bmp); return System.Threading.Tasks.Task.FromResult(false); }
+        if (!ok) { DeleteObject(bmp); return false; }
         _snap = bmp; _snapW = w; _snapH = h;
-        Repaint(Handle);
-        return System.Threading.Tasks.Task.FromResult(true);
+        if (Handle != IntPtr.Zero) Repaint(Handle);
+        return true;
     }
 
     /// <summary>Убрать снимок через <paramref name="delayMs"/> мс, если за это время его не попросили снова.</summary>
