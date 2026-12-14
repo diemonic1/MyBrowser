@@ -1,4 +1,4 @@
-using System.Collections.Specialized;
+﻿using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -73,6 +73,9 @@ public partial class EdgePanel : Window
         _shadow = new ShadowWindow(_shadowShape);
         Closed += (_, _) => _shadow.Close();
         SitesList.ItemsSource = sites;
+        // Файлы над иконкой: курсор «откроется в приложении», а не «нельзя»; отпустили на иконке — приложение открывается.
+        FileDropHint.Attach(SitesList, site => SiteClicked?.Invoke(site));
+        FileDropHint.Attach(ExtraList, site => SiteClicked?.Invoke(site));
         if (sites is INotifyCollectionChanged changes)
             changes.CollectionChanged += (_, _) => QueueRelayout();
 
