@@ -200,7 +200,7 @@ public partial class ServicePopup : Window
     /// (окно уже открыто и просто переставляется).
     /// </summary>
     public void Open(Native.Monitor monitor, double width, double height, Func<int, int, Native.POINT> place,
-        Func<Native.POINT>? slide, Action? opened = null)
+        Func<Native.POINT>? slide, Action? opened = null, Action? raised = null)
     {
         _k = monitor.Scale;
         var wasOpen = IsOpen;
@@ -259,6 +259,9 @@ public partial class ServicePopup : Window
                 Cloak(false);
                 // Сначала активируем (окно встаёт наверх), потом Finish: панель поднимается уже над ним.
                 Activate();
+                // Окно встало поверх панели — панель поднимаем сразу, до выезда: иначе на время выезда тень
+                // панели (её ставят под этим окном) ложится поверх самой панели и та на миг становится чёрной.
+                raised?.Invoke();
                 Site?.View.Focus();
                 if (animate) Slide(new Native.POINT { X = p.X + offset.X, Y = p.Y + offset.Y }, p, OpenMs, slideIn: true, Finish);
                 else

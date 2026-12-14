@@ -536,7 +536,7 @@ public sealed class EdgeController
             {
                 UpdatePopupShadow();
                 _panel.BringToTop();
-            });
+            }, _panel.BringToTop);
         _panel.BringToTop();
     }
 
