@@ -51,6 +51,7 @@ public partial class MainWindow
     private StackPanel? _syncBody;
     private DispatcherTimer? _syncTick;
     private DateTime _syncClosedAt;
+    private static bool _syncLogOpen;
 
     private void Sync_Click(object sender, RoutedEventArgs e)
     {
@@ -159,17 +160,39 @@ public partial class MainWindow
 
         if (BookmarkSync.Log.Count > 0)
         {
-            body.Children.Add(SyncText("ЖУРНАЛ", 12, weight: FontWeights.SemiBold, bottom: 6).WithMargin(new Thickness(0, 14, 0, 6)));
-            foreach (var entry in BookmarkSync.Log.Take(10))
+            // Журнал свёрнут: раскрывается щелчком по строке (и остаётся раскрытым до перезапуска программы).
+            var toggle = new Button
             {
-                var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
-                var time = SyncText(entry.Time.ToString("HH:mm:ss"), 12, bottom: 0);
-                time.Width = 58;
-                DockPanel.SetDock(time, Dock.Left);
-                row.Children.Add(time);
-                row.Children.Add(SyncText(entry.Text, 12, entry.IsError ? (Brush)FindResource("BadgeBrush") : text, bottom: 0));
-                body.Children.Add(row);
-            }
+                Style = (Style)FindResource("LinkButton"), HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(-8, 10, 0, 4),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = _syncLogOpen ? "\uE70D" : "\uE76C", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 10,
+                            Foreground = (Brush)FindResource("MutedBrush"), VerticalAlignment = VerticalAlignment.Center,
+                            Margin = new Thickness(0, 1, 6, 0),
+                        },
+                        SyncText($"Журнал ({BookmarkSync.Log.Count})", 12.5, bottom: 0),
+                    },
+                },
+            };
+            toggle.Click += (_, _) => { _syncLogOpen = !_syncLogOpen; FillSyncPopup(); };
+            body.Children.Add(toggle);
+            if (_syncLogOpen)
+                foreach (var entry in BookmarkSync.Log.Take(15))
+                {
+                    var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+                    var time = SyncText(entry.Time.ToString("HH:mm:ss"), 12, bottom: 0);
+                    time.Width = 58;
+                    DockPanel.SetDock(time, Dock.Left);
+                    row.Children.Add(time);
+                    row.Children.Add(SyncText(entry.Text, 12, entry.IsError ? (Brush)FindResource("BadgeBrush") : text, bottom: 0));
+                    body.Children.Add(row);
+                }
         }
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
@@ -184,14 +207,5 @@ public partial class MainWindow
         buttons.Children.Add(settings);
         buttons.Children.Add(now);
         body.Children.Add(buttons);
-    }
-}
-
-internal static class SyncPopupExtensions
-{
-    public static T WithMargin<T>(this T element, Thickness margin) where T : FrameworkElement
-    {
-        element.Margin = margin;
-        return element;
     }
 }

@@ -27,8 +27,8 @@ public sealed record SyncLogEntry(DateTime Time, string Text, bool IsError);
 /// (заголовок Origin «chrome-extension://…» — сайт его подделать не может).
 /// </para>
 /// <para>
-/// Наши правки уходят через 10 секунд после последней (<see cref="LocalDelay"/>): вдруг вы правите дальше.
-/// Если браузер закрыт, MyBrowser запускает его без окон (<see cref="SyncBrowserProcess"/>), сверяет закладки, даёт
+/// Браузер запущен — наши правки уходят сразу. Закрыт — через 10 секунд после последней (<see cref="LocalDelay"/>):
+/// вдруг вы правите дальше. Тогда MyBrowser запускает его без окон (<see cref="SyncBrowserProcess"/>), сверяет закладки, даёт
 /// ему время отправить их в своё облако и закрывает. Где лежит браузер, MyBrowser узнаёт сам — по процессу,
 /// который подключился.
 /// </para>
@@ -44,8 +44,10 @@ public static class BookmarkSync
     public static readonly int[] Ports = [51827, 51828, 51829];
     private const string ConfigFile = "bookmark-sync.json";
     private const int MaxMessage = 64 * 1024 * 1024;
-    /// <summary>Наши правки отправляются через столько после последней.</summary>
+    /// <summary>Браузер закрыт — наши правки отправляются (запуском его в фоне) через столько после последней.</summary>
     public static readonly TimeSpan LocalDelay = TimeSpan.FromSeconds(10);
+    /// <summary>Браузер запущен — правки уходят почти сразу (склеиваются только правки одного действия).</summary>
+    private static readonly TimeSpan QuickDelay = TimeSpan.FromMilliseconds(400);
     /// <summary>Запущенный нами браузер живёт не меньше этого: успеть подтянуть изменения из своего облака.</summary>
     private static readonly TimeSpan MinBackgroundLife = TimeSpan.FromSeconds(30);
     /// <summary>И столько после последней сверки: успеть отправить правки в своё облако.</summary>
@@ -174,9 +176,10 @@ public static class BookmarkSync
             {
                 SyncPhase.Off => "Поставьте расширение «D!EMONIC | MyBrowser Sync» в Chrome, Яндекс Браузер или другой браузер на Chromium.",
                 SyncPhase.Synced => Connected
-                    ? $"{b} подключён: ваши правки уходят туда через 10 секунд после последней, его — приходят сразу."
+                    ? $"{b} запущен: правки уходят туда и приходят оттуда сразу."
                     : $"{b} закрыт. Когда вы поменяете закладки, MyBrowser запустит его в фоне без окон, передаст правки и закроет.",
-                SyncPhase.Pending => $"Отправка в {b} через {Secs(_pendingDueUtc)} — отсчёт идёт заново от каждой правки.",
+                SyncPhase.Pending => Connected ? $"Отправляем в {b}."
+                    : $"{b} закрыт: запустим его в фоне через {Secs(_pendingDueUtc)} — отсчёт идёт заново от каждой правки.",
                 SyncPhase.Starting => "Без окон и значка в трее. Ждём, пока подключится расширение.",
                 SyncPhase.Syncing => $"Обмен правками с {b}.",
                 SyncPhase.WaitingCloud => $"{b} отправляет изменения в свою облачную синхронизацию и подтягивает чужие. Закроем через {Secs(_closeDueUtc)}.",
@@ -345,10 +348,13 @@ public static class BookmarkSync
             return;
         }
         if (!IsEnabled) return;
-        // Ваша правка: отправить через 10 секунд после последней.
+        // Ваша правка. Браузер запущен (расширение на связи) — отправить сразу (короткая пауза лишь склеивает правки
+        // одного действия, например перетаскивания); закрыт — через 10 секунд после последней: запускать его ради
+        // каждой правки незачем, вдруг вы правите дальше.
         _pendingLocal = true;
-        _pendingDueUtc = DateTime.UtcNow + LocalDelay;
         _localTimer.Stop();
+        _localTimer.Interval = Connected ? QuickDelay : LocalDelay;
+        _pendingDueUtc = DateTime.UtcNow + _localTimer.Interval;
         _localTimer.Start();
         UpdatePhase();
     }
@@ -861,6 +867,7 @@ public static class BookmarkSync
                         _pendingLocal = true;
                         _pendingDueUtc = DateTime.UtcNow + LocalDelay;
                         _localTimer.Stop();
+                        _localTimer.Interval = LocalDelay;
                         _localTimer.Start();
                     }
                 }
