@@ -121,6 +121,22 @@ public partial class EdgePanel : Window
             grip.Height = vertical ? GripLength : tile;
             mark.Width = vertical ? 14 : 3;
             mark.Height = vertical ? 3 : 14;
+            // Чёрточка ближе к краю экрана и прижата к соседнему значку (а не посередине ручки).
+            var inner = grip == GripStart; // у начальной ручки значки — дальше по панели
+            mark.HorizontalAlignment = vertical
+                ? (s.EdgeSide == EdgeSide.Left ? HorizontalAlignment.Left : HorizontalAlignment.Right)
+                : (inner ? HorizontalAlignment.Right : HorizontalAlignment.Left);
+            mark.VerticalAlignment = vertical
+                ? (inner ? VerticalAlignment.Bottom : VerticalAlignment.Top)
+                : (s.EdgeSide == EdgeSide.Top ? VerticalAlignment.Top : VerticalAlignment.Bottom);
+            const double toEdge = 4, toIcon = -2; // отрицательный — заходит в зазор ячейки значка
+            mark.Margin = s.EdgeSide switch
+            {
+                EdgeSide.Left => inner ? new Thickness(toEdge, 0, 0, toIcon) : new Thickness(toEdge, toIcon, 0, 0),
+                EdgeSide.Right => inner ? new Thickness(0, 0, toEdge, toIcon) : new Thickness(0, toIcon, toEdge, 0),
+                EdgeSide.Top => inner ? new Thickness(0, toEdge, toIcon, 0) : new Thickness(toIcon, toEdge, 0, 0),
+                _ => inner ? new Thickness(0, 0, toIcon, toEdge) : new Thickness(toIcon, 0, 0, toEdge),
+            };
         }
 
         var panelColor = ParseColor(s.PanelColor, Colors.Black);
