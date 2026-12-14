@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -250,17 +250,17 @@ public partial class MainWindow
     /// (вынесенная вкладка) или рядом с окном <paramref name="from"/>. В окно сразу переезжает вкладка <paramref name="tab"/>.
     /// </summary>
     private static MainWindow? OpenWindow(Native.Monitor? monitor = null, MainWindow? from = null, BrowserTab? tab = null,
-        Native.POINT? at = null)
+        Native.POINT? at = null, bool? maximized = null)
     {
         if (_env == null) return null;
-        var w = new MainWindow(primary: false) { _adoptTab = tab, _wantMaximized = monitor != null || _ui.NewWindowsMaximized };
+        var w = new MainWindow(primary: false) { _adoptTab = tab, _wantMaximized = maximized ?? (monitor != null || _ui.NewWindowsMaximized) };
         // Развёрнутое или оконное — задаём ДО показа. Если окно создано развёрнутым (так в разметке), а оконным его
         // делают уже после создания, Windows продолжает считать его развёрнутым: кнопка рядом с крестиком показывает
         // «Сделать оконным» и по щелчку только меняет размер. На заданный монитор (--monitor, перенос на монитор) — развёрнутым.
         // После показа SyncShownState ещё раз сверит, что Windows считает так же.
-        var maximized = w._wantMaximized == true;
-        w.WindowState = maximized ? WindowState.Maximized : WindowState.Normal;
-        w.SourceInitialized += (_, _) => w.PlaceNew(monitor, from, at, maximized);
+        var max = w._wantMaximized == true;
+        w.WindowState = max ? WindowState.Maximized : WindowState.Normal;
+        w.SourceInitialized += (_, _) => w.PlaceNew(monitor, from, at, max);
         w.Show();
         w.Activate();
         return w;
@@ -496,17 +496,55 @@ public partial class MainWindow
         void Add(string glyph, string text, string? keys, Action action) => AddMenuItem(menu, glyph, text, keys, action);
 
         Add("", "Новое окно", "Ctrl+N", () => OpenWindow(from: this));
+
+        if (NextMonitor() is { } next)
+
+            AddMenuItem(menu, "", "Новое окно на другом мониторе", null,
+
+                () => OpenWindow(NextMonitor() ?? next, maximized: _ui.NewWindowsMaximized));
         Add("", "Новая вкладка", "Ctrl+T", () => _ = OpenStartAsync());
         menu.Items.Add(new System.Windows.Controls.Separator());
         Add("", "Свернуть", null, () => WindowState = WindowState.Minimized);
         if (WindowState == WindowState.Maximized) Add("", "Сделать оконным", null, () => WindowState = WindowState.Normal);
         else Add("", "Развернуть", null, () => WindowState = WindowState.Maximized);
-        if (_isPrimary) Add("", "Свернуть в трей", null, MinimizeToTray);
+        if (_isPrimary) AddMenuItem(menu, "", "Свернуть в трей", null, MinimizeToTray).Icon = TrayGlyph();
         menu.Items.Add(new System.Windows.Controls.Separator());
         Add("", "Настройки", null, OpenSettings);
         Add("", "Закрыть окно", "Alt+F4", Close);
         if (_isPrimary || AllWindows.Count > 1) Add("", "Выйти из программы", null, ExitApp);
         menu.IsOpen = true;
+    }
+
+    /// <summary>Следующий по номеру монитор после того, где стоит окно (по кругу; номера — как в настройках); null — монитор один.</summary>
+    private Native.Monitor? NextMonitor()
+    {
+        var list = NumberedMonitors();
+        if (list.Count < 2) return null;
+        var current = Native.MonitorOf(Native.Handle(this))?.Handle;
+        var i = list.FindIndex(m => m.Handle == current);
+        return list[(i + 1) % list.Count]; // окно не нашлось ни на одном (i = -1) — первый
+    }
+
+    /// <summary>Значок «Свернуть в трей» — как на кнопке в правом верхнем углу: скруглённый квадрат со стрелкой вниз.</summary>
+    private System.Windows.Controls.Canvas TrayGlyph()
+    {
+        var brush = (System.Windows.Media.Brush)FindResource("MutedBrush");
+        var canvas = new System.Windows.Controls.Canvas
+        {
+            Width = 11, Height = 11, SnapsToDevicePixels = true,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        canvas.Children.Add(new System.Windows.Shapes.Rectangle
+        {
+            Width = 11, Height = 11, RadiusX = 2.4, RadiusY = 2.4, StrokeThickness = 1, Stroke = brush,
+        });
+        canvas.Children.Add(new System.Windows.Shapes.Path
+        {
+            StrokeThickness = 1, Stroke = brush, StrokeLineJoin = System.Windows.Media.PenLineJoin.Round,
+            StrokeStartLineCap = System.Windows.Media.PenLineCap.Round, StrokeEndLineCap = System.Windows.Media.PenLineCap.Round,
+            Data = System.Windows.Media.Geometry.Parse("M2.75,4.4 L5.5,7.15 L8.25,4.4"),
+        });
+        return canvas;
     }
 
     /// <summary>Пункт меню в оформлении программы: значок, текст и (если есть) сочетание клавиш справа.</summary>
