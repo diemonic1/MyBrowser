@@ -687,6 +687,8 @@ public sealed class UiSettings
     public WindowMonitorMode WindowMonitor { get; set; } = WindowMonitorMode.Primary;
     /// <summary>Номер монитора для WindowMonitorMode.Specific: 1 — самый левый, дальше слева направо.</summary>
     public int WindowMonitorNumber { get; set; } = 1;
+    /// <summary>Новые окна браузера (вынесенная вкладка, «Новое окно») открываются развёрнутыми на весь экран; иначе — оконными.</summary>
+    public bool NewWindowsMaximized { get; set; } = true;
 
     public EdgeSide EdgeSide { get; set; } = EdgeSide.Left;
     public EdgeMonitors EdgeMonitors { get; set; } = EdgeMonitors.All;

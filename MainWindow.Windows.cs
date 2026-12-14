@@ -78,6 +78,8 @@ public partial class MainWindow
     /// <summary>Монитор, на котором окно должно появиться при первом показе (проверка — EnsureOnTargetMonitor).</summary>
     private Native.Monitor? _targetMonitor;
     private bool _placing;
+    /// <summary>Каким окно должно стать при первом показе: развёрнутым или оконным (проверка — SyncShownState).</summary>
+    private bool? _wantMaximized;
 
     private static LaunchOptions LaunchArgs => LaunchOptions.Current;
 
@@ -113,6 +115,12 @@ public partial class MainWindow
         else if (_ui.WindowMonitor == WindowMonitorMode.Specific) monitor = MonitorByNumber(_ui.WindowMonitorNumber);
         if (monitor == null && place == null) return; // как раньше: развёрнуто на основном мониторе
 
+        // Оконное место — оконным ещё до показа (см. OpenWindow: иначе Windows считает окно развёрнутым).
+        if (place is { Maximized: false } && FindNormalPlace(place) != null)
+        {
+            SetState(WindowState.Normal);
+            if (WindowState != WindowState.Minimized) _wantMaximized = false;
+        }
         SourceInitialized += (_, _) => ApplyPlace(monitor, place);
     }
 
@@ -126,7 +134,7 @@ public partial class MainWindow
         {
             if (place != null)
             {
-                if (!place.Maximized && place.Width > 200 && place.Height > 150 && OnScreen(place.Left + 40, place.Top + 20) is { } m)
+                if (FindNormalPlace(place) is { } m)
                 {
                     _targetMonitor = m;
                     Native.MoveOnly(this, place.Left, place.Top, place.Width, place.Height);
@@ -143,6 +151,12 @@ public partial class MainWindow
         }
         finally { _placing = false; }
     }
+
+    /// <summary>Монитор, на котором можно восстановить оконное место окна; null — место развёрнутое или монитор отключён.</summary>
+    private static Native.Monitor? FindNormalPlace(WindowPlace place) =>
+        place is { Maximized: false, Width: > 200, Height: > 150 }
+            ? Native.Monitors().FirstOrDefault(m => m.Work.Contains(new Native.POINT { X = place.Left + 40, Y = place.Top + 20 }))
+            : null;
 
     /// <summary>Свёрнутое (запуск в трей) окно не разворачиваем, а запоминаем, каким его показать из трея.</summary>
     private void SetState(WindowState state)
@@ -167,6 +181,32 @@ public partial class MainWindow
         _targetMonitor = null;
         if (_fullscreen || Native.MonitorOf(Native.Handle(this))?.Handle == target.Handle) return;
         MoveToMonitor(target);
+    }
+
+    /// <summary>
+    /// Первый показ: окно должно быть таким, каким задумано (развёрнутым или оконным), и по мнению Windows тоже —
+    /// иначе кнопка рядом с крестиком врёт и по щелчку только меняет размер. Заодно кнопка ставится по состоянию.
+    /// </summary>
+    private void SyncShownState()
+    {
+        var want = _wantMaximized;
+        _wantMaximized = null;
+        if (want is { } maximized && !_fullscreen && IsVisible && WindowState != WindowState.Minimized)
+        {
+            var zoomed = Native.IsMaximized(this);
+            _placing = true;
+            try
+            {
+                if (!maximized && zoomed) Native.ShowNormalAt(this, Native.WindowRect(this));
+                else if (maximized && !zoomed)
+                {
+                    if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+                    WindowState = WindowState.Maximized;
+                }
+            }
+            finally { _placing = false; }
+        }
+        OnStateChanged(this, EventArgs.Empty);
     }
 
     /// <summary>Переносит окно на монитор (развёрнутым, если оно было развёрнуто).</summary>
@@ -213,14 +253,20 @@ public partial class MainWindow
         Native.POINT? at = null)
     {
         if (_env == null) return null;
-        var w = new MainWindow(primary: false) { _adoptTab = tab };
-        w.SourceInitialized += (_, _) => w.PlaceNew(monitor, from, at);
+        var w = new MainWindow(primary: false) { _adoptTab = tab, _wantMaximized = monitor != null || _ui.NewWindowsMaximized };
+        // Развёрнутое или оконное — задаём ДО показа. Если окно создано развёрнутым (так в разметке), а оконным его
+        // делают уже после создания, Windows продолжает считать его развёрнутым: кнопка рядом с крестиком показывает
+        // «Сделать оконным» и по щелчку только меняет размер. На заданный монитор (--monitor, перенос на монитор) — развёрнутым.
+        // После показа SyncShownState ещё раз сверит, что Windows считает так же.
+        var maximized = w._wantMaximized == true;
+        w.WindowState = maximized ? WindowState.Maximized : WindowState.Normal;
+        w.SourceInitialized += (_, _) => w.PlaceNew(monitor, from, at, maximized);
         w.Show();
         w.Activate();
         return w;
     }
 
-    private void PlaceNew(Native.Monitor? monitor, MainWindow? from, Native.POINT? at)
+    private void PlaceNew(Native.Monitor? monitor, MainWindow? from, Native.POINT? at, bool maximized)
     {
         _placing = true;
         try
@@ -228,24 +274,30 @@ public partial class MainWindow
             var source = from is { IsVisible: true } && from.WindowState != WindowState.Minimized ? from : null;
             if (at is { } p)
             {
-                // Вынесли вкладку: окно обычного размера, вкладка — под курсором.
                 var m = Native.Monitors().FirstOrDefault(x => x.Work.Contains(p)) ?? Native.Primary();
-                var k = m?.Scale ?? 1;
-                var size = source is { WindowState: WindowState.Normal } ? Native.WindowRect(source) : default;
-                var w = size.Width > 300 ? size.Width : (int)(1100 * k);
-                var h = size.Height > 200 ? size.Height : (int)(760 * k);
-                Native.MoveOnly(this, p.X - (int)(110 * k), p.Y - (int)(16 * k), w, h);
-                WindowState = WindowState.Normal;
-                return;
+                if (maximized)
+                {
+                    // Вынесли вкладку, новые окна — развёрнутыми: на весь экран того монитора, где её отпустили.
+                    monitor = m;
+                }
+                else
+                {
+                    // Вынесли вкладку, новые окна — оконными: окно обычного размера, вкладка — под курсором.
+                    var k = m?.Scale ?? 1;
+                    var size = source is { WindowState: WindowState.Normal } ? Native.WindowRect(source) : default;
+                    var w = size.Width > 300 ? size.Width : (int)(1100 * k);
+                    var h = size.Height > 200 ? size.Height : (int)(760 * k);
+                    Native.MoveOnly(this, p.X - (int)(110 * k), p.Y - (int)(16 * k), w, h);
+                    return;
+                }
             }
             if (monitor == null && source != null)
             {
-                // «Новое окно» из окна: на том же мониторе; оконное — со сдвигом, развёрнутое — развёрнутым.
-                if (source.WindowState == WindowState.Normal)
+                // «Новое окно» из окна — на том же мониторе; оконное из оконного — со сдвигом.
+                if (!maximized && source.WindowState == WindowState.Normal)
                 {
                     var r = Native.WindowRect(source);
                     Native.MoveOnly(this, r.Left + 32, r.Top + 32, r.Width, r.Height);
-                    WindowState = WindowState.Normal;
                     return;
                 }
                 monitor = Native.MonitorOf(Native.Handle(source));
@@ -254,8 +306,8 @@ public partial class MainWindow
                 monitor = Native.Monitors().FirstOrDefault(x => x.Bounds.Contains(cursor));
             monitor ??= Native.Primary();
             if (monitor != null) CenterOn(monitor);
-            _targetMonitor = monitor;
-            WindowState = WindowState.Maximized;
+            // Развёрнутое разворачивается на том мониторе, где стоит его рамка; EnsureOnTargetMonitor проверит.
+            if (maximized) _targetMonitor = monitor;
         }
         finally { _placing = false; }
     }
@@ -264,6 +316,7 @@ public partial class MainWindow
     private async Task StartSecondaryAsync()
     {
         EnsureOnTargetMonitor();
+        SyncShownState();
         ApplySidebarScale();
         UpdateProfileButton(); // аватарка профиля в левом верхнем углу (основное окно ставит её при открытии профиля)
         UpdateBell();
@@ -614,7 +667,11 @@ public partial class MainWindow
     /// <summary>Основное окно загрузилось: выполняем то, что просили аргументы запуска.</summary>
     private void ApplyLaunchArgsAfterStart()
     {
-        if (IsVisible && WindowState != WindowState.Minimized) EnsureOnTargetMonitor();
+        if (IsVisible && WindowState != WindowState.Minimized)
+        {
+            EnsureOnTargetMonitor();
+            SyncShownState();
+        }
         if (LaunchArgs.PerMonitor) OpenWindowsOnFreeMonitors();
     }
 }

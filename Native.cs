@@ -116,6 +116,11 @@ public static class Native
         public RECT rcNormalPosition;
     }
 
+    [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
+
+    /// <summary>Развёрнуто ли окно на самом деле — по мнению Windows, а не по WindowState в WPF.</summary>
+    public static bool IsMaximized(Window w) => IsZoomed(Handle(w));
+
     [DllImport("user32.dll")] private static extern bool GetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT p);
     [DllImport("user32.dll")] private static extern bool SetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT p);
 
