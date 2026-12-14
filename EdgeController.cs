@@ -54,6 +54,7 @@ public sealed class EdgeController
     private readonly Func<Native.POINT, DragTarget?> _sidebarDragTarget;
     private DragTarget? _dragTarget;
     private DateTime _dragSince;
+    private bool _dragActive;
     private bool _dragFired;
 
     /// <summary>Панель, от которой открыт попап сейчас.</summary>
@@ -209,7 +210,11 @@ public sealed class EdgeController
         var previewing = now < _previewUntil;
 
         // Тащат файлы (из проводника и т. п.): панель выезжает и при зажатой кнопке, а задержка над иконкой открывает приложение.
-        var dragging = Native.DragInProgress();
+        // Начатое перетаскивание идёт, пока зажата кнопка: открывшийся попап становится активным окном, и над панелью
+        // курсор — обычный «бросить нельзя», по которому перетаскивание уже не узнать; без этого второе приложение
+        // при перетаскивании не открывалось.
+        var dragging = Native.DragInProgress() || (_dragActive && Native.MouseButtonDown());
+        _dragActive = dragging;
         if (dragging) DragTick(now, Native.Cursor());
         else if (_dragTarget != null) EndDrag();
 
