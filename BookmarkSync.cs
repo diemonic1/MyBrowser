@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -8,8 +9,14 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Windows;
+using System.Windows.Threading;
 
 namespace MyBrowser;
+
+/// <summary>Что сейчас происходит с синхронизацией закладок (значок под аватаркой профиля).</summary>
+public enum SyncPhase { Off, Synced, Pending, Starting, Syncing, WaitingCloud, Closing, Error }
+
+public sealed record SyncLogEntry(DateTime Time, string Text, bool IsError);
 
 /// <summary>
 /// Синхронизация закладок с другим браузером (Chrome, Яндекс и любой на Chromium) через его расширение
@@ -18,6 +25,12 @@ namespace MyBrowser;
 /// Связь — WebSocket на 127.0.0.1 (первый свободный из <see cref="Ports"/>): расширение само находит запущенный
 /// MyBrowser, никаких записей в реестре и вспомогательных программ. Пускаем только расширения
 /// (заголовок Origin «chrome-extension://…» — сайт его подделать не может).
+/// </para>
+/// <para>
+/// Наши правки уходят через 10 секунд после последней (<see cref="LocalDelay"/>): вдруг вы правите дальше.
+/// Если браузер закрыт, MyBrowser запускает его без окон (<see cref="SyncBrowserProcess"/>), сверяет закладки, даёт
+/// ему время отправить их в своё облако и закрывает. Где лежит браузер, MyBrowser узнаёт сам — по процессу,
+/// который подключился.
 /// </para>
 /// <para>
 /// Синхронизация своя у каждого профиля и только с одним браузером: файл <see cref="ConfigFile"/> в файлах профиля
@@ -31,12 +44,21 @@ public static class BookmarkSync
     public static readonly int[] Ports = [51827, 51828, 51829];
     private const string ConfigFile = "bookmark-sync.json";
     private const int MaxMessage = 64 * 1024 * 1024;
+    /// <summary>Наши правки отправляются через столько после последней.</summary>
+    public static readonly TimeSpan LocalDelay = TimeSpan.FromSeconds(10);
+    /// <summary>Запущенный нами браузер живёт не меньше этого: успеть подтянуть изменения из своего облака.</summary>
+    private static readonly TimeSpan MinBackgroundLife = TimeSpan.FromSeconds(30);
+    /// <summary>И столько после последней сверки: успеть отправить правки в своё облако.</summary>
+    private static readonly TimeSpan CloudGrace = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan LaunchTimeout = TimeSpan.FromSeconds(60);
 
     public sealed class Config
     {
         public bool Enabled { get; set; }
         public string? InstallId { get; set; }
         public string? Browser { get; set; }
+        /// <summary>Exe браузера — чтобы запускать его в фоне, когда он закрыт.</summary>
+        public string? ExePath { get; set; }
         public DateTime? LastSyncUtc { get; set; }
         public SyncBase? Base { get; set; }
     }
@@ -47,6 +69,7 @@ public static class BookmarkSync
         public readonly SemaphoreSlim SendLock = new(1, 1);
         public string? InstallId;
         public string Browser = "";
+        public string? ExePath;
         public string State = "";
         /// <summary>Идёт сверка: ждём дерево или подтверждение правок.</summary>
         public bool Busy;
@@ -55,6 +78,7 @@ public static class BookmarkSync
         public DateTime BusySince;
         public int Seq;
         public SyncMergeResult? Pending;
+        public string? PendingSummary;
     }
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -80,11 +104,32 @@ public static class BookmarkSync
     private static readonly HashSet<string> _declined = new();
     private static bool _asking;
     private static bool _applyingLocal;
-    private static readonly System.Windows.Threading.DispatcherTimer _localTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private static TcpListener? _listener;
+
+    // Наши правки ждут отправки.
+    private static readonly DispatcherTimer _localTimer = new() { Interval = LocalDelay };
+    private static bool _pendingLocal;
+    private static DateTime _pendingDueUtc;
+
+    // Браузер, запущенный нами в фоне.
+    private static Process? _launched;
+    private static string? _launchedExe;
+    private static DateTime _launchedAt;
+    private static readonly DispatcherTimer _launchTimer = new() { Interval = LaunchTimeout };
+    private static readonly DispatcherTimer _closeTimer = new();
+    private static DateTime _closeDueUtc;
+    private static bool _closing;
+
+    private static string? _error;
+    private static string? _lastSummary;
+    private static readonly List<SyncLogEntry> _log = new();
 
     /// <summary>Поменялось то, что видно в настройках (включили, отключили, подключилось расширение).</summary>
     public static event Action? StatusChanged;
+    /// <summary>Поменялся этап синхронизации — значок и его попап.</summary>
+    public static event Action? PhaseChanged;
+    /// <summary>Из того браузера пришли новые закладки (адреса) — им можно подгрузить иконки.</summary>
+    public static event Action<IReadOnlyList<string>>? BookmarksArrived;
 
     /// <summary>Синхронизация включена в открытом профиле — импорт закладок недоступен.</summary>
     public static bool IsEnabled => _files != null && _config.Enabled;
@@ -92,11 +137,55 @@ public static class BookmarkSync
     public static string? Browser => IsEnabled ? _config.Browser : null;
     public static DateTime? LastSyncUtc => IsEnabled ? _config.LastSyncUtc : null;
     /// <summary>Расширение браузера, с которым включена синхронизация, сейчас подключено.</summary>
-    public static bool Connected => IsEnabled && _clients.Any(c => c.InstallId == _config.InstallId);
+    public static bool Connected => Active() != null;
     /// <summary>Подключённые расширения, с которыми синхронизация не включена (их можно включить из настроек).</summary>
     public static IReadOnlyList<(string InstallId, string Browser)> Waiting =>
         _clients.Where(c => c.InstallId != null && !(IsEnabled && c.InstallId == _config.InstallId))
             .Select(c => (c.InstallId!, c.Browser)).DistinctBy(c => c.Item1).ToList();
+
+    public static SyncPhase Phase { get; private set; } = SyncPhase.Off;
+    public static string? LastError => _error;
+    public static string? LastSummary => _lastSummary;
+    public static IReadOnlyList<SyncLogEntry> Log => _log;
+    public static bool BrowserStartedByUs => _launched != null;
+
+    /// <summary>Заголовок этапа для попапа.</summary>
+    public static string PhaseTitle => Phase switch
+    {
+        SyncPhase.Off => "Синхронизация выключена",
+        SyncPhase.Synced => "Всё синхронизировано",
+        SyncPhase.Pending => "Ждём, пока вы закончите править",
+        SyncPhase.Starting => $"Запускаем «{Browser}» в фоне",
+        SyncPhase.Syncing => "Сверяем закладки",
+        SyncPhase.WaitingCloud => "Ждём отправки в облако",
+        SyncPhase.Closing => $"Закрываем «{Browser}»",
+        SyncPhase.Error => "Ошибка синхронизации",
+        _ => "",
+    };
+
+    /// <summary>Пояснение этапа (с обратным отсчётом — попап обновляет его раз в секунду).</summary>
+    public static string PhaseText
+    {
+        get
+        {
+            var b = $"«{Browser}»";
+            static string Secs(DateTime due) => $"{Math.Max(0, (int)Math.Ceiling((due - DateTime.UtcNow).TotalSeconds))} с";
+            return Phase switch
+            {
+                SyncPhase.Off => "Поставьте расширение «D!EMONIC | MyBrowser Sync» в Chrome, Яндекс Браузер или другой браузер на Chromium.",
+                SyncPhase.Synced => Connected
+                    ? $"{b} подключён: ваши правки уходят туда через 10 секунд после последней, его — приходят сразу."
+                    : $"{b} закрыт. Когда вы поменяете закладки, MyBrowser запустит его в фоне без окон, передаст правки и закроет.",
+                SyncPhase.Pending => $"Отправка в {b} через {Secs(_pendingDueUtc)} — отсчёт идёт заново от каждой правки.",
+                SyncPhase.Starting => "Без окон и значка в трее. Ждём, пока подключится расширение.",
+                SyncPhase.Syncing => $"Обмен правками с {b}.",
+                SyncPhase.WaitingCloud => $"{b} отправляет изменения в свою облачную синхронизацию и подтягивает чужие. Закроем через {Secs(_closeDueUtc)}.",
+                SyncPhase.Closing => "Штатно: профиль браузера сохраняется, при следующем запуске он не пожалуется на неправильное закрытие.",
+                SyncPhase.Error => _error ?? "",
+                _ => "",
+            };
+        }
+    }
 
     /// <summary>Запускается главным окном один раз.</summary>
     public static void Start(BookmarkStore store, Func<Window?> owner, Func<string?> profileName)
@@ -108,19 +197,83 @@ public static class BookmarkSync
         _localTimer.Tick += (_, _) =>
         {
             _localTimer.Stop();
-            if (Active() is { } c) RequestTree(c);
+            Trigger();
+        };
+        _launchTimer.Tick += (_, _) =>
+        {
+            _launchTimer.Stop();
+            if (_launched == null || Connected) return;
+            Fail($"«{Browser}» запустился, но расширение не подключилось за минуту. Проверьте, что расширение MyBrowser Sync в нём включено.");
+            CloseLaunched();
+        };
+        _closeTimer.Tick += (_, _) =>
+        {
+            _closeTimer.Stop();
+            // Пока вы правите или идёт сверка — подождать ещё.
+            if (_pendingLocal || _localTimer.IsEnabled || Active() is { Busy: true }) { ScheduleClose(TimeSpan.FromSeconds(5)); return; }
+            CloseLaunched();
         };
         store.Changed += OnStoreChanged;
         OnStoreChanged();
         Listen();
     }
 
-    /// <summary>Выход из программы: закрыть подключения (расширения сами переподключатся при следующем запуске).</summary>
+    /// <summary>Выход из программы: закрыть подключения и запущенный нами браузер.</summary>
     public static void Stop()
     {
         try { _listener?.Stop(); } catch { /* уже остановлен */ }
         foreach (var c in _clients.ToList())
             try { c.Socket.Abort(); } catch { /* уже закрыт */ }
+        if (_launched is { } p)
+            try
+            {
+                if (!p.HasExited && !SyncBrowserProcess.HasVisibleWindow(p.Id) && SyncBrowserProcess.CloseHiddenWindows(p.Id) >= 0)
+                {
+                    Thread.Sleep(2500);
+                    if (!p.HasExited) p.Kill(entireProcessTree: true);
+                }
+            }
+            catch (Exception ex) { App.Log(ex); }
+    }
+
+    /// <summary>«Синхронизировать сейчас» из попапа: не ждать 10 секунд; браузер закрыт — запустить.</summary>
+    public static void SyncNow()
+    {
+        if (!IsEnabled) return;
+        _localTimer.Stop();
+        _pendingLocal = true;
+        Trigger();
+        UpdatePhase();
+    }
+
+    // ───────────────────────────── журнал и этап ─────────────────────────────
+
+    private static void Note(string text, bool error = false)
+    {
+        _log.Insert(0, new SyncLogEntry(DateTime.Now, text, error));
+        if (_log.Count > 40) _log.RemoveAt(_log.Count - 1);
+        if (error) App.Log(new InvalidOperationException("Синхронизация закладок: " + text));
+    }
+
+    private static void Fail(string text)
+    {
+        _error = text;
+        Note(text, true);
+        UpdatePhase();
+    }
+
+    private static void UpdatePhase()
+    {
+        var active = Active();
+        Phase = !IsEnabled ? SyncPhase.Off
+            : _closing ? SyncPhase.Closing
+            : active is { Busy: true } ? SyncPhase.Syncing
+            : _launched != null && active == null && _launchTimer.IsEnabled ? SyncPhase.Starting
+            : _error != null ? SyncPhase.Error
+            : _pendingLocal || _localTimer.IsEnabled ? SyncPhase.Pending
+            : _launched != null && _closeTimer.IsEnabled ? SyncPhase.WaitingCloud
+            : SyncPhase.Synced;
+        PhaseChanged?.Invoke();
     }
 
     // ───────────────────────────── включение и отключение ─────────────────────────────
@@ -129,11 +282,15 @@ public static class BookmarkSync
     {
         var client = _clients.FirstOrDefault(c => c.InstallId == installId);
         if (client == null || _files == null) return;
-        _config = new Config { Enabled = true, InstallId = installId, Browser = client.Browser };
+        _config = new Config { Enabled = true, InstallId = installId, Browser = client.Browser, ExePath = client.ExePath };
         _declined.Remove(installId);
+        _error = null;
+        _log.Clear();
+        Note($"Синхронизация с «{client.Browser}» включена");
         SaveConfig();
         foreach (var c in _clients) Evaluate(c);
         StatusChanged?.Invoke();
+        UpdatePhase();
     }
 
     public static void Disable()
@@ -141,15 +298,25 @@ public static class BookmarkSync
         if (_files == null) return;
         _config = new Config();
         SaveConfig();
+        _localTimer.Stop();
+        _pendingLocal = false;
+        _error = null;
         foreach (var c in _clients)
         {
             if (c.InstallId != null) _declined.Add(c.InstallId);
-            c.Busy = false;
-            c.Dirty = false;
-            c.Pending = null;
+            ResetCycle(c);
             Evaluate(c);
         }
+        if (_launched != null) CloseLaunched();
         StatusChanged?.Invoke();
+        UpdatePhase();
+    }
+
+    private static void ResetCycle(Client c)
+    {
+        c.Busy = false;
+        c.Dirty = false;
+        c.Pending = null;
     }
 
     // ───────────────────────────── профиль и наши правки ─────────────────────────────
@@ -163,21 +330,27 @@ public static class BookmarkSync
             _filesKnown = true;
             _files = _store.Files;
             _config = LoadConfig();
+            _localTimer.Stop();
+            _pendingLocal = false;
+            _error = null;
+            _log.Clear();
+            _lastSummary = null;
             foreach (var c in _clients)
             {
-                c.Busy = false;
-                c.Dirty = false;
-                c.Pending = null;
+                ResetCycle(c);
                 Evaluate(c);
             }
             StatusChanged?.Invoke();
+            UpdatePhase();
             return;
         }
-        if (Active() != null)
-        {
-            _localTimer.Stop();
-            _localTimer.Start();
-        }
+        if (!IsEnabled) return;
+        // Ваша правка: отправить через 10 секунд после последней.
+        _pendingLocal = true;
+        _pendingDueUtc = DateTime.UtcNow + LocalDelay;
+        _localTimer.Stop();
+        _localTimer.Start();
+        UpdatePhase();
     }
 
     private static Config LoadConfig()
@@ -196,6 +369,135 @@ public static class BookmarkSync
     private static Client? Active() =>
         IsEnabled ? _clients.FirstOrDefault(c => c.InstallId == _config.InstallId) : null;
 
+    /// <summary>Пора отправить наши правки: браузер подключён — сверить, закрыт — запустить в фоне.</summary>
+    private static void Trigger()
+    {
+        if (!IsEnabled) return;
+        if (Active() is { } c) { RequestTree(c); UpdatePhase(); return; }
+        if (_launched != null && !_launched.HasExited) return; // уже запускается — сверим, когда подключится
+        Launch();
+    }
+
+    // ───────────────────────────── браузер в фоне ─────────────────────────────
+
+    private static void Launch()
+    {
+        var b = $"«{Browser}»";
+        var exe = _config.ExePath is { } known && File.Exists(known) ? known : GuessExe(_config.Browser);
+        if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
+        {
+            Fail($"Не знаю, где установлен {b}, — не могу запустить его в фоне. Откройте его один раз: расширение подключится, " +
+                 "и MyBrowser запомнит. Правки отправятся сами.");
+            return;
+        }
+        var running = SyncBrowserProcess.ProcessesOf(exe);
+        var isRunning = running.Count > 0;
+        foreach (var p in running) p.Dispose();
+        if (isRunning)
+        {
+            Fail($"{b} запущен, но расширение MyBrowser Sync не подключено. Проверьте, что оно включено. " +
+                 "Правки отправятся, как только оно подключится.");
+            return;
+        }
+        try
+        {
+            _launched = SyncBrowserProcess.Launch(exe);
+            _launchedExe = exe;
+            _launchedAt = DateTime.UtcNow;
+            _error = null;
+            _launchTimer.Stop();
+            _launchTimer.Start();
+            Note($"{b} закрыт — запускаю его в фоне, без окон");
+        }
+        catch (Exception ex)
+        {
+            _launched = null;
+            Fail($"Не удалось запустить {b}: {ex.Message}");
+            return;
+        }
+        UpdatePhase();
+    }
+
+    /// <summary>Exe браузера в обычных местах установки — пока расширение ни разу не подключалось к этой версии.</summary>
+    private static string? GuessExe(string? browser)
+    {
+        var rel = browser switch
+        {
+            "Яндекс Браузер" => @"Yandex\YandexBrowser\Application\browser.exe",
+            "Google Chrome" => @"Google\Chrome\Application\chrome.exe",
+            "Microsoft Edge" => @"Microsoft\Edge\Application\msedge.exe",
+            "Brave" => @"BraveSoftware\Brave-Browser\Application\brave.exe",
+            "Vivaldi" => @"Vivaldi\Application\vivaldi.exe",
+            _ => null,
+        };
+        if (rel == null) return null;
+        foreach (var root in new[] { Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
+        {
+            var path = Path.Combine(Environment.GetFolderPath(root), rel);
+            if (File.Exists(path)) return path;
+        }
+        return null;
+    }
+
+    private static void ScheduleClose(TimeSpan? after = null)
+    {
+        if (_launched == null) return;
+        var now = DateTime.UtcNow;
+        var due = after is { } a ? now + a : new[] { now + CloudGrace, _launchedAt + MinBackgroundLife }.Max();
+        _closeDueUtc = due;
+        _closeTimer.Stop();
+        _closeTimer.Interval = due - now < TimeSpan.FromMilliseconds(100) ? TimeSpan.FromMilliseconds(100) : due - now;
+        _closeTimer.Start();
+        UpdatePhase();
+    }
+
+    /// <summary>
+    /// Закрывает запущенный нами браузер: вежливо закрыть его скрытые окна (профиль сохраняется штатно), через
+    /// 4 секунды — завершить оставшийся пустой процесс. Если вы тем временем открыли в нём окно — не трогаем.
+    /// </summary>
+    private static async void CloseLaunched()
+    {
+        if (_launched is not { } proc || _closing) return;
+        _closeTimer.Stop();
+        _launchTimer.Stop();
+        var b = $"«{Browser ?? _config.Browser}»";
+        try
+        {
+            var main = proc;
+            if (main.HasExited && _launchedExe != null)
+            {
+                // Exe оказался запускающим и передал работу другому процессу — берём самый ранний процесс браузера.
+                var all = SyncBrowserProcess.ProcessesOf(_launchedExe);
+                main = all.OrderBy(p => { try { return p.StartTime; } catch { return DateTime.MaxValue; } }).FirstOrDefault() ?? proc;
+                foreach (var p in all.Where(p => p != main)) p.Dispose();
+            }
+            if (main.HasExited) { Note($"{b} уже закрыт"); return; }
+            if (SyncBrowserProcess.HasVisibleWindow(main.Id))
+            {
+                Note($"{b} открыт вами — оставляю его работать");
+                return;
+            }
+            _closing = true;
+            UpdatePhase();
+            SyncBrowserProcess.CloseHiddenWindows(main.Id);
+            await Task.Delay(4000);
+            if (!main.HasExited && !SyncBrowserProcess.HasVisibleWindow(main.Id)) main.Kill(entireProcessTree: true);
+            Note($"{b} закрыт");
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            Note($"Не удалось закрыть {b}: {ex.Message}", true);
+        }
+        finally
+        {
+            _closing = false;
+            _launched = null;
+            _launchedExe = null;
+            UpdatePhase();
+        }
+    }
+
     // ───────────────────────────── состояние расширения ─────────────────────────────
 
     /// <summary>Что сказать расширению: active / busy / off / asking / noprofile — и спросить, если оно новое.</summary>
@@ -207,9 +509,14 @@ public static class BookmarkSync
         {
             if (c.InstallId == _config.InstallId)
             {
-                if (_config.Browser != c.Browser && c.Browser.Length > 0) { _config.Browser = c.Browser; SaveConfig(); }
+                var changed = false;
+                if (c.Browser.Length > 0 && _config.Browser != c.Browser) { _config.Browser = c.Browser; changed = true; }
+                if (c.ExePath != null && _config.ExePath != c.ExePath) { _config.ExePath = c.ExePath; changed = true; }
+                if (changed) SaveConfig();
+                _launchTimer.Stop();
                 SendStatus(c, "active");
                 RequestTree(c);
+                UpdatePhase();
             }
             else SendStatus(c, "busy");
             return;
@@ -243,7 +550,8 @@ public static class BookmarkSync
                     (string.IsNullOrEmpty(profile) ? "этого профиля" : $"профиля «{profile}»") +
                     " и этого браузера объединятся (одинаковые не удвоятся) и дальше будут меняться вместе: " +
                     "добавили, переименовали, перенесли или удалили здесь — то же произойдёт там, и наоборот. " +
-                    "Его «Другие закладки» — папка «Другие закладки» на нашей панели.\n\n" +
+                    "Его «Другие закладки» — папка «Другие закладки» на нашей панели. Когда он закрыт, MyBrowser " +
+                    "запускает его в фоне без окон, передаёт правки и закрывает.\n\n" +
                     "Пока синхронизация включена, импорт закладок недоступен. Отключить — в настройках, раздел «Закладки».",
                     "Включить");
                 if (yes && _clients.Any(x => x.InstallId == installId)) Enable(installId);
@@ -279,26 +587,37 @@ public static class BookmarkSync
     {
         if (_store == null || Active() != c) return;
         if (c.Pending != null) { c.Dirty = true; return; } // ждём подтверждения прошлых правок
-        if (tree?.Bar == null) { c.Busy = false; return; }
+        if (tree?.Bar == null) { c.Busy = false; UpdatePhase(); return; }
         c.Busy = true;
         c.BusySince = DateTime.UtcNow;
+        // Отправляем наши закладки такими, какие они сейчас: всё, что вы поменяли до этой секунды, уходит этой сверкой.
+        _localTimer.Stop();
+        _pendingLocal = false;
+        UpdatePhase();
+
+        var before = Flatten(_store.Bar);
         SyncMergeResult result;
         try { result = BookmarkSyncMerge.Merge(_store.Bar, tree, _config.Base); }
         catch (Exception ex)
         {
             App.Log(ex);
             c.Busy = false;
+            Fail("Не удалось сверить закладки: " + ex.Message);
             return;
         }
+        var after = Flatten(result.Bar);
+        var arrived = after.Where(kv => !before.ContainsKey(kv.Key) && kv.Value.Url is { Length: > 0 }).Select(kv => kv.Value.Url!).ToList();
+        c.PendingSummary = Summary(result.Ops, before, after);
         if (result.LocalChanged)
         {
             _applyingLocal = true;
             try { _store.Replace(result.Bar); }
             finally { _applyingLocal = false; }
+            if (arrived.Count > 0) BookmarksArrived?.Invoke(arrived);
         }
         if (result.Ops.Count == 0)
         {
-            Finish(c, result.Base, new Dictionary<string, string>());
+            Finish(c, result.Base, new Dictionary<string, string>(), sent: false);
             return;
         }
         c.Pending = result;
@@ -313,24 +632,57 @@ public static class BookmarkSync
             foreach (var (k, v) in obj)
                 if (v?.GetValue<string>() is { } id) created[k] = id;
         if (msg["failed"] is JsonArray failed && failed.Count > 0)
-            App.Log(new InvalidOperationException("Синхронизация закладок: браузер не принял правки: " + failed.ToJsonString()));
+            Note($"«{Browser}» не принял правок: {failed.Count} — они остались только здесь. " + failed.ToJsonString(), true);
         c.Pending = null;
-        Finish(c, pending.Base, created);
+        Finish(c, pending.Base, created, sent: true);
     }
 
-    private static void Finish(Client c, SyncBase newBase, Dictionary<string, string> created)
+    private static void Finish(Client c, SyncBase newBase, Dictionary<string, string> created, bool sent)
     {
         BookmarkSyncMerge.Resolve(newBase, created);
         _config.Base = newBase;
         _config.LastSyncUtc = DateTime.UtcNow;
         SaveConfig();
         c.Busy = false;
+        _error = null;
+        if (c.PendingSummary is { } summary)
+        {
+            _lastSummary = summary;
+            if (summary != NoChanges) Note(summary);
+            c.PendingSummary = null;
+        }
         if (c.Dirty)
         {
             c.Dirty = false;
             RequestTree(c);
         }
+        if (_launched != null) ScheduleClose();
         StatusChanged?.Invoke();
+        UpdatePhase();
+    }
+
+    private const string NoChanges = "Сверено, изменений нет";
+
+    /// <summary>Снимок значений (сверка правит те же объекты закладок на месте — ссылки на них не годятся).</summary>
+    private static Dictionary<string, (string Title, string? Url)> Flatten(List<BookmarkNode> bar)
+    {
+        var map = new Dictionary<string, (string, string?)>();
+        foreach (var n in BookmarkStore.Walk(bar)) map.TryAdd(n.Id, (n.Title, n.Url));
+        return map;
+    }
+
+    private static string Summary(List<SyncOp> ops, Dictionary<string, (string Title, string? Url)> before,
+        Dictionary<string, (string Title, string? Url)> after)
+    {
+        static string Part(int n, string what) => n > 0 ? $"{what} {n}" : "";
+        static string Join(params string[] parts) => string.Join(", ", parts.Where(p => p.Length > 0));
+        var sent = Join(Part(ops.Count(o => o.Op == "create"), "добавлено"), Part(ops.Count(o => o.Op == "update"), "изменено"),
+            Part(ops.Count(o => o.Op == "move"), "перенесено"), Part(ops.Count(o => o.Op == "remove"), "удалено"));
+        var changed = after.Count(kv => before.TryGetValue(kv.Key, out var old) && (old.Title != kv.Value.Title || old.Url != kv.Value.Url));
+        var got = Join(Part(after.Keys.Count(k => !before.ContainsKey(k)), "добавлено"), Part(changed, "изменено"),
+            Part(before.Keys.Count(k => !after.ContainsKey(k)), "удалено"));
+        if (sent.Length == 0 && got.Length == 0) return NoChanges;
+        return Join(sent.Length > 0 ? $"Отправлено в «{Browser}»: {sent}" : "", got.Length > 0 ? $"получено оттуда: {got}" : "");
     }
 
     // ───────────────────────────── сообщения ─────────────────────────────
@@ -346,6 +698,8 @@ public static class BookmarkSync
             case "hello":
                 c.InstallId = msg["installId"]?.GetValue<string>() is { Length: > 0 and <= 100 } id ? id : null;
                 c.Browser = BrowserTitle(msg["browser"]?.GetValue<string>());
+                if (IsEnabled && c.InstallId == _config.InstallId)
+                    Note(_launched != null ? $"«{c.Browser}» запущен в фоне, расширение подключилось" : $"«{c.Browser}» подключился");
                 Evaluate(c);
                 StatusChanged?.Invoke();
                 break;
@@ -432,6 +786,7 @@ public static class BookmarkSync
         using var _ = tcp;
         var stream = tcp.GetStream();
         WebSocket socket;
+        string? exe = null;
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -451,6 +806,9 @@ public static class BookmarkSync
                 await stream.WriteAsync("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray());
                 return;
             }
+            // Какой браузер подключился (его exe) — чтобы потом запускать его в фоне.
+            if (tcp.Client.RemoteEndPoint is IPEndPoint remote && tcp.Client.LocalEndPoint is IPEndPoint local)
+                exe = SyncBrowserProcess.ExeOfConnection(remote.Port, local.Port);
             var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
             await stream.WriteAsync(Encoding.ASCII.GetBytes(
                 "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
@@ -463,7 +821,7 @@ public static class BookmarkSync
         }
         catch { return; }
 
-        var client = new Client { Socket = socket };
+        var client = new Client { Socket = socket, ExePath = exe };
         var dispatcher = Application.Current.Dispatcher;
         await dispatcher.InvokeAsync(() => _clients.Add(client));
         try
@@ -492,8 +850,22 @@ public static class BookmarkSync
             try { socket.Abort(); } catch { /* уже закрыт */ }
             await dispatcher.InvokeAsync(() =>
             {
+                var wasActive = Active() == client;
                 _clients.Remove(client);
+                if (wasActive)
+                {
+                    if (_launched == null) Note($"«{client.Browser}» закрыт");
+                    // Сверка оборвалась — повторить через 10 секунд (браузер закрыт — запустим в фоне).
+                    if ((client.Busy || client.Pending != null) && !_closing)
+                    {
+                        _pendingLocal = true;
+                        _pendingDueUtc = DateTime.UtcNow + LocalDelay;
+                        _localTimer.Stop();
+                        _localTimer.Start();
+                    }
+                }
                 StatusChanged?.Invoke();
+                UpdatePhase();
             });
         }
     }

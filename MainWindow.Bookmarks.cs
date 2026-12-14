@@ -35,10 +35,13 @@ public partial class MainWindow
         BookmarksBar.Drop += Bookmarks_Drop;
         InitBookmarkPanels();
         RenderBookmarks();
+        UpdateSyncButton();
 
         // Автоимпорт: проверяем при запуске и раз в 10 минут, не пора ли (срок считается от последнего импорта).
         if (!_isPrimary) return;
         BookmarkSync.Start(_bookmarks, () => AllWindows.FirstOrDefault(w => w.IsActive) ?? _primaryWindow, () => _profile?.Name);
+        BookmarkSync.BookmarksArrived += FetchSyncedIcons;
+        BookmarkSync.PhaseChanged += () => { foreach (var w in AllWindows) w.UpdateSyncButton(); };
         BookmarkSync.StatusChanged += () =>
         {
             foreach (var w in AllWindows)
@@ -214,6 +217,45 @@ public partial class MainWindow
         // Сами адреса закладок программа НИКОГДА не запрашивает: за адресом может быть действие (вебхук, кнопка,
         // отписка), и запрос его выполнит. Иконка появляется, только когда вы сами открыли страницу (RememberBookmarkIcon).
         return cell;
+    }
+
+    /// <summary>
+    /// Иконки закладок, которые пришли синхронизацией из другого браузера (единственное исключение из правила «адреса
+    /// закладок не запрашиваем»; при ручном импорте иконки по-прежнему появляются, только когда вы откроете страницу).
+    /// Сам адрес закладки не запрашивается никогда — только иконка: сначала у сервиса иконок Яндекса (к сайту ни
+    /// одного запроса), если у него нет — /favicon.ico в корне сайта. По 4 одновременно.
+    /// </summary>
+    private async void FetchSyncedIcons(IReadOnlyList<string> urls)
+    {
+        try
+        {
+            var files = _files;
+            var todo = urls.Where(IsWebUrl).Select(u => (Url: u, Key: IconKey(u)))
+                .Where(x => IconFor(x.Key) == null).DistinctBy(x => x.Key).ToList();
+            using var gate = new SemaphoreSlim(4);
+            await Task.WhenAll(todo.Select(async x =>
+            {
+                await gate.WaitAsync();
+                try
+                {
+                    var png = await Task.Run(() => FetchLightIconAsync(x.Url));
+                    if (png == null || _files != files || IconFor(x.Key) != null) return; // профиль сменился или иконка уже есть
+                    SaveBookmarkIcon(x.Key, png);
+                    IconArrived(x.Key);
+                }
+                finally { gate.Release(); }
+            }));
+        }
+        catch (Exception ex) { App.Log(ex); }
+    }
+
+    private static async Task<byte[]?> FetchLightIconAsync(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https")) return null;
+        var origin = u.GetLeftPart(UriPartial.Authority);
+        // Нет иконки — сервис отдаёт картинку 1×1, IconService такую отбрасывает.
+        if (await IconService.FetchOneAsync("https://favicon.yandex.net/favicon/v2/" + origin + "?size=32") is { } r) return r.Png;
+        return (await IconService.FetchOneAsync(origin + "/favicon.ico"))?.Png;
     }
 
     private void IconArrived(string key)

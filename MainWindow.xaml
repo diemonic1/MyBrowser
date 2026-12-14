@@ -138,6 +138,13 @@
     <Border x:Name="Sidebar" Grid.Row="1" Grid.RowSpan="3" Grid.Column="0" Width="64" Background="Transparent">
       <DockPanel>
         <StackPanel DockPanel.Dock="Top">
+          <!-- Синхронизация закладок с другим браузером (под аватаркой профиля; видна, только когда включена):
+               зелёный — всё синхронизировано, белый — идёт синхронизация, красный — ошибка. Попап — MainWindow.SyncStatus.cs -->
+          <Button x:Name="SyncButton" Style="{StaticResource IconButton}" Width="38" Height="34" Visibility="Collapsed"
+                  Click="Sync_Click">
+            <TextBlock x:Name="SyncGlyph" Text="&#xE895;" FontFamily="{StaticResource IconFont}" FontSize="15"
+                       Foreground="{StaticResource TextBrush}"/>
+          </Button>
           <!-- Настройки -->
           <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" Width="38" Height="34" FontSize="15"
                   Foreground="{StaticResource TextBrush}" Content="&#xE713;" ToolTip="Настройки" Click="Settings_Click"/>
