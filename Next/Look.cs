@@ -20,6 +20,9 @@ public static class Look
     public static readonly Color CardHover = C(0x2A, 0x2A, 0x2A);
     public static readonly Color ActiveCard = C(0x33, 0x33, 0x33);
     public static readonly Color Accent = C(0xFF, 0xD6, 0xF0);
+    public static readonly Color Muted = C(0x88, 0x88, 0x88);
+    public static readonly Color Line = C(0x2A, 0x2A, 0x2A);
+    public static readonly Color Line2 = C(0x33, 0x33, 0x33);
     public static readonly Color MenuBg = C(0x1E, 0x1E, 0x1E);
     public static readonly Color MenuBorder = C(0x33, 0x33, 0x33);
 
@@ -34,23 +37,37 @@ public static class Look
     /// Кнопка-значок (стиль IconButton WPF-версии): прозрачная, под курсором — #2A2A2A, нажата — #333333, скругление 8.
     /// Подложка проявляется и гаснет быстро, значок при нажатии чуть сжимается.
     /// </summary>
-    public static Grid IconButton(string glyph, double width, double height, double fontSize, string tip, Action click)
+    public static Grid IconButton(string glyph, double width, double height, double fontSize, string tip, Action click,
+        Color? foreground = null, Color? hoverBackground = null, Color? hoverForeground = null)
     {
-        var hover = new Border { CornerRadius = new CornerRadius(8), Background = Brush(CardHover) };
-        var press = new Border { CornerRadius = new CornerRadius(8), Background = Brush(ActiveCard), Opacity = 0 };
         var icon = new FontIcon
         {
             Glyph = glyph,
             FontFamily = IconFont,
             FontSize = fontSize,
-            Foreground = Brush(Text),
+            Foreground = Brush(foreground ?? Text),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        var b = Button(icon, width, height, tip, click, hoverBackground);
+        if (hoverForeground is { } hf)
+        {
+            var normal = foreground ?? Text;
+            b.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, _) => icon.Foreground = Brush(hf)), true);
+            b.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((_, _) => icon.Foreground = Brush(normal)), true);
+        }
+        return b;
+    }
+
+    /// <summary>Кнопка с любым содержимым (картинка, свой значок) в том же оформлении.</summary>
+    public static Grid Button(UIElement content, double width, double height, string tip, Action click, Color? hoverBackground = null)
+    {
+        var hover = new Border { CornerRadius = new CornerRadius(8), Background = Brush(hoverBackground ?? CardHover) };
+        var press = new Border { CornerRadius = new CornerRadius(8), Background = Brush(ActiveCard), Opacity = 0 };
         var b = new HandGrid { Width = width, Height = height, Background = Brush(Colors.Transparent) };
         b.Children.Add(hover);
         b.Children.Add(press);
-        b.Children.Add(icon);
+        b.Children.Add(content);
         b.Tag = tip; // подсказку вешает окно кнопки (Hint.Attach): ей нужно знать окно
         Motion.AttachHover(b, hover);
         Motion.SetOpacity(press, 0);
@@ -58,25 +75,35 @@ public static class Look
         {
             if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
             Motion.Fade(press, 1, Motion.PressIn);
-            Motion.Scale(icon, 0.86f, Motion.PressIn);
+            Motion.Scale(content, 0.86f, Motion.PressIn);
             b.CapturePointer(e.Pointer);
+            e.Handled = true; // нажатие кнопки не начинает перетаскивание вкладки или окна
         }), true);
         PointerEventHandler up = (_, e) =>
         {
             Motion.Fade(press, 0, Motion.PressOut);
-            Motion.Scale(icon, 1, Motion.PressOut);
+            Motion.Scale(content, 1, Motion.PressOut);
         };
         b.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((s, e) =>
         {
             var p = e.GetCurrentPoint(b).Position;
             var inside = p.X >= 0 && p.Y >= 0 && p.X < b.ActualWidth && p.Y < b.ActualHeight;
+            var wasPressed = b.PointerCaptures?.Count > 0;
             up(s, e);
             b.ReleasePointerCaptures();
-            if (inside) click();
+            e.Handled = true;
+            if (inside && wasPressed) click();
         }), true);
         b.AddHandler(UIElement.PointerCaptureLostEvent, up, true);
         b.AddHandler(UIElement.PointerCanceledEvent, up, true);
         return b;
+    }
+
+    /// <summary>Кнопка недоступна (назад, когда некуда): бледная и не нажимается.</summary>
+    public static void SetEnabled(FrameworkElement button, bool enabled)
+    {
+        button.IsHitTestVisible = enabled;
+        Motion.Fade(button, enabled ? 1f : 0.35f, Motion.HoverIn);
     }
 
     /// <summary>Пункт меню: текст и признак «выбрано» (галочка цвета акцента справа).</summary>

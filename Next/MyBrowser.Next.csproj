@@ -25,7 +25,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- release-next.ps1 поднимает последнюю цифру перед каждой сборкой -->
-    <Version>0.0.8</Version>
+    <Version>0.0.9</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
@@ -36,6 +36,16 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
     <PackageReference Include="WinUIEx" Version="2.9.3" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.3.2" />
+  </ItemGroup>
+
+  <!-- Наброски другой сессии вне этапа 2 (история, уведомления, подсказки отдельными окнами — запрещённый костыль
+       WPF-версии; настройки-заглушка) и пробное окно этапов 0–1. В сборку не входят; удалить, когда пользователь решит. -->
+  <ItemGroup>
+    <Compile Remove="HistoryWindow.xaml.cs;NotificationWindow.xaml.cs;SuggestWindow.xaml.cs;SettingsView.xaml.cs;Converters.cs;Models.cs;ProbeWindow.xaml.cs" />
+    <Page Remove="HistoryWindow.xaml;NotificationWindow.xaml;SuggestWindow.xaml;ProbeWindow.xaml" />
+    <None Include="HistoryWindow.xaml;NotificationWindow.xaml;SuggestWindow.xaml;ProbeWindow.xaml" />
+    <Compile Remove="NuGet\**" />
+    <None Remove="NuGet\**" />
   </ItemGroup>
 
   <ItemGroup>

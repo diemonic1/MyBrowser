@@ -9,13 +9,21 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
-            <!-- Палитра WPF-версии (App.xaml): вид должен совпадать с ней, а не со стандартным WinUI -->
+            <!-- Палитра WPF-версии (App.xaml): вид должен совпадать с ней, а не со стандартным WinUI.
+                 Кнопки и вкладки строятся в коде (Look, TabStrip) — с быстрыми анимациями наведения и нажатия. -->
             <SolidColorBrush x:Key="ContentBgBrush" Color="#161616" />
             <SolidColorBrush x:Key="BarBrush" Color="#111111" />
-            <SolidColorBrush x:Key="TextBrush" Color="#E8E8E8" />
+            <SolidColorBrush x:Key="TabActiveBrush" Color="#33FFFFFF" />
+            <SolidColorBrush x:Key="AddressBrush" Color="#1FFFFFFF" />
+            <SolidColorBrush x:Key="TopHoverBrush" Color="#14FFFFFF" />
             <SolidColorBrush x:Key="CardHoverBrush" Color="#2A2A2A" />
             <SolidColorBrush x:Key="ActiveCardBrush" Color="#333333" />
+            <SolidColorBrush x:Key="TextBrush" Color="#E8E8E8" />
+            <SolidColorBrush x:Key="MutedBrush" Color="#888888" />
+            <SolidColorBrush x:Key="SubtleBrush" Color="#555555" />
             <SolidColorBrush x:Key="AccentBrush" Color="#FFD6F0" />
+            <SolidColorBrush x:Key="LineBrush" Color="#2A2A2A" />
+            <SolidColorBrush x:Key="Line2Brush" Color="#333333" />
             <FontFamily x:Key="IconFont">Segoe Fluent Icons,Segoe MDL2 Assets</FontFamily>
             <FontFamily x:Key="UiFont">Segoe UI Variable Text,Segoe UI</FontFamily>
 

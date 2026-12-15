@@ -17,6 +17,8 @@ public enum ActiveStyle { Bar, Backdrop, None }
 public enum LoadedStyle { Bar, Dim }
 public enum PopupLayout { CenterCompact, WideStart, WideCenter, Fullscreen, TallCenter }
 public enum PopupSource { Edge, Sidebar }
+public enum SearchEngine { Google, Yandex }
+public enum SidebarAlign { Top, Center, Bottom }
 
 /// <summary>Где и какого размера был попап приложения. Размер — в единицах интерфейса, место — в пикселях экрана.</summary>
 public sealed class PopupPlace
@@ -58,6 +60,17 @@ public sealed class ProfileInfo
 public sealed class UiSettings
 {
     public bool HardwareAcceleration { get; set; } = true;
+
+    // основное окно
+    public string StartUrl { get; set; } = "https://www.google.com/";
+    public SearchEngine SearchEngine { get; set; } = SearchEngine.Google;
+    public bool ShowSidebar { get; set; } = true;
+    public double SidebarWidth { get; set; } = 44;
+    public SidebarAlign SidebarAlign { get; set; } = SidebarAlign.Bottom;
+    public double SidebarScale { get; set; } = 1;
+    public double TabTextSize { get; set; } = 13;
+    public string TabTextColor { get; set; } = "#DDDDDD";
+    public double BookmarkIconPx { get; set; } = 16;
     public EdgeSide EdgeSide { get; set; } = EdgeSide.Left;
     public EdgeMonitors EdgeMonitors { get; set; } = EdgeMonitors.All;
     public EdgeMode EdgeMode { get; set; } = EdgeMode.Always;
@@ -110,6 +123,54 @@ public sealed class AppConfig
 public sealed class ProfileData
 {
     public List<SiteConfig> Sites { get; set; } = new();
+}
+
+/// <summary>Адреса: что ввели в строку адреса, стартовая ли это страница (как UrlUtil в WPF-версии).</summary>
+public static class Url
+{
+    public static string HostOf(string? url)
+    {
+        if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out var u)) return "";
+        var h = u.Host;
+        return h.StartsWith("www.") ? h[4..] : h;
+    }
+
+    /// <summary>Приводит ввод к адресу сайта; null, если это не похоже на адрес.</summary>
+    public static string? TryNormalizeSite(string text)
+    {
+        text = text.Trim();
+        if (text.Length == 0) return null;
+        if (!text.Contains("://"))
+        {
+            if (text.Contains(' ')) return null;
+            var local = text.StartsWith("localhost", StringComparison.OrdinalIgnoreCase);
+            if (!local && !text.Contains('.')) return null;
+            text = (local ? "http://" : "https://") + text;
+        }
+        return Uri.TryCreate(text, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https") ? u.ToString() : null;
+    }
+
+    /// <summary>Адрес или поисковый запрос из строки адреса.</summary>
+    public static string Normalize(string text, SearchEngine engine) => TryNormalizeSite(text) ?? Search(engine, text);
+
+    public static string Search(SearchEngine engine, string text) =>
+        (engine == SearchEngine.Yandex ? "https://yandex.ru/search/?text=" : "https://www.google.com/search?q=")
+        + Uri.EscapeDataString(text.Trim());
+
+    private static readonly System.Text.RegularExpressions.Regex GoogleHost =
+        new(@"^(www\.)?google\.[a-z.]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private static bool IsGoogleHome(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && GoogleHost.IsMatch(u.Host) && u.AbsolutePath == "/";
+
+    /// <summary>Адрес — это стартовая страница (тот же сайт и путь, без учёта www и параметров).</summary>
+    public static bool IsStartPage(string? url, string startUrl)
+    {
+        if (string.IsNullOrEmpty(url) || url == "about:blank") return true;
+        if (IsGoogleHome(startUrl) && IsGoogleHome(url)) return true;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var a) || !Uri.TryCreate(startUrl, UriKind.Absolute, out var b)) return false;
+        return HostOf(url) == HostOf(startUrl) && a.AbsolutePath.TrimEnd('/') == b.AbsolutePath.TrimEnd('/');
+    }
 }
 
 /// <summary>Чтение настроек и приложений открытого профиля (из копии данных новой версии) и запись мест попапов.</summary>

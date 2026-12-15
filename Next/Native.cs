@@ -148,6 +148,39 @@ public static partial class Native
         SendMessage(hwnd, 0x0112 /* WM_SYSCOMMAND */, 0xF012 /* SC_MOVE | HTCAPTION */, 0);
     }
 
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(nint hwnd, ref POINT p);
+    [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
+
+    /// <summary>Место элемента окна на экране, в пикселях.</summary>
+    public static RECT ElementRect(Microsoft.UI.Xaml.FrameworkElement e, nint hwnd)
+    {
+        var k = e.XamlRoot?.RasterizationScale ?? 1;
+        var b = e.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, e.ActualWidth, e.ActualHeight));
+        var o = new POINT();
+        ClientToScreen(hwnd, ref o);
+        return new RECT
+        {
+            Left = o.X + (int)Math.Round(b.Left * k), Top = o.Y + (int)Math.Round(b.Top * k),
+            Right = o.X + (int)Math.Round(b.Right * k), Bottom = o.Y + (int)Math.Round(b.Bottom * k),
+        };
+    }
+
+    /// <summary>Два нажатия подряд — двойной щелчок по меркам Windows (время и расстояние).</summary>
+    public static bool IsDoubleClick(POINT a, POINT b, long elapsedMs) =>
+        elapsedMs <= GetDoubleClickTime()
+        && Math.Abs(a.X - b.X) <= GetSystemMetrics(36 /* SM_CXDOUBLECLK */)
+        && Math.Abs(a.Y - b.Y) <= GetSystemMetrics(37 /* SM_CYDOUBLECLK */);
+
+    /// <summary>Тёмная рамка окна (как фон панелей), без белой полосы Windows.</summary>
+    public static void DarkFrame(nint hwnd, uint borderColorRef)
+    {
+        uint dark = 1;
+        DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, ref dark, 4);
+        DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, ref borderColorRef, 4);
+    }
+
+    public static bool IsMaximized(nint hwnd) => IsZoomed(hwnd);
+
     /// <summary>Сторона или угол, за который тянут окно, чтобы изменить размер.</summary>
     public enum SizeEdge { Left = 1, Right = 2, Top = 3, TopLeft = 4, TopRight = 5, Bottom = 6, BottomLeft = 7, BottomRight = 8 }
 

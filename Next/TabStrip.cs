@@ -1,0 +1,326 @@
+using System.Numerics;
+using Microsoft.UI;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Shapes;
+using Microsoft.Web.WebView2.Core;
+using Color = Windows.UI.Color;
+
+namespace MyBrowser.Next;
+
+/// <summary>Вкладка браузера: своя страница и её «таблетка» в полосе вкладок (как BrowserTab в WPF-версии).</summary>
+public sealed class BrowserTab
+{
+    public readonly WebView2 View = new() { Visibility = Visibility.Collapsed };
+    public string Title = "";
+    public string Url = "";
+    public bool Loading;
+    public bool IsActive;
+
+    // «Таблетка» вкладки (шаблон вкладки старого MainWindow.xaml)
+    internal readonly Grid Cell = new() { Background = new SolidColorBrush(Colors.Transparent) };
+    internal readonly Border Hover = new() { Margin = new Thickness(3, 5, 3, 5), CornerRadius = new CornerRadius(8) };
+    internal readonly Border Pill = new() { Margin = new Thickness(3, 5, 3, 5), CornerRadius = new CornerRadius(8) };
+    internal readonly Rectangle Divider = new() { Width = 1, Height = 16, HorizontalAlignment = HorizontalAlignment.Left };
+    internal readonly Rectangle EndDivider = new() { Width = 1, Height = 16, HorizontalAlignment = HorizontalAlignment.Right };
+    internal readonly Image Icon = new() { Width = 16, Height = 16 };
+    internal readonly FontIcon Spinner = new() { Glyph = "", FontSize = 13 };
+    internal readonly TextBlock TitleText = new()
+    {
+        FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+        TextWrapping = TextWrapping.NoWrap,
+    };
+    internal Grid Close = null!;
+    internal bool Pointed;
+    internal bool Removed;
+}
+
+/// <summary>
+/// Полоса вкладок в шапке окна. Вкладки стоят на холсте и переезжают анимацией композиции (новая — проявляется,
+/// закрытая — гаснет, соседи съезжают на её место, перетаскиваемая едет за курсором), — без перекладки разметки.
+/// </summary>
+public sealed class TabStrip : Grid
+{
+    private const double MaxTabWidth = 220, MinTabWidth = 44, Left = 2;
+    private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(160);
+
+    private readonly Window _owner;
+    private readonly UiSettings _s;
+    private readonly Canvas _canvas = new();
+    private readonly Grid _newTab;
+    private readonly List<BrowserTab> _tabs = new();
+    private double _tabWidth = MaxTabWidth;
+    private bool _pointed;
+
+    public event Action<BrowserTab>? Activated;
+    public event Action<BrowserTab>? CloseRequested;
+    public event Action? NewTabClicked;
+    /// <summary>Нажали на пустое место полосы (не на вкладку): окно перетаскивают за него.</summary>
+    public event Action<PointerRoutedEventArgs>? EmptyPressed;
+
+    public IReadOnlyList<BrowserTab> Tabs => _tabs;
+
+    public TabStrip(Window owner, UiSettings settings)
+    {
+        _owner = owner;
+        _s = settings;
+        Background = new SolidColorBrush(Colors.Transparent);
+        Children.Add(_canvas);
+
+        // «+» — новая вкладка; виден, только пока курсор над вкладками (как в WPF-версии).
+        _newTab = Look.IconButton("", 28, 26, 11, "Новая вкладка (Ctrl+T)", () => NewTabClicked?.Invoke());
+        Hint.Attach(_newTab, "Новая вкладка (Ctrl+T)", owner, HintSide.Below);
+        _canvas.Children.Add(_newTab);
+        Motion.SetOpacity(_newTab, 0);
+
+        PointerEntered += (_, _) => { _pointed = true; Motion.Fade(_newTab, 1, Motion.HoverIn); };
+        PointerExited += (_, _) => { _pointed = false; Motion.Fade(_newTab, 0, Motion.HoverOut); };
+        PointerPressed += (_, e) =>
+        {
+            if (e.Handled || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            EmptyPressed?.Invoke(e);
+        };
+        SizeChanged += (_, _) => Layout(animate: false);
+    }
+
+    // ───────────────────────────── вкладки ─────────────────────────────
+
+    /// <summary>Добавляет вкладку (после открытой или в конец) — она проявляется, соседи расступаются.</summary>
+    public void Add(BrowserTab tab, int index)
+    {
+        Build(tab);
+        index = Math.Clamp(index, 0, _tabs.Count);
+        _tabs.Insert(index, tab);
+        _canvas.Children.Add(tab.Cell);
+        // Встаёт сразу на своё место; соседи съезжают анимацией.
+        Canvas.SetLeft(tab.Cell, SlotX(index, WidthFor(_tabs.Count)));
+        Motion.SetOpacity(tab.Cell, 0);
+        Motion.SetScale(tab.Cell, 0.92f);
+        Layout(animate: true);
+        Motion.Fade(tab.Cell, 1, Motion.Show);
+        Motion.Scale(tab.Cell, 1, Motion.Show);
+    }
+
+    /// <summary>Убирает вкладку: она гаснет, соседи съезжают на её место.</summary>
+    public void Remove(BrowserTab tab)
+    {
+        if (!_tabs.Remove(tab)) return;
+        tab.Removed = true;
+        tab.Cell.IsHitTestVisible = false;
+        Hint.HideNow();
+        Motion.Scale(tab.Cell, 0.92f, Motion.Hide);
+        Motion.Fade(tab.Cell, 0, Motion.Hide, () => _canvas.Children.Remove(tab.Cell));
+        Layout(animate: true);
+    }
+
+    /// <summary>Перерисовать вид вкладки: название, значок, загрузка, открыта ли.</summary>
+    public void Refresh(BrowserTab tab)
+    {
+        tab.TitleText.Text = string.IsNullOrWhiteSpace(tab.Title) ? (tab.Url.Length > 0 ? tab.Url : "Новая вкладка") : tab.Title;
+        tab.TitleText.Foreground = new SolidColorBrush(tab.IsActive ? Colors.White : TabTextColor);
+        tab.Icon.Visibility = tab.Loading ? Visibility.Collapsed : Visibility.Visible;
+        tab.Spinner.Visibility = tab.Loading ? Visibility.Visible : Visibility.Collapsed;
+        if (tab.Loading) Spin(tab.Spinner); else Motion.VisualOf(tab.Spinner).StopAnimation("RotationAngleInDegrees");
+        Motion.Fade(tab.Pill, tab.IsActive ? 1 : 0, Motion.HoverIn);
+        Motion.Fade(tab.Close, tab.IsActive || tab.Pointed ? 1 : 0, Motion.HoverIn);
+        UpdateDividers();
+    }
+
+    public void SetIcon(BrowserTab tab, BitmapImage? icon) => tab.Icon.Source = icon;
+
+    private Color TabTextColor => Config.ParseColor(_s.TabTextColor, Color.FromArgb(255, 0xDD, 0xDD, 0xDD));
+
+    private void Build(BrowserTab tab)
+    {
+        var cell = tab.Cell;
+        cell.Height = 38;
+        var line = new SolidColorBrush(Color.FromArgb(0x4D, 0xFF, 0xFF, 0xFF));
+        tab.Divider.Fill = line;
+        tab.EndDivider.Fill = line;
+        tab.Divider.Visibility = tab.EndDivider.Visibility = Visibility.Collapsed;
+        tab.Hover.Background = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+        tab.Pill.Background = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
+        Motion.SetOpacity(tab.Pill, 0);
+        cell.Children.Add(tab.Divider);
+        cell.Children.Add(tab.EndDivider);
+        cell.Children.Add(tab.Hover);
+        cell.Children.Add(tab.Pill);
+
+        var row = new Grid { Margin = new Thickness(13, 0, 7, 0) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var iconBox = new Grid { Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        tab.Spinner.FontFamily = Look.IconFont;
+        tab.Spinner.Foreground = new SolidColorBrush(Look.Text);
+        tab.Spinner.HorizontalAlignment = HorizontalAlignment.Center;
+        tab.Spinner.VerticalAlignment = VerticalAlignment.Center;
+        tab.Spinner.Visibility = Visibility.Collapsed;
+        iconBox.Children.Add(tab.Icon);
+        iconBox.Children.Add(tab.Spinner);
+        row.Children.Add(iconBox);
+
+        tab.TitleText.FontSize = Math.Clamp(_s.TabTextSize, 9, 18);
+        SetColumn(tab.TitleText, 1);
+        row.Children.Add(tab.TitleText);
+
+        tab.Close = Look.IconButton("", 22, 22, 8.5, "Закрыть вкладку (Ctrl+W)", () => CloseRequested?.Invoke(tab),
+            foreground: Look.Muted, hoverBackground: Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF), hoverForeground: Look.Text);
+        tab.Close.VerticalAlignment = VerticalAlignment.Center;
+        Hint.Attach(tab.Close, "Закрыть вкладку (Ctrl+W)", _owner, HintSide.Below);
+        Motion.SetOpacity(tab.Close, 0);
+        SetColumn(tab.Close, 2);
+        row.Children.Add(tab.Close);
+        cell.Children.Add(row);
+
+        Motion.AttachHover(cell, tab.Hover);
+        cell.PointerEntered += (_, _) => { tab.Pointed = true; Refresh(tab); };
+        cell.PointerExited += (_, _) => { tab.Pointed = false; Refresh(tab); };
+        Hint.Attach(cell, () => tab.TitleText.Text, _owner, () => HintSide.Below);
+        cell.PointerPressed += (_, e) => OnTabPressed(tab, e);
+        cell.PointerMoved += (_, e) => OnTabMoved(tab, e);
+        cell.PointerReleased += (_, e) => OnTabReleased(tab, e);
+        cell.PointerCaptureLost += (_, _) => EndDrag(tab);
+        Refresh(tab);
+    }
+
+    private static void Spin(UIElement e)
+    {
+        var v = Motion.VisualOf(e);
+        if (e is FrameworkElement fe) v.CenterPoint = new Vector3((float)fe.ActualWidth / 2, (float)fe.ActualHeight / 2, 0);
+        // Значок ещё не измерен — центр по размеру шрифта.
+        if (v.CenterPoint == Vector3.Zero) v.CenterPoint = new Vector3(6.5f, 6.5f, 0);
+        var a = v.Compositor.CreateScalarKeyFrameAnimation();
+        a.InsertKeyFrame(0f, 0f);
+        a.InsertKeyFrame(1f, 360f, v.Compositor.CreateLinearEasingFunction());
+        a.Duration = TimeSpan.FromMilliseconds(900);
+        a.IterationBehavior = AnimationIterationBehavior.Forever;
+        v.StartAnimation("RotationAngleInDegrees", a);
+    }
+
+    // ───────────────────────────── раскладка ─────────────────────────────
+
+    /// <summary>Вкладки сжимаются, чтобы не залезать на кнопки окна и оставлять место, за которое окно перетаскивают.</summary>
+    private double WidthFor(int count)
+    {
+        var room = ActualWidth - 2 - 28 - 4 - 56;
+        if (room <= 0) return _tabWidth;
+        return Math.Clamp(Math.Floor(room / Math.Max(1, count)) - 2, MinTabWidth, MaxTabWidth);
+    }
+
+    private static double SlotX(int index, double width) => Left + index * width;
+
+    private BrowserTab? _dragged;
+
+    private void Layout(bool animate)
+    {
+        _tabWidth = WidthFor(_tabs.Count);
+        for (var i = 0; i < _tabs.Count; i++)
+        {
+            var t = _tabs[i];
+            t.Cell.Width = _tabWidth;
+            if (t == _dragged) continue;
+            MoveTo(t.Cell, SlotX(i, _tabWidth), animate);
+        }
+        Canvas.SetTop(_newTab, 6);
+        MoveTo(_newTab, SlotX(_tabs.Count, _tabWidth) + 2, animate);
+        UpdateDividers();
+    }
+
+    /// <summary>Ставит элемент на новое место: сразу или съездом с прежнего (смещение гаснет до нуля).</summary>
+    private static void MoveTo(UIElement e, double x, bool animate)
+    {
+        var old = Canvas.GetLeft(e);
+        Canvas.SetLeft(e, x);
+        if (!animate || Math.Abs(old - x) < 0.5) return;
+        Motion.SetTranslation(e, new Vector3((float)(old - x), 0, 0));
+        Motion.Translate(e, Vector3.Zero, Slide);
+    }
+
+    /// <summary>Черта между фоновыми вкладками и после последней (у открытой и её соседей черты нет).</summary>
+    private void UpdateDividers()
+    {
+        for (var i = 0; i < _tabs.Count; i++)
+        {
+            var t = _tabs[i];
+            t.Divider.Visibility = i > 0 && !t.IsActive && !_tabs[i - 1].IsActive ? Visibility.Visible : Visibility.Collapsed;
+            t.EndDivider.Visibility = i == _tabs.Count - 1 && !t.IsActive ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    // ───────────────────────────── нажатие и перетаскивание ─────────────────────────────
+
+    private double _dragStartX, _dragGrab, _dragLeft;
+    private bool _dragging;
+
+    private void OnTabPressed(BrowserTab tab, PointerRoutedEventArgs e)
+    {
+        var props = e.GetCurrentPoint(tab.Cell).Properties;
+        e.Handled = true;
+        if (props.IsMiddleButtonPressed)
+        {
+            CloseRequested?.Invoke(tab);
+            return;
+        }
+        if (!props.IsLeftButtonPressed) return;
+        Activated?.Invoke(tab);
+        _dragged = null;
+        _dragging = false;
+        _dragStartX = e.GetCurrentPoint(_canvas).Position.X;
+        _dragGrab = _dragStartX - Canvas.GetLeft(tab.Cell);
+        tab.Cell.CapturePointer(e.Pointer);
+    }
+
+    private void OnTabMoved(BrowserTab tab, PointerRoutedEventArgs e)
+    {
+        if (tab.Cell.PointerCaptures is not { Count: > 0 } || tab.Removed) return;
+        var x = e.GetCurrentPoint(_canvas).Position.X;
+        if (!_dragging)
+        {
+            if (Math.Abs(x - _dragStartX) < 5) return;
+            _dragging = true;
+            _dragged = tab;
+            Canvas.SetZIndex(tab.Cell, 10);
+            Hint.HideNow();
+        }
+
+        // Вкладка едет за курсором, не выходя за полосу.
+        var maxX = SlotX(_tabs.Count - 1, _tabWidth);
+        var left = Math.Clamp(x - _dragGrab, Left, Math.Max(Left, maxX));
+        var index = Math.Clamp((int)Math.Round((left - Left) / _tabWidth), 0, _tabs.Count - 1);
+        var current = _tabs.IndexOf(tab);
+        if (index != current)
+        {
+            _tabs.RemoveAt(current);
+            _tabs.Insert(index, tab);
+            Layout(animate: true);
+        }
+        _dragLeft = left;
+        Motion.SetTranslation(tab.Cell, new Vector3((float)(left - Canvas.GetLeft(tab.Cell)), 0, 0));
+    }
+
+    private void OnTabReleased(BrowserTab tab, PointerRoutedEventArgs e)
+    {
+        tab.Cell.ReleasePointerCaptures();
+        EndDrag(tab);
+    }
+
+    /// <summary>Отпустили: вкладка доезжает до своего места.</summary>
+    private void EndDrag(BrowserTab tab)
+    {
+        if (_dragged != tab) return;
+        _dragged = null;
+        _dragging = false;
+        var slot = SlotX(Math.Max(0, _tabs.IndexOf(tab)), _tabWidth);
+        Canvas.SetLeft(tab.Cell, slot);
+        Motion.SetTranslation(tab.Cell, new Vector3((float)(_dragLeft - slot), 0, 0));
+        Motion.Translate(tab.Cell, Vector3.Zero, Slide, () => Canvas.SetZIndex(tab.Cell, 0));
+        UpdateDividers();
+    }
+}

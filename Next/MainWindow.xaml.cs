@@ -1,0 +1,680 @@
+using System.Numerics;
+using Microsoft.UI;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Shapes;
+using Microsoft.Web.WebView2.Core;
+using Windows.Graphics;
+using Windows.System;
+using WinRT.Interop;
+using Color = Windows.UI.Color;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Окно браузера (этап 2 плана): своя шапка со вкладками и кнопками окна, строка адреса, боковая панель
+/// с приложениями, страницы вкладок. Вид — как у MainWindow.xaml WPF-версии; костылей против мигания нет.
+/// </summary>
+public sealed partial class MainWindow : Window
+{
+    private readonly UiSettings _ui;
+    private readonly nint _hwnd;
+    private readonly OverlappedPresenter _presenter;
+
+    private readonly TabStrip _strip;
+    private readonly Grid _pages = new();
+    private readonly WebView2 _home = new();
+    private bool _homeReady;
+    private BrowserTab? _active; // null — открыта стартовая страница
+
+    private Grid _sidebar = null!;
+    private StackPanel _sitesPanel = null!;
+    private Border _corner = null!;
+    private readonly List<AppTile> _tiles = new();
+    private EdgeController? _edge;
+
+    private Grid _back = null!, _forward = null!, _reload = null!, _maxButton = null!;
+    private FontIcon _maxGlyph = null!;
+    private TextBox _address = null!;
+    private TextBlock _addressTitle = null!;
+    private Border _linkStatus = null!;
+    private TextBlock _linkStatusText = null!;
+
+    public MainWindow(UiSettings ui)
+    {
+        InitializeComponent();
+        _ui = ui;
+        _hwnd = WindowNative.GetWindowHandle(this);
+
+        // Своя шапка, как WindowChrome у WPF-версии: заголовка Windows нет, рамка изменения размера есть.
+        _presenter = OverlappedPresenter.Create();
+        _presenter.SetBorderAndTitleBar(true, false);
+        var scale = Native.GetDpiForWindow(_hwnd) / 96.0;
+        _presenter.PreferredMinimumWidth = (int)(760 * scale);
+        _presenter.PreferredMinimumHeight = (int)(480 * scale);
+        AppWindow.SetPresenter(_presenter);
+        Native.DarkFrame(_hwnd, 0x00111111);
+        try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); }
+        catch (Exception ex) { NextStore.Log(ex); }
+
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        int w = Math.Min((int)(1280 * scale), area.Width), h = Math.Min((int)(820 * scale), area.Height);
+        AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
+        _presenter.Maximize(); // как в WPF-версии: окно открывается развёрнутым
+
+        _strip = new TabStrip(this, ui);
+        Build();
+        AppWindow.Changed += (_, e) => { if (e.DidSizeChange || e.DidPresenterChange) UpdateMaxButton(); };
+        Closed += (_, _) => App.ExitApp();
+        _ = StartHomeAsync();
+    }
+
+    // ───────────────────────────── разметка ─────────────────────────────
+
+    private void Build()
+    {
+        Root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(38) });
+        Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(42) });
+        Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        BuildSidebar();
+        BuildTitleBar();
+        BuildToolbar();
+        BuildContent();
+        BuildKeys();
+    }
+
+    /// <summary>Левый верхний угол (профиль) и боковая панель с приложениями.</summary>
+    private void BuildSidebar()
+    {
+        var width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) : 44;
+
+        // Угол над боковой панелью: аватарка профиля. За угол, как и за шапку, окно перетаскивают.
+        var cornerGrid = new Grid { Width = width, Background = new SolidColorBrush(Colors.Transparent) };
+        _corner = new Border
+        {
+            Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 3, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed, IsHitTestVisible = false,
+        };
+        cornerGrid.Children.Add(_corner);
+        cornerGrid.PointerPressed += (_, e) => { if (e.GetCurrentPoint(cornerGrid).Properties.IsLeftButtonPressed) CaptionPressed(); };
+        Root.Children.Add(cornerGrid);
+
+        _sidebar = new Grid { Width = width, Background = new SolidColorBrush(Colors.Transparent) };
+        Grid.SetRow(_sidebar, 1);
+        Grid.SetRowSpan(_sidebar, 2);
+        var scroll = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Visibility = _ui.ShowSidebar ? Visibility.Visible : Visibility.Collapsed,
+        };
+        _sitesPanel = new StackPanel
+        {
+            Margin = new Thickness(0, 0, 0, 8),
+            VerticalAlignment = _ui.SidebarAlign switch
+            {
+                SidebarAlign.Top => VerticalAlignment.Top,
+                SidebarAlign.Center => VerticalAlignment.Center,
+                _ => VerticalAlignment.Bottom,
+            },
+        };
+        scroll.Content = _sitesPanel;
+        _sidebar.Children.Add(scroll);
+        Root.Children.Add(_sidebar);
+    }
+
+    /// <summary>Шапка: вкладки во всю высоту строки и кнопки окна справа.</summary>
+    private void BuildTitleBar()
+    {
+        var bar = new Grid();
+        Grid.SetColumn(bar, 1);
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        _strip.Activated += tab => Activate(tab);
+        _strip.CloseRequested += CloseTab;
+        _strip.NewTabClicked += () => Activate(null, focusAddress: true);
+        _strip.EmptyPressed += _ => CaptionPressed();
+        bar.Children.Add(_strip);
+
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 4, 6, 0),
+        };
+        Grid.SetColumn(buttons, 1);
+
+        // «Свернуть в трей»: скруглённый квадрат со стрелкой вниз — как в WPF-версии.
+        var stroke = new SolidColorBrush(Look.Muted);
+        var trayIcon = new Canvas { Width = 11, Height = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        trayIcon.Children.Add(new Rectangle { Width = 11, Height = 11, RadiusX = 2.4, RadiusY = 2.4, StrokeThickness = 1, Stroke = stroke });
+        trayIcon.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
+        {
+            StrokeThickness = 1, Stroke = stroke, StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            Data = (Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Geometry), "M2.75,4.4 L5.5,7.15 L8.25,4.4"),
+        });
+        AddWindowButton(buttons, Look.Button(trayIcon, 34, 30, "", HideToTray),
+            "Свернуть в трей (останется всплывающая панель у края экрана)");
+        AddWindowButton(buttons, Look.IconButton("", 34, 30, 10, "", () => _presenter.Minimize(), Look.Muted), "Свернуть");
+        _maxButton = Look.IconButton("", 34, 30, 10, "", ToggleMaximize, Look.Muted);
+        _maxGlyph = (FontIcon)_maxButton.Children[^1];
+        Hint.Attach(_maxButton, () => _presenter.State == OverlappedPresenterState.Maximized ? "Сделать оконным" : "Развернуть",
+            this, () => HintSide.Below);
+        buttons.Children.Add(_maxButton);
+        AddWindowButton(buttons, Look.IconButton("", 34, 30, 10, "", () => Close(), Look.Muted,
+            hoverBackground: Color.FromArgb(0x4D, 0xFF, 0x57, 0x57), hoverForeground: Color.FromArgb(255, 0xFF, 0x8A, 0x8A)), "Закрыть");
+        bar.Children.Add(buttons);
+        Root.Children.Add(bar);
+    }
+
+    private void AddWindowButton(Panel panel, FrameworkElement button, string tip)
+    {
+        Hint.Attach(button, tip, this, HintSide.Below);
+        panel.Children.Add(button);
+    }
+
+    /// <summary>Панель навигации: назад, вперёд, обновить и строка адреса.</summary>
+    private void BuildToolbar()
+    {
+        var bar = new Grid { Margin = new Thickness(8, 0, 12, 0) };
+        Grid.SetRow(bar, 1);
+        Grid.SetColumn(bar, 1);
+        for (var i = 0; i < 3; i++) bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        _back = NavButton("", "Назад (Alt+←)", () => CurrentView?.CoreWebView2?.GoBack(), 0);
+        _forward = NavButton("", "Вперёд (Alt+→)", () => CurrentView?.CoreWebView2?.GoForward(), 1);
+        _reload = NavButton("", "Обновить (F5)", () => CurrentView?.CoreWebView2?.Reload(), 2);
+        bar.Children.Add(_back);
+        bar.Children.Add(_forward);
+        bar.Children.Add(_reload);
+
+        // Строка адреса — полупрозрачная «пилюля»: сквозь неё виден фон панели. Рамки при фокусе нет.
+        var frame = new Border
+        {
+            Height = 32, Margin = new Thickness(10, 0, 0, 0), CornerRadius = new CornerRadius(16),
+            Background = new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF)),
+        };
+        Grid.SetColumn(frame, 3);
+        var inner = new Grid { Margin = new Thickness(16, 0, 10, 0) };
+        _address = new TextBox
+        {
+            PlaceholderText = "Введите запрос или адрес",
+            FontSize = 14, BorderThickness = new Thickness(0), MinHeight = 0, Padding = new Thickness(0, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center, IsSpellCheckEnabled = false, IsTextPredictionEnabled = false,
+            SelectionHighlightColor = new SolidColorBrush(Color.FromArgb(0x59, 0xFF, 0xFF, 0xFF)),
+        };
+        StyleAddressBox(_address);
+        _address.KeyDown += Address_KeyDown;
+        _address.GotFocus += (_, _) =>
+        {
+            ShowAddress();
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _address.SelectAll());
+        };
+        _address.LostFocus += (_, _) => ShowAddress();
+        _address.TextChanged += (_, _) => UpdateAddressTitle();
+        inner.Children.Add(_address);
+
+        // Как в Яндексе: по центру строки — заголовок открытой страницы (только надпись), пока курсор не в строке.
+        _addressTitle = new TextBlock
+        {
+            FontSize = 14, Foreground = new SolidColorBrush(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF)),
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis, IsHitTestVisible = false, Visibility = Visibility.Collapsed,
+        };
+        inner.Children.Add(_addressTitle);
+        inner.SizeChanged += (_, _) => UpdateAddressTitle();
+        frame.Child = inner;
+        bar.Children.Add(frame);
+        Root.Children.Add(bar);
+    }
+
+    private Grid NavButton(string glyph, string tip, Action click, int column)
+    {
+        var b = Look.IconButton(glyph, 32, 30, 13, tip, click);
+        b.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(b, column);
+        Hint.Attach(b, tip, this, HintSide.Below);
+        return b;
+    }
+
+    /// <summary>Строка адреса без оформления WinUI: прозрачная, без рамки и подложки при наведении и фокусе.</summary>
+    private static void StyleAddressBox(TextBox box)
+    {
+        var clear = new SolidColorBrush(Colors.Transparent);
+        var text = new SolidColorBrush(Look.Text);
+        var hint = new SolidColorBrush(Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
+        foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })
+        {
+            box.Resources["TextControlBackground" + state] = clear;
+            box.Resources["TextControlBorderBrush" + state] = clear;
+            box.Resources["TextControlForeground" + state] = text;
+            box.Resources["TextControlPlaceholderForeground" + state] = hint;
+        }
+        box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
+        box.Resources["TextControlThemeMinHeight"] = 0.0;
+        box.Loaded += (_, _) =>
+        {
+            // Крестик «очистить» WinUI: в WPF-версии его не было.
+            if (FindChild(box, "DeleteButton") is FrameworkElement del)
+            {
+                del.Width = 0;
+                del.MinWidth = 0;
+                del.Opacity = 0;
+                del.IsHitTestVisible = false;
+            }
+        };
+    }
+
+    private static DependencyObject? FindChild(DependencyObject parent, string name)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var c = VisualTreeHelper.GetChild(parent, i);
+            if (c is FrameworkElement { Name: var n } && n == name) return c;
+            if (FindChild(c, name) is { } found) return found;
+        }
+        return null;
+    }
+
+    /// <summary>Место страниц: левый верхний угол скруглён, на подложке цвета страницы.</summary>
+    private void BuildContent()
+    {
+        var content = new Grid();
+        Grid.SetRow(content, 2);
+        Grid.SetColumn(content, 1);
+        var corner = new CornerRadius(10, 0, 0, 0);
+        content.Children.Add(new Border { CornerRadius = corner, Background = new SolidColorBrush(Look.ContentBg) });
+        // Страницы обрезаются по тому же скруглению (в WinUI страница — часть окна, обрезка работает как у любого элемента).
+        content.Children.Add(new Border { CornerRadius = corner, Child = _pages });
+        _pages.Children.Add(_home);
+
+        // Адрес ссылки под курсором — внизу слева, как в WPF-версии (LinkStatus); мышь проходит насквозь.
+        _linkStatusText = new TextBlock
+        {
+            FontSize = 12, Foreground = new SolidColorBrush(Look.Text), TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center, MaxWidth = 640,
+        };
+        _linkStatus = new Border
+        {
+            Child = _linkStatusText, Padding = new Thickness(9, 4, 10, 5), BorderThickness = new Thickness(0, 1, 1, 0),
+            CornerRadius = new CornerRadius(0, 7, 0, 0), Background = new SolidColorBrush(Look.Bar),
+            BorderBrush = new SolidColorBrush(Look.Line2), IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
+        };
+        Motion.SetOpacity(_linkStatus, 0);
+        content.Children.Add(_linkStatus);
+        Root.Children.Add(content);
+    }
+
+    private void BuildKeys()
+    {
+        void Key(VirtualKeyModifiers mods, VirtualKey key, Action action)
+        {
+            var a = new KeyboardAccelerator { Modifiers = mods, Key = key };
+            a.Invoked += (_, e) => { e.Handled = true; action(); };
+            Root.KeyboardAccelerators.Add(a);
+        }
+        Key(VirtualKeyModifiers.Control, VirtualKey.T, () => Activate(null, focusAddress: true));
+        Key(VirtualKeyModifiers.Control, VirtualKey.W, () => { if (_active != null) CloseTab(_active); });
+        Key(VirtualKeyModifiers.Control, VirtualKey.L, FocusAddress);
+        Key(VirtualKeyModifiers.None, VirtualKey.F6, FocusAddress);
+        Key(VirtualKeyModifiers.None, VirtualKey.F5, () => CurrentView?.CoreWebView2?.Reload());
+        Key(VirtualKeyModifiers.Control, VirtualKey.R, () => CurrentView?.CoreWebView2?.Reload());
+        Key(VirtualKeyModifiers.Menu, VirtualKey.Left, () => CurrentView?.CoreWebView2?.GoBack());
+        Key(VirtualKeyModifiers.Menu, VirtualKey.Right, () => CurrentView?.CoreWebView2?.GoForward());
+        Key(VirtualKeyModifiers.Control, VirtualKey.Tab, () => CycleTab(+1));
+        Key(VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, VirtualKey.Tab, () => CycleTab(-1));
+    }
+
+    // ───────────────────────────── профиль и приложения ─────────────────────────────
+
+    /// <summary>Приложения профиля на боковой панели; щелчок открывает попап приложения у боковой панели.</summary>
+    public void SetProfile(ProfileInfo profile, IReadOnlyList<Site> sites, EdgeController edge)
+    {
+        _edge = edge;
+        edge.SidebarAnchor = SidebarAnchor;
+
+        var name = string.IsNullOrWhiteSpace(profile.Name) ? "Профиль" : profile.Name;
+        _corner.Background = new SolidColorBrush(Config.Lighten(Look.Bar, 60));
+        _corner.Child = new TextBlock
+        {
+            Text = name[..1].ToUpperInvariant(), FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Colors.White),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+        _corner.Visibility = Visibility.Visible;
+
+        foreach (var t in _tiles) t.Detach();
+        _tiles.Clear();
+        _sitesPanel.Children.Clear();
+        var look = TileLook.ForSidebar(_ui, this, _sidebar.Width);
+        foreach (var site in sites.Where(s => !s.IsExtra))
+        {
+            var tile = new AppTile(site, look);
+            tile.Clicked += () => _edge?.OpenFromSidebar(site);
+            _tiles.Add(tile);
+            _sitesPanel.Children.Add(tile.Cell);
+        }
+    }
+
+    /// <summary>Где боковая панель на экране — от неё открывается попап; null, если окна не видно.</summary>
+    private PopupAnchor? SidebarAnchor()
+    {
+        if (!_ui.ShowSidebar || !AppWindow.IsVisible || _presenter.State == OverlappedPresenterState.Minimized) return null;
+        if (_sidebar.XamlRoot == null || Native.MonitorOf(_hwnd) is not { } m) return null;
+        return new PopupAnchor(PopupSource.Sidebar, m, Native.ElementRect(_sidebar, _hwnd), EdgeSide.Left);
+    }
+
+    // ───────────────────────────── стартовая страница и вкладки ─────────────────────────────
+
+    private WebView2? CurrentView => _active?.View ?? _home;
+
+    /// <summary>
+    /// Стартовая страница — не вкладка (как в WPF-версии): она на месте страниц, пока не открыта ни одна вкладка
+    /// или нажат «+». Переход с неё по ссылке открывает новую вкладку, а сама она остаётся стартовой.
+    /// </summary>
+    private async Task StartHomeAsync()
+    {
+        try
+        {
+            await Engine.AttachAsync(_home);
+            var cw = _home.CoreWebView2;
+            AttachCommon(_home, null);
+            cw.NavigationStarting += (_, e) =>
+            {
+                if (!_homeReady || e.IsRedirected || Url.IsStartPage(e.Uri, _ui.StartUrl)) return;
+                e.Cancel = true;
+                var target = e.Uri;
+                DispatcherQueue.TryEnqueue(() => OpenTab(target, activate: true));
+            };
+            cw.NavigationCompleted += (_, _) => _homeReady = true;
+            cw.Navigate(_ui.StartUrl);
+        }
+        catch (Exception ex) { NextStore.Log(ex); }
+    }
+
+    /// <summary>Открывает адрес в новой вкладке (после открытой) и показывает окно.</summary>
+    public void OpenUrl(string url)
+    {
+        OpenTab(url, activate: true);
+        BringToFront();
+    }
+
+    private void OpenTab(string url, bool activate, BrowserTab? after = null)
+    {
+        var tab = new BrowserTab { Url = url, Loading = true };
+        _pages.Children.Add(tab.View);
+        var anchor = after ?? _active;
+        var index = anchor != null ? _strip.Tabs.ToList().IndexOf(anchor) + 1 : _strip.Tabs.Count;
+        _strip.Add(tab, index);
+        if (activate) Activate(tab);
+        _ = LoadTabAsync(tab, url);
+    }
+
+    private async Task LoadTabAsync(BrowserTab tab, string url)
+    {
+        try
+        {
+            await Engine.AttachAsync(tab.View);
+            if (tab.Removed) return;
+            var cw = tab.View.CoreWebView2;
+            AttachCommon(tab.View, tab);
+            cw.NavigationStarting += (_, _) => { tab.Loading = true; _strip.Refresh(tab); };
+            cw.NavigationCompleted += (_, _) => { tab.Loading = false; _strip.Refresh(tab); };
+            cw.DocumentTitleChanged += (_, _) =>
+            {
+                tab.Title = cw.DocumentTitle ?? "";
+                _strip.Refresh(tab);
+                if (tab == _active) { UpdateAddressTitle(); Title = TitleOf(tab); }
+            };
+            cw.SourceChanged += (_, _) =>
+            {
+                tab.Url = cw.Source ?? "";
+                _strip.Refresh(tab);
+                if (tab == _active) ShowAddress();
+            };
+            cw.FaviconChanged += async (_, _) =>
+            {
+                try
+                {
+                    using var stream = await cw.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
+                    if (stream == null || stream.Size == 0) { _strip.SetIcon(tab, null); return; }
+                    var bmp = new BitmapImage();
+                    await bmp.SetSourceAsync(stream);
+                    _strip.SetIcon(tab, bmp);
+                }
+                catch (Exception ex) { NextStore.Log(ex); }
+            };
+            cw.Navigate(url);
+        }
+        catch (Exception ex) { NextStore.Log(ex); }
+    }
+
+    /// <summary>Общее у стартовой страницы и вкладок: адрес ссылки, новые окна, кнопки «назад» и «вперёд».</summary>
+    private void AttachCommon(WebView2 view, BrowserTab? tab)
+    {
+        var cw = view.CoreWebView2;
+        cw.Settings.IsStatusBarEnabled = false;
+        cw.StatusBarTextChanged += (_, _) => { if (view == CurrentView) ShowLinkStatus(cw.StatusBarText); };
+        cw.HistoryChanged += (_, _) => { if (view == CurrentView) UpdateNavButtons(); };
+        // Ссылки «в новом окне» — новой вкладкой рядом с этой.
+        cw.NewWindowRequested += (_, e) =>
+        {
+            e.Handled = true;
+            var target = e.Uri;
+            DispatcherQueue.TryEnqueue(() => OpenTab(target, activate: true, after: tab));
+        };
+    }
+
+    /// <summary>Открывает вкладку (null — стартовую страницу): её страница видна, остальные спрятаны.</summary>
+    private void Activate(BrowserTab? tab, bool focusAddress = false)
+    {
+        var old = _active;
+        _active = tab;
+        var view = CurrentView!;
+        // Сначала показать новую страницу, потом спрятать прежнюю — между ними не мелькает пустота.
+        view.Visibility = Visibility.Visible;
+        foreach (UIElement child in _pages.Children)
+            if (child != view) child.Visibility = Visibility.Collapsed;
+        foreach (var t in _strip.Tabs)
+        {
+            var active = t == tab;
+            if (t.IsActive == active) continue;
+            t.IsActive = active;
+            _strip.Refresh(t);
+        }
+        if (old != tab) ShowLinkStatus(null);
+        Title = tab != null ? TitleOf(tab) : "MyBrowser";
+        ShowAddress();
+        UpdateNavButtons();
+        if (focusAddress) FocusAddress();
+        else view.Focus(FocusState.Programmatic);
+    }
+
+    private static string TitleOf(BrowserTab tab) =>
+        string.IsNullOrWhiteSpace(tab.Title) ? "MyBrowser" : tab.Title + " — MyBrowser";
+
+    private void CloseTab(BrowserTab tab)
+    {
+        var tabs = _strip.Tabs;
+        var index = tabs.ToList().IndexOf(tab);
+        if (index < 0) return;
+        if (tab == _active)
+        {
+            // Как в Chrome: открывается соседняя справа, если её нет — слева; последняя — стартовая страница.
+            var next = index + 1 < tabs.Count ? tabs[index + 1] : index > 0 ? tabs[index - 1] : null;
+            Activate(next);
+        }
+        _strip.Remove(tab);
+        _pages.Children.Remove(tab.View);
+        try { tab.View.Close(); } catch (Exception ex) { NextStore.Log(ex); }
+    }
+
+    private void CycleTab(int direction)
+    {
+        var tabs = _strip.Tabs;
+        if (tabs.Count == 0) return;
+        var current = _active != null ? tabs.ToList().IndexOf(_active) : -1;
+        var next = current < 0 ? (direction > 0 ? 0 : tabs.Count - 1) : (current + direction + tabs.Count) % tabs.Count;
+        Activate(tabs[next]);
+    }
+
+    // ───────────────────────────── строка адреса ─────────────────────────────
+
+    private void FocusAddress()
+    {
+        _address.Focus(FocusState.Keyboard);
+        _address.SelectAll();
+    }
+
+    private void Address_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            var text = _address.Text.Trim();
+            if (text.Length == 0) return;
+            var url = Url.Normalize(text, _ui.SearchEngine);
+            if (_active == null) OpenTab(url, activate: true);
+            else
+            {
+                _active.View.CoreWebView2?.Navigate(url);
+                _active.View.Focus(FocusState.Programmatic);
+            }
+        }
+        else if (e.Key == VirtualKey.Escape)
+        {
+            e.Handled = true;
+            CurrentView?.Focus(FocusState.Programmatic);
+        }
+    }
+
+    private bool AddressFocused => _address.FocusState != FocusState.Unfocused;
+
+    /// <summary>Адрес открытой страницы: в строке — полностью, пока в ней курсор, иначе коротко (без https:// и www).</summary>
+    private void ShowAddress()
+    {
+        var url = _active?.Url ?? "";
+        _address.Text = AddressFocused ? url : Short(url);
+        UpdateAddressTitle();
+    }
+
+    private static string Short(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return url;
+        var s = url[(u.Scheme.Length + 3)..];
+        if (s.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) s = s[4..];
+        return s.EndsWith('/') && s.IndexOf('/') == s.Length - 1 ? s[..^1] : s;
+    }
+
+    /// <summary>Заголовок страницы по центру строки — если он есть, курсор не в строке и он не повторяет адрес.</summary>
+    private void UpdateAddressTitle()
+    {
+        var title = _active?.Title?.Trim();
+        if (string.IsNullOrEmpty(title) || AddressFocused || string.Equals(title, _address.Text, StringComparison.OrdinalIgnoreCase))
+        {
+            _addressTitle.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _addressTitle.Text = title;
+        // Отступ с обеих сторон — шире адреса слева: надпись остаётся по центру и не заходит на адрес.
+        var probe = new TextBlock { Text = _address.Text, FontSize = _address.FontSize };
+        probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        var side = probe.DesiredSize.Width + 24;
+        _addressTitle.Margin = new Thickness(side, 0, side, 0);
+        _addressTitle.Visibility = Visibility.Visible;
+    }
+
+    private void UpdateNavButtons()
+    {
+        var cw = CurrentView?.CoreWebView2;
+        Look.SetEnabled(_back, cw?.CanGoBack == true);
+        Look.SetEnabled(_forward, cw?.CanGoForward == true);
+    }
+
+    private int _linkVersion;
+
+    /// <summary>Адрес ссылки под курсором: появляется быстро, прячется с небольшой задержкой (чтобы не мигать между ссылками).</summary>
+    private void ShowLinkStatus(string? text)
+    {
+        var version = ++_linkVersion;
+        if (!string.IsNullOrEmpty(text))
+        {
+            _linkStatusText.Text = text;
+            Motion.Fade(_linkStatus, 1, Motion.HoverIn);
+            return;
+        }
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(120);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) => { if (version == _linkVersion) Motion.Fade(_linkStatus, 0, Motion.HoverOut); };
+        timer.Start();
+    }
+
+    // ───────────────────────────── окно ─────────────────────────────
+
+    private long _lastCaptionPress;
+    private Native.POINT _lastCaptionAt;
+
+    /// <summary>Нажали на шапку (не на вкладку и не на кнопку): двойной щелчок разворачивает окно, иначе окно тянут.</summary>
+    private void CaptionPressed()
+    {
+        var p = Native.Cursor();
+        var now = Environment.TickCount64;
+        if (Native.IsDoubleClick(_lastCaptionAt, p, now - _lastCaptionPress))
+        {
+            _lastCaptionPress = 0;
+            ToggleMaximize();
+            return;
+        }
+        _lastCaptionPress = now;
+        _lastCaptionAt = p;
+        Native.DragMove(_hwnd);
+    }
+
+    private void ToggleMaximize()
+    {
+        if (_presenter.State == OverlappedPresenterState.Maximized) _presenter.Restore();
+        else _presenter.Maximize();
+    }
+
+    private void UpdateMaxButton()
+    {
+        if (_maxGlyph == null) return;
+        _maxGlyph.Glyph = _presenter.State == OverlappedPresenterState.Maximized ? "" : "";
+    }
+
+    /// <summary>В трей: окно прячется, остаётся всплывающая панель (её кнопка «Открыть браузер» возвращает окно).</summary>
+    private void HideToTray()
+    {
+        Hint.HideNow();
+        AppWindow.Hide();
+    }
+
+    public void BringToFront()
+    {
+        if (!AppWindow.IsVisible) AppWindow.Show();
+        if (_presenter.State == OverlappedPresenterState.Minimized) _presenter.Restore();
+        Activate();
+        Native.SetForegroundWindow(_hwnd);
+    }
+
+    /// <summary>Выход: страницы закрываются штатно (движок дописывает данные).</summary>
+    public void Shutdown()
+    {
+        foreach (var t in _strip.Tabs.ToList())
+            try { t.View.Close(); } catch (Exception ex) { NextStore.Log(ex); }
+        try { _home.Close(); } catch (Exception ex) { NextStore.Log(ex); }
+        try { Close(); } catch { /* уже закрыто */ }
+    }
+}

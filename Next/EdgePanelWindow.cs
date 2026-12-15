@@ -34,7 +34,7 @@ public sealed class EdgePanelWindow : Window
     private readonly StackPanel _sitesPanel = new();
     private readonly Grid _openCell = new HandGrid();
     private readonly FrameworkElement _gripStart = new Grid(), _gripEnd = new Grid();
-    private readonly Dictionary<Site, Tile> _tiles = new();
+    private readonly Dictionary<Site, AppTile> _tiles = new();
 
     private readonly Compositor _c;
     /// <summary>
@@ -164,6 +164,7 @@ public sealed class EdgePanelWindow : Window
         var look = new TileLook
         {
             Owner = this,
+            HintSide = HintSideFor(s.EdgeSide),
             Vertical = vertical,
             Side = s.EdgeSide,
             Tile = tile,
@@ -192,7 +193,7 @@ public sealed class EdgePanelWindow : Window
         _sitesPanel.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
         foreach (var site in _sites)
         {
-            var t = new Tile(site, look);
+            var t = new AppTile(site, look);
             t.Clicked += () => SiteClicked?.Invoke(site);
             _tiles[site] = t;
             _sitesPanel.Children.Add(t.Cell);
@@ -502,165 +503,8 @@ public sealed class EdgePanelWindow : Window
         _openTile.Children.Add(_openGlyph);
         _openCell.Children.Add(_openTile);
         Hint.Attach(_openCell, () => "Открыть браузер", this, () => HintSideFor(_s.EdgeSide));
-        Tile.AttachScale(_openCell, _openTile, releaseTo: 1f);
+        AppTile.AttachScale(_openCell, _openTile, releaseTo: 1f);
         _openCell.Tapped += (_, _) => OpenClicked?.Invoke();
     }
 
-    // ───────────────────────────── иконка приложения ─────────────────────────────
-
-    private sealed class TileLook
-    {
-        public Window Owner = null!;
-        public bool Vertical;
-        public EdgeSide Side;
-        public double Tile, CellWidth, CellHeight, Icon, Highlight, Badge, BadgeInset, ActiveBarLength, ActiveBackdropSize;
-        public Color HoverColor, BadgeColor, PanelColor, ActiveBarColor, ActiveBackdropColor;
-        public BadgeCorner BadgeCorner;
-        public LoadedStyle LoadedStyle;
-        public ActiveStyle ActiveStyle;
-    }
-
-    /// <summary>Иконка приложения на панели: подсветка под курсором, отклик на нажатие, «загружено», «открыто», счётчик.</summary>
-    private sealed class Tile
-    {
-        private readonly Site _site;
-        private readonly TileLook _look;
-        public readonly Grid Cell = new HandGrid { Background = new SolidColorBrush(Colors.Transparent) };
-        private readonly Grid _tile = new();
-        private readonly Grid _card = new();
-        private readonly Ellipse _backdrop = new();
-        private readonly Border _badge = new();
-        private readonly TextBlock _badgeText = new();
-        private readonly Border _loadedBar = new() { CornerRadius = new CornerRadius(1.5), IsHitTestVisible = false };
-        private readonly Border _activeBar = new() { CornerRadius = new CornerRadius(1.5), IsHitTestVisible = false };
-
-        public event Action? Clicked;
-
-        public Tile(Site site, TileLook look)
-        {
-            _site = site;
-            _look = look;
-            Cell.Width = look.CellWidth;
-            Cell.Height = look.CellHeight;
-            Hint.Attach(Cell, () => site.Name, look.Owner, () => HintSideFor(look.Side));
-
-            _tile.Width = _tile.Height = look.Tile;
-            var highlight = new Ellipse { Width = look.Highlight, Height = look.Highlight, Fill = new SolidColorBrush(look.HoverColor) };
-            _backdrop.Width = _backdrop.Height = look.ActiveBackdropSize;
-            _backdrop.Fill = new SolidColorBrush(look.ActiveBackdropColor);
-            if (site.Icon != null)
-            {
-                _card.Children.Add(new Image
-                {
-                    Source = site.Icon,
-                    Width = look.Icon,
-                    Height = look.Icon,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                });
-            }
-            else
-            {
-                _card.Children.Add(new Border
-                {
-                    CornerRadius = new CornerRadius(look.Tile / 2),
-                    Background = new SolidColorBrush(site.LetterColor),
-                    Child = new TextBlock
-                    {
-                        Text = site.Letter,
-                        Foreground = new SolidColorBrush(Colors.White),
-                        FontSize = 18,
-                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center,
-                    },
-                });
-            }
-
-            // Счётчик прижат к иконке и не выходит за край квадратика — значит, и за край панели и экрана.
-            var right = look.BadgeCorner is BadgeCorner.BottomRight or BadgeCorner.TopRight;
-            var bottom = look.BadgeCorner is BadgeCorner.BottomRight or BadgeCorner.BottomLeft;
-            var x = look.BadgeInset;
-            _badge.HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-            _badge.VerticalAlignment = bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
-            _badge.Margin = new Thickness(right ? 0 : x, bottom ? 0 : x, right ? x : 0, bottom ? x : 0);
-            _badge.MinWidth = _badge.Height = look.Badge;
-            _badge.CornerRadius = new CornerRadius(look.Badge / 2);
-            _badge.Background = new SolidColorBrush(look.BadgeColor);
-            _badge.BorderBrush = new SolidColorBrush(look.PanelColor);
-            _badge.BorderThickness = new Thickness(look.Badge >= 14 ? 1.5 : 1);
-            _badgeText.Foreground = new SolidColorBrush(Colors.White);
-            _badgeText.FontSize = Math.Round(look.Badge * 0.57, 1);
-            _badgeText.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
-            _badgeText.Margin = new Thickness(3, 0, 3, 0);
-            _badgeText.HorizontalAlignment = HorizontalAlignment.Center;
-            _badgeText.VerticalAlignment = VerticalAlignment.Center;
-            _badge.Child = _badgeText;
-
-            _tile.Children.Add(highlight);
-            _tile.Children.Add(_backdrop);
-            _tile.Children.Add(_card);
-            _tile.Children.Add(_badge);
-            Cell.Children.Add(_tile);
-
-            // Полоска «загружено» и чёрточка «открыто» — со стороны края экрана.
-            foreach (var bar in new[] { _loadedBar, _activeBar })
-            {
-                bar.HorizontalAlignment = look.Side switch
-                {
-                    EdgeSide.Left => HorizontalAlignment.Left,
-                    EdgeSide.Right => HorizontalAlignment.Right,
-                    _ => HorizontalAlignment.Center,
-                };
-                bar.VerticalAlignment = look.Side switch
-                {
-                    EdgeSide.Top => VerticalAlignment.Top,
-                    EdgeSide.Bottom => VerticalAlignment.Bottom,
-                    _ => VerticalAlignment.Center,
-                };
-                bar.Margin = new Thickness(1);
-                Cell.Children.Add(bar);
-            }
-            _loadedBar.Width = look.Vertical ? 3 : 8;
-            _loadedBar.Height = look.Vertical ? 8 : 3;
-            _loadedBar.Background = new SolidColorBrush(Color.FromArgb(255, 0xF2, 0xF2, 0xF2));
-            _activeBar.Width = look.Vertical ? 3 : look.ActiveBarLength;
-            _activeBar.Height = look.Vertical ? look.ActiveBarLength : 3;
-            _activeBar.Background = new SolidColorBrush(look.ActiveBarColor);
-
-            Motion.AttachHover(Cell, highlight);
-            AttachScale(Cell, _tile, releaseTo: 1.05f);
-            Cell.Tapped += (_, _) => Clicked?.Invoke();
-            site.Changed += Update;
-            Update();
-        }
-
-        public void Detach() => _site.Changed -= Update;
-
-        private void Update()
-        {
-            var alive = _site.IsAlive;
-            _loadedBar.Visibility = alive && _look.LoadedStyle == LoadedStyle.Bar ? Visibility.Visible : Visibility.Collapsed;
-            _card.Opacity = !alive && _look.LoadedStyle == LoadedStyle.Dim ? 0.45 : 1;
-            var open = _site.IsInPopup;
-            _activeBar.Visibility = open && _look.ActiveStyle == ActiveStyle.Bar ? Visibility.Visible : Visibility.Collapsed;
-            _backdrop.Visibility = open && _look.ActiveStyle == ActiveStyle.Backdrop ? Visibility.Visible : Visibility.Collapsed;
-            _badge.Visibility = _site.Badge > 0 ? Visibility.Visible : Visibility.Collapsed;
-            _badgeText.Text = _site.BadgeText;
-        }
-
-        /// <summary>
-        /// Как в WPF-версии: под курсором иконка чуть больше (1.05), при нажатии — меньше (0.94), отпустили — снова 1.05;
-        /// только быстрее.
-        /// </summary>
-        public static void AttachScale(UIElement cell, UIElement target, float releaseTo)
-        {
-            var enter = TimeSpan.FromMilliseconds(120);
-            cell.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, _) => Motion.Scale(target, releaseTo == 1f ? 1.05f : releaseTo, enter)), true);
-            cell.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((_, _) => Motion.Scale(target, 1f, enter)), true);
-            cell.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, _) => Motion.Scale(target, 1f, enter)), true);
-            cell.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => Motion.Scale(target, 0.94f, TimeSpan.FromMilliseconds(60))), true);
-            cell.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => Motion.Scale(target, 1.05f, TimeSpan.FromMilliseconds(110))), true);
-        }
-    }
 }

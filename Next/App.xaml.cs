@@ -5,7 +5,7 @@ namespace MyBrowser.Next;
 
 public partial class App : Application
 {
-    private static ProbeWindow? _main;
+    private static MainWindow? _main;
     private static EdgeController? _edge;
     private static bool _exiting;
 
@@ -23,8 +23,11 @@ public partial class App : Application
     {
         var app = Config.LoadApp();
         Engine.HardwareAcceleration = app.Ui.HardwareAcceleration;
-        _main = new ProbeWindow();
+
+        // Окно браузера — сразу; приложения на его боковой панели появятся, когда данные скопированы из MyBrowser.
+        _main = new MainWindow(app.Ui);
         _main.Activate();
+
         _ = StartEdgeAsync();
         Program.Listen(DispatcherQueue.GetForCurrentThread(), () => _main?.BringToFront(), ExitApp);
     }
@@ -35,14 +38,18 @@ public partial class App : Application
         try
         {
             await NextStore.EnsureSeededAsync();
-            if (_exiting) return;
+            if (_exiting || _main == null) return;
+
             var app = Config.LoadApp();
             var profile = Config.StartProfile(app);
             if (profile == null) return;
+
             var sites = Config.LoadData(profile.Id).Sites
                 .Where(s => !string.IsNullOrWhiteSpace(s.Url))
                 .Select(s => new Site(s, profile.Id)).ToList();
+
             _edge = new EdgeController(app.Ui, sites, url => _main?.OpenUrl(url), () => _main?.BringToFront());
+            _main.SetProfile(profile, sites, _edge);
         }
         catch (Exception ex) { NextStore.Log(ex); }
     }
