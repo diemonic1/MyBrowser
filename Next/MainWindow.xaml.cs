@@ -43,6 +43,7 @@ public sealed partial class MainWindow : Window
     private FontIcon _maxGlyph = null!;
     private TextBox _address = null!;
     private Border _addressFrame = null!;
+    private Grid _addressInner = null!;
     private TextBlock _addressTitle = null!;
     private Border _linkStatus = null!;
     private TextBlock _linkStatusText = null!;
@@ -87,14 +88,18 @@ public sealed partial class MainWindow : Window
         Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(38) });
         Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(42) });
+        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // панель закладок
         Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
         BuildSidebar();
         BuildTitleBar();
         BuildToolbar();
         BuildContent();
+        BuildBookmarkBar();
         BuildOverlays(); // над страницей: история и подсказки строки адреса
+        BuildTopLayers(); // над всем: копия закладки при перетаскивании и окна вопросов
         BuildKeys();
+        UpdateBookmarksBar();
     }
 
     /// <summary>Левый верхний угол (профиль) и боковая панель с приложениями.</summary>
@@ -115,7 +120,7 @@ public sealed partial class MainWindow : Window
 
         _sidebar = new Grid { Width = width, Background = new SolidColorBrush(Colors.Transparent) };
         Grid.SetRow(_sidebar, 1);
-        Grid.SetRowSpan(_sidebar, 2);
+        Grid.SetRowSpan(_sidebar, 3);
         _sidebar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _sidebar.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
@@ -233,6 +238,7 @@ public sealed partial class MainWindow : Window
         _addressFrame = frame;
         Grid.SetColumn(frame, 3);
         var inner = new Grid { Margin = new Thickness(16, 0, 10, 0) };
+        _addressInner = inner;
         inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _address = new TextBox
@@ -291,7 +297,7 @@ public sealed partial class MainWindow : Window
     private void BuildContent()
     {
         var content = new Grid();
-        Grid.SetRow(content, 2);
+        Grid.SetRow(content, 3);
         Grid.SetColumn(content, 1);
         var corner = new CornerRadius(10, 0, 0, 0);
         content.Children.Add(new Border { CornerRadius = corner, Background = new SolidColorBrush(Look.ContentBg) });
@@ -328,6 +334,7 @@ public sealed partial class MainWindow : Window
         Key(VirtualKeyModifiers.Control, VirtualKey.W, () => { if (_active != null) CloseTab(_active); });
         Key(VirtualKeyModifiers.Control, VirtualKey.L, FocusAddress);
         Key(VirtualKeyModifiers.Control, VirtualKey.H, ToggleHistory);
+        Key(VirtualKeyModifiers.Control, VirtualKey.D, ToggleBookmark);
         Key(VirtualKeyModifiers.None, VirtualKey.F6, FocusAddress);
         Key(VirtualKeyModifiers.None, VirtualKey.F5, () => CurrentView?.CoreWebView2?.Reload());
         Key(VirtualKeyModifiers.Control, VirtualKey.R, () => CurrentView?.CoreWebView2?.Reload());
@@ -486,7 +493,7 @@ public sealed partial class MainWindow : Window
             {
                 tab.Url = cw.Source ?? "";
                 _strip.Refresh(tab);
-                if (tab == _active) ShowAddress();
+                if (tab == _active) { ShowAddress(); UpdateStar(); }
                 // Одностраничные сайты меняют адрес без новой загрузки — во вкладках это тоже посещение.
                 RecordHistory(tab);
                 Session.SaveSoon();
@@ -562,6 +569,9 @@ public sealed partial class MainWindow : Window
         Title = tab != null ? TitleOf(tab) : "MyBrowser";
         ShowAddress();
         UpdateNavButtons();
+        UpdateStar();
+        UpdateBookmarksBar();
+        CloseBookmarkPanels();
         if (focusAddress) FocusAddress();
         else view.Focus(FocusState.Programmatic);
     }

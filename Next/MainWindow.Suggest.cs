@@ -90,7 +90,7 @@ public sealed partial class MainWindow
         };
         _suggestHost.Children.Add(shadow);
         _suggestHost.Children.Add(_suggestBody);
-        Grid.SetRowSpan(_suggestHost, 3);
+        Grid.SetRowSpan(_suggestHost, 4);
         Grid.SetColumnSpan(_suggestHost, 2);
         Root.Children.Add(_suggestHost);
     }

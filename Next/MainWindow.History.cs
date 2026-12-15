@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     private void BuildOverlays()
     {
         _history = new HistoryPanel(this, HistoryIconAsync);
-        Grid.SetRow(_history, 2);
+        Grid.SetRow(_history, 3);
         Grid.SetColumn(_history, 1);
         _history.OpenRequested += url => OpenTab(url, activate: true, after: _active);
         Root.Children.Add(_history);
@@ -50,6 +50,7 @@ public sealed partial class MainWindow
             return;
         }
         HideSuggestions();
+        CloseBookmarkPanels();
         Hint.HideNow();
         _history.Show();
     }

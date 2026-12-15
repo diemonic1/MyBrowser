@@ -23,7 +23,14 @@ public static class Icons
     }
 
     /// <summary>У сайта появился новый значок — прочитать заново.</summary>
-    public static void Forget(string url) => Cache.Remove(UrlUtil.HostOf(url));
+    public static void Forget(string url)
+    {
+        Cache.Remove(UrlUtil.HostOf(url));
+        Changed?.Invoke(UrlUtil.HostOf(url));
+    }
+
+    /// <summary>У сайта (аргумент — его адрес-хост) появился новый значок: панель закладок и списки рисуют его заново.</summary>
+    public static event Action<string>? Changed;
 
     /// <summary>Профиль сменился — значки другие.</summary>
     public static void Reset() => Cache.Clear();
