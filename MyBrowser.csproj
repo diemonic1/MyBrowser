@@ -31,7 +31,7 @@
     <ServerGarbageCollector>false</ServerGarbageCollector>
     <RootNamespace>MyBrowser</RootNamespace>
     <!-- Склонированные репозитории-образцы не входят в сборку -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);nexus/**;WebView2Browser/**;publish/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);nexus/**;WebView2Browser/**;publish/**;Next/**;publish-next/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

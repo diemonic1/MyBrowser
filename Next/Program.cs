@@ -1,0 +1,85 @@
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Точка входа. Программа работает в одном экземпляре: повторный запуск показывает окно уже запущенной,
+/// а <c>MyBrowser.Next.exe --exit</c> штатно закрывает её и ждёт, пока она закроется (так её закрывает release-next.ps1).
+/// Принудительно программу не закрывать: браузерный движок дописывает данные сайтов только при нормальном выходе.
+/// </summary>
+public static class Program
+{
+    private const string MutexName = @"Local\MyBrowser.Next.SingleInstance";
+    private const string ShowEventName = @"Local\MyBrowser.Next.Show";
+    private const string ExitEventName = @"Local\MyBrowser.Next.Exit";
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        WinRT.ComWrappersSupport.InitializeComWrappers();
+        var exit = args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase));
+
+        using var single = new Mutex(true, MutexName, out var first);
+        if (!first)
+        {
+            Signal(exit ? ExitEventName : ShowEventName);
+            if (exit) WaitForExit();
+            return 0;
+        }
+        if (exit)
+        {
+            single.ReleaseMutex();
+            return 0;
+        }
+
+        Application.Start(_p =>
+        {
+            SynchronizationContext.SetSynchronizationContext(
+                new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+            _ = new App();
+        });
+
+        try { single.ReleaseMutex(); } catch (ApplicationException) { /* не наш */ }
+        return 0;
+    }
+
+    /// <summary>Слушает повторные запуски: «показаться» и «закрыться».</summary>
+    public static void Listen(DispatcherQueue ui, Action show, Action exit)
+    {
+        var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+        var exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName);
+        new Thread(() =>
+        {
+            var handles = new WaitHandle[] { showEvent, exitEvent };
+            while (true)
+            {
+                var which = WaitHandle.WaitAny(handles);
+                ui.TryEnqueue(which == 0 ? () => show() : () => exit());
+                if (which == 1) return;
+            }
+        }) { IsBackground = true, Name = "single-instance" }.Start();
+    }
+
+    private static void Signal(string name)
+    {
+        try
+        {
+            using var e = EventWaitHandle.OpenExisting(name);
+            e.Set();
+        }
+        catch (WaitHandleCannotBeOpenedException) { /* запущенная копия ещё не готова слушать */ }
+    }
+
+    /// <summary>«--exit»: ждём, пока запущенная копия закроется сама (до 2 минут).</summary>
+    private static void WaitForExit()
+    {
+        try
+        {
+            using var m = Mutex.OpenExisting(MutexName);
+            if (m.WaitOne(TimeSpan.FromSeconds(120))) m.ReleaseMutex();
+        }
+        catch (WaitHandleCannotBeOpenedException) { }
+        catch (AbandonedMutexException) { }
+    }
+}
