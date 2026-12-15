@@ -1,0 +1,289 @@
+using Microsoft.UI;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
+using WinRT.Interop;
+using Color = Windows.UI.Color;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Отдельное окно приложения — раскладка попапа «Отдельным окном» (как AppWindow в WPF-версии): обычное окно Windows,
+/// есть на панели задач, сворачивается, становится оконным и переносится между мониторами. Запоминает, куда и как его
+/// поставили (<see cref="Site.Window"/>); без сохранённого — открывается развёрнутым на весь экран.
+/// Своя шапка 34: значок и название (за них окно двигают), кнопки «Расположение», «Обновить», «Открыть в браузере»,
+/// свернуть, развернуть, закрыть. Страница приложения лежит в окне как обычный элемент (без снимков и подложек).
+/// </summary>
+public sealed class SiteWindow : Window
+{
+    private const double HeaderHeight = 34;
+
+    private readonly nint _hwnd;
+    private readonly OverlappedPresenter _presenter;
+    private readonly Grid _root = new() { Background = Look.Brush(Look.ContentBg) };
+    private readonly Grid _header = new() { Background = Look.Brush(Look.Bar) };
+    private readonly Grid _host = new() { Background = Look.Brush(Look.ContentBg) };
+    private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Grid _layoutButton, _maxButton;
+    private readonly FontIcon _maxGlyph;
+
+    private bool _placing, _closingQuietly;
+
+    public Site Site { get; }
+
+    /// <summary>С какой панели открыто: от этого зависит, чью запомненную раскладку менять.</summary>
+    public PopupSource Source { get; set; }
+
+    public event Action<SiteWindow, PopupLayout>? LayoutRequested;
+    public event Action<SiteWindow>? ExpandRequested;
+    /// <summary>Окно закрыли крестиком (страница ещё в окне — её можно забрать).</summary>
+    public event Action<SiteWindow>? ClosedByUser;
+
+    public nint Hwnd => _hwnd;
+    public Panel Host => _host;
+    public bool IsOpen => AppWindow.IsVisible;
+
+    public SiteWindow(Site site)
+    {
+        Site = site;
+        Title = site.Name;
+        _hwnd = WindowNative.GetWindowHandle(this);
+
+        // Своя шапка, как WindowChrome у WPF-версии: заголовка Windows нет, рамка изменения размера есть.
+        _presenter = OverlappedPresenter.Create();
+        _presenter.SetBorderAndTitleBar(true, false);
+        var scale = Native.GetDpiForWindow(_hwnd) / 96.0;
+        _presenter.PreferredMinimumWidth = (int)(420 * scale);
+        _presenter.PreferredMinimumHeight = (int)(360 * scale);
+        AppWindow.SetPresenter(_presenter);
+        Native.DarkFrame(_hwnd, 0x00111111);
+        try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); }
+        catch (Exception ex) { Journal.Log(ex); }
+
+        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(HeaderHeight) });
+        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        BuildHeader(out _layoutButton, out _maxButton, out _maxGlyph);
+        _root.Children.Add(_header);
+        Grid.SetRow(_host, 1);
+        _root.Children.Add(_host);
+        Content = _root;
+
+        _root.SizeChanged += (_, _) => UpdateCaption();
+        AppWindow.Changed += (_, e) =>
+        {
+            if (e.DidSizeChange || e.DidPresenterChange) UpdateMaxButton();
+            if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) Remember(save: e.DidPresenterChange);
+        };
+        // Страница не должна погибнуть вместе с окном: хозяин (EdgeController) забирает её до закрытия.
+        AppWindow.Closing += (_, _) =>
+        {
+            if (_closingQuietly) return;
+            Remember(save: true);
+            ClosedByUser?.Invoke(this);
+        };
+    }
+
+    private void BuildHeader(out Grid layoutButton, out Grid maxButton, out FontIcon maxGlyph)
+    {
+        _header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+        var iconBox = new Grid { Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0) };
+        if (Site.Icon != null)
+            iconBox.Children.Add(new Image { Source = Site.Icon, Width = 16, Height = 16 });
+        else
+        {
+            iconBox.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Background = Look.Brush(Site.LetterColor),
+                Child = new TextBlock
+                {
+                    Text = Site.Letter, FontSize = 9, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground = Look.Brush(Colors.White), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                },
+            });
+        }
+        title.Children.Add(iconBox);
+        title.Children.Add(new TextBlock
+        {
+            Text = Site.Name, FontSize = 12.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = Look.UiFont,
+            Foreground = Look.Brush(Look.Text), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        _header.Children.Add(title);
+
+        layoutButton = Look.IconButton("", 34, 28, 12, "Расположение окна", ShowLayoutMenu);
+        _buttons.Children.Add(layoutButton);
+        _buttons.Children.Add(Look.IconButton("", 34, 28, 12, "Обновить", () => Site.View?.Reload()));
+        _buttons.Children.Add(Look.IconButton("", 34, 28, 12, "Открыть в браузере", () => ExpandRequested?.Invoke(this)));
+        _buttons.Children.Add(new Border { Width = 1, Height = 16, Background = Look.Brush(Look.Line2), Margin = new Thickness(4, 0, 4, 0) });
+        _buttons.Children.Add(Look.IconButton("", 34, 28, 10, "Свернуть", () => _presenter.Minimize()));
+        var max = Look.IconButton("", 34, 28, 10, "Развернуть", ToggleMaximize);
+        maxButton = max;
+        maxGlyph = (FontIcon)max.Children[^1];
+        _buttons.Children.Add(max);
+        _buttons.Children.Add(Look.IconButton("", 34, 28, 10, "Закрыть", () => Close(), null,
+            Color.FromArgb(0x4D, 0xFF, 0x57, 0x57), Color.FromArgb(255, 0xFF, 0x8A, 0x8A)));
+        foreach (var b in _buttons.Children.OfType<Grid>().Where(x => x != max))
+            Hint.Attach(b, (string)b.Tag, this, HintSide.Below);
+        Hint.Attach(max, () => _presenter.State == OverlappedPresenterState.Maximized ? "Сделать оконным" : "Развернуть",
+            this, () => HintSide.Below);
+        Grid.SetColumn(_buttons, 1);
+        _header.Children.Add(_buttons);
+    }
+
+    // ───────────────────────────── шапка ─────────────────────────────
+
+    /// <summary>
+    /// Заголовок окна — вся шапка левее кнопок: перетаскивание, прилипание к краям, двойной щелчок и меню окна
+    /// делает сама Windows (так же, как у основного окна).
+    /// </summary>
+    private void UpdateCaption()
+    {
+        if (_root.XamlRoot is not { } xr || _buttons.ActualWidth <= 0) return;
+        var k = xr.RasterizationScale;
+        try
+        {
+            var left = _buttons.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0)).X;
+            var rect = new RectInt32(0, 0, (int)Math.Round(left * k), (int)Math.Round(HeaderHeight * k));
+            Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id)
+                .SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption, [rect]);
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    private void ToggleMaximize()
+    {
+        if (_presenter.State == OverlappedPresenterState.Maximized) _presenter.Restore();
+        else _presenter.Maximize();
+    }
+
+    private void UpdateMaxButton() =>
+        _maxGlyph.Glyph = _presenter.State == OverlappedPresenterState.Maximized ? "" : "";
+
+    private void ShowLayoutMenu()
+    {
+        var items = PopupLayouts.Menu.Select(i => new Look.MenuItem(i.Text, i.Layout == PopupLayout.Fullscreen, () => LayoutRequested?.Invoke(this, i.Layout)));
+        Look.Menu(items).ShowAt(_layoutButton);
+    }
+
+    // ───────────────────────────── место окна ─────────────────────────────
+
+    /// <summary>Записывает текущее положение в <see cref="Site.Window"/> (свёрнутое не считается).</summary>
+    private void Remember(bool save)
+    {
+        if (_placing || !AppWindow.IsVisible || _presenter.State == OverlappedPresenterState.Minimized) return;
+        var (pos, size) = (AppWindow.Position, AppWindow.Size);
+        if (size.Width <= 0 || size.Height <= 0 || pos.X <= -30000) return;
+        var place = Site.Window ?? new WindowPlace();
+        place.Maximized = _presenter.State == OverlappedPresenterState.Maximized;
+        place.MonitorX = pos.X + size.Width / 2;
+        place.MonitorY = pos.Y + size.Height / 2;
+        if (!place.Maximized) (place.Left, place.Top, place.Width, place.Height) = (pos.X, pos.Y, size.Width, size.Height);
+        Site.Window = place;
+        if (save) Session.SaveSoon();
+    }
+
+    /// <summary>
+    /// Показывает окно там, куда его поставил пользователь; если положения нет (или тот монитор отключён) —
+    /// разворачивает на весь экран на мониторе <paramref name="monitor"/>. Окно уже открыто — только выводит вперёд.
+    /// </summary>
+    public void ShowOn(Native.Monitor? monitor)
+    {
+        if (AppWindow.IsVisible)
+        {
+            if (_presenter.State == OverlappedPresenterState.Minimized) _presenter.Restore();
+            Activate();
+            Native.SetForegroundWindow(_hwnd);
+            FocusPage();
+            return;
+        }
+
+        var monitors = Native.Monitors();
+        var saved = Site.Window;
+        Native.Monitor? OnScreen(int x, int y) => monitors.FirstOrDefault(m => m.Work.Contains(new Native.POINT { X = x, Y = y }));
+
+        // Вызвали на другом мониторе: окно встаёт на то же место того монитора и занимает ту же долю экрана
+        // (место пересчитывается под его разрешение); развёрнутое — разворачивается на нём.
+        if (saved != null && monitor != null && OnScreen(saved.MonitorX, saved.MonitorY) is { } from && from.Handle != monitor.Handle)
+        {
+            var copy = new WindowPlace { Maximized = saved.Maximized };
+            var fw = from.Work;
+            var tw = monitor.Work;
+            int MapX(int x) => tw.Left + (int)Math.Round((x - fw.Left) * (double)tw.Width / fw.Width);
+            int MapY(int y) => tw.Top + (int)Math.Round((y - fw.Top) * (double)tw.Height / fw.Height);
+            copy.MonitorX = tw.Left + tw.Width / 2;
+            copy.MonitorY = tw.Top + tw.Height / 2;
+            if (saved is { Width: > 100, Height: > 100 })
+            {
+                copy.Width = Math.Min(tw.Width, (int)Math.Round(saved.Width * (double)tw.Width / fw.Width));
+                copy.Height = Math.Min(tw.Height, (int)Math.Round(saved.Height * (double)tw.Height / fw.Height));
+                copy.Left = Math.Clamp(MapX(saved.Left), tw.Left, tw.Right - copy.Width);
+                copy.Top = Math.Clamp(MapY(saved.Top), tw.Top, tw.Bottom - copy.Height);
+            }
+            saved = copy;
+        }
+
+        var normalOk = saved is { Width: > 100, Height: > 100 } && OnScreen(saved.Left + 40, saved.Top + 20) != null;
+        var maxMonitor = saved is { Maximized: true } ? OnScreen(saved.MonitorX, saved.MonitorY) : null;
+        if (saved != null && !saved.Maximized && !normalOk) saved = null;   // окно было на отключённом мониторе
+
+        _placing = true;
+        // Окно ставится и разворачивается ещё до показа и скрытым (DWM cloak): не видно ни прыжка, ни анимации
+        // разворачивания, ни первого пустого кадра. Показываем, когда окно уже нарисовано.
+        Native.Cloak(_hwnd, true);
+        try
+        {
+            if (saved is { Maximized: false })
+                AppWindow.MoveAndResize(new RectInt32(saved.Left, saved.Top, saved.Width, saved.Height));
+            else
+            {
+                // Развёрнутое: ставим рамку на нужный монитор, а потом разворачиваем — так оно развернётся именно там.
+                var target = maxMonitor ?? monitor ?? Native.Monitors().FirstOrDefault(m => m.IsPrimary);
+                if (normalOk && OnScreen(saved!.Left + 40, saved.Top + 20)?.Handle == target?.Handle)
+                    AppWindow.MoveAndResize(new RectInt32(saved.Left, saved.Top, saved.Width, saved.Height));
+                else if (target != null)
+                {
+                    var w = Math.Min((int)(1200 * target.Scale), target.Work.Width);
+                    var h = Math.Min((int)(800 * target.Scale), target.Work.Height);
+                    AppWindow.MoveAndResize(new RectInt32(target.Work.Left + (target.Work.Width - w) / 2, target.Work.Top + (target.Work.Height - h) / 2, w, h));
+                }
+                _presenter.Maximize();
+            }
+        }
+        finally { _placing = false; }
+
+        Activate();
+        Native.SetForegroundWindow(_hwnd);
+        FocusPage();
+        // Кадром позже: первый кадр уже у DWM.
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(120);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) => Native.Cloak(_hwnd, false);
+        timer.Start();
+        UpdateMaxButton();
+    }
+
+    private void FocusPage() => Site.View?.Focus(FocusState.Programmatic);
+
+    /// <summary>Забирает страницу из окна и закрывает его, не считая это закрытием крестиком.</summary>
+    public void ReleaseAndClose()
+    {
+        Remember(save: true);
+        if (Site.View is { } v) _host.Children.Remove(v);
+        _closingQuietly = true;
+        Close();
+    }
+
+    /// <summary>Выход из программы: страница закрывается штатно (движок дописывает данные).</summary>
+    public void Shutdown()
+    {
+        _closingQuietly = true;
+        try { Site.View?.Close(); } catch (Exception ex) { Journal.Log(ex); }
+        try { Close(); } catch { /* уже закрыто */ }
+    }
+}

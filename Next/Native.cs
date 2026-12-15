@@ -220,6 +220,9 @@ public static partial class Native
     {
         var fg = GetForegroundWindow();
         if (fg == 0 || ClassName(fg) is "Progman" or "WorkerW" or "Shell_TrayWnd") return false;
+        // Свои окна (браузер, окно приложения) — не игра: панель над ними нужна.
+        GetWindowThreadProcessId(fg, out var pid);
+        if (pid == Environment.ProcessId) return false;
         if (!GetWindowRect(fg, out var r)) return false;
         if (!(r.Left <= m.Bounds.Left && r.Top <= m.Bounds.Top && r.Right >= m.Bounds.Right && r.Bottom >= m.Bounds.Bottom)) return false;
         const long WsCaption = 0x00C00000;

@@ -238,7 +238,7 @@ public sealed class AppPopupWindow : Window
         _letter.Background = new SolidColorBrush(site.LetterColor);
         _letterText.Text = site.Letter;
 
-        var view = site.EnsureView(_host);
+        var view = site.MoveTo(_host);
         // Новая страница — наверх, старая прячется, когда новая проявилась.
         _host.Children.Remove(view);
         _host.Children.Add(view);
@@ -278,7 +278,24 @@ public sealed class AppPopupWindow : Window
     }
 
     /// <summary>Загружает страницу приложения заранее, не показывая попап.</summary>
-    public void Preload(Site site) => site.EnsureView(_host);
+    public void Preload(Site site) => site.MoveTo(_host);
+
+    /// <summary>Страница приложения остаётся жить в попапе (спрятанной) — окно приложения закрыли, а оно «держится в памяти».</summary>
+    public void Keep(Site site)
+    {
+        var view = site.MoveTo(_host);
+        if (Site != site) view.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>Страница приложения лежит в этом попапе.</summary>
+    public bool Holds(Site site) => site.View != null && site.View.Parent == _host;
+
+    /// <summary>Отдаёт страницу приложения (она уходит в отдельное окно); если попап показывает её — прячет.</summary>
+    public void Release(Site site)
+    {
+        if (site.View is not { } view || view.Parent != _host) return;
+        _host.Children.Remove(view);
+    }
 
     /// <summary>Прячет попап (страницы остаются в памяти).</summary>
     public void HidePopup(Vector3 slideTo)
@@ -423,6 +440,7 @@ public sealed class AppPopupWindow : Window
             ("Широкое, от начала края", PopupLayout.WideStart),
             ("Широкое, по центру экрана", PopupLayout.WideCenter),
             ("Высокое, по центру экрана", PopupLayout.TallCenter),
+            ("Отдельным окном", PopupLayout.Fullscreen),
         ];
         var menu = Look.Menu(items.Select(i => new Look.MenuItem(i.Text, i.Layout == CurrentLayout, () => LayoutChosen?.Invoke(i.Layout))),
             () => _menuOpen = false);

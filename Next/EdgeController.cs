@@ -31,6 +31,8 @@ public sealed class EdgeController : IDisposable
     private DateTime? _hoverSince, _leftSince;
     private bool _hiddenForFullscreen;
     private PopupAnchor? _anchor;
+    /// <summary>Приложения в отдельных окнах (раскладка «Отдельным окном»).</summary>
+    private readonly Dictionary<Site, SiteWindow> _windows = new();
 
     /// <summary>Боковая панель основного окна (null — окна не видно): её место для попапа и щелчков «мимо».</summary>
     public Func<PopupAnchor?>? SidebarAnchor { get; set; }
@@ -52,6 +54,10 @@ public sealed class EdgeController : IDisposable
             _panel.Retract();
             _showBrowser();
         };
+
+        _panel.MoveStarted += BeginMove;
+        _panel.MoveDragged += MoveTo;
+        _panel.MoveEnded += EndMove;
 
         _popup.ApplySettings(settings);
         _popup.CloseClicked += () =>
@@ -75,7 +81,9 @@ public sealed class EdgeController : IDisposable
             if (_popup.Site is not { } site) return;
             if (_anchor is not { } a) return;
             site.SetPlace(a.Source, new PopupPlace { Layout = layout });
-            PlacePopup(site, a);
+            // «Отдельным окном»: попап прячется, приложение открывается в своём окне на панели задач.
+            if (layout == PopupLayout.Fullscreen) OpenWindow(site, a);
+            else PlacePopup(site, a);
         };
         _popup.PlaceChangedByUser += SavePlace;
 
@@ -97,6 +105,7 @@ public sealed class EdgeController : IDisposable
     public void SetSites(IReadOnlyList<Site> sites)
     {
         HidePopup();
+        foreach (var site in _windows.Keys.ToList()) CloseWindow(site);
         foreach (var old in _sites) old.Unload();
         _sites = sites;
         // Сменилось число иконок, а с ним и размер панели: прячем — у края она встанет заново, уже с новым размером.
@@ -105,6 +114,15 @@ public sealed class EdgeController : IDisposable
         // Страницы приложений «загружать сразу» — сразу, в спрятанном попапе.
         foreach (var site in sites.Where(x => x.Preload && !x.IsExtra)) _popup.Preload(site);
     }
+
+    /// <summary>
+    /// Перетаскивание панели за ручку. Притягивание к центру края и к углам — на столько пикселей (при масштабе 100%);
+    /// край меняется, только когда другой ближе к курсору хотя бы на SideHysteresis, чтобы у угла панель не дёргалась.
+    /// </summary>
+    private const double SnapDistance = 24, SideHysteresis = 30;
+    private bool _moving;
+    /// <summary>За какое место панели её взяли: доля длины от начала (сверху или слева).</summary>
+    private double _grabAt;
 
     private bool Enabled => _s.EdgeMode != EdgeMode.Off;
 
@@ -130,6 +148,12 @@ public sealed class EdgeController : IDisposable
     private void Tick()
     {
         var now = DateTime.UtcNow;
+        // Панель тащат за ручку: она открыта и стоит там, куда её ведут.
+        if (_moving)
+        {
+            _hoverSince = _leftSince = null;
+            return;
+        }
         if (!Enabled)
         {
             if (_panel.IsVisible) _panel.HideNow();
@@ -259,6 +283,11 @@ public sealed class EdgeController : IDisposable
     /// <summary>Щелчок по приложению: открыть его; если оно уже открыто с этой же панели — спрятать попап.</summary>
     private void Open(Site site, PopupAnchor anchor)
     {
+        if (site.PlaceFor(anchor.Source)?.Layout == PopupLayout.Fullscreen)
+        {
+            OpenWindow(site, anchor);
+            return;
+        }
         if (_popup.Site == site && _anchor?.Source == anchor.Source)
         {
             HidePopup();
@@ -267,6 +296,8 @@ public sealed class EdgeController : IDisposable
         // Открыли с другой панели — всплывающая панель прячется.
         if (anchor.Source == PopupSource.Sidebar && _panel.IsOpen) _panel.Retract();
         _anchor = anchor;
+        // Приложение было открыто отдельным окном — страница возвращается в попап.
+        CloseWindow(site);
         // У каждого приложения своё место: при переключении попап переезжает на место нового приложения.
         PlacePopup(site, anchor);
         _popup.Show(site, SlideVector(anchor, +1));
@@ -275,6 +306,146 @@ public sealed class EdgeController : IDisposable
             _panel.BringToTop();
             _panel.ExcludeShadow(_popup.PopupRect, AppPopupWindow.Radius);
         }
+    }
+
+    // ───────────────────────────── перетаскивание панели за ручку ─────────────────────────────
+
+    private void BeginMove()
+    {
+        if (_panel.Monitor == null) return;
+        if (_popup.IsOpen && _anchor?.Source == PopupSource.Edge) HidePopup();
+        _moving = true;
+        var r = _panel.ScreenRect;
+        var p = Native.Cursor();
+        var vertical = _s.EdgeSide is EdgeSide.Left or EdgeSide.Right;
+        var length = vertical ? r.Height : r.Width;
+        var along = vertical ? p.Y - r.Top : p.X - r.Left;
+        _grabAt = length > 0 ? Math.Clamp(along / (double)length, 0, 1) : 0.5;
+    }
+
+    /// <summary>
+    /// Панель идёт за курсором по своему монитору: прижимается к ближайшему к курсору краю, а вдоль края место, за
+    /// которое её взяли, остаётся под курсором. Рядом с центром края и с углами — притягивается к ним.
+    /// </summary>
+    private void MoveTo(Native.POINT cursor)
+    {
+        if (!_moving || _panel.Monitor is not { } m) return;
+        var b = m.Bounds;
+        var p = new Native.POINT
+        {
+            X = Math.Clamp(cursor.X, b.Left, b.Right - 1),
+            Y = Math.Clamp(cursor.Y, b.Top, b.Bottom - 1),
+        };
+
+        double Distance(EdgeSide side) => side switch
+        {
+            EdgeSide.Left => p.X - b.Left,
+            EdgeSide.Right => b.Right - 1 - p.X,
+            EdgeSide.Top => p.Y - b.Top,
+            _ => b.Bottom - 1 - p.Y,
+        };
+        var current = _s.EdgeSide;
+        var nearest = new[] { EdgeSide.Top, EdgeSide.Bottom, EdgeSide.Left, EdgeSide.Right }.MinBy(Distance);
+        var side = Distance(nearest) + SideHysteresis * m.Scale < Distance(current) ? nearest : current;
+
+        var vertical = side is EdgeSide.Left or EdgeSide.Right;
+        var length = _panel.LengthPx(m);
+        var (start, room) = vertical ? (m.Work.Top, m.Work.Height - length) : (m.Work.Left, m.Work.Width - length);
+        room = Math.Max(0, room);
+        var at = (vertical ? p.Y : p.X) - _grabAt * length - start;
+
+        var snap = SnapDistance * m.Scale;
+        if (Math.Abs(at - room / 2.0) <= snap) at = room / 2.0;
+        else if (at <= snap) at = 0;
+        else if (room - at <= snap) at = room;
+        at = Math.Clamp(at, 0, room);
+        var offset = room > 0 ? Math.Round(at / room * 2 - 1, 3) : 0;
+
+        if (side == _s.EdgeSide && Math.Abs(offset - _s.EdgeOffset) < 0.0005) return;
+        var sideChanged = side != _s.EdgeSide;
+        _s.EdgeSide = side;
+        _s.EdgeOffset = offset;
+        if (sideChanged) _panel.Configure(_s, _sites); // раскладка панели (вдоль или поперёк) меняется вместе с краем
+        _panel.Park(m);
+    }
+
+    private void EndMove()
+    {
+        if (!_moving) return;
+        _moving = false;
+        _leftSince = _hoverSince = null;
+        Session.SaveSoon(); // край и сдвиг — в настройках интерфейса (config.json)
+    }
+
+    // ───────────────────────────── отдельное окно приложения ─────────────────────────────
+
+    private void OpenWindow(Site site, PopupAnchor anchor)
+    {
+        if (_popup.Site == site) HidePopup();
+        if (!_windows.TryGetValue(site, out var w))
+        {
+            w = new SiteWindow(site);
+            w.LayoutRequested += OnWindowLayout;
+            w.ExpandRequested += window =>
+            {
+                var url = window.Site.View?.Source?.ToString() is { Length: > 0 } u && u != "about:blank" ? u : window.Site.StartUrl;
+                CloseWindow(window.Site);
+                _openInBrowser(url);
+            };
+            w.ClosedByUser += window =>
+            {
+                // Крестик: страница выгружается, если приложению не велено оставаться в памяти.
+                var closed = window.Site;
+                _windows.Remove(closed);
+                closed.IsInPopup = false;
+                if (closed.KeepAlive) _popup.Keep(closed);
+                else closed.Unload();
+            };
+            _windows[site] = w;
+            site.MoveTo(w.Host);
+        }
+        w.Source = anchor.Source;
+        site.IsInPopup = true;
+        if (_panel.IsOpen) _panel.Retract();
+        w.ShowOn(anchor.Monitor);
+    }
+
+    /// <summary>Закрывает отдельное окно приложения, забрав из него страницу (она возвращается в попап или уходит в браузер).</summary>
+    private void CloseWindow(Site site)
+    {
+        if (!_windows.Remove(site, out var w)) return;
+        w.ReleaseAndClose();
+        site.IsInPopup = false;
+    }
+
+    /// <summary>В окне выбрали другую раскладку: окно закрывается, приложение открывается попапом с панели, откуда оно было.</summary>
+    private void OnWindowLayout(SiteWindow window, PopupLayout layout)
+    {
+        if (layout == PopupLayout.Fullscreen) return;
+        var site = window.Site;
+        var source = window.Source;
+        site.SetPlace(source, new PopupPlace { Layout = layout });
+        var monitor = Native.MonitorOf(window.Hwnd);
+        CloseWindow(site);
+
+        var anchor = source == PopupSource.Sidebar ? SidebarAnchor?.Invoke() : null;
+        if (anchor == null && Enabled)
+        {
+            if (_panel.Monitor == null || !_panel.IsVisible)
+            {
+                RefreshMonitors();
+                var target = (monitor != null ? _monitors.FirstOrDefault(x => x.Handle == monitor.Handle && Eligible(x)) : null)
+                             ?? _monitors.FirstOrDefault(Eligible);
+                if (target != null) _panel.Park(target);
+            }
+            anchor = EdgeAnchor();
+            // Открываем со всплывающей панели — с той же раскладкой, что выбрали.
+            if (anchor != null && anchor.Source != source && site.PlaceFor(anchor.Source)?.Layout is null or PopupLayout.Fullscreen)
+                site.SetPlace(anchor.Source, new PopupPlace { Layout = layout });
+            if (anchor != null && !_panel.IsOpen) _panel.Expand();
+        }
+        if (anchor == null) { _openInBrowser(site.StartUrl); return; }
+        Open(site, anchor);
     }
 
     private void HidePopup()
@@ -426,6 +597,9 @@ public sealed class EdgeController : IDisposable
     {
         _timer.Stop();
         _mouse.Dispose();
+        foreach (var w in _windows.Values.ToList())
+            try { w.Shutdown(); } catch (Exception ex) { Journal.Log(ex); }
+        _windows.Clear();
         try { _popup.Shutdown(); } catch (Exception ex) { Journal.Log(ex); }
         try { _panel.Close(); } catch (Exception ex) { Journal.Log(ex); }
     }

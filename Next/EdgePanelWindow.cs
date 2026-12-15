@@ -24,7 +24,7 @@ namespace MyBrowser.Next;
 /// </summary>
 public sealed class EdgePanelWindow : Window
 {
-    private const double HandleLength = 84, HandleDepth = 5, SlideDistance = 10, GripLength = 7;
+    private const double HandleLength = 84, HandleDepth = 5, SlideDistance = 10, GripLength = 7, GripReach = 7;
 
     private readonly nint _hwnd;
     private readonly Grid _scaled = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
@@ -33,7 +33,7 @@ public sealed class EdgePanelWindow : Window
     private readonly StackPanel _stack = new();
     private readonly StackPanel _sitesPanel = new();
     private readonly Grid _openCell = new HandGrid();
-    private readonly FrameworkElement _gripStart = new Grid(), _gripEnd = new Grid();
+    private readonly MoveGrip _gripStart = new(), _gripEnd = new();
     private readonly Dictionary<Site, AppTile> _tiles = new();
 
     private readonly Compositor _c;
@@ -62,6 +62,12 @@ public sealed class EdgePanelWindow : Window
 
     public event Action<Site>? SiteClicked;
     public event Action? OpenClicked;
+    /// <summary>Панель взяли за ручку, ведут (курсор в пикселях экрана), отпустили.</summary>
+    public event Action? MoveStarted, MoveEnded;
+    public event Action<Native.POINT>? MoveDragged;
+
+    /// <summary>Панель тащат за ручку.</summary>
+    public bool Moving { get; private set; }
 
     public bool IsOpen { get; private set; }
     public Native.Monitor? Monitor { get; private set; }
@@ -143,6 +149,19 @@ public sealed class EdgePanelWindow : Window
         root.PointerExited += (_, _) => FadeGlow(0, 240);
 
         BuildOpenCell();
+        foreach (var grip in new[] { _gripStart, _gripEnd })
+        {
+            Hint.Attach(grip, () => "Перетащите, чтобы передвинуть панель", this, () => HintSideFor(_s.EdgeSide));
+            grip.PointerEntered += (_, _) => GripMark(grip, true);
+            grip.PointerExited += (_, _) => GripMark(grip, Moving);
+            grip.PointerPressed += (_, e) =>
+            {
+                if (!IsOpen || Moving || !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+                e.Handled = true;
+                Hint.HideNow();
+                StartMove(grip);
+            };
+        }
         AppWindow.Show(false);
         Native.Cloak(_hwnd, true);
     }
@@ -201,10 +220,34 @@ public sealed class EdgePanelWindow : Window
 
         _stack.Children.Clear();
         _stack.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
+        // Ручки на концах панели: за них её перетаскивают к другому краю или вдоль края. Браться можно ещё на GripReach
+        // дальше — в отступе у конца панели; поперёк — короткая чёрточка, видная при наведении.
         foreach (var grip in new[] { _gripStart, _gripEnd })
         {
-            grip.Width = vertical ? tile : GripLength;
-            grip.Height = vertical ? GripLength : tile;
+            var inner = grip == _gripStart; // у начальной ручки значки — дальше по панели
+            grip.Width = vertical ? tile : GripLength + GripReach;
+            grip.Height = vertical ? GripLength + GripReach : tile;
+            var outward = inner ? -GripReach : 0;
+            var outwardEnd = grip == _gripEnd ? -GripReach : 0;
+            grip.Margin = vertical ? new Thickness(0, outward, 0, outwardEnd) : new Thickness(outward, 0, outwardEnd, 0);
+            var mark = grip.Mark;
+            mark.Width = vertical ? 14 : 3;
+            mark.Height = vertical ? 3 : 14;
+            // Чёрточка ближе к краю экрана и прижата к соседнему значку (а не посередине ручки).
+            mark.HorizontalAlignment = vertical
+                ? (s.EdgeSide == EdgeSide.Left ? HorizontalAlignment.Left : HorizontalAlignment.Right)
+                : (inner ? HorizontalAlignment.Right : HorizontalAlignment.Left);
+            mark.VerticalAlignment = vertical
+                ? (inner ? VerticalAlignment.Bottom : VerticalAlignment.Top)
+                : (s.EdgeSide == EdgeSide.Top ? VerticalAlignment.Top : VerticalAlignment.Bottom);
+            const double toEdge = 4, toIcon = -2; // отрицательный — заходит в зазор ячейки значка
+            mark.Margin = s.EdgeSide switch
+            {
+                EdgeSide.Left => inner ? new Thickness(toEdge, 0, 0, toIcon) : new Thickness(toEdge, toIcon, 0, 0),
+                EdgeSide.Right => inner ? new Thickness(0, 0, toEdge, toIcon) : new Thickness(0, toIcon, toEdge, 0),
+                EdgeSide.Top => inner ? new Thickness(0, toEdge, toIcon, 0) : new Thickness(toIcon, toEdge, 0, 0),
+                _ => inner ? new Thickness(0, 0, toIcon, toEdge) : new Thickness(toIcon, 0, 0, toEdge),
+            };
         }
         _stack.Children.Add(_gripStart);
         _stack.Children.Add(_sitesPanel);
@@ -329,6 +372,9 @@ public sealed class EdgePanelWindow : Window
         var poly = NotchShape.Polygon(_s.EdgeSide, _openLength, _openDepth, Center, _size, _s.PanelRadius, _s.PanelNotch);
         _hitPolygon = poly.Select(p => new Vector2(win.Left + p.X * (float)f, win.Top + p.Y * (float)f)).ToArray();
     }
+
+    /// <summary>Длина открытой панели вдоль края на мониторе <paramref name="m"/>, в пикселях.</summary>
+    public int LengthPx(Native.Monitor m) => (int)Math.Ceiling(_openLength * _k * m.Scale);
 
     /// <summary>Курсор (пиксели экрана) над открытой панелью. Вызывается из потока хука мыши.</summary>
     public bool HitTest(Native.POINT p) =>
@@ -482,6 +528,56 @@ public sealed class EdgePanelWindow : Window
         EdgeSide.Top => HintSide.Below,
         _ => HintSide.Above,
     };
+
+    // ───────────────────────────── перетаскивание за ручку ─────────────────────────────
+
+    /// <summary>
+    /// Ведёт панель, пока кнопка зажата. Курсор читается из системы (панель под ним переезжает сама, а раскладка
+    /// при смене края перестраивается — события нажатой ручки при этом пропали бы).
+    /// </summary>
+    private void StartMove(MoveGrip grip)
+    {
+        Moving = true;
+        MoveStarted?.Invoke();
+        GripMark(grip, true);
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(8);
+        timer.Tick += (_, _) =>
+        {
+            if (!Native.MouseButtonDown())
+            {
+                timer.Stop();
+                Moving = false;
+                GripMark(_gripStart, false);
+                GripMark(_gripEnd, false);
+                MoveEnded?.Invoke();
+                return;
+            }
+            MoveDragged?.Invoke(Native.Cursor());
+        };
+        timer.Start();
+    }
+
+    private static void GripMark(MoveGrip grip, bool on) => Motion.Fade(grip.Mark, on ? 0.55f : 0f, TimeSpan.FromMilliseconds(160));
+
+    /// <summary>Ручка: невидимая полоса с курсором «двигать»; чёрточка проявляется при наведении.</summary>
+    private sealed partial class MoveGrip : Grid
+    {
+        public Border Mark { get; } = new()
+        {
+            CornerRadius = new CornerRadius(1.5),
+            Background = new SolidColorBrush(Color.FromArgb(255, 0xB8, 0xB8, 0xC4)),
+            IsHitTestVisible = false,
+        };
+
+        public MoveGrip()
+        {
+            Background = new SolidColorBrush(Colors.Transparent);
+            ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.SizeAll);
+            Children.Add(Mark);
+            Motion.SetOpacity(Mark, 0);
+        }
+    }
 
     // ───────────────────────────── кнопка «Открыть браузер» ─────────────────────────────
 

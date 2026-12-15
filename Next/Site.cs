@@ -133,6 +133,13 @@ public sealed class Site
         Session.SaveSoon();
     }
 
+    /// <summary>Где и как стоит отдельное окно приложения (раскладка «Отдельным окном»); null — не ставили.</summary>
+    public WindowPlace? Window
+    {
+        get => _config.Window;
+        set { _config.Window = value; }
+    }
+
     public string Letter => Name.Length > 0 ? Name[..1].ToUpperInvariant() : "?";
 
     /// <summary>Цвет квадратика с буквой, если иконки нет (как BrandBrush в WPF-версии).</summary>
@@ -236,6 +243,21 @@ public sealed class Site
             view.CoreWebView2.Navigate(StartUrl);
         }
         catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    /// <summary>
+    /// Переносит страницу приложения в другой контейнер (попап ↔ отдельное окно). Страницы нет — создаёт её там.
+    /// Страница не пересоздаётся: открытая переписка, звонок и вход остаются как были.
+    /// </summary>
+    public WebView2 MoveTo(Panel host)
+    {
+        var view = EnsureView(host);
+        if (view.Parent != host)
+        {
+            if (view.Parent is Panel from) from.Children.Remove(view);
+            host.Children.Add(view);
+        }
+        return view;
     }
 
     /// <summary>Выгружает страницу из памяти.</summary>
