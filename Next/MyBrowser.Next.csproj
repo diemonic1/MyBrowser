@@ -25,7 +25,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- release-next.ps1 поднимает последнюю цифру перед каждой сборкой -->
-    <Version>0.0.4</Version>
+    <Version>0.0.5</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
@@ -40,5 +40,7 @@
 
   <ItemGroup>
     <Content Include="..\Assets\app.ico" Link="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Свои иконки сервисов (Telegram, ВКонтакте…) — те же, что у WPF-версии -->
+    <Content Include="..\Assets\telegram.png;..\Assets\vk.png;..\Assets\feedly.png;..\Assets\yandexmail.png" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

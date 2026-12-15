@@ -47,7 +47,7 @@ public static class Look
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        var b = new Grid { Width = width, Height = height, Background = Brush(Colors.Transparent) };
+        var b = new HandGrid { Width = width, Height = height, Background = Brush(Colors.Transparent) };
         b.Children.Add(hover);
         b.Children.Add(press);
         b.Children.Add(icon);
@@ -125,7 +125,7 @@ public static class Look
             };
             Grid.SetColumn(check, 1);
             row.Children.Add(check);
-            var cell = new Grid { Background = Brush(Colors.Transparent) };
+            var cell = new HandGrid { Background = Brush(Colors.Transparent) };
             cell.Children.Add(hover);
             cell.Children.Add(row);
             Motion.AttachHover(cell, hover);
@@ -148,4 +148,10 @@ public static class Look
         if (closed != null) flyout.Closed += (_, _) => closed();
         return flyout;
     }
+}
+
+/// <summary>Область, по которой можно нажать: курсор над ней — «рука», как над ссылкой.</summary>
+public partial class HandGrid : Grid
+{
+    public HandGrid() => ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand);
 }

@@ -121,7 +121,6 @@ public sealed class AppPopupWindow : Window
         Content = _root;
 
         _hwnd = WindowNative.GetWindowHandle(this);
-        Native.MakeOverlay(_hwnd, noActivate: false);
         AppWindow.IsShownInSwitchers = false;
         if (AppWindow.Presenter is OverlappedPresenter op)
         {
@@ -131,6 +130,8 @@ public sealed class AppPopupWindow : Window
             op.IsMinimizable = false;
             op.IsAlwaysOnTop = true;
         }
+        // После настроек WinUI: они возвращают окну рамку, а от неё — белые полосы по краям.
+        Native.MakeOverlay(_hwnd, noActivate: false);
 
         // Тень: скруглённый прямоугольник под попапом в слое с тенью.
         _c = Motion.VisualOf(_shadowHost).Compositor;

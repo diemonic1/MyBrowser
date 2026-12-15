@@ -61,8 +61,28 @@ public sealed class Site
         Popup = config.Popup;
         SidebarPopup = config.SidebarPopup;
         ProfileId = profileId;
-        if (Config.IconPath(profileId, Id) is { } path)
+        // Свои иконки для сервисов, чей значок с сайта плохо смотрится (как IconService.Builtin в WPF-версии) — главнее всего.
+        if (BuiltinIcon(StartUrl) is { } builtin)
+            Icon = new BitmapImage(new Uri(builtin)) { DecodePixelType = DecodePixelType.Logical };
+        else if (Config.IconPath(profileId, Id) is { } path)
             Icon = new BitmapImage(new Uri(path)) { DecodePixelType = DecodePixelType.Logical };
+    }
+
+    private static string? BuiltinIcon(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return null;
+        var host = u.Host.StartsWith("www.") ? u.Host[4..] : u.Host;
+        string? name = host switch
+        {
+            _ when host == "telegram.org" || host.EndsWith(".telegram.org") || host == "t.me" => "telegram",
+            _ when host is "vk.com" or "vk.ru" || host.EndsWith(".vk.com") || host.EndsWith(".vk.ru") => "vk",
+            _ when host == "feedly.com" || host.EndsWith(".feedly.com") => "feedly",
+            _ when host is "mail.yandex.ru" or "mail.yandex.com" or "mail.ya.ru" => "yandexmail",
+            _ => null,
+        };
+        if (name == null) return null;
+        var path = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", name + ".png");
+        return System.IO.File.Exists(path) ? path : null;
     }
 
     public string Id { get; }

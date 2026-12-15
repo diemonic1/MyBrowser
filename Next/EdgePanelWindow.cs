@@ -32,7 +32,7 @@ public sealed class EdgePanelWindow : Window
     private readonly Grid _body = new();
     private readonly StackPanel _stack = new();
     private readonly StackPanel _sitesPanel = new();
-    private readonly Grid _openCell = new();
+    private readonly Grid _openCell = new HandGrid();
     private readonly FrameworkElement _gripStart = new Grid(), _gripEnd = new Grid();
     private readonly Dictionary<Site, Tile> _tiles = new();
 
@@ -78,8 +78,6 @@ public sealed class EdgePanelWindow : Window
         Content = root;
 
         _hwnd = WindowNative.GetWindowHandle(this);
-        Native.MakeOverlay(_hwnd, noActivate: true);
-        Native.SetClickThrough(_hwnd, true);
         AppWindow.IsShownInSwitchers = false;
         if (AppWindow.Presenter is OverlappedPresenter op)
         {
@@ -89,6 +87,9 @@ public sealed class EdgePanelWindow : Window
             op.IsMinimizable = false;
             op.IsAlwaysOnTop = true;
         }
+        // После настроек WinUI: они возвращают окну рамку, а от неё — белые полосы по краям.
+        Native.MakeOverlay(_hwnd, noActivate: true);
+        Native.SetClickThrough(_hwnd, true);
 
         // Композиция: тень и заливка по контуру (слой с тенью), над ними — свет под курсором, обрезанный по контуру.
         _c = Motion.VisualOf(_surfaceHost).Compositor;
@@ -502,7 +503,7 @@ public sealed class EdgePanelWindow : Window
     {
         private readonly Site _site;
         private readonly TileLook _look;
-        public readonly Grid Cell = new() { Background = new SolidColorBrush(Colors.Transparent) };
+        public readonly Grid Cell = new HandGrid { Background = new SolidColorBrush(Colors.Transparent) };
         private readonly Grid _tile = new();
         private readonly Grid _card = new();
         private readonly Ellipse _backdrop = new();

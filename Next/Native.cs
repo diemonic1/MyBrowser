@@ -97,6 +97,13 @@ public static partial class Native
     /// </summary>
     public static void MakeOverlay(nint hwnd, bool noActivate)
     {
+        // Окно «всплывающее»: без заголовка и рамки изменения размера. Рамку Windows рисует белой полосой
+        // по краю даже у окна без заголовка — от неё и были белые рамки вокруг панели и попапа.
+        const long WsPopup = unchecked((long)0x80000000L), WsCaption = 0x00C00000, WsThickFrame = 0x00040000,
+            WsMinimizeBox = 0x00020000, WsMaximizeBox = 0x00010000, WsSysMenu = 0x00080000;
+        var style = (long)GetWindowLongPtr(hwnd, GWL_STYLE);
+        style = (style & ~(WsCaption | WsThickFrame | WsMinimizeBox | WsMaximizeBox | WsSysMenu)) | WsPopup;
+        SetWindowLongPtr(hwnd, GWL_STYLE, (nint)style);
         var ex = (long)GetWindowLongPtr(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED | WS_EX_TOOLWINDOW;
         if (noActivate) ex |= WS_EX_NOACTIVATE;
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)ex);
@@ -105,6 +112,7 @@ public static partial class Native
         DwmSetWindowAttribute(hwnd, 2 /* DWMWA_NCRENDERING_POLICY */, ref off, 4);
         DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref corner, 4);
         DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, ref border, 4);
+        SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | 0x4 /* NOZORDER */ | SWP_NOACTIVATE | 0x20 /* FRAMECHANGED */);
     }
 
     /// <summary>Окно целиком пропускает мышь насквозь (к тому, что под ним) или снова ловит её.</summary>
