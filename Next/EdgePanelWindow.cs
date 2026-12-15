@@ -37,7 +37,12 @@ public sealed class EdgePanelWindow : Window
     private readonly Dictionary<Site, Tile> _tiles = new();
 
     private readonly Compositor _c;
-    private readonly LayerVisual _layer;
+    /// <summary>
+    /// Тень — у отдельного спрайта, по маске из формы панели. Не LayerVisual: слой с тенью при частичной перерисовке
+    /// (там, где шла анимация наведения) пропадал целиком — оставались светлые прямоугольники.
+    /// </summary>
+    private readonly SpriteVisual _layer;
+    private readonly CompositionVisualSurface _shapeSurface;
     private readonly ShapeVisual _shapes;
     private readonly CompositionPathGeometry _fillGeometry, _bodyClipGeometry, _glowClipGeometry;
     private readonly CompositionSpriteShape _fill;
@@ -101,10 +106,11 @@ public sealed class EdgePanelWindow : Window
         _shapes.Shapes.Add(_fill);
         _shadow = _c.CreateDropShadow();
         _shadow.Color = Colors.Black;
-        _shadow.SourcePolicy = CompositionDropShadowSourcePolicy.InheritFromVisualContent;
-        _layer = _c.CreateLayerVisual();
+        _shapeSurface = _c.CreateVisualSurface();
+        _shapeSurface.SourceVisual = _shapes;
+        _shadow.Mask = _c.CreateSurfaceBrush(_shapeSurface);
+        _layer = _c.CreateSpriteVisual();
         _layer.Shadow = _shadow;
-        _layer.Children.InsertAtTop(_shapes);
         _light = _c.CreateRadialGradientBrush();
         _light.MappingMode = CompositionMappingMode.Absolute;
         _light.EllipseRadius = new Vector2(120, 120);
@@ -116,6 +122,7 @@ public sealed class EdgePanelWindow : Window
         _glow.Opacity = 0;
         var container = _c.CreateContainerVisual();
         container.Children.InsertAtTop(_layer);
+        container.Children.InsertAtTop(_shapes);
         container.Children.InsertAtTop(_glow);
         ElementCompositionPreview.SetElementChildVisual(_surfaceHost, container);
         Motion.VisualOf(_body).Clip = _c.CreateGeometricClip(_bodyClipGeometry);
@@ -254,7 +261,7 @@ public sealed class EdgePanelWindow : Window
         _fill.FillBrush = _c.CreateColorBrush(fillColor);
         _shadow.BlurRadius = (float)Math.Clamp(s.PanelShadowSize, 0, 150);
         _shadow.Opacity = (float)Math.Clamp(s.PanelShadowOpacity, 0, 1);
-        _shapes.Size = _layer.Size = _glow.Size = new Vector2((float)_size.Width, (float)_size.Height);
+        _shapes.Size = _layer.Size = _glow.Size = _shapeSurface.SourceSize = new Vector2((float)_size.Width, (float)_size.Height);
         // На светлой панели свет — тёмный отблеск, на тёмной — белый.
         var lightColor = panelColor.R * 0.3 + panelColor.G * 0.59 + panelColor.B * 0.11 > 150 ? Color.FromArgb(255, 60, 70, 90) : Colors.White;
         var a = (byte)Math.Round(60 * Math.Clamp(s.GlowIntensity, 0, 1));

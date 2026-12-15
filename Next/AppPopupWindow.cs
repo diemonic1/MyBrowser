@@ -49,7 +49,8 @@ public sealed class AppPopupWindow : Window
     private readonly Compositor _c;
     private readonly CompositionRoundedRectangleGeometry _shadowShape;
     private readonly ShapeVisual _shadowShapes;
-    private readonly LayerVisual _shadowLayer;
+    private readonly SpriteVisual _shadowLayer; // тень по маске формы — не LayerVisual (тот пропадал при частичной перерисовке)
+    private readonly CompositionVisualSurface _shapeSurface;
     private readonly DropShadow _shadow;
 
     private double _pad = 42;
@@ -145,11 +146,15 @@ public sealed class AppPopupWindow : Window
         _shadowShapes.Shapes.Add(shape);
         _shadow = _c.CreateDropShadow();
         _shadow.Color = Colors.Black;
-        _shadow.SourcePolicy = CompositionDropShadowSourcePolicy.InheritFromVisualContent;
-        _shadowLayer = _c.CreateLayerVisual();
+        _shapeSurface = _c.CreateVisualSurface();
+        _shapeSurface.SourceVisual = _shadowShapes;
+        _shadow.Mask = _c.CreateSurfaceBrush(_shapeSurface);
+        _shadowLayer = _c.CreateSpriteVisual();
         _shadowLayer.Shadow = _shadow;
-        _shadowLayer.Children.InsertAtTop(_shadowShapes);
-        ElementCompositionPreview.SetElementChildVisual(_shadowHost, _shadowLayer);
+        var container = _c.CreateContainerVisual();
+        container.Children.InsertAtTop(_shadowLayer);
+        container.Children.InsertAtTop(_shadowShapes);
+        ElementCompositionPreview.SetElementChildVisual(_shadowHost, container);
         _root.SizeChanged += (_, _) => UpdateShadow();
 
         AppWindow.Show(false);
@@ -175,7 +180,7 @@ public sealed class AppPopupWindow : Window
         var h = (float)Math.Max(0, _root.ActualHeight - 2 * _pad);
         _shadowShape.Offset = new Vector2((float)_pad);
         _shadowShape.Size = new Vector2(w, h);
-        _shadowShapes.Size = _shadowLayer.Size = new Vector2((float)_root.ActualWidth, (float)_root.ActualHeight);
+        _shadowShapes.Size = _shadowLayer.Size = _shapeSurface.SourceSize = new Vector2((float)_root.ActualWidth, (float)_root.ActualHeight);
     }
 
     // ───────────────────────────── место попапа ─────────────────────────────
