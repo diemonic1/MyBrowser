@@ -175,7 +175,6 @@ public sealed partial class MainWindow
         {
             Icon = ProfileBadge.Create(p, 16),
             Mark = p.HasPassword ? "" : null,
-            Enabled = !p.HasPassword, // профили с паролем — этап 13 плана
         });
         Look.Menu(items).ShowAt(_profileButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
     }

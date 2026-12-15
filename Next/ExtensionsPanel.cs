@@ -100,6 +100,9 @@ public sealed class ExtensionsPanel : Grid
         ExtensionsHub.Changed -= OnChanged;
         _searchTimer?.Stop();
         _card.Child = null;
+        // Список и счётчик живут дольше карточки: если не отцепить, следующее открытие падает (элемент уже чей-то ребёнок).
+        foreach (var e in new FrameworkElement[] { _scroll, _count })
+            if (e.Parent is Panel panel) panel.Children.Remove(e);
         Visibility = Visibility.Collapsed;
     }
 

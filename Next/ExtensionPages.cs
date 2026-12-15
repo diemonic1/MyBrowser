@@ -146,11 +146,20 @@ public sealed class ExtensionPage : Grid
             {
                 await cw.AddScriptToExecuteOnDocumentCreatedAsync(SizeScript);
                 cw.WebMessageReceived += OnMessage;
-                cw.NavigationCompleted += (_, _) => DispatcherQueue.TryEnqueue(async () =>
+                cw.NavigationCompleted += (_, e) =>
                 {
-                    await Task.Delay(700);
-                    if (!_sized && !_closed) Reveal(); // размер не пришёл — показываем как есть
-                });
+                    if (!e.IsSuccess) Journal.Log(new Exception("Попап расширения " + ExtensionId + " не загрузился: " + e.WebErrorStatus));
+                    DispatcherQueue.TryEnqueue(async () =>
+                    {
+                        await Task.Delay(700);
+                        if (!_sized && !_closed)
+                        {
+                            Journal.Log(new Exception("Попап расширения " + ExtensionId + ": размер не пришёл, показан как есть"));
+                            Reveal(); // размер не пришёл — показываем как есть
+                        }
+                    });
+                };
+                cw.ProcessFailed += (_, e) => Journal.Log(new Exception("Попап расширения " + ExtensionId + ": сбой процесса " + e.ProcessFailedKind));
             }
             else
                 cw.DOMContentLoaded += async (_, _) =>

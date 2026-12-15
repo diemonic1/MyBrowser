@@ -29,7 +29,7 @@ public sealed partial class MainWindow
         // на всю страницу), здесь — всё остальное: строка адреса, боковая панель, вкладки, кнопки других панелей.
         Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
         {
-            if (e.OriginalSource is not DependencyObject source) return;
+            if (e.OriginalSource is not DependencyObject source || _dialogs is { IsOpen: true }) return; // окно-вопрос поверх панели её не закрывает
             if (_history is { IsOpen: true } panel && !IsInside(source, panel) && !IsInside(source, _historyButton)) panel.Hide();
             if (_notifyPanel is { IsOpen: true } n && !IsInside(source, n) && !IsInside(source, _bellButton)) n.Hide();
             if (_downloadsPanel is { IsOpen: true } d && !IsInside(source, d) && !IsInside(source, _downloadsButton)) d.Hide();

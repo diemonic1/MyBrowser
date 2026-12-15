@@ -103,6 +103,7 @@ public sealed partial class MainWindow : Window
         BuildPageExtras();
         BuildTopLayers(); // над всем: копия закладки при перетаскивании и окна вопросов
         BuildKeys();
+        BuildCaptionMenu();
         UpdateBookmarksBar();
     }
 
@@ -756,6 +757,27 @@ public sealed partial class MainWindow : Window
             source.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption, caption.ToArray());
         }
         catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    private CaptionMenuHook? _captionHook;
+
+    /// <summary>Правая кнопка по шапке окна — своё меню (в оформлении программы) вместо системного меню Windows.</summary>
+    private void BuildCaptionMenu()
+    {
+        _captionHook = new CaptionMenuHook(_hwnd, (x, y) => DispatcherQueue.TryEnqueue(() =>
+        {
+            var scale = Root.XamlRoot?.RasterizationScale ?? 1;
+            var maximized = _presenter.State == OverlappedPresenterState.Maximized;
+            Hint.HideNow();
+            Look.Menu(new List<Look.MenuItem>
+            {
+                new(maximized ? "Восстановить" : "Развернуть", false, ToggleMaximize) { Glyph = maximized ? "\uE923" : "\uE922" },
+                new("Свернуть", false, () => _presenter.Minimize()) { Glyph = "\uE921" },
+                new("Свернуть в трей", false, HideToTray) { Glyph = "\uE73F" },
+                Look.MenuItem.Separator,
+                new("Закрыть", false, Close) { Glyph = "\uE8BB", Keys = "Alt+F4" },
+            }).ShowAt(Root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = new Windows.Foundation.Point(x / scale, y / scale), Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft });
+        }));
     }
 
     private void ToggleMaximize()
