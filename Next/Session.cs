@@ -51,12 +51,15 @@ public static class Session
         ?? Config.Profiles.FirstOrDefault(p => p.IsDefault)
         ?? Config.Profiles.FirstOrDefault(p => !p.HasPassword);
 
-    /// <summary>Открывает данные профиля без пароля (профили с паролем — этап 13 плана).</summary>
-    public static void Open(ProfileInfo profile)
+    /// <summary>Открывает данные профиля: из его папки, а у профиля с паролем — из зашифрованного хранилища (<paramref name="files"/>).</summary>
+    public static void Open(ProfileInfo profile, ProfileFiles? files = null)
     {
-        var dir = ProfileStore.ProfileDir(profile.Id);
-        Directory.CreateDirectory(dir);
-        var files = new FolderFiles(dir);
+        if (files == null)
+        {
+            var dir = ProfileStore.ProfileDir(profile.Id);
+            Directory.CreateDirectory(dir);
+            files = new FolderFiles(dir);
+        }
         SaveQueue.Flush(); // в профиль вернулись сразу: сначала дописать то, что из него ещё пишется
         Data = ProfileStore.LoadData(files);
         Files = files;
@@ -64,7 +67,7 @@ public static class Session
         History.Reload(files);
         Bookmarks.Reload(files);
         Downloads.Reload(files);
-        Config.LastPlainProfileId = profile.Id;
+        if (!profile.HasPassword) Config.LastPlainProfileId = profile.Id;
     }
 
     /// <summary>Сохраняет и закрывает профиль. Вызывать, пока его вкладки ещё открыты, — они запоминаются.</summary>

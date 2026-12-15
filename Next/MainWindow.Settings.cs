@@ -337,21 +337,29 @@ public sealed partial class MainWindow
             Changed();
         }
 
+        private ProfilePasswords? _passwords;
+        private ProfilePasswords Passwords => _passwords ??= new ProfilePasswords(w._dialogs, () => w._settingsPage?.RefreshPage());
+        public void SetProfilePassword(ProfileInfo p) => Passwords.Set(p);
+        public void RemoveProfilePassword(ProfileInfo p) => Passwords.Remove(p);
+        public bool IsProfileBusy(ProfileInfo p) => ProfileSealing.IsBusy(p);
+
         public async void DeleteProfile(ProfileInfo p)
         {
             try
             {
-                if (p.IsDefault) return;
+                if (p.IsDefault || App.IsSwitching) return;
                 if (p.HasPassword)
                 {
-                    await w._dialogs.Info("Профиль с паролем", "Профили с паролем в новой версии появятся на этапе 13 плана.");
-                    return;
+                    var key = await App.AskKeyAsync(p, "Удалить профиль «" + p.Name + "»", "Чтобы удалить профиль с паролем, введите его пароль.");
+                    if (key == null) return;
+                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
                 }
                 if (await w._dialogs.Choose("Удалить профиль «" + p.Name + "»?",
                         "Удалятся все его приложения, входы в аккаунты, закладки и история. Это нельзя отменить.", "Удалить", "Отмена") != 0) return;
                 if (p == Session.Profile && Session.Config.Profiles.FirstOrDefault(x => x.IsDefault) is { } main)
                     await App.SwitchProfileAsync(main);
                 if (p == Session.Profile) return;
+                await ProfileSealing.WaitAsync(p.Id);
                 Session.Config.Profiles.Remove(p);
                 if (Session.Config.LastPlainProfileId == p.Id) Session.Config.LastPlainProfileId = Session.Profile?.Id ?? ProfileStore.DefaultId;
                 Session.SaveSoon();
@@ -366,11 +374,6 @@ public sealed partial class MainWindow
         {
             try
             {
-                if (p.HasPassword)
-                {
-                    await w._dialogs.Info("Профиль с паролем", "Профили с паролем в новой версии появятся на этапе 13 плана.");
-                    return;
-                }
                 await App.SwitchProfileAsync(p);
                 w.OpenSettings("Профили");
             }

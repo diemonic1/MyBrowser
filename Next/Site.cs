@@ -30,11 +30,23 @@ public static class Engine
     public static bool HardwareAcceleration { get; set; } = true;
 
     /// <summary>Движок этого профиля: у каждого профиля своя папка — входы одного профиля не видны другим.</summary>
-    public static void Open(ProfileInfo profile)
+    public static void Open(ProfileInfo profile, string? folder = null)
     {
-        _folder = ProfileStore.PlainWebDir(profile);
+        _folder = folder ?? ProfileStore.PlainWebDir(profile);
         _browserPid = 0;
         _env = CreateAsync(profile, _folder);
+    }
+
+    /// <summary>
+    /// Закрывает движок и ждёт, пока он завершится и отпустит файлы (профилю с паролем после этого запечатывают рабочую папку).
+    /// </summary>
+    public static async Task CloseAndWaitAsync()
+    {
+        var (pid, folder) = (_browserPid, _folder);
+        Close();
+        if (pid == 0) { await Task.Delay(500); return; }
+        await WaitForExitAsync(pid, 30);
+        Closing.Remove(folder);
     }
 
     /// <summary>Все страницы профиля закрыты: движок завершится сам. Ждать его не надо — следующий профиль в другой папке.</summary>
@@ -48,8 +60,8 @@ public static class Engine
     private static async Task<CoreWebView2Environment> CreateAsync(ProfileInfo profile, string folder)
     {
         // Вернулись в профиль, чей движок ещё завершается: новый в той же папке запускаем после него.
-        if (Closing.Remove(folder, out var pid)) await WaitForExitAsync(pid);
-        await NextStore.EnsureProfileSeededAsync(profile);
+        if (Closing.Remove(folder, out var pid)) await WaitForExitAsync(pid, 15);
+        if (!profile.HasPassword) await NextStore.EnsureProfileSeededAsync(profile);
         // Настройки расширений, перенесённые из другого браузера, — пока движок этого профиля не запущен.
         try { ExtensionImport.ApplyPendingData(profile.Id, System.IO.Path.Combine(folder, "EBWebView", "WV2Profile_main")); }
         catch (Exception ex) { Journal.Log(ex); }
@@ -60,12 +72,12 @@ public static class Engine
             new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = args, AreBrowserExtensionsEnabled = true });
     }
 
-    private static async Task WaitForExitAsync(int pid)
+    private static async Task WaitForExitAsync(int pid, int seconds)
     {
         try
         {
             using var p = System.Diagnostics.Process.GetProcessById(pid);
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
             await p.WaitForExitAsync(cts.Token);
         }
         catch (ArgumentException) { /* уже завершился */ }

@@ -19,6 +19,12 @@ public static class Program
     {
         WinRT.ComWrappersSupport.InitializeComWrappers();
         var exit = args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase));
+        if (args.Length >= 3 && args[0] == "--guard")
+        {
+            // Сторож: после падения программы запечатывает рабочую папку профиля с паролем.
+            if (int.TryParse(args[1], out var pid)) ProfileRecovery.RunGuard(pid, args[2]);
+            return 0;
+        }
         if (args.Length >= 2 && (args[0] is "--export" or "--import")) return RunTransfer(args[0], args[1]);
 
         using var single = new Mutex(true, MutexName, out var first);

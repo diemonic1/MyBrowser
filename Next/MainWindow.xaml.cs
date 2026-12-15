@@ -21,6 +21,8 @@ namespace MyBrowser.Next;
 /// </summary>
 public sealed partial class MainWindow : Window
 {
+    public DialogHost Dialogs => _dialogs;
+
     private readonly UiSettings _ui;
     private readonly nint _hwnd;
     private readonly OverlappedPresenter _presenter;

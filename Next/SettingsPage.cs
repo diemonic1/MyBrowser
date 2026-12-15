@@ -48,6 +48,9 @@ public interface ISettingsHost
     void RemoveProfileAvatar(ProfileInfo p);
     void DeleteProfile(ProfileInfo p);
     void SwitchProfile(ProfileInfo p);
+    void SetProfilePassword(ProfileInfo p);
+    void RemoveProfilePassword(ProfileInfo p);
+    bool IsProfileBusy(ProfileInfo p);
 }
 
 /// <summary>Строки в линию с переносом: варианты выбора и квадратики с цветом.</summary>

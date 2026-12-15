@@ -163,8 +163,8 @@ public sealed partial class SettingsPage
 
         Group("Профили");
         foreach (var p in Host.Profiles.ToList()) ProfileRow(p);
-        Note("Профиль с паролем хранит все свои данные зашифрованными. Задать, сменить и снять пароль, а также открыть такой профиль " +
-             "в новой версии пока нельзя — это этап 13 плана.");
+        Note("Профиль с паролем хранит все свои данные зашифрованными: без пароля их не открыть, а забытый пароль восстановить нельзя. " +
+             "Основной профиль пароля не имеет. Уведомления профиля, пока открыт другой, в новой версии пока не работают.");
 
         Group("Быстрое переключение");
         HotkeyRow("На основной профиль", "Сочетание клавиш в окне браузера — сразу открывает основной профиль.",
@@ -182,12 +182,13 @@ public sealed partial class SettingsPage
         if (p.IsDefault) flags.Add("основной");
         if (p == host.CurrentProfile) flags.Add("открыт сейчас");
         if (p.HasPassword) flags.Add("с паролем, зашифрован");
+        if (host.IsProfileBusy(p)) flags.Add("сохраняется…");
         if (p.NotifyInBackground) flags.Add("уведомления в фоне");
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         if (p != host.CurrentProfile)
         {
-            var open = Button("Открыть", () => host.SwitchProfile(p), opacity: p.HasPassword ? 0.4 : 1);
+            var open = Button("Открыть", () => host.SwitchProfile(p));
             buttons.Children.Add(open);
         }
         Grid? more = null;
@@ -201,6 +202,13 @@ public sealed partial class SettingsPage
                 items.Add(new("Убрать аватарку", false, () => host.RemoveProfileAvatar(p)));
             if (!p.IsDefault)
             {
+                items.Add(Look.MenuItem.Separator);
+                if (p.HasPassword)
+                {
+                    items.Add(new("Сменить пароль…", false, () => host.SetProfilePassword(p)));
+                    items.Add(new("Снять пароль…", false, () => host.RemoveProfilePassword(p)));
+                }
+                else items.Add(new("Задать пароль…", false, () => host.SetProfilePassword(p)));
                 items.Add(Look.MenuItem.Separator);
                 items.Add(new("Удалить профиль…", false, () => host.DeleteProfile(p)));
             }
