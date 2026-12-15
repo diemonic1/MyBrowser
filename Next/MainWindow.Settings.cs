@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -188,6 +188,7 @@ public sealed partial class MainWindow
     {
         public Window Owner => w;
         public DialogHost Dialogs => w._dialogs;
+        public Task<Microsoft.Web.WebView2.Core.CoreWebView2?> SiteDataViewAsync() => w.SiteDataViewAsync();
         public nint Hwnd => w._hwnd;
         public IReadOnlyList<Site> MainApps => Apps.All.Where(s => !s.IsExtra).ToList();
         public IReadOnlyList<Site> ExtraApps => Apps.All.Where(s => s.IsExtra).ToList();

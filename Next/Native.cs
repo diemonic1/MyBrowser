@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 
 namespace MyBrowser.Next;
 
@@ -79,6 +79,7 @@ public static partial class Native
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(nint hWnd);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint hWnd, int attribute, ref uint value, int size);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint hWnd);
+    [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int processId);
     [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool GetWindowRect(nint hwnd, out RECT rect);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);

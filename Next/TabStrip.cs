@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
@@ -49,6 +49,21 @@ public sealed class BrowserTab
     /// <summary>Вкладка «Настройки»: вместо страницы движка показывается <see cref="Page"/>, значок — шестерёнка.</summary>
     public bool IsSettings;
     public UIElement? Page;
+
+    // Звук вкладки (MainWindow.Audio): динамик слева от крестика
+    /// <summary>Звук вкладки выключен (щелчком по динамику или правилом «насовсем» для сайта).</summary>
+    public bool IsMuted;
+    /// <summary>Звук выключен правилом «Отключить звук насовсем» для сайта, а не щелчком по этой вкладке.</summary>
+    public bool MutedBySite;
+    /// <summary>Динамик виден: звук идёт, недавно шёл или выключен.</summary>
+    public bool AudioVisible;
+    public DateTime AudioStoppedUtc;
+    internal Grid Speaker = null!;
+    internal FontIcon SpeakerGlyph = null!;
+
+    // Автообновление вкладки (MainWindow.AutoReload)
+    public int AutoReloadSeconds;
+    public DateTime AutoReloadAtUtc;
     internal readonly FontIcon Gear = new() { Glyph = "\uE713", FontSize = 13, Visibility = Visibility.Collapsed };
 }
 
@@ -71,6 +86,10 @@ public sealed class TabStrip : Grid
     public event Action<BrowserTab>? Activated;
     public event Action<BrowserTab>? CloseRequested;
     public event Action? NewTabClicked;
+    /// <summary>Щелчок по динамику вкладки: выключить/включить звук.</summary>
+    public event Action<BrowserTab>? AudioClicked;
+    /// <summary>Правая кнопка по динамику: меню «Отключить звук насовсем».</summary>
+    public event Action<BrowserTab, FrameworkElement>? AudioMenuRequested;
     /// <summary>Правая кнопка на вкладке: меню в этой точке вкладки.</summary>
     public event Action<BrowserTab, Windows.Foundation.Point>? MenuRequested;
     /// <summary>Вкладки встали на новые места: окну надо обновить, где в шапке «заголовок», а где нажимаемое.</summary>
@@ -138,6 +157,8 @@ public sealed class TabStrip : Grid
         tab.Icon.Visibility = tab.Loading || tab.IsSettings ? Visibility.Collapsed : Visibility.Visible;
         tab.Gear.Visibility = tab.IsSettings && !tab.Loading ? Visibility.Visible : Visibility.Collapsed;
         tab.Spinner.Visibility = tab.Loading ? Visibility.Visible : Visibility.Collapsed;
+        tab.SpeakerGlyph.Glyph = tab.IsMuted ? "\uE74F" : "\uE767";
+        tab.Speaker.Visibility = tab.AudioVisible || tab.IsMuted ? Visibility.Visible : Visibility.Collapsed;
         if (tab.Loading) Spin(tab.Spinner); else Motion.VisualOf(tab.Spinner).StopAnimation("RotationAngleInDegrees");
         Motion.Fade(tab.Pill, tab.IsActive ? 1 : 0, Motion.HoverIn);
         Motion.Fade(tab.Close, tab.IsActive || tab.Pointed ? 1 : 0, Motion.HoverIn);
@@ -174,6 +195,7 @@ public sealed class TabStrip : Grid
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var iconBox = new Grid { Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         tab.Spinner.FontFamily = Look.IconFont;
@@ -194,12 +216,29 @@ public sealed class TabStrip : Grid
         SetColumn(tab.TitleText, 1);
         row.Children.Add(tab.TitleText);
 
+        // Динамик: пока со вкладки идёт звук (и ещё 2 секунды после) или звук выключен.
+        tab.Speaker = Look.IconButton("\uE767", 22, 22, 11, "", () => AudioClicked?.Invoke(tab),
+            foreground: Look.Muted, hoverBackground: Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF), hoverForeground: Look.Text);
+        tab.SpeakerGlyph = (FontIcon)tab.Speaker.Children[^1];
+        tab.Speaker.VerticalAlignment = VerticalAlignment.Center;
+        tab.Speaker.Visibility = Visibility.Collapsed;
+        tab.Speaker.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, e) =>
+        {
+            if (e.GetCurrentPoint(tab.Speaker).Properties.PointerUpdateKind != Microsoft.UI.Input.PointerUpdateKind.RightButtonReleased) return;
+            e.Handled = true;
+            Hint.HideNow();
+            if (!tab.Removed) AudioMenuRequested?.Invoke(tab, tab.Speaker);
+        }), true);
+        Hint.Attach(tab.Speaker, () => tab.IsMuted ? "Включить звук вкладки" : "Выключить звук вкладки", _owner, () => HintSide.Below);
+        SetColumn(tab.Speaker, 2);
+        row.Children.Add(tab.Speaker);
+
         tab.Close = Look.IconButton("", 22, 22, 8.5, "Закрыть вкладку (Ctrl+W)", () => CloseRequested?.Invoke(tab),
             foreground: Look.Muted, hoverBackground: Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF), hoverForeground: Look.Text);
         tab.Close.VerticalAlignment = VerticalAlignment.Center;
         Hint.Attach(tab.Close, "Закрыть вкладку (Ctrl+W)", _owner, HintSide.Below);
         Motion.SetOpacity(tab.Close, 0);
-        SetColumn(tab.Close, 2);
+        SetColumn(tab.Close, 3);
         row.Children.Add(tab.Close);
         cell.Children.Add(row);
 

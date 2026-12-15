@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -189,7 +189,16 @@ public sealed class Site
     public bool IsAlive => View != null;
 
     /// <summary>Страница приложения подключилась к движку — окно браузера добавляет свои пункты в меню страницы.</summary>
-    public static event Action<CoreWebView2>? PageReady;
+    public static event Action<Site, CoreWebView2>? PageReady;
+    /// <summary>Приложение просит открыть ссылку в новом окне (окно браузера решает, куда её деть).</summary>
+    public static event Action<Site, CoreWebView2NewWindowRequestedEventArgs>? NewWindowRequested;
+    /// <summary>Страница приложения закрывается (выгрузили из памяти).</summary>
+    public static event Action<Site, CoreWebView2>? PageClosing;
+
+    /// <summary>Страница сейчас загружается.</summary>
+    public bool IsLoading { get; private set; }
+    /// <summary>Последняя загрузка не удалась из-за сети — страницу надо перезагрузить, когда сеть вернётся.</summary>
+    public bool LoadFailed { get; private set; }
 
     private bool _isInPopup;
     /// <summary>Приложение сейчас открыто в попапе.</summary>
@@ -255,7 +264,14 @@ public sealed class Site
             await Engine.AttachAsync(view);
             if (View != view) return;
             var cw = view.CoreWebView2;
-            PageReady?.Invoke(cw);
+            PageReady?.Invoke(this, cw);
+            cw.NewWindowRequested += (_, e) => NewWindowRequested?.Invoke(this, e);
+            cw.NavigationStarting += (_, _) => IsLoading = true;
+            cw.NavigationCompleted += (_, e) =>
+            {
+                IsLoading = false;
+                LoadFailed = !e.IsSuccess && Network.IsNetworkError(e.WebErrorStatus);
+            };
             cw.IsMuted = MuteAudio();
             // Уведомления: Notification API страницы подменён своим (NotifyScript), сообщения идут сюда.
             await cw.AddScriptToExecuteOnDocumentCreatedAsync(NotifyScripts.Notify);
@@ -304,6 +320,8 @@ public sealed class Site
         if (View is not { } view) return;
         View = null;
         if (view.Parent is Panel p) p.Children.Remove(view);
+        try { if (view.CoreWebView2 is { } closing) PageClosing?.Invoke(this, closing); } catch { /* страница уже закрыта */ }
+        IsLoading = LoadFailed = false;
         try { view.Close(); } catch (Exception ex) { Journal.Log(ex); }
         Badge = 0;
         Changed?.Invoke();

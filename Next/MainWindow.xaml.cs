@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -100,6 +100,7 @@ public sealed partial class MainWindow : Window
         BuildContent();
         BuildBookmarkBar();
         BuildOverlays(); // над страницей: история и подсказки строки адреса
+        BuildPageExtras();
         BuildTopLayers(); // над всем: копия закладки при перетаскивании и окна вопросов
         BuildKeys();
         UpdateBookmarksBar();
@@ -239,6 +240,7 @@ public sealed partial class MainWindow : Window
         bar.Children.Add(_back);
         bar.Children.Add(_forward);
         bar.Children.Add(_reload);
+        WrapReloadButton(bar);
 
         // Строка адреса — полупрозрачная «пилюля»: сквозь неё виден фон панели. Рамки при фокусе нет.
         var frame = new Border
@@ -480,6 +482,7 @@ public sealed partial class MainWindow : Window
             var cw = tab.View.CoreWebView2;
             AttachCommon(tab.View, tab);
             AttachImageMenu(cw, address => OpenTab(address, activate: false, after: tab), fromApp: false);
+            WireTabAudio(tab, cw);
             cw.NavigationStarting += (_, _) => { tab.Loading = true; _strip.Refresh(tab); };
             cw.NavigationCompleted += (_, e) =>
             {
@@ -536,6 +539,7 @@ public sealed partial class MainWindow : Window
         AttachExtensions(view, tab);
         WireDownloads(cw, tab);
         WireTabNotifications(cw, tab);
+        AttachPageExtras(cw, tab, null);
         cw.StatusBarTextChanged += (_, _) => { if (view == CurrentView) ShowLinkStatus(cw.StatusBarText); };
         cw.HistoryChanged += (_, _) => { if (view == CurrentView) UpdateNavButtons(); };
         // Ссылки «в новом окне» — новой вкладкой рядом с этой.
@@ -578,6 +582,7 @@ public sealed partial class MainWindow : Window
         Title = tab != null ? TitleOf(tab) : "MyBrowser";
         ShowAddress();
         UpdateNavButtons();
+        UpdateAutoReloadLabel();
         UpdateStar();
         UpdateBookmarksBar();
         CloseBookmarkPanels();
@@ -612,6 +617,8 @@ public sealed partial class MainWindow : Window
         UnregisterExtTab(tab);
         _strip.Remove(tab);
         _pages.Children.Remove(tab.View);
+        if (tab.AutoReloadSeconds > 0) { tab.AutoReloadSeconds = 0; UpdateAutoReloadLabel(); }
+        try { MediaControls.Detach(tab.View.CoreWebView2); } catch { /* страницы ещё нет */ }
         if (tab.IsSettings) SettingsTabRemoved(tab);
         try { tab.View.Close(); } catch (Exception ex) { Journal.Log(ex); }
     }
@@ -659,7 +666,7 @@ public sealed partial class MainWindow : Window
         HideSuggestions();
         if (UrlUtil.IsSettings(url))
         {
-            OpenSettings(UrlUtil.IsSiteData(url) ? "Общие" : null);
+            OpenSettings(UrlUtil.IsSiteData(url) ? "Данные сайтов" : null);
             return;
         }
         if (_active == null || newTab)

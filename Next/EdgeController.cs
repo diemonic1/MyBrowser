@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Microsoft.UI.Dispatching;
 
 namespace MyBrowser.Next;
@@ -541,6 +541,12 @@ public sealed class EdgeController : IDisposable
         }
         Open(site, anchor);
     }
+
+    /// <summary>С какой панели открыт попап приложения; null — приложение не в попапе.</summary>
+    public PopupSource? SourceOf(Site site) => _popup.IsOpen && _popup.Site == site ? _anchor?.Source : null;
+
+    /// <summary>Попап приложения закрывается (например, ссылка открылась во внешнем браузере — попап не должен его заслонять).</summary>
+    public void ClosePopup() => HidePopup();
 
     /// <summary>Приложение удаляют или выгружают из памяти: попап и окно, где оно открыто, закрываются.</summary>
     public void Release(Site site)

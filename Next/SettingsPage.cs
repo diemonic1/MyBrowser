@@ -1,4 +1,4 @@
-using Microsoft.UI;
+﻿using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -51,6 +51,8 @@ public interface ISettingsHost
     void SetProfilePassword(ProfileInfo p);
     void RemoveProfilePassword(ProfileInfo p);
     bool IsProfileBusy(ProfileInfo p);
+    /// <summary>Движок текущего профиля — для страницы «Данные сайтов».</summary>
+    Task<Microsoft.Web.WebView2.Core.CoreWebView2?> SiteDataViewAsync();
 }
 
 /// <summary>Строки в линию с переносом: варианты выбора и квадратики с цветом.</summary>
@@ -308,6 +310,7 @@ public sealed partial class SettingsPage : Grid
     }
 
     public void ShowBookmarksPage() => ShowPageNamed("Закладки");
+    public void ShowSiteDataPage() => ShowPageNamed("Данные сайтов");
     public void ShowProfilesPage() => ShowPageNamed("Профили");
     public void ShowDownloadsPage() => ShowPageNamed("Загрузки");
     public void ShowExtensionsPage() => ShowPageNamed("Расширения");
@@ -463,6 +466,14 @@ public sealed partial class SettingsPage : Grid
         {
             var page = _pages[i];
             var pageMatch = Matches(page.Title + " " + page.Hint, words);
+            // «Данные сайтов» строятся долго и ищут сами по себе — в общем поиске только ссылка на раздел.
+            if (page.Build == BuildSiteData)
+            {
+                if (!pageMatch) continue;
+                result.Add(SearchSectionHeader(i));
+                found++;
+                continue;
+            }
             var kept = new List<Item>();
             var items = BuildPageItems(i);
             var group = (Item?)null;

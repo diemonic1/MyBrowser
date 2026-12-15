@@ -1,4 +1,4 @@
-using Microsoft.UI;
+﻿using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -58,11 +58,11 @@ public sealed partial class SettingsPage
             s.EdgeMode != EdgeMode.Off, v => s.EdgeMode = v ? EdgeMode.Always : EdgeMode.Off);
 
         Group("Ссылки из приложений");
-        Chips("Приложение с боковой панели", Later("Где открываются ссылки, по которым щёлкнули в приложении, открытом с боковой панели.", "этап 14"),
+        Chips("Приложение с боковой панели", "Где открываются ссылки, по которым щёлкнули в приложении, открытом с боковой панели.",
             s.SidebarLinks, v => s.SidebarLinks = v,
             (LinkTarget.Internal, "В этом браузере"), (LinkTarget.External, "Во внешнем браузере"));
-        Chips("Приложение со всплывающей панели", Later("Где открываются ссылки из приложения, открытого со всплывающей панели. " +
-            "Внешний браузер — тот, что выбран по умолчанию в Windows.", "этап 14"),
+        Chips("Приложение со всплывающей панели", "Где открываются ссылки из приложения, открытого со всплывающей панели. " +
+            "Внешний браузер — тот, что выбран по умолчанию в Windows.",
             s.EdgeLinks, v => s.EdgeLinks = v,
             (LinkTarget.Internal, "В этом браузере"), (LinkTarget.External, "Во внешнем браузере"));
 

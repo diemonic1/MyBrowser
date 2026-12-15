@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -34,7 +34,7 @@ public sealed partial class MainWindow
         }), true);
 
         // Приложения, открытые у боковой панели или всплывающей, тоже получают пункты «найти по картинке».
-        Site.PageReady += cw =>
+        Site.PageReady += (_, cw) =>
         {
             AttachImageMenu(cw, address => OpenUrl(address), fromApp: true);
             AttachExtensionMenu(cw, () => 0);

@@ -1,4 +1,4 @@
-using Microsoft.UI.Windowing;
+﻿using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Windows.Graphics;
@@ -138,7 +138,7 @@ public sealed partial class MainWindow
 
     // ───────────────────────────── меню вкладки ─────────────────────────────
 
-    /// <summary>Правый щелчок по вкладке. Звук, автообновление и перенос на другой монитор появятся на своих этапах плана.</summary>
+    /// <summary>Правый щелчок по вкладке. Перенос на другой монитор появится на своём этапе плана.</summary>
     private void ShowTabMenu(BrowserTab tab, Windows.Foundation.Point at)
     {
         var items = new List<Look.MenuItem>
@@ -193,6 +193,7 @@ public sealed partial class MainWindow
         _notifier?.CloseAll();
         _notifier?.LoadHistory([]);
         _dialogs?.Dismiss();
+        CloseSiteDataView();
         StopExtensions();
         Icons.Reset();
         _recent.Clear();
