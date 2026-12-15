@@ -1,0 +1,216 @@
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Windows.Graphics;
+using Windows.System;
+
+namespace MyBrowser.Next;
+
+// Этап 4 плана: то, что окно помнит между запусками (место, вкладки), профили и меню вкладки.
+public sealed partial class MainWindow
+{
+    // ───────────────────────────── место окна ─────────────────────────────
+
+    private bool _placing;
+
+    /// <summary>Мониторы по порядку слева направо — номера те же, что в настройках WPF-версии.</summary>
+    private static List<Native.Monitor> NumberedMonitors() =>
+        Native.Monitors().OrderBy(m => m.Bounds.Left).ThenBy(m => m.Bounds.Top).ToList();
+
+    /// <summary>Куда поставить окно при запуске — настройка «Где открывать окно браузера»; обычно — развёрнутым на основном мониторе.</summary>
+    private void PlaceAtStartup()
+    {
+        var monitors = NumberedMonitors();
+        Native.Monitor? At(int x, int y) => monitors.FirstOrDefault(m => m.Work.Contains(new Native.POINT { X = x, Y = y }));
+
+        _placing = true;
+        try
+        {
+            Native.Monitor? target = null;
+            if (_ui.WindowMonitor == WindowMonitorMode.Remember && Session.Config.MainWindow is { } place)
+            {
+                // Оконный размер возвращается как был, если тот монитор всё ещё подключён.
+                if (place is { Maximized: false, Width: > 200, Height: > 150 } && At(place.Left + 40, place.Top + 20) != null)
+                {
+                    AppWindow.MoveAndResize(new RectInt32(place.Left, place.Top, place.Width, place.Height));
+                    return;
+                }
+                target = At(place.MonitorX, place.MonitorY);
+            }
+            else if (_ui.WindowMonitor == WindowMonitorMode.Specific)
+                target = monitors.ElementAtOrDefault(_ui.WindowMonitorNumber - 1);
+            target ??= monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors.FirstOrDefault();
+            if (target != null)
+            {
+                var work = target.Work;
+                int w = Math.Min((int)(1280 * target.Scale), work.Width - 40), h = Math.Min((int)(820 * target.Scale), work.Height - 40);
+                AppWindow.MoveAndResize(new RectInt32(work.Left + (work.Width - w) / 2, work.Top + (work.Height - h) / 2, w, h));
+            }
+            _presenter.Maximize();
+        }
+        finally { _placing = false; }
+    }
+
+    /// <summary>Запоминает, где окно: монитор, развёрнуто ли, а оконное — ещё и рамку.</summary>
+    private void RememberPlace()
+    {
+        if (_placing || !AppWindow.IsVisible || _presenter.State == OverlappedPresenterState.Minimized) return;
+        var (pos, size) = (AppWindow.Position, AppWindow.Size);
+        if (size.Width <= 0 || size.Height <= 0 || pos.X <= -30000) return;
+        var place = Session.Config.MainWindow ??= new WindowPlace();
+        place.Maximized = _presenter.State == OverlappedPresenterState.Maximized;
+        place.MonitorX = pos.X + size.Width / 2;
+        place.MonitorY = pos.Y + size.Height / 2;
+        if (!place.Maximized) (place.Left, place.Top, place.Width, place.Height) = (pos.X, pos.Y, size.Width, size.Height);
+        Session.SaveSoon();
+    }
+
+    // ───────────────────────────── вкладки между запусками ─────────────────────────────
+
+    private static bool IsSaved(BrowserTab tab) => tab.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase);
+
+    private (List<TabState> Tabs, int Active) CollectTabs()
+    {
+        var tabs = _strip.Tabs.Where(IsSaved).ToList();
+        return (tabs.Select(t => new TabState { Url = t.Url, Title = t.Title }).ToList(), _active == null ? -1 : tabs.IndexOf(_active));
+    }
+
+    /// <summary>
+    /// Возвращает вкладки профиля. Сразу загружается только та, что была открыта; остальные — когда их откроют:
+    /// запуск не ждёт двадцати страниц, а сайты не получают запросов, которых пользователь не делал.
+    /// </summary>
+    private void RestoreTabs()
+    {
+        var files = Session.Files;
+        BrowserTab? active = null;
+        var saved = Session.Data.Tabs.Where(t => t.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase)).ToList();
+        var activeState = Session.Data.Tabs.ElementAtOrDefault(Session.Data.ActiveTab);
+        foreach (var state in saved)
+        {
+            var tab = new BrowserTab { Url = state.Url, Title = state.Title, PendingUrl = state.Url };
+            _pages.Children.Add(tab.View);
+            _strip.Add(tab, _strip.Tabs.Count);
+            if (state == activeState) active = tab;
+            _ = RestoreIconAsync(tab, files);
+        }
+        TabIcons.Cleanup(files, saved.Select(t => t.Url));
+        Activate(active);
+    }
+
+    private async Task RestoreIconAsync(BrowserTab tab, ProfileFiles? files)
+    {
+        var icon = await TabIcons.LoadAsync(files, tab.Url);
+        // Страница могла успеть загрузиться и поставить свой значок — он свежее.
+        if (icon != null && !tab.Removed && tab.Icon.Source == null) _strip.SetIcon(tab, icon);
+    }
+
+    /// <summary>Восстановленную вкладку открыли впервые — пора загрузить её страницу.</summary>
+    private void LoadPending(BrowserTab tab)
+    {
+        if (tab.PendingUrl is not { } url) return;
+        tab.PendingUrl = null;
+        tab.Loading = true;
+        _strip.Refresh(tab);
+        _ = LoadTabAsync(tab, url);
+    }
+
+    /// <summary>Вкладки в порядке, в котором их открывали (последняя — открытая сейчас).</summary>
+    private readonly List<BrowserTab> _recent = new();
+
+    /// <summary>Только что закрытые вкладки (адреса), последняя — в конце: Ctrl+Shift+T возвращает.</summary>
+    private readonly List<string> _closedTabs = new();
+
+    private void RememberClosed(BrowserTab tab)
+    {
+        if (!IsSaved(tab)) return;
+        _closedTabs.Add(tab.Url);
+        if (_closedTabs.Count > 25) _closedTabs.RemoveAt(0);
+    }
+
+    private void ReopenClosedTab()
+    {
+        if (_closedTabs.Count == 0) return;
+        var url = _closedTabs[^1];
+        _closedTabs.RemoveAt(_closedTabs.Count - 1);
+        OpenTab(url, activate: true);
+    }
+
+    // ───────────────────────────── меню вкладки ─────────────────────────────
+
+    /// <summary>Правый щелчок по вкладке. Звук, автообновление и перенос на другой монитор появятся на своих этапах плана.</summary>
+    private void ShowTabMenu(BrowserTab tab, Windows.Foundation.Point at)
+    {
+        var items = new List<Look.MenuItem>
+        {
+            new("Дублировать вкладку", false, () => OpenTab(tab.Url, activate: true, after: tab)) { Glyph = "" },
+            Look.MenuItem.Separator,
+        };
+        if (_strip.Tabs.Count > 1)
+            items.Add(new("Закрыть все вкладки, кроме этой", false, () => CloseTabs(keep: tab)) { Glyph = "" });
+        items.Add(new("Закрыть все вкладки", false, () => CloseTabs(keep: null)) { Glyph = "" });
+        Look.Menu(items).ShowAt(tab.Cell, new FlyoutShowOptions { Position = at, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
+    }
+
+    private void CloseTabs(BrowserTab? keep)
+    {
+        if (keep != null && keep.Removed) return;
+        Activate(keep);
+        foreach (var tab in _strip.Tabs.Where(t => t != keep).ToList()) CloseTab(tab);
+    }
+
+    // ───────────────────────────── профили ─────────────────────────────
+
+    public void ShowProfileBadge(ProfileInfo profile)
+    {
+        _profileBadge.Children.Clear();
+        _profileBadge.Children.Add(ProfileBadge.Create(profile, 22));
+        _profileButton.Visibility = Visibility.Visible;
+    }
+
+    private void ShowProfileMenu()
+    {
+        Hint.HideNow();
+        var items = Session.Config.Profiles.Select(p => new Look.MenuItem(p.Name, p == Session.Profile, () => _ = App.SwitchProfileAsync(p))
+        {
+            Icon = ProfileBadge.Create(p, 16),
+            Mark = p.HasPassword ? "" : null,
+            Enabled = !p.HasPassword, // профили с паролем — этап 13 плана
+        });
+        Look.Menu(items).ShowAt(_profileButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
+    }
+
+    /// <summary>Уходим из профиля: все его страницы закрываются. Вкладки к этому моменту уже сохранены (Session.Close).</summary>
+    public void CloseProfile()
+    {
+        var home = _home;
+        _home = null;
+        _recent.Clear();
+        _closedTabs.Clear();
+        Activate(null);
+        foreach (var tab in _strip.Tabs.ToList()) RemoveTab(tab);
+        if (home == null) return;
+        _pages.Children.Remove(home);
+        try { home.Close(); } catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    /// <summary>Сочетание из настроек, например «Alt+S».</summary>
+    private static (VirtualKeyModifiers Modifiers, VirtualKey Key)? ParseHotkey(string? text)
+    {
+        var mods = VirtualKeyModifiers.None;
+        VirtualKey? key = null;
+        foreach (var part in (text ?? "").Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            switch (part.ToLowerInvariant())
+            {
+                case "ctrl": mods |= VirtualKeyModifiers.Control; break;
+                case "alt": mods |= VirtualKeyModifiers.Menu; break;
+                case "shift": mods |= VirtualKeyModifiers.Shift; break;
+                case "win": mods |= VirtualKeyModifiers.Windows; break;
+                default:
+                    if (Enum.TryParse<VirtualKey>(part.Length == 1 && char.IsDigit(part[0]) ? "Number" + part : part, true, out var k)) key = k;
+                    break;
+            }
+        }
+        return key is { } kk && mods != VirtualKeyModifiers.None ? (mods, kk) : null;
+    }
+}

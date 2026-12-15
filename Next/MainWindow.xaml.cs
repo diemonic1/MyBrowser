@@ -27,13 +27,14 @@ public sealed partial class MainWindow : Window
 
     private readonly TabStrip _strip;
     private readonly Grid _pages = new();
-    private readonly WebView2 _home = new();
+    private WebView2? _home;
     private bool _homeReady;
     private BrowserTab? _active; // null — открыта стартовая страница
 
     private Grid _sidebar = null!;
     private StackPanel _sitesPanel = null!;
-    private Border _corner = null!;
+    private Grid _profileButton = null!;
+    private readonly Grid _profileBadge = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly List<AppTile> _tiles = new();
     private EdgeController? _edge;
 
@@ -60,19 +61,20 @@ public sealed partial class MainWindow : Window
         AppWindow.SetPresenter(_presenter);
         Native.DarkFrame(_hwnd, 0x00111111);
         try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); }
-        catch (Exception ex) { NextStore.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
 
-        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        int w = Math.Min((int)(1280 * scale), area.Width), h = Math.Min((int)(820 * scale), area.Height);
-        AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
-        _presenter.Maximize(); // как в WPF-версии: окно открывается развёрнутым
+        PlaceAtStartup();
 
         _strip = new TabStrip(this, ui);
         Build();
         Root.SizeChanged += (_, _) => UpdateCaption();
-        AppWindow.Changed += (_, e) => { if (e.DidSizeChange || e.DidPresenterChange) UpdateMaxButton(); };
+        AppWindow.Changed += (_, e) =>
+        {
+            if (e.DidSizeChange || e.DidPresenterChange) UpdateMaxButton();
+            if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) RememberPlace();
+        };
+        Session.Tabs = CollectTabs;
         Closed += (_, _) => App.ExitApp();
-        _ = StartHomeAsync();
     }
 
     // ───────────────────────────── разметка ─────────────────────────────
@@ -100,13 +102,13 @@ public sealed partial class MainWindow : Window
 
         // Угол над боковой панелью: аватарка профиля. За угол, как и за шапку, окно перетаскивают.
         var cornerGrid = new Grid { Width = width, Background = new SolidColorBrush(Colors.Transparent) };
-        _corner = new Border
-        {
-            Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 3, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Visibility = Visibility.Collapsed, IsHitTestVisible = false,
-        };
-        cornerGrid.Children.Add(_corner);
+        _profileButton = Look.Button(_profileBadge, 34, 30, "", ShowProfileMenu);
+        _profileButton.Margin = new Thickness(0, 3, 0, 0);
+        _profileButton.HorizontalAlignment = HorizontalAlignment.Center;
+        _profileButton.VerticalAlignment = VerticalAlignment.Center;
+        _profileButton.Visibility = Visibility.Collapsed;
+        Hint.Attach(_profileButton, () => "Профиль: " + Session.Profile?.Name, this, () => HintSide.Below);
+        cornerGrid.Children.Add(_profileButton);
         Root.Children.Add(cornerGrid);
 
         _sidebar = new Grid { Width = width, Background = new SolidColorBrush(Colors.Transparent) };
@@ -143,8 +145,10 @@ public sealed partial class MainWindow : Window
 
         _strip.Activated += tab => Activate(tab);
         _strip.CloseRequested += CloseTab;
+        _strip.MenuRequested += ShowTabMenu;
         _strip.NewTabClicked += () => Activate(null, focusAddress: true);
         // После перекладки: у новой вкладки размер появится только на следующем проходе разметки.
+        _strip.LayoutChanged += Session.SaveSoon; // вкладку открыли, закрыли или переставили
         _strip.LayoutChanged += () => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateCaption);
         bar.Children.Add(_strip);
 
@@ -299,7 +303,6 @@ public sealed partial class MainWindow : Window
         content.Children.Add(new Border { CornerRadius = corner, Background = new SolidColorBrush(Look.ContentBg) });
         // Страницы обрезаются по тому же скруглению (в WinUI страница — часть окна, обрезка работает как у любого элемента).
         content.Children.Add(new Border { CornerRadius = corner, Child = _pages });
-        _pages.Children.Add(_home);
 
         // Адрес ссылки под курсором — внизу слева, как в WPF-версии (LinkStatus); мышь проходит насквозь.
         _linkStatusText = new TextBlock
@@ -335,28 +338,45 @@ public sealed partial class MainWindow : Window
         Key(VirtualKeyModifiers.Control, VirtualKey.R, () => CurrentView?.CoreWebView2?.Reload());
         Key(VirtualKeyModifiers.Menu, VirtualKey.Left, () => CurrentView?.CoreWebView2?.GoBack());
         Key(VirtualKeyModifiers.Menu, VirtualKey.Right, () => CurrentView?.CoreWebView2?.GoForward());
+        Key(VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, VirtualKey.T, ReopenClosedTab);
+        for (var i = 0; i < 8; i++)
+        {
+            var index = i;
+            Key(VirtualKeyModifiers.Control, VirtualKey.Number1 + i, () => { if (index < _strip.Tabs.Count) Activate(_strip.Tabs[index]); });
+        }
+        Key(VirtualKeyModifiers.Control, VirtualKey.Number9, () => { if (_strip.Tabs.Count > 0) Activate(_strip.Tabs[^1]); });
+        if (ParseHotkey(_ui.ProfileHotkey) is { } hotkey) // мгновенно на основной профиль
+            Key(hotkey.Modifiers, hotkey.Key, () =>
+            {
+                if (Session.Config.Profiles.FirstOrDefault(p => p.IsDefault) is { } main) _ = App.SwitchProfileAsync(main);
+            });
         Key(VirtualKeyModifiers.Control, VirtualKey.Tab, () => CycleTab(+1));
         Key(VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, VirtualKey.Tab, () => CycleTab(-1));
     }
 
     // ───────────────────────────── профиль и приложения ─────────────────────────────
 
-    /// <summary>Приложения профиля на боковой панели; щелчок открывает попап приложения у боковой панели.</summary>
-    public void SetProfile(ProfileInfo profile, IReadOnlyList<Site> sites, EdgeController edge)
+    public void SetEdge(EdgeController edge)
     {
         _edge = edge;
         edge.SidebarAnchor = SidebarAnchor;
+    }
 
-        var name = string.IsNullOrWhiteSpace(profile.Name) ? "Профиль" : profile.Name;
-        _corner.Background = new SolidColorBrush(Config.Lighten(Look.Bar, 60));
-        _corner.Child = new TextBlock
-        {
-            Text = name[..1].ToUpperInvariant(), FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(Colors.White),
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        };
-        _corner.Visibility = Visibility.Visible;
+    /// <summary>
+    /// Показывает открытый профиль (Session): его аватарка, приложения на боковой панели, стартовая страница и вкладки,
+    /// которые были открыты, когда из профиля уходили.
+    /// </summary>
+    public void OpenProfile(ProfileInfo profile, IReadOnlyList<Site> sites)
+    {
+        ShowProfileBadge(profile);
+        BuildSites(sites);
+        _ = StartHomeAsync();
+        RestoreTabs();
+    }
 
+    /// <summary>Приложения на боковой панели; щелчок открывает попап приложения у боковой панели.</summary>
+    private void BuildSites(IReadOnlyList<Site> sites)
+    {
         foreach (var t in _tiles) t.Detach();
         _tiles.Clear();
         _sitesPanel.Children.Clear();
@@ -388,22 +408,27 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task StartHomeAsync()
     {
+        var home = new WebView2();
+        _home = home;
+        _homeReady = false;
+        _pages.Children.Insert(0, home);
         try
         {
-            await Engine.AttachAsync(_home);
-            var cw = _home.CoreWebView2;
-            AttachCommon(_home, null);
+            await Engine.AttachAsync(home);
+            if (_home != home) return; // профиль уже сменили
+            var cw = home.CoreWebView2;
+            AttachCommon(home, null);
             cw.NavigationStarting += (_, e) =>
             {
-                if (!_homeReady || e.IsRedirected || Url.IsStartPage(e.Uri, _ui.StartUrl)) return;
+                if (!_homeReady || e.IsRedirected || UrlUtil.IsStartPage(e.Uri, _ui.StartUrl)) return;
                 e.Cancel = true;
                 var target = e.Uri;
                 DispatcherQueue.TryEnqueue(() => OpenTab(target, activate: true));
             };
             cw.NavigationCompleted += (_, _) => _homeReady = true;
-            cw.Navigate(_ui.StartUrl);
+            cw.Navigate(UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl);
         }
-        catch (Exception ex) { NextStore.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Открывает адрес в новой вкладке (после открытой) и показывает окно.</summary>
@@ -445,6 +470,7 @@ public sealed partial class MainWindow : Window
                 tab.Url = cw.Source ?? "";
                 _strip.Refresh(tab);
                 if (tab == _active) ShowAddress();
+                Session.SaveSoon();
             };
             cw.FaviconChanged += async (_, _) =>
             {
@@ -452,15 +478,18 @@ public sealed partial class MainWindow : Window
                 {
                     using var stream = await cw.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
                     if (stream == null || stream.Size == 0) { _strip.SetIcon(tab, null); return; }
-                    var bmp = new BitmapImage();
-                    await bmp.SetSourceAsync(stream);
-                    _strip.SetIcon(tab, bmp);
+                    var (url, files) = (tab.Url, Session.Files);
+                    using var memory = new System.IO.MemoryStream();
+                    await stream.AsStreamForRead().CopyToAsync(memory);
+                    var png = memory.ToArray();
+                    _strip.SetIcon(tab, await TabIcons.DecodeAsync(png));
+                    if (!tab.Removed) TabIcons.Save(files, url, png);
                 }
-                catch (Exception ex) { NextStore.Log(ex); }
+                catch (Exception ex) { Journal.Log(ex); }
             };
             cw.Navigate(url);
         }
-        catch (Exception ex) { NextStore.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Общее у стартовой страницы и вкладок: адрес ссылки, новые окна, кнопки «назад» и «вперёд».</summary>
@@ -484,7 +513,14 @@ public sealed partial class MainWindow : Window
     {
         var old = _active;
         _active = tab;
-        var view = CurrentView!;
+        if (tab != null)
+        {
+            _recent.Remove(tab);
+            _recent.Add(tab);
+            LoadPending(tab);
+        }
+        if (old != tab) Session.SaveSoon();
+        if (CurrentView is not { } view) return; // профиль закрывается — показывать нечего
         // Сначала показать новую страницу, потом спрятать прежнюю — между ними не мелькает пустота.
         view.Visibility = Visibility.Visible;
         foreach (UIElement child in _pages.Children)
@@ -512,15 +548,24 @@ public sealed partial class MainWindow : Window
         var tabs = _strip.Tabs;
         var index = tabs.ToList().IndexOf(tab);
         if (index < 0) return;
+        RememberClosed(tab);
+        _recent.Remove(tab);
         if (tab == _active)
         {
-            // Как в Chrome: открывается соседняя справа, если её нет — слева; последняя — стартовая страница.
-            var next = index + 1 < tabs.Count ? tabs[index + 1] : index > 0 ? tabs[index - 1] : null;
-            Activate(next);
+            // Что открыть вместо закрытой — по настройке, как в WPF-версии; закрыли последнюю — стартовая страница.
+            var others = tabs.Where(x => x != tab).ToList();
+            Activate(others.Count == 0 || _ui.TabCloseTarget == TabCloseTarget.NewTab ? null
+                : _ui.TabCloseTarget == TabCloseTarget.Rightmost ? others[^1]
+                : _recent.LastOrDefault() ?? others[Math.Min(index, others.Count - 1)]);
         }
+        RemoveTab(tab);
+    }
+
+    private void RemoveTab(BrowserTab tab)
+    {
         _strip.Remove(tab);
         _pages.Children.Remove(tab.View);
-        try { tab.View.Close(); } catch (Exception ex) { NextStore.Log(ex); }
+        try { tab.View.Close(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
     private void CycleTab(int direction)
@@ -547,7 +592,7 @@ public sealed partial class MainWindow : Window
             e.Handled = true;
             var text = _address.Text.Trim();
             if (text.Length == 0) return;
-            var url = Url.Normalize(text, _ui.SearchEngine);
+            var url = UrlUtil.TryNormalizeSite(text) ?? UrlUtil.SearchUrl(_ui.SearchEngine, text);
             if (_active == null) OpenTab(url, activate: true);
             else
             {
@@ -644,7 +689,7 @@ public sealed partial class MainWindow : Window
         {
             // Заголовок — только промежутки между нажимаемым (исключения Passthrough у окна без заголовка
             // Windows не учитывала: кнопки и вкладки тоже становились заголовком).
-            var busy = _strip.Interactive.Where(e => e.ActualWidth > 0).Append(_windowButtons)
+            var busy = _strip.Interactive.Append(_profileButton).Where(e => e.ActualWidth > 0).Append(_windowButtons)
                 .Select(Bounds).Select(r => (L: r.Left, R: r.Right)).OrderBy(r => r.L).ToList();
             var caption = new List<RectInt32>();
             double x = 0;
@@ -657,7 +702,7 @@ public sealed partial class MainWindow : Window
             var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
             source.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption, caption.ToArray());
         }
-        catch (Exception ex) { NextStore.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     private void ToggleMaximize()
@@ -691,8 +736,8 @@ public sealed partial class MainWindow : Window
     public void Shutdown()
     {
         foreach (var t in _strip.Tabs.ToList())
-            try { t.View.Close(); } catch (Exception ex) { NextStore.Log(ex); }
-        try { _home.Close(); } catch (Exception ex) { NextStore.Log(ex); }
+            try { t.View.Close(); } catch (Exception ex) { Journal.Log(ex); }
+        try { _home?.Close(); } catch (Exception ex) { Journal.Log(ex); }
         try { Close(); } catch { /* уже закрыто */ }
     }
 }

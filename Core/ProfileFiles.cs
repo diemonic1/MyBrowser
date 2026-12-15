@@ -37,7 +37,7 @@ public abstract class ProfileFiles
             {
                 if (JsonSerializer.Deserialize<T>(JsonFiles.StripBom(bytes).Span, options) is { } value) return value;
             }
-            catch (JsonException ex) { App.Log(new InvalidDataException("Файл профиля " + path + " испорчен, пробую резервную копию.", ex)); }
+            catch (JsonException ex) { Journal.Log(new InvalidDataException("Файл профиля " + path + " испорчен, пробую резервную копию.", ex)); }
             broken ??= bytes;
         }
         if (broken != null) KeepBroken(path, broken);
@@ -90,7 +90,7 @@ public static class JsonFiles
                 {
                     // Подменить файл не дали (бывает, если программа запущена из «песочницы» другого приложения,
                     // где AppData подменена копией) — тогда хотя бы перезаписываем его, чтобы изменения не терялись.
-                    App.Log(ex);
+                    Journal.Log(ex);
                     try { File.Copy(full, bak, overwrite: true); } catch { /* без резервной копии */ }
                     File.Copy(tmp, full, overwrite: true);
                     File.Delete(tmp);
@@ -113,13 +113,13 @@ public static class JsonFiles
         {
             if (File.Exists(aside)) aside += "-" + Guid.NewGuid().ToString("N")[..6];
             File.Move(full, aside);
-            App.Log(new InvalidDataException("Испорченный файл отложен: " + aside));
+            Journal.Log(new InvalidDataException("Испорченный файл отложен: " + aside));
         }
         catch (Exception ex)
         {
             // Не переносится — хотя бы копия.
             try { File.Copy(full, aside, overwrite: true); } catch { /* ничего не сделать */ }
-            App.Log(ex);
+            Journal.Log(ex);
         }
     }
 
@@ -182,7 +182,7 @@ public sealed class FolderFiles : ProfileFiles
         foreach (var p in path.EndsWith(".json") ? new[] { full, full + ".bak" } : new[] { full })
         {
             try { if (JsonFiles.ReadWithRetry(p) is { } b) return b; }
-            catch (Exception ex) { App.Log(ex); }
+            catch (Exception ex) { Journal.Log(ex); }
         }
         return null;
     }
@@ -194,7 +194,7 @@ public sealed class FolderFiles : ProfileFiles
         {
             byte[]? b = null;
             try { b = JsonFiles.ReadWithRetry(p); }
-            catch (Exception ex) { App.Log(ex); }
+            catch (Exception ex) { Journal.Log(ex); }
             if (b != null) yield return b;
         }
     }
@@ -203,7 +203,7 @@ public sealed class FolderFiles : ProfileFiles
     public override void Write(string path, byte[] data)
     {
         try { WriteChecked(path, data); }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Запись, которая сообщает об ошибке исключением (для мест, где потеря записи недопустима).</summary>
@@ -417,7 +417,7 @@ public sealed class VaultFiles : ProfileFiles
             catch (Exception ex)
             {
                 lock (_lock) _failures++;
-                App.Log(ex);
+                Journal.Log(ex);
                 Arm();
                 throw;
             }
@@ -455,7 +455,7 @@ public sealed class VaultFiles : ProfileFiles
                 if (!_closed) return true; // профиль успели открыть снова — данные живут дальше
                 if (_dirty)
                 {
-                    App.Log(new IOException("Данные профиля с паролем не записались в " + _vaultPath + " — остаются в памяти, запись повторится."));
+                    Journal.Log(new IOException("Данные профиля с паролем не записались в " + _vaultPath + " — остаются в памяти, запись повторится."));
                     if (!Pending.Contains(this)) Pending.Add(this);
                     return false;
                 }

@@ -435,7 +435,7 @@ public sealed class AppPopupWindow : Window
     {
         foreach (var v in _host.Children.OfType<WebView2>().ToList())
         {
-            try { v.Close(); } catch (Exception ex) { NextStore.Log(ex); }
+            try { v.Close(); } catch (Exception ex) { Journal.Log(ex); }
         }
         Close();
     }

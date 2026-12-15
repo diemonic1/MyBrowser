@@ -3,6 +3,7 @@
         xmlns:emoji="clr-namespace:Emoji.Wpf;assembly=Emoji.Wpf"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:MyBrowser"
+        xmlns:core="clr-namespace:MyBrowser;assembly=MyBrowser.Core"
         xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         Title="MyBrowser" Width="1280" Height="820" MinWidth="760" MinHeight="480" WindowState="Maximized"
         Background="{StaticResource BarBrush}"
@@ -553,11 +554,11 @@
           <ScrollViewer x:Name="BrowseScroll" VerticalScrollBarVisibility="Auto" Margin="0,4,0,6" ScrollChanged="BrowseScroll_ScrollChanged">
             <ItemsControl x:Name="BrowseList">
               <ItemsControl.Resources>
-                <DataTemplate DataType="{x:Type local:HistoryDay}">
+                <DataTemplate DataType="{x:Type core:HistoryDay}">
                   <TextBlock Text="{Binding Text}" Foreground="{StaticResource MutedBrush}" FontSize="14.4" FontWeight="SemiBold"
                              Margin="19,12,19,5"/>
                 </DataTemplate>
-                <DataTemplate DataType="{x:Type local:HistoryEntry}">
+                <DataTemplate DataType="{x:Type core:HistoryEntry}">
                   <Border x:Name="Item" Margin="7,1" Padding="12,7" CornerRadius="10" Background="Transparent" Cursor="Hand"
                           ToolTip="{Binding Url}" MouseLeftButtonUp="BrowseItem_Click">
                     <Grid>
@@ -645,7 +646,7 @@
           <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,4,0,6">
             <ItemsControl x:Name="HistoryList">
               <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="{x:Type local:NotificationRecord}">
+                <DataTemplate DataType="{x:Type core:NotificationRecord}">
                   <Border x:Name="Item" Margin="6,2" Padding="10,8" CornerRadius="8" Background="Transparent" Cursor="Hand"
                           MouseLeftButtonUp="HistoryItem_Click">
                     <Grid>

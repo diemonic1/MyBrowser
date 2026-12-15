@@ -311,13 +311,6 @@ public partial class App : Application
         Shutdown(1);
     }
 
-    /// <summary>Пока открыт профиль с паролем, ошибки пишутся в его зашифрованные файлы, а не в общий errors.log.</summary>
-    public static Action<string>? LogSink;
-
-    private static readonly object LogLock = new();
-    /// <summary>Журнал больше этого обрезается до последней половины — не растёт бесконечно.</summary>
-    private const long LogMaxBytes = 1_000_000;
-
     /// <summary>Версия программы из трёх чисел (1.0.5): Version в MyBrowser.csproj, её поднимает release.ps1.</summary>
     public static string Version
     {
@@ -328,25 +321,12 @@ public partial class App : Application
         }
     }
 
-    public static void Log(Exception? ex)
+    public static void Log(Exception? ex) => Journal.Log(ex);
+
+    /// <summary>Картинки WPF для общего ядра (Core/Platform.cs).</summary>
+    static App()
     {
-        try
-        {
-            var text = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {ex}\n\n";
-            if (LogSink is { } sink) { sink(text); return; }
-            // Пишут из разных потоков (фоновая запись, таймеры) — по очереди, иначе строки теряются.
-            lock (LogLock)
-            {
-                Directory.CreateDirectory(Store.Dir);
-                var file = Path.Combine(Store.Dir, "errors.log");
-                if (File.Exists(file) && new FileInfo(file).Length > LogMaxBytes)
-                {
-                    var old = File.ReadAllText(file);
-                    File.WriteAllText(file, old[^(int)(LogMaxBytes / 2)..]);
-                }
-                File.AppendAllText(file, text);
-            }
-        }
-        catch { /* журнал не критичен */ }
+        Images.FromDataUrl = IconService.FromDataUrl;
+        Images.ShrinkToPng = IconService.ShrinkToPng;
     }
 }

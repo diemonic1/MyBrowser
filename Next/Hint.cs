@@ -62,7 +62,7 @@ public static class Hint
                 _window ??= new HintWindow();
                 _window.ShowNear(e, text(), owner, side());
             }
-            catch (Exception ex) { NextStore.Log(ex); }
+            catch (Exception ex) { Journal.Log(ex); }
         }
     }
 

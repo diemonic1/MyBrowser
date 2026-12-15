@@ -188,6 +188,21 @@ public static class IconService
         catch { return null; }
     }
 
+    /// <summary>Уменьшает картинку, чтобы большая сторона была не больше max, и отдаёт PNG.</summary>
+    public static byte[]? ShrinkToPng(byte[] bytes, int max)
+    {
+        using var input = new MemoryStream(bytes);
+        var frame = BitmapDecoder.Create(input, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+        BitmapSource image = frame;
+        var side = Math.Max(frame.PixelWidth, frame.PixelHeight);
+        if (side > max) image = new TransformedBitmap(frame, new ScaleTransform((double)max / side, (double)max / side));
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var output = new MemoryStream();
+        encoder.Save(output);
+        return output.ToArray();
+    }
+
     /// <summary>Картинка из data:-адреса (аватарки уведомлений); null — не картинка или пусто.</summary>
     public static BitmapImage? FromDataUrl(string? url)
     {

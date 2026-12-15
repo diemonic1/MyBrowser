@@ -106,8 +106,21 @@ public static class Look
         Motion.Fade(button, enabled ? 1f : 0.35f, Motion.HoverIn);
     }
 
-    /// <summary>Пункт меню: текст и признак «выбрано» (галочка цвета акцента справа).</summary>
-    public sealed record MenuItem(string Text, bool Checked, Action Click);
+    /// <summary>
+    /// Пункт меню: текст и признак «выбрано» (галочка цвета акцента справа). Со значком слева (<see cref="Glyph"/> или
+    /// <see cref="Icon"/>) меню — как меню вкладок и профилей WPF-версии (BookmarkMenu). Пустой текст — черта.
+    /// </summary>
+    public sealed record MenuItem(string Text, bool Checked, Action Click)
+    {
+        public static MenuItem Separator => new("", false, () => { });
+        public string? Glyph { get; init; }
+        public FrameworkElement? Icon { get; init; }
+        /// <summary>Сочетание клавиш справа.</summary>
+        public string? Keys { get; init; }
+        /// <summary>Серый значок справа (замок у профиля с паролем).</summary>
+        public string? Mark { get; init; }
+        public bool Enabled { get; init; } = true;
+    }
 
     /// <summary>
     /// Меню (стиль ContextMenu/MenuItem WPF-версии): фон #1E1E1E, рамка #333333, скругление 10, отступ 4;
@@ -136,6 +149,16 @@ public static class Look
         var list = new StackPanel();
         foreach (var item in items)
         {
+            if (item.Text.Length == 0)
+            {
+                list.Children.Add(new Border { Height = 1, Background = Brush(MenuBorder), Margin = new Thickness(8, 4, 8, 4) });
+                continue;
+            }
+            if (item.Glyph != null || item.Icon != null)
+            {
+                list.Children.Add(IconRow(item, flyout));
+                continue;
+            }
             var hover = new Border { CornerRadius = new CornerRadius(6), Background = Brush(CardHover) };
             var row = new Grid { MinWidth = 190, Padding = new Thickness(14, 8, 14, 8) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -174,6 +197,58 @@ public static class Look
         };
         if (closed != null) flyout.Closed += (_, _) => closed();
         return flyout;
+    }
+
+    /// <summary>Пункт со значком слева (стиль BookmarkMenuItem WPF-версии).</summary>
+    private static FrameworkElement IconRow(MenuItem item, Flyout flyout)
+    {
+        var row = new Grid { MinWidth = 220, MaxWidth = 380, Padding = new Thickness(10, 6, 10, 6), Opacity = item.Enabled ? 1 : 0.5 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        for (var i = 0; i < 3; i++) row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        FontIcon Symbol(string glyph, double size, Color color, double left) => new()
+        {
+            Glyph = glyph, FontFamily = IconFont, FontSize = size, Foreground = Brush(color), Margin = new Thickness(left, 0, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+        void Put(FrameworkElement e, int column)
+        {
+            Grid.SetColumn(e, column);
+            row.Children.Add(e);
+        }
+
+        var icon = new Grid { MinWidth = 16, MinHeight = 16, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        icon.Children.Add(item.Icon ?? Symbol(item.Glyph!, 13, Muted, 0));
+        Put(icon, 0);
+        Put(new TextBlock
+        {
+            Text = item.Text, FontSize = 13, FontFamily = UiFont, Foreground = Brush(Text),
+            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+        }, 1);
+        if (item.Keys != null)
+        {
+            Put(new TextBlock
+            {
+                Text = item.Keys, FontSize = 12, FontFamily = UiFont, Foreground = Brush(Muted),
+                Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            }, 2);
+        }
+        if (item.Mark != null) Put(Symbol(item.Mark, 12, Muted, 12), 3);
+        if (item.Checked) Put(Symbol("\uE73E", 12, Accent, 12), 4);
+
+        var hover = new Border { CornerRadius = new CornerRadius(6), Background = Brush(CardHover) };
+        var cell = new HandGrid { Background = Brush(Colors.Transparent), IsHitTestVisible = item.Enabled };
+        cell.Children.Add(hover);
+        cell.Children.Add(row);
+        Motion.AttachHover(cell, hover);
+        if (item.Enabled) Motion.AttachPress(row);
+        cell.Tapped += (_, _) =>
+        {
+            flyout.Hide();
+            item.Click();
+        };
+        return cell;
     }
 }
 

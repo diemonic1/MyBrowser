@@ -83,7 +83,7 @@ public sealed class Notifier
         var toast = hidden
             ? new ToastWindow(record.App, appIcon, record.App, "Новое уведомление", null,
                 TimeSpan.FromSeconds(Math.Clamp(s.NotifySeconds, 1, 10)))
-            : new ToastWindow(record.App, appIcon, record.Title, record.Body, record.AvatarImage,
+            : new ToastWindow(record.App, appIcon, record.Title, record.Body, record.AvatarImage as ImageSource,
                 TimeSpan.FromSeconds(Math.Clamp(s.NotifySeconds, 1, 10)));
         toast.Clicked += onClick;
         toast.DndChosen += until => _setDnd(until);

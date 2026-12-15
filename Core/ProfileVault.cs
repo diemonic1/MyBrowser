@@ -178,7 +178,7 @@ public static class ProfileVault
     public static void DeleteSealed(string folder)
     {
         if (!Directory.Exists(folder)) return;
-        try { File.WriteAllText(Path.Combine(folder, SealedMarker), ""); } catch (Exception ex) { App.Log(ex); }
+        try { File.WriteAllText(Path.Combine(folder, SealedMarker), ""); } catch (Exception ex) { Journal.Log(ex); }
         var target = folder;
         try
         {
@@ -188,7 +188,7 @@ public static class ProfileVault
             Directory.Move(folder, renamed);
             target = renamed;
         }
-        catch (Exception ex) { App.Log(ex); } // не переименовалась (что-то занято) — удаляем как есть, отметка уйдёт последней
+        catch (Exception ex) { Journal.Log(ex); } // не переименовалась (что-то занято) — удаляем как есть, отметка уйдёт последней
         DeleteFolder(target);
     }
 
@@ -240,7 +240,7 @@ public static class ProfileVault
     public static void PrepareWorkFolder(string folder)
     {
         var info = Directory.CreateDirectory(folder);
-        try { File.Encrypt(folder); } catch (Exception ex) { App.Log(ex); } // EFS есть не во всех редакциях Windows
+        try { File.Encrypt(folder); } catch (Exception ex) { Journal.Log(ex); } // EFS есть не во всех редакциях Windows
         try { info.Attributes |= FileAttributes.Hidden | FileAttributes.NotContentIndexed; } catch { /* не важно */ }
     }
 
@@ -273,7 +273,7 @@ public static class ProfileVault
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                if (attempt == 9) App.Log(ex);
+                if (attempt == 9) Journal.Log(ex);
                 else Thread.Sleep(500);
             }
         }
@@ -568,7 +568,7 @@ public static class CookieKey
         }
         catch (Exception ex)
         {
-            App.Log(ex);
+            Journal.Log(ex);
             return null;
         }
     }

@@ -1,7 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace MyBrowser;
 
@@ -17,7 +15,7 @@ public sealed class HistoryEntry
     [JsonIgnore] public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? UrlUtil.HostOf(Url) : Title;
     [JsonIgnore] public string Host => UrlUtil.HostOf(Url);
     [JsonIgnore] public string TimeText => TimeUtc.ToLocalTime().ToString("HH:mm");
-    [JsonIgnore] public ImageSource? Icon { get; set; }
+    [JsonIgnore] public object? Icon { get; set; }
 }
 
 /// <summary>Заголовок дня в списке истории («Сегодня», «Вчера», «5 декабря»).</summary>
@@ -41,7 +39,7 @@ public sealed class BrowsingHistory
     private ProfileFiles? _files;
     // Запись — не чаще раза в 10 секунд и в фоне: история до 5000 записей, сериализовать и писать её на каждый
     // переход в окне программы заметно подтормаживало.
-    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(10) };
+    private readonly UiTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(10) };
     /// <summary>Номер последней правки и номер записанной: старый снимок не перезапишет более свежий файл.</summary>
     private long _changes, _saved;
     /// <summary>Фоновая запись идёт — следующая подождёт (одна за раз).</summary>
@@ -63,7 +61,7 @@ public sealed class BrowsingHistory
             if (files?.ReadJson<List<HistoryEntry>>(FileName, Json) is { } list)
                 Items = list;
         }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
         lock (_writeLock) _saved = _changes;
     }
 
@@ -149,7 +147,7 @@ public sealed class BrowsingHistory
                     _saved = version;
                 }
             }
-            catch (Exception ex) { App.Log(ex); }
+            catch (Exception ex) { Journal.Log(ex); }
             finally { _writing = false; }
         });
     }
@@ -164,7 +162,7 @@ public sealed class BrowsingHistory
         {
             if (_changes <= _saved) return;
             try { _files.WriteText(FileName, JsonSerializer.Serialize(Items, Json)); }
-            catch (Exception ex) { App.Log(ex); }
+            catch (Exception ex) { Journal.Log(ex); }
             _saved = _changes;
         }
     }

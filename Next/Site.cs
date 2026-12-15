@@ -18,28 +18,63 @@ public static class Engine
         "--disable-features=HardwareMediaKeyHandling";
 
     private static Task<CoreWebView2Environment>? _env;
+    private static string _folder = "";
+    private static int _browserPid;
+
+    /// <summary>Движки закрытых профилей, которые ещё завершаются (папка → номер процесса).</summary>
+    private static readonly Dictionary<string, int> Closing = new(StringComparer.OrdinalIgnoreCase);
 
     public static bool HardwareAcceleration { get; set; } = true;
 
-    public static Task<CoreWebView2Environment> Environment => _env ??= Create();
-
-    private static async Task<CoreWebView2Environment> Create()
+    /// <summary>Движок этого профиля: у каждого профиля своя папка — входы одного профиля не видны другим.</summary>
+    public static void Open(ProfileInfo profile)
     {
-        await NextStore.EnsureSeededAsync();
+        _folder = ProfileStore.PlainWebDir(profile);
+        _browserPid = 0;
+        _env = CreateAsync(profile, _folder);
+    }
+
+    /// <summary>Все страницы профиля закрыты: движок завершится сам. Ждать его не надо — следующий профиль в другой папке.</summary>
+    public static void Close()
+    {
+        if (_browserPid != 0) Closing[_folder] = _browserPid;
+        _env = null;
+        _browserPid = 0;
+    }
+
+    private static async Task<CoreWebView2Environment> CreateAsync(ProfileInfo profile, string folder)
+    {
+        // Вернулись в профиль, чей движок ещё завершается: новый в той же папке запускаем после него.
+        if (Closing.Remove(folder, out var pid)) await WaitForExitAsync(pid);
+        await NextStore.EnsureProfileSeededAsync(profile);
         var args = BaseArgs + (HardwareAcceleration
             ? " --enable-prefer-compositing-to-lcd-text --enable-features=CompositeBackgroundAttachmentFixed"
             : " --disable-gpu --disable-gpu-compositing --disable-gpu-rasterization");
-        return await CoreWebView2Environment.CreateWithOptionsAsync("", NextStore.WebViewDir,
+        return await CoreWebView2Environment.CreateWithOptionsAsync("", folder,
             new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = args, AreBrowserExtensionsEnabled = true });
+    }
+
+    private static async Task WaitForExitAsync(int pid)
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById(pid);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await p.WaitForExitAsync(cts.Token);
+        }
+        catch (ArgumentException) { /* уже завершился */ }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Подключает страницу к движку в профиле «main». Страница уже должна стоять в окне.</summary>
     public static async Task AttachAsync(WebView2 view)
     {
-        var env = await Environment;
+        if (_env is not { } opening) throw new InvalidOperationException("Профиль закрыт — страницу открывать негде.");
+        var env = await opening;
         var options = env.CreateCoreWebView2ControllerOptions();
         options.ProfileName = "main";
         await view.EnsureCoreWebView2Async(env, options);
+        if (_env == opening) _browserPid = (int)view.CoreWebView2.BrowserProcessId;
         view.DefaultBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 0x16, 0x16, 0x16);
     }
 }
@@ -50,21 +85,15 @@ public static class Engine
 /// </summary>
 public sealed class Site
 {
-    public Site(SiteConfig config, string profileId)
+    private readonly SiteConfig _config;
+
+    public Site(SiteConfig config, ProfileFiles files)
     {
-        Id = config.Id;
-        Name = config.Name;
-        StartUrl = config.Url;
-        Preload = config.Preload;
-        KeepAlive = config.KeepAlive;
-        IsExtra = config.Extra;
-        Popup = config.Popup;
-        SidebarPopup = config.SidebarPopup;
-        ProfileId = profileId;
+        _config = config;
         // Свои иконки для сервисов, чей значок с сайта плохо смотрится (как IconService.Builtin в WPF-версии) — главнее всего.
         if (BuiltinIcon(StartUrl) is { } builtin)
             Icon = new BitmapImage(new Uri(builtin)) { DecodePixelType = DecodePixelType.Logical };
-        else if (Config.IconPath(profileId, Id) is { } path)
+        else if (files is FolderFiles folder && folder.PathOf(Store.IconFile(Id)) is var path && System.IO.File.Exists(path))
             Icon = new BitmapImage(new Uri(path)) { DecodePixelType = DecodePixelType.Logical };
     }
 
@@ -85,43 +114,26 @@ public sealed class Site
         return System.IO.File.Exists(path) ? path : null;
     }
 
-    public string Id { get; }
-    public string Name { get; }
-    public string StartUrl { get; }
-    public string ProfileId { get; }
-    public bool Preload { get; }
-    public bool KeepAlive { get; }
-    public bool IsExtra { get; }
+    public string Id => _config.Id;
+    public string Name => _config.Name;
+    public string StartUrl => _config.Url;
+    public bool Preload => _config.Preload;
+    public bool KeepAlive => _config.KeepAlive;
+    public bool IsExtra => _config.Extra;
     public BitmapImage? Icon { get; }
-    public PopupPlace? Popup { get; set; }
-    public PopupPlace? SidebarPopup { get; set; }
 
-    public PopupPlace? PlaceFor(PopupSource source) => source == PopupSource.Sidebar ? SidebarPopup : Popup;
+    public PopupPlace? PlaceFor(PopupSource source) => source == PopupSource.Sidebar ? _config.SidebarPopup : _config.Popup;
 
     public void SetPlace(PopupSource source, PopupPlace? place)
     {
-        if (source == PopupSource.Sidebar) SidebarPopup = place; else Popup = place;
-        Config.SavePlace(ProfileId, Id, source, place);
+        if (source == PopupSource.Sidebar) _config.SidebarPopup = place; else _config.Popup = place;
+        Session.SaveSoon();
     }
 
     public string Letter => Name.Length > 0 ? Name[..1].ToUpperInvariant() : "?";
 
     /// <summary>Цвет квадратика с буквой, если иконки нет (как BrandBrush в WPF-версии).</summary>
-    public Windows.UI.Color LetterColor
-    {
-        get
-        {
-            Windows.UI.Color[] palette =
-            [
-                Windows.UI.Color.FromArgb(255, 0x5B, 0x8D, 0xEF), Windows.UI.Color.FromArgb(255, 0xE0, 0x6C, 0x75),
-                Windows.UI.Color.FromArgb(255, 0x56, 0xB6, 0x8B), Windows.UI.Color.FromArgb(255, 0xD1, 0x9A, 0x66),
-                Windows.UI.Color.FromArgb(255, 0xA0, 0x7A, 0xE0), Windows.UI.Color.FromArgb(255, 0x4F, 0xB3, 0xC9),
-            ];
-            var h = 0;
-            foreach (var c in Name) h = unchecked(h * 31 + c);
-            return palette[Math.Abs(h % palette.Length)];
-        }
-    }
+    public Windows.UI.Color LetterColor => ColorText.ForName(Name);
 
     /// <summary>Страница приложения (null — не загружена в память).</summary>
     public WebView2? View { get; private set; }
@@ -176,7 +188,7 @@ public sealed class Site
             };
             view.CoreWebView2.Navigate(StartUrl);
         }
-        catch (Exception ex) { NextStore.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Выгружает страницу из памяти.</summary>
@@ -185,7 +197,7 @@ public sealed class Site
         if (View is not { } view) return;
         View = null;
         if (view.Parent is Panel p) p.Children.Remove(view);
-        try { view.Close(); } catch (Exception ex) { NextStore.Log(ex); }
+        try { view.Close(); } catch (Exception ex) { Journal.Log(ex); }
         Badge = 0;
         Changed?.Invoke();
     }

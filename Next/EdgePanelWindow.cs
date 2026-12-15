@@ -160,7 +160,7 @@ public sealed class EdgePanelWindow : Window
         var cell = tile + gap;
         var icon = Math.Clamp(s.IconSize, 12, 64);
         var pad = Math.Clamp(s.PanelPadding, 0, 40);
-        var panelColor = Config.ParseColor(s.PanelColor, Colors.Black);
+        var panelColor = ColorText.Parse(s.PanelColor, Colors.Black);
         var look = new TileLook
         {
             Owner = this,
@@ -172,17 +172,17 @@ public sealed class EdgePanelWindow : Window
             CellHeight = vertical ? cell : tile,
             Icon = icon,
             Highlight = icon + 8,
-            HoverColor = Config.Lighten(panelColor, 22),
+            HoverColor = ColorText.Lighten(panelColor, 22),
             Badge = Math.Clamp(s.BadgeSize, 10, 28),
-            BadgeColor = Config.ParseColor(s.BadgeColor, Color.FromArgb(255, 0xE5, 0x48, 0x4D)),
+            BadgeColor = ColorText.Parse(s.BadgeColor, Color.FromArgb(255, 0xE5, 0x48, 0x4D)),
             PanelColor = panelColor,
             BadgeCorner = s.BadgeCorner,
             BadgeInset = Math.Max(0, (tile - icon) / 2 - 6),
             LoadedStyle = s.LoadedStyle,
             ActiveStyle = s.ActiveStyle,
-            ActiveBarColor = Config.ParseColor(s.ActiveBarColor, Colors.White),
+            ActiveBarColor = ColorText.Parse(s.ActiveBarColor, Colors.White),
             ActiveBarLength = Math.Clamp(s.ActiveBarLength, 4, 40),
-            ActiveBackdropColor = WithAlpha(Config.ParseColor(s.ActiveBackdropColor, Colors.White), s.ActiveBackdropOpacity, 0.02),
+            ActiveBackdropColor = WithAlpha(ColorText.Parse(s.ActiveBackdropColor, Colors.White), s.ActiveBackdropOpacity, 0.02),
             ActiveBackdropSize = Math.Round((icon + 8) * Math.Clamp(s.ActiveBackdropSize, 50, 160) / 100),
         };
 

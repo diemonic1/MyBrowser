@@ -134,7 +134,7 @@ public static class DataTransfer
                         }
                     }
                 }
-                catch (IOException ex) { App.Log(ex); }   // занятый файл пропускаем, остальное сохраняем
+                catch (IOException ex) { Journal.Log(ex); }   // занятый файл пропускаем, остальное сохраняем
             }
             progress?.Invoke(total, total);
             var keys = new Dictionary<string, string>();
@@ -220,7 +220,7 @@ public static class DataTransfer
             try { action(); return true; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                if (attempt >= 10) { App.Log(ex); return false; }
+                if (attempt >= 10) { Journal.Log(ex); return false; }
                 Thread.Sleep(500);
             }
         }

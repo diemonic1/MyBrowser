@@ -188,7 +188,7 @@ public partial class MainWindow
         _files = files;
         // Ошибки, пока открыт профиль с паролем, пишутся в его зашифрованные файлы, а не в общий журнал
         // (дописывание под замком, размер журнала ограничен, запись на диск не откладывается бесконечно).
-        App.LogSink = files is VaultFiles vaultLog
+        Journal.Sink = files is VaultFiles vaultLog
             ? text => { try { vaultLog.AppendLog("errors.log", text); } catch { /* журнал не критичен */ } }
             : null;
 
@@ -299,7 +299,7 @@ public partial class MainWindow
         var pid = _browserPid;
         _browserPid = 0;
         await WaitForProcessExitAsync(pid, TimeSpan.FromSeconds(30));
-        App.LogSink = null;
+        Journal.Sink = null;
         // Шифрование и запись — в фоне. Не записалось — данные не теряются: VaultFiles держит их и повторяет запись.
         if (files is VaultFiles vault) await Task.Run(vault.Close);
         else files?.Flush();

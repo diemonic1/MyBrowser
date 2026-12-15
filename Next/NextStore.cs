@@ -16,14 +16,16 @@ public static class NextStore
     public static string OldWebDataDir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyBrowser");
 
-    public static string Dir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MyBrowser.Next");
+    public static string Dir => Store.Dir;
 
-    public static string WebDataDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyBrowser.Next");
+    public static string WebDataDir => Store.WebDataDir;
 
-    /// <summary>Профиль WebView2 основного профиля (как Store.WebDataDir\WebView2 у старой версии).</summary>
-    public static string WebViewDir => Path.Combine(WebDataDir, "WebView2");
+    /// <summary>
+    /// Общее ядро (Store) работает с папками MyBrowser.Next, а не MyBrowser: срабатывает при загрузке сборки —
+    /// раньше любого обращения к данным, поэтому настоящие данные задеть нельзя.
+    /// </summary>
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void UseOwnFolder() => Store.FolderName = "MyBrowser.Next";
 
     private static string SeedMarker => Path.Combine(Dir, "copied-from-MyBrowser.txt");
 
@@ -45,13 +47,25 @@ public static class NextStore
     /// <summary>Один раз копирует настройки и профиль браузера из старой версии. Идёт в фоне, интерфейс не ждёт.</summary>
     public static Task EnsureSeededAsync() => IsSeeded ? Task.CompletedTask : Task.Run(Seed);
 
+    /// <summary>
+    /// Входы и данные сайтов дополнительного профиля (его папка движка) копируются при первом открытии этого профиля:
+    /// папки большие, а нужны не все.
+    /// </summary>
+    public static Task EnsureProfileSeededAsync(ProfileInfo p)
+    {
+        var to = ProfileStore.PlainWebDir(p);
+        if (p.IsDefault || Directory.Exists(to)) return Task.CompletedTask;
+        var from = Path.Combine(OldWebDataDir, Path.GetRelativePath(WebDataDir, to));
+        return Directory.Exists(from) ? Task.Run(() => CopyTree(from, to, browser: true, new List<string>())) : Task.CompletedTask;
+    }
+
     private static void Seed()
     {
         Directory.CreateDirectory(Dir);
         Directory.CreateDirectory(WebDataDir);
         var skipped = new List<string>();
         CopyTree(OldDir, Dir, browser: false, skipped);
-        CopyTree(Path.Combine(OldWebDataDir, "WebView2"), WebViewDir, browser: true, skipped);
+        CopyTree(Path.Combine(OldWebDataDir, "WebView2"), Path.Combine(WebDataDir, "WebView2"), browser: true, skipped);
         File.WriteAllText(SeedMarker,
             $"Скопировано из MyBrowser {DateTime.Now:yyyy-MM-dd HH:mm:ss}. Не удалось прочитать файлов: {skipped.Count}.\r\n" +
             "Удалите этот файл, чтобы при следующем запуске скопировать данные заново.\r\n" +
@@ -93,21 +107,5 @@ public static class NextStore
                 catch (UnauthorizedAccessException) { skipped.Add(file); }
             }
         }
-    }
-
-    private static readonly object LogLock = new();
-
-    /// <summary>Журнал ошибок — errors.log в папке данных новой версии.</summary>
-    public static void Log(Exception ex)
-    {
-        try
-        {
-            lock (LogLock)
-            {
-                Directory.CreateDirectory(Dir);
-                File.AppendAllText(Path.Combine(Dir, "errors.log"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ex}\r\n\r\n");
-            }
-        }
-        catch { /* журнал не важнее программы */ }
     }
 }

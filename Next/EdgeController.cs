@@ -18,7 +18,7 @@ public sealed class EdgeController : IDisposable
     private const double SlideDistance = 16;
 
     private readonly UiSettings _s;
-    private readonly List<Site> _sites;
+    private IReadOnlyList<Site> _sites = [];
     private readonly EdgePanelWindow _panel = new();
     private readonly AppPopupWindow _popup = new();
     private readonly DispatcherQueueTimer _timer;
@@ -35,14 +35,13 @@ public sealed class EdgeController : IDisposable
     /// <summary>Боковая панель основного окна (null — окна не видно): её место для попапа и щелчков «мимо».</summary>
     public Func<PopupAnchor?>? SidebarAnchor { get; set; }
 
-    public EdgeController(UiSettings settings, List<Site> sites, Action<string> openInBrowser, Action showBrowser)
+    public EdgeController(UiSettings settings, Action<string> openInBrowser, Action showBrowser)
     {
         _s = settings;
-        _sites = sites;
         _openInBrowser = openInBrowser;
         _showBrowser = showBrowser;
 
-        _panel.Configure(settings, sites);
+        _panel.Configure(settings, _sites);
         _panel.SiteClicked += site =>
         {
             if (EdgeAnchor() is { } a) Open(site, a);
@@ -80,9 +79,6 @@ public sealed class EdgeController : IDisposable
         };
         _popup.PlaceChangedByUser += SavePlace;
 
-        // Страницы приложений «загружать сразу» — при запуске, в спрятанном попапе.
-        foreach (var site in sites.Where(x => x.Preload && !x.IsExtra)) _popup.Preload(site);
-
         RefreshMonitors();
         _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(30);
@@ -95,6 +91,19 @@ public sealed class EdgeController : IDisposable
             _panel.SetInteractive(_panel.HitTest(p));
             _popup.SetInteractive(_popup.HitTest(p));
         }, OnGlobalClick);
+    }
+
+    /// <summary>Приложения открытого профиля; страницы приложений прежнего профиля закрываются.</summary>
+    public void SetSites(IReadOnlyList<Site> sites)
+    {
+        HidePopup();
+        foreach (var old in _sites) old.Unload();
+        _sites = sites;
+        // Сменилось число иконок, а с ним и размер панели: прячем — у края она встанет заново, уже с новым размером.
+        if (_panel.IsVisible) _panel.HideNow();
+        _panel.Configure(_s, sites);
+        // Страницы приложений «загружать сразу» — сразу, в спрятанном попапе.
+        foreach (var site in sites.Where(x => x.Preload && !x.IsExtra)) _popup.Preload(site);
     }
 
     private bool Enabled => _s.EdgeMode != EdgeMode.Off;
@@ -254,10 +263,10 @@ public sealed class EdgeController : IDisposable
         var d = (float)(SlideDistance * sign);
         return _s.PopupSlide switch
         {
-            Next.PopupSlide.FromLeft => new Vector3(-d, 0, 0),
-            Next.PopupSlide.FromRight => new Vector3(d, 0, 0),
-            Next.PopupSlide.FromTop => new Vector3(0, -d, 0),
-            Next.PopupSlide.FromBottom => new Vector3(0, d, 0),
+            PopupSlide.FromLeft => new Vector3(-d, 0, 0),
+            PopupSlide.FromRight => new Vector3(d, 0, 0),
+            PopupSlide.FromTop => new Vector3(0, -d, 0),
+            PopupSlide.FromBottom => new Vector3(0, d, 0),
             _ => anchor.Side switch
             {
                 EdgeSide.Left => new Vector3(-d, 0, 0),
@@ -390,7 +399,7 @@ public sealed class EdgeController : IDisposable
     {
         _timer.Stop();
         _mouse.Dispose();
-        try { _popup.Shutdown(); } catch (Exception ex) { NextStore.Log(ex); }
-        try { _panel.Close(); } catch (Exception ex) { NextStore.Log(ex); }
+        try { _popup.Shutdown(); } catch (Exception ex) { Journal.Log(ex); }
+        try { _panel.Close(); } catch (Exception ex) { Journal.Log(ex); }
     }
 }

@@ -63,7 +63,7 @@ public sealed class BookmarkStore
             if (files?.ReadJson<List<BookmarkNode>>(FileName, Json) is { } list)
                 Bar = list;
         }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
         Changed?.Invoke();
     }
 
@@ -72,7 +72,7 @@ public sealed class BookmarkStore
     {
         _byUrl = null;
         try { _files?.WriteText(FileName, JsonSerializer.Serialize(Bar, Json)); }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
         Changed?.Invoke();
     }
 
@@ -223,7 +223,7 @@ public static class BookmarkTransfer
                     result.Add(new Source(browser, names.TryGetValue(id, out var n) ? n : id, file));
                 }
             }
-            catch (Exception ex) { App.Log(ex); }
+            catch (Exception ex) { Journal.Log(ex); }
         }
         // Если у браузера один профиль, его имя не нужно.
         return result.GroupBy(s => s.Browser)

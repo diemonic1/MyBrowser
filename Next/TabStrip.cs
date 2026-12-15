@@ -21,6 +21,8 @@ public sealed class BrowserTab
     public string Url = "";
     public bool Loading;
     public bool IsActive;
+    /// <summary>Вкладка восстановлена с прошлого раза, страница ещё не загружена — загрузится, когда вкладку откроют.</summary>
+    public string? PendingUrl;
 
     // «Таблетка» вкладки (шаблон вкладки старого MainWindow.xaml)
     internal readonly Grid Cell = new() { Background = new SolidColorBrush(Colors.Transparent) };
@@ -59,6 +61,8 @@ public sealed class TabStrip : Grid
     public event Action<BrowserTab>? Activated;
     public event Action<BrowserTab>? CloseRequested;
     public event Action? NewTabClicked;
+    /// <summary>Правая кнопка на вкладке: меню в этой точке вкладки.</summary>
+    public event Action<BrowserTab, Windows.Foundation.Point>? MenuRequested;
     /// <summary>Вкладки встали на новые места: окну надо обновить, где в шапке «заголовок», а где нажимаемое.</summary>
     public event Action? LayoutChanged;
 
@@ -130,7 +134,7 @@ public sealed class TabStrip : Grid
 
     public void SetIcon(BrowserTab tab, BitmapImage? icon) => tab.Icon.Source = icon;
 
-    private Color TabTextColor => Config.ParseColor(_s.TabTextColor, Color.FromArgb(255, 0xDD, 0xDD, 0xDD));
+    private Color TabTextColor => ColorText.Parse(_s.TabTextColor, Color.FromArgb(255, 0xDD, 0xDD, 0xDD));
 
     private void Build(BrowserTab tab)
     {
@@ -305,6 +309,14 @@ public sealed class TabStrip : Grid
 
     private void OnTabReleased(BrowserTab tab, PointerRoutedEventArgs e)
     {
+        var point = e.GetCurrentPoint(tab.Cell);
+        if (point.Properties.PointerUpdateKind == Microsoft.UI.Input.PointerUpdateKind.RightButtonReleased)
+        {
+            e.Handled = true;
+            Hint.HideNow();
+            if (!tab.Removed) MenuRequested?.Invoke(tab, point.Position);
+            return;
+        }
         tab.Cell.ReleasePointerCaptures();
         EndDrag(tab);
     }

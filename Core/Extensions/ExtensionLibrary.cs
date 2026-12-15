@@ -91,7 +91,7 @@ public static class ExtensionLibrary
             if (File.Exists(ListPath) && JsonSerializer.Deserialize<List<ExtensionEntry>>(File.ReadAllText(ListPath), Json) is { } list)
                 return list.Where(e => ExtensionPackage.IsValidId(e.Id) && Directory.Exists(PathOf(e))).ToList();
         }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
         return new();
     }
 
@@ -105,7 +105,7 @@ public static class ExtensionLibrary
 
     private static void RaiseChanged()
     {
-        try { Changed?.Invoke(); } catch (Exception ex) { App.Log(ex); }
+        try { Changed?.Invoke(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
     // ───────────────────────────── установка ─────────────────────────────
@@ -228,7 +228,7 @@ public static class ExtensionLibrary
                 }
                 changed = true;
             }
-            catch (Exception ex) { App.Log(new Exception("Мост расширения «" + e.Name + "» не обновился: " + ex.Message, ex)); }
+            catch (Exception ex) { Journal.Log(new Exception("Мост расширения «" + e.Name + "» не обновился: " + ex.Message, ex)); }
         }
         if (changed)
         {
@@ -313,7 +313,7 @@ public static class ExtensionLibrary
             var url = $"https://clients2.google.com/service/update2/crx?response=updatecheck&prodversion={ProdVersion}&acceptformat=crx3&{query}";
             XDocument doc;
             try { doc = XDocument.Parse(await Http.GetStringAsync(url)); }
-            catch (Exception ex) { App.Log(ex); continue; }
+            catch (Exception ex) { Journal.Log(ex); continue; }
             foreach (var app in doc.Descendants().Where(d => d.Name.LocalName == "app"))
             {
                 var id = (string?)app.Attribute("appid");
@@ -328,7 +328,7 @@ public static class ExtensionLibrary
                     var crx = await Http.GetByteArrayAsync(codebase);
                     updated.Add(await Task.Run(() => InstallCrx(crx)));
                 }
-                catch (Exception ex) { App.Log(ex); }
+                catch (Exception ex) { Journal.Log(ex); }
             }
         }
         return updated;
@@ -444,7 +444,7 @@ public static class ExtensionImport
             }
             Directory.Delete(pending, true);
         }
-        catch (Exception ex) { App.Log(new Exception("Данные расширений не перенеслись: " + ex.Message, ex)); }
+        catch (Exception ex) { Journal.Log(new Exception("Данные расширений не перенеслись: " + ex.Message, ex)); }
     }
 
     /// <summary>Расширение в чужом браузере.</summary>
@@ -560,7 +560,7 @@ public static class ExtensionImport
         if (item.FromStore)
         {
             try { return await ExtensionLibrary.InstallFromStoreAsync(item.Id); }
-            catch (Exception ex) { App.Log(ex); }
+            catch (Exception ex) { Journal.Log(ex); }
         }
         return await Task.Run(() => ExtensionLibrary.InstallFolder(item.Folder, ExtensionSource.Imported));
     }

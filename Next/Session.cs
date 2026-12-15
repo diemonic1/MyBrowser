@@ -1,0 +1,90 @@
+using System.IO;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Открытые настройки и профиль: общий config.json (настройки, список профилей, место окна) и profile.json профиля
+/// (приложения, вкладки, уведомления, расширения…) — те же файлы и те же классы, что у WPF-версии (ядро Core).
+/// Изменения сохраняются сами: снимок — в потоке интерфейса, запись на диск — в фоне (SaveQueue).
+/// </summary>
+public static class Session
+{
+    // Частые мелкие изменения (перетаскивание окна, переходы по страницам) пишутся одним разом — не чаще двух раз в секунду.
+    private static readonly UiTimer Timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+
+    /// <summary>Настройки прочитать не дали (файл занят): работаем со стандартными, но поверх настоящих их не пишем.</summary>
+    private static bool _readOnly;
+
+    public static AppConfig Config { get; private set; } = new();
+    public static UiSettings Ui => Config.Ui;
+
+    /// <summary>Открытый профиль; null — профиль закрывается или ещё не открыт (сохранять нечего).</summary>
+    public static ProfileInfo? Profile { get; private set; }
+    public static ProfileFiles? Files { get; private set; }
+    public static ProfileData Data { get; private set; } = new();
+
+    /// <summary>Открытые вкладки окна и номер открытой (-1 — стартовая страница) — спрашиваются при каждом сохранении.</summary>
+    public static Func<(List<TabState> Tabs, int Active)>? Tabs { get; set; }
+
+    static Session() => Timer.Tick += (_, _) => Save();
+
+    public static void Load()
+    {
+        try { Config = Store.Load(); }
+        catch (StoreUnreadableException ex)
+        {
+            _readOnly = true;
+            Journal.Log(ex);
+        }
+        if (!_readOnly && ProfileStore.Migrate(Config)) Store.SaveLater(Config);
+    }
+
+    /// <summary>Профиль, с которого стартуем: последний открытый без пароля, иначе основной.</summary>
+    public static ProfileInfo? StartProfile() =>
+        Config.Profiles.FirstOrDefault(p => p.Id == Config.LastPlainProfileId && !p.HasPassword)
+        ?? Config.Profiles.FirstOrDefault(p => p.IsDefault)
+        ?? Config.Profiles.FirstOrDefault(p => !p.HasPassword);
+
+    /// <summary>Открывает данные профиля без пароля (профили с паролем — этап 13 плана).</summary>
+    public static void Open(ProfileInfo profile)
+    {
+        var dir = ProfileStore.ProfileDir(profile.Id);
+        Directory.CreateDirectory(dir);
+        var files = new FolderFiles(dir);
+        SaveQueue.Flush(); // в профиль вернулись сразу: сначала дописать то, что из него ещё пишется
+        Data = ProfileStore.LoadData(files);
+        Files = files;
+        Profile = profile;
+        Config.LastPlainProfileId = profile.Id;
+    }
+
+    /// <summary>Сохраняет и закрывает профиль. Вызывать, пока его вкладки ещё открыты, — они запоминаются.</summary>
+    public static void Close()
+    {
+        Save();
+        Profile = null;
+        Files = null;
+        Data = new();
+    }
+
+    /// <summary>Сохранить чуть позже (изменения за полсекунды — одной записью).</summary>
+    public static void SaveSoon()
+    {
+        if (!Timer.IsEnabled) Timer.Start();
+    }
+
+    /// <summary>Снимок — сейчас, запись — в фоне.</summary>
+    public static void Save()
+    {
+        Timer.Stop();
+        if (_readOnly) return;
+        Store.SaveLater(Config);
+        if (Files == null || Profile == null) return;
+        if (Tabs?.Invoke() is { } t)
+        {
+            Data.Tabs = t.Tabs;
+            Data.ActiveTab = t.Active;
+        }
+        ProfileStore.SaveDataLater(Files, Data);
+    }
+}

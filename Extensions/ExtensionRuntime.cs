@@ -7,16 +7,6 @@ using Microsoft.Web.WebView2.Core;
 
 namespace MyBrowser;
 
-/// <summary>Расширение в профиле: включено ли, какая копия загружена, скрыто ли («удалено из этого профиля»).</summary>
-public sealed class ExtensionProfileState
-{
-    public bool Enabled { get; set; }
-    /// <summary>Папка копии, загруженной в движок профиля (сменилась — расширение перезагружается).</summary>
-    public string? Folder { get; set; }
-    /// <summary>Удалено из этого профиля: в списке не видно, в движке нет.</summary>
-    public bool Hidden { get; set; }
-}
-
 /// <summary>Вкладки и окна MyBrowser для расширений (см. shim.js): что движок считает вкладками и где они.</summary>
 public sealed class ExtensionTabsState
 {
