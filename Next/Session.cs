@@ -29,6 +29,8 @@ public static class Session
 
     /// <summary>Открытые вкладки окна и номер открытой (-1 — стартовая страница) — спрашиваются при каждом сохранении.</summary>
     public static Func<(List<TabState> Tabs, int Active)>? Tabs { get; set; }
+    /// <summary>История уведомлений открытого профиля (окно отдаёт её при сохранении).</summary>
+    public static Func<List<NotificationRecord>>? Notifications { get; set; }
 
     static Session() => Timer.Tick += (_, _) => Save();
 
@@ -95,6 +97,7 @@ public static class Session
             Data.Tabs = t.Tabs;
             Data.ActiveTab = t.Active;
         }
+        if (Notifications?.Invoke() is { } n) Data.Notifications = n;
         ProfileStore.SaveDataLater(Files, Data);
     }
 }

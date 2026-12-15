@@ -21,6 +21,8 @@ public sealed class BrowserTab
     public string Url = "";
     public bool Loading;
     public bool IsActive;
+    /// <summary>До этого времени уведомления страницы не показываются (она только загрузилась).</summary>
+    public DateTime NotifyQuietUntilUtc;
     /// <summary>Вкладка восстановлена с прошлого раза, страница ещё не загружена — загрузится, когда вкладку откроют.</summary>
     public string? PendingUrl;
     /// <summary>Страница подключается к движку (и переходит на адрес); завершилась — можно работать с CoreWebView2.</summary>

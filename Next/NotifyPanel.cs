@@ -1,0 +1,225 @@
+using System.Collections.Specialized;
+using Microsoft.UI;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.System;
+using Color = Windows.UI.Color;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Колокольчик на боковой панели: карточка с режимом «не беспокоить» (как в настройках уведомлений) и историей последних
+/// 10 уведомлений. Слой растянут на всю страницу: щелчок мимо карточки закрывает её.
+/// </summary>
+public sealed class NotifyPanel : Grid
+{
+    private static readonly Color CardBg = Color.FromArgb(255, 0x1F, 0x1F, 0x1F);
+    private static readonly Color Muted = Color.FromArgb(255, 0x9A, 0x9A, 0x9A);
+
+    private readonly Window _owner;
+    private readonly Notifier _notifier;
+    private readonly Func<string> _status;
+    private readonly Func<bool> _isDnd;
+    private readonly Action<DateTime?> _setDnd;
+    private readonly Action<NotificationRecord> _open;
+    private readonly Border _card;
+    private readonly TextBlock _statusText = new() { FontSize = 12.5, Foreground = new SolidColorBrush(Muted), FontFamily = Look.UiFont, Margin = new Thickness(16, 0, 16, 8) };
+    private readonly StackPanel _chips = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 12, 10) };
+    private readonly StackPanel _list = new();
+    private readonly TextBlock _empty = new()
+    {
+        Text = "Уведомлений пока нет", Foreground = new SolidColorBrush(Muted), FontSize = 13, Margin = new Thickness(8, 18, 8, 18),
+        HorizontalAlignment = HorizontalAlignment.Center, FontFamily = Look.UiFont,
+    };
+    private readonly UIElement _clear;
+    private bool _pending;
+
+    public bool IsOpen => Visibility == Visibility.Visible;
+    public event Action? Closed;
+
+    public NotifyPanel(Window owner, Notifier notifier, Func<string> status, Func<bool> isDnd, Action<DateTime?> setDnd, Action<NotificationRecord> open)
+    {
+        _owner = owner; _notifier = notifier; _status = status; _isDnd = isDnd; _setDnd = setDnd; _open = open;
+        Visibility = Visibility.Collapsed;
+        Background = new SolidColorBrush(Colors.Transparent);
+        PointerPressed += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject src && IsInside(src, _card)) return;
+            Hide();
+        };
+        var esc = new KeyboardAccelerator { Key = VirtualKey.Escape };
+        esc.Invoked += (_, e) => { if (IsOpen) { Hide(); e.Handled = true; } };
+        KeyboardAccelerators.Add(esc);
+
+        var head = new Grid { Margin = new Thickness(16, 12, 10, 6) };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.Children.Add(new TextBlock
+        {
+            Text = "Уведомления", Foreground = new SolidColorBrush(Look.Text), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont,
+        });
+        var clearLabel = new TextBlock { Text = "Очистить", FontSize = 13, Foreground = new SolidColorBrush(Look.Accent), FontFamily = Look.UiFont, VerticalAlignment = VerticalAlignment.Center };
+        var clear = new HandGrid { Padding = new Thickness(8, 4, 6, 4), Background = new SolidColorBrush(Colors.Transparent) };
+        clear.Children.Add(clearLabel);
+        clear.PointerEntered += (_, _) => Motion.Fade(clearLabel, 0.7f, Motion.HoverIn);
+        clear.PointerExited += (_, _) => Motion.Fade(clearLabel, 1, Motion.HoverOut);
+        clear.Tapped += (_, e) => { e.Handled = true; _notifier.ClearHistory(); };
+        Grid.SetColumn(clear, 1);
+        head.Children.Add(clear);
+        _clear = clear;
+
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.Children.Add(head);
+        Grid.SetRow(_statusText, 1);
+        root.Children.Add(_statusText);
+        Grid.SetRow(_chips, 2);
+        root.Children.Add(_chips);
+        var scroll = new ScrollViewer
+        {
+            Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Padding = new Thickness(8, 0, 8, 10),
+        };
+        Grid.SetRow(scroll, 3);
+        root.Children.Add(scroll);
+
+        var shadow = new Border { IsHitTestVisible = false };
+        PanelShadow.Attach(shadow, 12, CardBg);
+        _card = new Border
+        {
+            Background = new SolidColorBrush(CardBg), BorderBrush = new SolidColorBrush(Look.Line2), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12), Child = root, Width = 380, MaxHeight = 560,
+        };
+        var host = new Grid { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 4, 0, 14) };
+        host.Children.Add(shadow);
+        host.Children.Add(_card);
+        Children.Add(host);
+    }
+
+    private static bool IsInside(DependencyObject element, DependencyObject container)
+    {
+        for (var e = element; e != null; e = VisualTreeHelper.GetParent(e))
+            if (e == container) return true;
+        return false;
+    }
+
+    public void Show()
+    {
+        Visibility = Visibility.Visible;
+        Refresh();
+        _notifier.History.CollectionChanged += HistoryChanged;
+        Motion.SetOpacity(_card, 0);
+        Motion.SetTranslation(_card, new System.Numerics.Vector3(-8, 0, 0));
+        Motion.Fade(_card, 1, Motion.Show);
+        Motion.Translate(_card, System.Numerics.Vector3.Zero, Motion.Show);
+    }
+
+    public void Hide()
+    {
+        if (!IsOpen) return;
+        _notifier.History.CollectionChanged -= HistoryChanged;
+        Visibility = Visibility.Collapsed;
+        _list.Children.Clear();
+        Closed?.Invoke();
+    }
+
+    /// <summary>Режим «не беспокоить» изменился (в том числе с самого уведомления) — панель обновляет статус и кнопки.</summary>
+    public void RefreshDnd()
+    {
+        if (IsOpen) BuildDnd();
+    }
+
+    private void HistoryChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_pending) return;
+        _pending = true;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { _pending = false; if (IsOpen) FillList(); });
+    }
+
+    private void Refresh()
+    {
+        BuildDnd();
+        FillList();
+    }
+
+    private void BuildDnd()
+    {
+        _statusText.Text = _status();
+        _chips.Children.Clear();
+        foreach (var (text, until) in MainWindow.DndOptions())
+        {
+            var active = text == "Выкл." ? !_isDnd() : false;
+            var label = new TextBlock { Text = text, FontSize = 12.5, Foreground = new SolidColorBrush(active ? Colors.White : Look.Text), FontFamily = Look.UiFont, VerticalAlignment = VerticalAlignment.Center };
+            var chipBox = new Border
+            {
+                Background = new SolidColorBrush(active ? Look.ActiveCard : Colors.Transparent), CornerRadius = new CornerRadius(13),
+                BorderBrush = new SolidColorBrush(Look.Line2), BorderThickness = new Thickness(1), Padding = new Thickness(10, 0, 10, 0), Child = label,
+            };
+            var chip = Look.Button(chipBox, 24 + text.Length * 7.2, 28, "", () => { _setDnd(until()); BuildDnd(); });
+            chip.Margin = new Thickness(0, 0, 4, 0);
+            _chips.Children.Add(chip);
+        }
+    }
+
+    private void FillList()
+    {
+        _list.Children.Clear();
+        var items = _notifier.History;
+        _clear.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (items.Count == 0) { _list.Children.Add(_empty); return; }
+        foreach (var r in items) _list.Children.Add(Row(r));
+    }
+
+    private FrameworkElement Row(NotificationRecord r)
+    {
+        var grid = new Grid { Padding = new Thickness(10, 8, 10, 8) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var picture = r.AvatarImage as Microsoft.UI.Xaml.Media.ImageSource ?? r.AppIcon as Microsoft.UI.Xaml.Media.ImageSource;
+        if (picture != null)
+        {
+            var box = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top };
+            box.Child = new Image { Source = picture, Stretch = Stretch.UniformToFill };
+            grid.Children.Add(box);
+        }
+        else grid.ColumnDefinitions[0].Width = new GridLength(0);
+
+        var info = new StackPanel();
+        var top = new Grid();
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.Children.Add(new TextBlock { Text = r.App, Foreground = new SolidColorBrush(Muted), FontSize = 12, FontFamily = Look.UiFont, TextTrimming = TextTrimming.CharacterEllipsis });
+        var time = new TextBlock { Text = r.TimeText, Foreground = new SolidColorBrush(Muted), FontSize = 12, FontFamily = Look.UiFont, Margin = new Thickness(8, 0, 0, 0) };
+        Grid.SetColumn(time, 1);
+        top.Children.Add(time);
+        info.Children.Add(top);
+        if (!string.IsNullOrWhiteSpace(r.Title))
+            info.Children.Add(new TextBlock
+            {
+                Text = r.Title, Foreground = new SolidColorBrush(Look.Text), FontSize = 13.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Look.UiFont, Margin = new Thickness(0, 1, 0, 0),
+            });
+        if (!string.IsNullOrWhiteSpace(r.Body))
+            info.Children.Add(new TextBlock
+            {
+                Text = r.Body, Foreground = new SolidColorBrush(Color.FromArgb(255, 0xCC, 0xCC, 0xCC)), FontSize = 12.5, TextWrapping = TextWrapping.Wrap,
+                TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 36, FontFamily = Look.UiFont, Margin = new Thickness(0, 1, 0, 0),
+            });
+        Grid.SetColumn(info, 1);
+        grid.Children.Add(info);
+
+        var hover = new Border { CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Color.FromArgb(255, 0x2C, 0x2C, 0x2C)), IsHitTestVisible = false };
+        var row = new HandGrid { Margin = new Thickness(0, 0, 0, 2), Background = new SolidColorBrush(Colors.Transparent) };
+        row.Children.Add(hover);
+        row.Children.Add(grid);
+        Motion.AttachHover(row, hover);
+        row.Tapped += (_, e) => { e.Handled = true; Hide(); _open(r); };
+        return row;
+    }
+}

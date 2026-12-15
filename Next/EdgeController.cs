@@ -229,6 +229,33 @@ public sealed class EdgeController : IDisposable
         if (SidebarAnchor?.Invoke() is { } a) Open(site, a);
     }
 
+    /// <summary>
+    /// Открыть приложение откуда угодно (по уведомлению): с боковой панели, если окно браузера на экране,
+    /// иначе со всплывающей панели, а если она выключена — в самом браузере.
+    /// </summary>
+    public void OpenAnywhere(Site site, bool browserOnScreen)
+    {
+        if (browserOnScreen && SidebarAnchor?.Invoke() is { } side)
+        {
+            Open(site, side);
+            return;
+        }
+        if (Enabled)
+        {
+            RefreshMonitors();
+            var p = Native.Cursor();
+            var m = _monitors.FirstOrDefault(x => x.Bounds.Contains(p) && Eligible(x)) ?? _monitors.FirstOrDefault(Eligible);
+            if (m != null)
+            {
+                if (_panel.Monitor?.Handle != m.Handle || !_panel.IsVisible) _panel.Park(m);
+                _panel.Expand();
+                Open(site, EdgeAnchor()!);
+                return;
+            }
+        }
+        _openInBrowser(site.StartUrl);
+    }
+
     /// <summary>Щелчок по приложению: открыть его; если оно уже открыто с этой же панели — спрятать попап.</summary>
     private void Open(Site site, PopupAnchor anchor)
     {

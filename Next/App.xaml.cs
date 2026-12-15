@@ -8,6 +8,7 @@ public partial class App : Application
     private static MainWindow? _main;
     private static EdgeController? _edge;
     private static bool _exiting, _switching;
+    public static bool IsExiting => _exiting;
 
     public App()
     {

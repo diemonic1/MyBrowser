@@ -131,6 +131,7 @@ public sealed partial class MainWindow : Window
         _historyButton.HorizontalAlignment = HorizontalAlignment.Center;
         Hint.Attach(_historyButton, "История (Ctrl+H)", this, HintSide.Right);
         top.Children.Add(BuildSyncButton());
+        top.Children.Add(BuildBellButton());
         top.Children.Add(_historyButton);
         top.Children.Add(new Border
         {
@@ -383,6 +384,9 @@ public sealed partial class MainWindow : Window
     private void BuildSites(IReadOnlyList<Site> sites)
     {
         _sites = sites;
+        _notifier.LoadHistory(Session.Data.Notifications ?? new());
+        foreach (var r in _notifier.History) r.AppIcon = FindSite(r.SiteId)?.Icon;
+        foreach (var site in sites) site.Changed += () => OnSiteChanged(site);
         foreach (var t in _tiles) t.Detach();
         _tiles.Clear();
         _sitesPanel.Children.Clear();
@@ -532,6 +536,7 @@ public sealed partial class MainWindow : Window
         var cw = view.CoreWebView2;
         cw.Settings.IsStatusBarEnabled = false;
         WireDownloads(cw, tab);
+        WireTabNotifications(cw, tab);
         cw.StatusBarTextChanged += (_, _) => { if (view == CurrentView) ShowLinkStatus(cw.StatusBarText); };
         cw.HistoryChanged += (_, _) => { if (view == CurrentView) UpdateNavButtons(); };
         // Ссылки «в новом окне» — новой вкладкой рядом с этой.

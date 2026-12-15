@@ -154,6 +154,28 @@ public sealed class Site
         set { if (_isInPopup != value) { _isInPopup = value; Changed?.Invoke(); } }
     }
 
+    /// <summary>До этого времени уведомления приложения не показываются (см. Notifier.StartupQuiet).</summary>
+    public DateTime NotifyQuietUntilUtc { get; private set; }
+
+    /// <summary>Приложение прислало уведомление (JSON из NotifyScript): приложение, текст сообщения.</summary>
+    public static event Action<Site, string>? NotificationPosted;
+    /// <summary>Глушить ли звук страниц (режим «не беспокоить»).</summary>
+    public static Func<bool> MuteAudio { get; set; } = () => false;
+
+    /// <summary>Нажали на уведомление: страница получает click у своего Notification.</summary>
+    public void PostNotificationClick(int id)
+    {
+        try { View?.CoreWebView2?.PostWebMessageAsString("notifyclick|" + id); }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    /// <summary>Звук приложения глушится на время «не беспокоить».</summary>
+    public void ApplyMute()
+    {
+        try { if (View?.CoreWebView2 is { } cw) cw.IsMuted = MuteAudio(); }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
     private int _badge;
     /// <summary>Счётчик непрочитанных — из заголовка страницы («(3) Telegram»).</summary>
     public int Badge
@@ -189,6 +211,17 @@ public sealed class Site
             if (View != view) return;
             var cw = view.CoreWebView2;
             PageReady?.Invoke(cw);
+            cw.IsMuted = MuteAudio();
+            // Уведомления: Notification API страницы подменён своим (NotifyScript), сообщения идут сюда.
+            await cw.AddScriptToExecuteOnDocumentCreatedAsync(NotifyScripts.Notify);
+            cw.WebMessageReceived += (_, e) =>
+            {
+                string? m = null;
+                try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+                if (m != null && m.StartsWith("notify|")) NotificationPosted?.Invoke(this, m[7..]);
+            };
+            cw.NavigationStarting += (_, _) => NotifyQuietUntilUtc = DateTime.MaxValue; // пока грузится — без уведомлений
+            cw.NavigationCompleted += (_, _) => NotifyQuietUntilUtc = DateTime.UtcNow + Notifier.StartupQuiet;
             cw.DocumentTitleChanged += (_, _) =>
             {
                 var m = TitleCount.Match(cw.DocumentTitle ?? "");

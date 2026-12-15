@@ -22,6 +22,7 @@ public sealed partial class MainWindow
         Root.Children.Add(_history);
         BuildSuggestOverlay();
         BuildDownloadsOverlay();
+        BuildNotifyOverlay();
 
         // Нажали где-то в окне, но не в истории — она закрывается (щелчок по странице ловит сама панель: она растянута на всю страницу).
         Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
