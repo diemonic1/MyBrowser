@@ -313,13 +313,13 @@ public sealed partial class MainWindow : Window
     /// <summary>Место страниц: левый верхний угол скруглён, на подложке цвета страницы.</summary>
     private void BuildContent()
     {
-        var content = new Grid();
+        var content = _content = new Grid();
         Grid.SetRow(content, 3);
         Grid.SetColumn(content, 1);
         var corner = new CornerRadius(10, 0, 0, 0);
-        content.Children.Add(new Border { CornerRadius = corner, Background = new SolidColorBrush(Look.ContentBg) });
+        content.Children.Add(_contentBg = new Border { CornerRadius = corner, Background = new SolidColorBrush(Look.ContentBg) });
         // Страницы обрезаются по тому же скруглению (в WinUI страница — часть окна, обрезка работает как у любого элемента).
-        content.Children.Add(new Border { CornerRadius = corner, Child = _pages });
+        content.Children.Add(_contentClip = new Border { CornerRadius = corner, Child = _pages });
 
         // Адрес ссылки под курсором — внизу слева, как в WPF-версии (LinkStatus); мышь проходит насквозь.
         _linkStatusText = new TextBlock
@@ -456,11 +456,12 @@ public sealed partial class MainWindow : Window
             AttachCommon(tab.View, tab);
             AttachImageMenu(cw, address => OpenTab(address, activate: false, after: tab), fromApp: false);
             WireTabAudio(tab, cw);
-            cw.NavigationStarting += (_, _) => { tab.Loading = true; _strip.Refresh(tab); };
+            cw.NavigationStarting += (_, _) => { tab.Loading = true; _strip.Refresh(tab); UpdateReloadGlyph(); };
             cw.NavigationCompleted += (_, e) =>
             {
                 tab.Loading = false;
                 _strip.Refresh(tab);
+                UpdateReloadGlyph();
                 if (e.IsSuccess) RecordHistory(tab);
             };
             cw.DocumentTitleChanged += (_, _) =>
@@ -513,6 +514,7 @@ public sealed partial class MainWindow : Window
         WireDownloads(cw, tab);
         WireTabNotifications(cw, tab);
         AttachPageExtras(cw, tab, null);
+        cw.ContainsFullScreenElementChanged += (_, _) => DispatcherQueue.TryEnqueue(() => SetPageFullScreen(view, cw.ContainsFullScreenElement));
         cw.StatusBarTextChanged += (_, _) => { if (view == CurrentView) ShowLinkStatus(cw.StatusBarText); };
         cw.HistoryChanged += (_, _) => { if (view == CurrentView) UpdateNavButtons(); };
         // Ссылки «в новом окне» — новой вкладкой рядом с этой.
@@ -553,6 +555,7 @@ public sealed partial class MainWindow : Window
         }
         if (old != tab) ShowLinkStatus(null);
         Title = tab != null ? TitleOf(tab) : "MyBrowser";
+        UpdateReloadGlyph();
         QueueTint(); // стартовая — окрашенная рамка, вкладка — сплошной цвет
         ShowAddress();
         UpdateNavButtons();
@@ -769,9 +772,65 @@ public sealed partial class MainWindow : Window
                 new("Свернуть", false, () => _presenter.Minimize()) { Glyph = "\uE921" },
                 new("Свернуть в трей", false, HideToTray) { Glyph = "\uE73F" },
                 Look.MenuItem.Separator,
-                new("Закрыть", false, Close) { Glyph = "\uE8BB", Keys = "Alt+F4" },
+                new("Новая вкладка", false, () => RunShortcut("newtab", 0)) { Glyph = "\uE710", Keys = "Ctrl+T" },
+                new("Настройки", false, () => OpenSettings()) { Glyph = "\uE713" },
+                Look.MenuItem.Separator,
+                new("Закрыть окно", false, Close) { Glyph = "\uE8BB", Keys = "Alt+F4" },
+                new("Выйти из программы", false, () => App.ExitApp()) { Glyph = "\uE7E8" },
             }).ShowAt(Root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = new Windows.Foundation.Point(x / scale, y / scale), Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft });
         }));
+    }
+
+    // ───────────────────────────── полноэкранное видео ─────────────────────────────
+
+    private bool IsLoading => _active is BrowserTab { Loading: true };
+
+    /// <summary>Пока страница грузится, «Обновить» становится «Остановить» (крестик).</summary>
+    private void UpdateReloadGlyph()
+    {
+        if (_reload == null) return;
+        var loading = IsLoading;
+        if (FindIcon(_reload) is { } icon) icon.Glyph = loading ? "\uE711" : "\uE72C";
+    }
+
+    private static FontIcon? FindIcon(DependencyObject d)
+    {
+        if (d is FontIcon f) return f;
+        for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(d); i++)
+            if (FindIcon(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(d, i)) is { } r) return r;
+        return null;
+    }
+
+    private Grid _content = null!;
+    private Border _contentBg = null!, _contentClip = null!;
+    private bool _pageFullScreen;
+    private readonly List<UIElement> _hiddenByFullScreen = new();
+
+    /// <summary>Страница просит полный экран (видео): прячем все панели, страница занимает монитор целиком; обратно — когда просит выйти.</summary>
+    private void SetPageFullScreen(WebView2 view, bool on)
+    {
+        if (view != CurrentView) { if (on) return; }
+        if (on == _pageFullScreen) return;
+        _pageFullScreen = on;
+        CloseOverlays();
+        if (on)
+        {
+            foreach (UIElement child in Root.Children)
+                if (child != _content && child.Visibility == Visibility.Visible) { _hiddenByFullScreen.Add(child); child.Visibility = Visibility.Collapsed; }
+            Grid.SetRow(_content, 0); Grid.SetColumn(_content, 0);
+            Grid.SetRowSpan(_content, 4); Grid.SetColumnSpan(_content, 2);
+            _contentBg.CornerRadius = _contentClip.CornerRadius = new CornerRadius(0);
+            AppWindow.SetPresenter(Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen);
+        }
+        else
+        {
+            AppWindow.SetPresenter(_presenter);
+            foreach (var child in _hiddenByFullScreen) child.Visibility = Visibility.Visible;
+            _hiddenByFullScreen.Clear();
+            Grid.SetRow(_content, 3); Grid.SetColumn(_content, 1);
+            Grid.SetRowSpan(_content, 1); Grid.SetColumnSpan(_content, 1);
+            _contentBg.CornerRadius = _contentClip.CornerRadius = new CornerRadius(10, 0, 0, 0);
+        }
     }
 
     private void ToggleMaximize()
