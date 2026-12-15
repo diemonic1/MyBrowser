@@ -146,7 +146,15 @@ public sealed class EdgeController : IDisposable
         if (_panel.IsVisible) _panel.HideNow();
         _panel.Configure(_s, sites);
         // Страницы приложений «загружать сразу» — сразу, в спрятанном попапе.
-        foreach (var site in sites.Where(x => x.Preload)) _popup.Preload(site);
+        // Не в самом запуске: пока окно только создаётся, добавить страницу в спрятанный попап не удаётся (0x800F1000 в журнале).
+        var preload = sites.Where(x => x.Preload).ToList();
+        if (preload.Count == 0) return;
+        _ = Task.Delay(1500).ContinueWith(_ => UiThread.Post(() =>
+        {
+            if (_sites != sites) return;
+            foreach (var site in preload)
+                try { _popup.Preload(site); } catch (Exception ex) { Journal.Log(ex); }
+        }));
     }
 
     /// <summary>

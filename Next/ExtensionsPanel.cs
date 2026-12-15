@@ -1,0 +1,538 @@
+using Microsoft.UI;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.System;
+using Color = Windows.UI.Color;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Менеджер расширений (как ExtensionsManagerPopup и ExtensionList WPF-версии): карточка в правом верхнем углу страницы, под
+/// кнопкой менеджера. Два вида (UiSettings.ExtPopupMode): профессиональный (строка с номером, кнопками и переключателем) и
+/// компактный (как в Яндекс Браузере: значок и имя, иголка и «⋯» — при наведении). Слой растянут на всю страницу: щелчок мимо
+/// карточки закрывает её.
+/// </summary>
+public sealed class ExtensionsPanel : Grid
+{
+    private static readonly Color Bg = Color.FromArgb(255, 0x1F, 0x1F, 0x1F);
+    private static readonly Color RowBg = Color.FromArgb(255, 0x27, 0x27, 0x27);
+    private static readonly Color RowHover = Color.FromArgb(255, 0x32, 0x32, 0x32);
+    private static readonly Color ButtonBg = Color.FromArgb(255, 0x3A, 0x3A, 0x3A);
+    private static readonly Color ButtonHover = Color.FromArgb(255, 0x4A, 0x4A, 0x4A);
+    private static readonly Color DevBadge = Color.FromArgb(255, 0x8D, 0x23, 0x59);
+    private static readonly Color ToggleOn = Color.FromArgb(255, 0x07, 0x7B, 0x10);
+    private static readonly Color ToggleOff = Color.FromArgb(255, 0x55, 0x55, 0x55);
+    private static readonly Color TextColor = Color.FromArgb(255, 0xE8, 0xE8, 0xE8);
+    private static readonly Color MutedColor = Color.FromArgb(255, 0x9A, 0x9A, 0x9A);
+    private static readonly Color Divider = Color.FromArgb(255, 0x3A, 0x3A, 0x3A);
+
+    private static SolidColorBrush B(Color c) => new(c);
+
+    private readonly MainWindow _owner;
+    private readonly Border _card;
+    private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly TextBlock _count = new() { Foreground = B(MutedColor), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont };
+    private TextBox? _search;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _searchTimer;
+    private bool _pro;
+    private bool _pending;
+
+    public bool IsOpen => Visibility == Visibility.Visible;
+
+    public ExtensionsPanel(MainWindow owner)
+    {
+        _owner = owner;
+        Visibility = Visibility.Collapsed;
+        Background = B(Colors.Transparent);
+        PointerPressed += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject src && Inside(src, _card)) return;
+            Hide();
+        };
+        var esc = new KeyboardAccelerator { Key = VirtualKey.Escape };
+        esc.Invoked += (_, e) => { if (IsOpen) { Hide(); e.Handled = true; } };
+        KeyboardAccelerators.Add(esc);
+
+        var shadow = new Border { IsHitTestVisible = false };
+        PanelShadow.Attach(shadow, 12, Bg);
+        _card = new Border
+        {
+            Background = B(Bg), BorderBrush = B(Look.Line2), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
+        };
+        var host = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 14, 14) };
+        host.Children.Add(shadow);
+        host.Children.Add(_card);
+        Children.Add(host);
+    }
+
+    private static bool Inside(DependencyObject element, DependencyObject container)
+    {
+        for (var e = element; e != null; e = VisualTreeHelper.GetParent(e))
+            if (e == container) return true;
+        return false;
+    }
+
+    // ───────────────────────────── показ ─────────────────────────────
+
+    public void Show(UiSettings ui)
+    {
+        _pro = ui.ExtPopupMode == ExtPopupMode.Professional;
+        _card.Width = Math.Max(280, Math.Min(_pro ? ui.ExtProWidth : ui.ExtCompactWidth, 1100));
+        _card.MaxHeight = Math.Max(220, Math.Min(_pro ? ui.ExtProHeight : ui.ExtCompactHeight, 1000));
+        _card.Child = BuildCard();
+        Visibility = Visibility.Visible;
+        Fill();
+        ExtensionsHub.Changed += OnChanged;
+        Motion.SetOpacity(_card, 0);
+        Motion.SetTranslation(_card, new System.Numerics.Vector3(0, -8, 0));
+        Motion.Fade(_card, 1, Motion.Show);
+        Motion.Translate(_card, System.Numerics.Vector3.Zero, Motion.Show);
+        _search?.Focus(FocusState.Programmatic);
+    }
+
+    public void Hide()
+    {
+        if (!IsOpen) return;
+        ExtensionsHub.Changed -= OnChanged;
+        _searchTimer?.Stop();
+        _card.Child = null;
+        Visibility = Visibility.Collapsed;
+    }
+
+    private void OnChanged()
+    {
+        if (_pending || !IsOpen) return;
+        _pending = true;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { _pending = false; if (IsOpen) Fill(); });
+    }
+
+    private UIElement BuildCard()
+    {
+        var root = new Grid { MinHeight = 160 };
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var head = new Grid { Margin = new Thickness(14, 12, 10, 8), ColumnSpacing = 10 };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.Children.Add(new TextBlock
+        {
+            Text = "Расширения", Foreground = B(TextColor), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont,
+        });
+        _search = null;
+        if (_pro)
+        {
+            _search = new TextBox { PlaceholderText = "Поиск по названию", FontSize = 13, MinHeight = 0, Padding = new Thickness(8, 5, 8, 5) };
+            Look.BareTextBox(_search);
+            var frame = new Border
+            {
+                Background = B(RowBg), CornerRadius = new CornerRadius(8), Child = _search, HorizontalAlignment = HorizontalAlignment.Right, Width = 220,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(frame, 1);
+            head.Children.Add(frame);
+            _searchTimer = DispatcherQueue.CreateTimer();
+            _searchTimer.Interval = TimeSpan.FromMilliseconds(150);
+            _searchTimer.IsRepeating = false;
+            _searchTimer.Tick += (_, _) => { if (IsOpen) Fill(); };
+            _search.TextChanged += (_, _) => { _searchTimer.Stop(); _searchTimer.Start(); };
+        }
+        var more = Look.IconButton("", 32, 30, 14, "", () => ShowMainMenu(head));
+        Hint.Attach(more, "Загрузить, импортировать, обновить", _owner, HintSide.Below);
+        Grid.SetColumn(more, 2);
+        head.Children.Add(more);
+        root.Children.Add(head);
+
+        _scroll.Padding = new Thickness(_pro ? 12 : 6, 0, _pro ? 12 : 6, 0);
+        Grid.SetRow(_scroll, 1);
+        root.Children.Add(_scroll);
+
+        var foot = new Grid { Margin = new Thickness(12, 6, 12, 12) };
+        foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var add = FooterButton("Добавить расширение", () => { Hide(); ExtensionsHub.OpenUrl("https://chromewebstore.google.com/"); });
+        if (_pro)
+        {
+            Grid.SetColumn(add, 1);
+            foot.Children.Add(_count);
+            foot.Children.Add(add);
+        }
+        else
+        {
+            Grid.SetColumnSpan(add, 2);
+            add.HorizontalAlignment = HorizontalAlignment.Stretch;
+            foot.Children.Add(add);
+        }
+        Grid.SetRow(foot, 2);
+        root.Children.Add(foot);
+        return root;
+    }
+
+    private static Grid FooterButton(string text, Action click)
+    {
+        var hover = new Border { CornerRadius = new CornerRadius(8), Background = B(ButtonHover) };
+        var cell = new HandGrid { Background = B(ButtonBg), CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 8, 14, 8), HorizontalAlignment = HorizontalAlignment.Right };
+        cell.Children.Add(hover);
+        cell.Children.Add(new TextBlock { Text = text, FontSize = 13, Foreground = B(TextColor), FontFamily = Look.UiFont, HorizontalAlignment = HorizontalAlignment.Center });
+        Motion.AttachHover(cell, hover);
+        cell.Tapped += (_, e) => { e.Handled = true; click(); };
+        return cell;
+    }
+
+    private void ShowMainMenu(FrameworkElement anchor)
+    {
+        var items = new List<Look.MenuItem>
+        {
+            new("Загрузить распакованное…", false, () => _ = ExtensionsHub.LoadUnpackedAsync()),
+            new("Проверить обновления", false, () => _ = CheckUpdatesAsync()),
+        };
+        var sources = ExtensionImport.FindSources();
+        if (sources.Count > 0) items.Add(Look.MenuItem.Separator);
+        foreach (var s in sources) items.Add(new("Импорт из: " + s.Title, false, () => _ = ImportAsync(s)));
+        var menu = Look.Menu(items);
+        menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedRight;
+        menu.ShowAt(anchor);
+    }
+
+    private async Task CheckUpdatesAsync()
+    {
+        var updated = await ExtensionsHub.CheckUpdatesAsync();
+        if (ExtensionsHub.Dialogs() is { } d)
+            await d.Info("Обновления расширений", updated.Count == 0 ? "Все расширения из Web Store свежие."
+                : "Обновлено: " + string.Join(", ", updated.Select(ExtensionsHub.DisplayName)));
+    }
+
+    private async Task ImportAsync(ExtensionImport.Source source)
+    {
+        Hide();
+        if (ExtensionsHub.Dialogs() is { } d) await d.ImportExtensions(source);
+    }
+
+    private void Fill()
+    {
+        var offset = _scroll.VerticalOffset;
+        _scroll.Content = BuildList(_search?.Text);
+        _scroll.UpdateLayout();
+        _scroll.ChangeView(null, offset, null, true);
+        _count.Text = "Количество установленных расширений: " + ExtensionsHub.Visible.Count;
+    }
+
+    // ───────────────────────────── список ─────────────────────────────
+
+    private StackPanel BuildList(string? filter)
+    {
+        var panel = new StackPanel();
+        var sections = ExtensionsHub.Sections(filter);
+        var number = 0;
+        for (var s = 0; s < sections.Count; s++)
+        {
+            var (title, items) = sections[s];
+            if (title != null) panel.Children.Add(SectionLine(title, first: s == 0));
+            else if (s > 0) panel.Children.Add(new Border { Height = 1, Background = B(Divider), Margin = new Thickness(6, _pro ? 6 : 4, 6, _pro ? 10 : 6) });
+            foreach (var e in items)
+            {
+                number++;
+                panel.Children.Add(_pro ? ProRow(e, number) : CompactRow(e));
+            }
+        }
+        if (number == 0)
+            panel.Children.Add(new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(filter) ? "Расширений пока нет. Добавьте из Chrome Web Store или загрузите распакованное." : "Ничего не нашлось.",
+                Foreground = B(MutedColor), FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 12, 8, 12),
+                HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, FontFamily = Look.UiFont,
+            });
+        return panel;
+    }
+
+    private FrameworkElement SectionLine(string title, bool first)
+    {
+        var grid = new Grid { Margin = new Thickness(6, first ? 2 : (_pro ? 6 : 4), 6, _pro ? 8 : 4) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var left = new Border { Height = 1, Background = B(Divider), VerticalAlignment = VerticalAlignment.Center };
+        var text = new TextBlock
+        {
+            Text = title, Foreground = B(MutedColor), FontSize = 10.5, Margin = new Thickness(10, 0, 10, 1), VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 260, FontFamily = Look.UiFont,
+        };
+        var right = new Border { Height = 1, Background = B(Divider), VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(text, 1);
+        Grid.SetColumn(right, 2);
+        grid.Children.Add(left);
+        grid.Children.Add(text);
+        grid.Children.Add(right);
+        return grid;
+    }
+
+    // ───────────────────────────── строки ─────────────────────────────
+
+    private static FrameworkElement IconOf(ExtensionEntry e, double size)
+    {
+        if (ExtensionsHub.Icon(e, (int)Math.Max(16, size * 2)) is { } src)
+            return new Image { Source = src, Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+        var name = ExtensionsHub.DisplayName(e);
+        return new Border
+        {
+            Width = size, Height = size, CornerRadius = new CornerRadius(size / 4), Background = B(ButtonBg), VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = name.Length > 0 ? name[..1].ToUpperInvariant() : "?", Foreground = B(TextColor), FontSize = size * 0.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+    }
+
+    private static Grid SmallButton(UIElement glyph, string tip, Action click, bool flat = false)
+    {
+        var bg = new Border { CornerRadius = new CornerRadius(7), Background = B(flat ? Colors.Transparent : ButtonBg) };
+        var hover = new Border { CornerRadius = new CornerRadius(7), Background = B(ButtonHover) };
+        var cell = new HandGrid { Width = 30, Height = 28, Margin = new Thickness(flat ? 2 : 4, 0, 0, 0), Background = B(Colors.Transparent) };
+        cell.Children.Add(bg);
+        cell.Children.Add(hover);
+        glyph.IsHitTestVisible = false;
+        if (glyph is FrameworkElement fe) { fe.HorizontalAlignment = HorizontalAlignment.Center; fe.VerticalAlignment = VerticalAlignment.Center; }
+        cell.Children.Add(glyph);
+        Motion.AttachHover(cell, hover);
+        cell.Tag = tip;
+        cell.Tapped += (_, ev) => { ev.Handled = true; click(); };
+        cell.RightTapped += (_, ev) => ev.Handled = true;
+        return cell;
+    }
+
+    private static FontIcon Glyph(string g) => new() { Glyph = g, FontFamily = Look.IconFont, FontSize = 13, Foreground = B(TextColor) };
+
+    /// <summary>Иголка: контур — не закреплено; закреплено — залитая (заливка и поверх контур, иначе у залитой нет палочки).</summary>
+    private static UIElement PinGlyph(bool pinned)
+    {
+        if (!pinned) return Glyph("");
+        var g = new Grid();
+        g.Children.Add(Glyph(""));
+        g.Children.Add(Glyph(""));
+        return g;
+    }
+
+    private static Border Toggle(bool on, Action<bool> set)
+    {
+        var knob = new Border
+        {
+            Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = B(Colors.White),
+            HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left, Margin = new Thickness(3, 0, 3, 0),
+        };
+        var track = new Border
+        {
+            Width = 36, Height = 20, CornerRadius = new CornerRadius(10), Background = B(on ? ToggleOn : ToggleOff), Child = knob,
+            Margin = new Thickness(10, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
+        };
+        track.Tapped += (_, e) =>
+        {
+            e.Handled = true;
+            on = !on;
+            knob.HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            track.Background = B(on ? ToggleOn : ToggleOff);
+            set(on);
+        };
+        track.RightTapped += (_, e) => e.Handled = true;
+        return track;
+    }
+
+    private static FrameworkElement DevMark() => new Border
+    {
+        Background = B(DevBadge), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(8, 0, 0, 0),
+        VerticalAlignment = VerticalAlignment.Center,
+        Child = new TextBlock { Text = "dev", Foreground = B(Colors.White), FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = Look.UiFont },
+    };
+
+    private static Border RowFrame(UIElement child, double height, Thickness padding, Thickness margin)
+    {
+        var row = new Border { Background = B(RowBg), CornerRadius = new CornerRadius(10), MinHeight = height, Padding = padding, Margin = margin, Child = child };
+        return row;
+    }
+
+    private TextBlock Label(string text, double size, Color color) =>
+        new() { Text = text, Foreground = B(color), FontSize = size, FontFamily = Look.UiFont, TextTrimming = TextTrimming.CharacterEllipsis };
+
+    private FrameworkElement ProRow(ExtensionEntry e, int number)
+    {
+        var enabled = ExtensionsHub.IsEnabled(e.Id);
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var num = Label(number.ToString(), 11, MutedColor);
+        num.MinWidth = 22;
+        num.VerticalAlignment = VerticalAlignment.Center;
+        num.TextAlignment = TextAlignment.Right;
+        num.Margin = new Thickness(0, 0, 10, 0);
+        grid.Children.Add(num);
+
+        var icon = IconOf(e, 30);
+        icon.Margin = new Thickness(0, 0, 12, 0);
+        icon.Opacity = enabled ? 1 : 0.5;
+        Grid.SetColumn(icon, 1);
+        grid.Children.Add(icon);
+
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Opacity = enabled ? 1 : 0.6 };
+        var nameRow = new StackPanel { Orientation = Orientation.Horizontal };
+        nameRow.Children.Add(Label(ExtensionsHub.DisplayName(e), 13, TextColor));
+        if (e.IsDev) nameRow.Children.Add(DevMark());
+        text.Children.Add(nameRow);
+        var version = Label("Версия " + e.Version, 11, MutedColor);
+        version.Margin = new Thickness(0, 2, 0, 0);
+        text.Children.Add(version);
+        Grid.SetColumn(text, 2);
+        grid.Children.Add(text);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var pinned = ExtensionsHub.IsPinned(e.Id);
+        buttons.Children.Add(SmallButton(PinGlyph(pinned), pinned ? "Открепить от панели" : "Закрепить на панели у строки адреса", () => TogglePin(e)));
+        buttons.Children.Add(SmallButton(Glyph(""), "О расширении", () => ShowInfo(e)));
+        var options = SmallButton(Glyph(""), "Параметры расширения", () => { Hide(); ExtensionsHub.OpenOptions(e.Id); });
+        Look.SetEnabled(options, enabled && ExtensionsHub.HasOptions(e));
+        buttons.Children.Add(options);
+        Grid? download = null;
+        download = SmallButton(Glyph(""), "Скачать (CRX или ZIP)", () => DownloadMenu(e, download!));
+        buttons.Children.Add(download);
+        buttons.Children.Add(Toggle(enabled, on => _ = ExtensionsHub.SetEnabledAsync(e.Id, on)));
+        Grid.SetColumn(buttons, 3);
+        grid.Children.Add(buttons);
+
+        var row = RowFrame(grid, 50, new Thickness(10, 8, 10, 8), new Thickness(0, 0, 0, 6));
+        Hover(row, RowBg, RowHover);
+        row.Tapped += (_, ev) =>
+        {
+            if (ev.Handled || !enabled) return;
+            Hide();
+            ExtensionsHub.OpenExtensionPopup(e.Id, null);
+        };
+        row.RightTapped += (_, ev) => { ev.Handled = true; MoreMenu(e, row); };
+        return row;
+    }
+
+    private static void Hover(Border row, Color normal, Color hover)
+    {
+        row.PointerEntered += (_, _) => row.Background = B(hover);
+        row.PointerExited += (_, _) => row.Background = B(normal);
+    }
+
+    /// <summary>Компактная строка: значок и имя на всю ширину; иголка и «⋯» — поверх конца строки при наведении (иголка закреплённого видна всегда).</summary>
+    private FrameworkElement CompactRow(ExtensionEntry e)
+    {
+        var enabled = ExtensionsHub.IsEnabled(e.Id);
+        var pinned = ExtensionsHub.IsPinned(e.Id);
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var icon = IconOf(e, 20);
+        icon.Margin = new Thickness(0, 0, 10, 0);
+        icon.Opacity = enabled ? 1 : 0.45;
+        grid.Children.Add(icon);
+
+        var line = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Opacity = enabled ? 1 : 0.55 };
+        var name = Label(ExtensionsHub.DisplayName(e), 13, TextColor);
+        name.VerticalAlignment = VerticalAlignment.Center;
+        line.Children.Add(name);
+        if (e.IsDev) line.Children.Add(DevMark());
+        if (!enabled)
+        {
+            var off = Label("выключено", 11, MutedColor);
+            off.Margin = new Thickness(8, 1, 0, 0);
+            off.VerticalAlignment = VerticalAlignment.Center;
+            line.Children.Add(off);
+        }
+        Grid.SetColumn(line, 1);
+        grid.Children.Add(line);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var pin = SmallButton(PinGlyph(pinned), pinned ? "Открепить" : "Закрепить", () => TogglePin(e), flat: true);
+        Grid? more = null;
+        more = SmallButton(Glyph(""), "Ещё", () => MoreMenu(e, more!), flat: true);
+        buttons.Children.Add(pin);
+        buttons.Children.Add(more);
+        var cover = new Border { Child = buttons, HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, -4, -6, -4) };
+        Grid.SetColumn(cover, 1);
+        grid.Children.Add(cover);
+
+        var row = RowFrame(grid, 38, new Thickness(10, 4, 6, 4), new Thickness(0, 0, 0, 2));
+        void Paint(bool hover)
+        {
+            row.Background = B(hover ? RowHover : Colors.Transparent);
+            cover.Background = B(hover ? RowHover : Bg);
+            more.Visibility = hover ? Visibility.Visible : Visibility.Collapsed;
+            cover.Visibility = hover || pinned ? Visibility.Visible : Visibility.Collapsed;
+        }
+        Paint(false);
+        row.PointerEntered += (_, _) => Paint(true);
+        row.PointerExited += (_, _) => Paint(false);
+        row.Tapped += (_, ev) =>
+        {
+            if (ev.Handled) return;
+            if (!enabled) { _ = ExtensionsHub.SetEnabledAsync(e.Id, true); return; }
+            Hide();
+            ExtensionsHub.OpenExtensionPopup(e.Id, null);
+        };
+        row.RightTapped += (_, ev) => { ev.Handled = true; MoreMenu(e, row); };
+        return row;
+    }
+
+    // ───────────────────────────── действия и меню ─────────────────────────────
+
+    private static void TogglePin(ExtensionEntry e) => _ = ExtensionsHub.TogglePinWithMessageAsync(e.Id);
+
+    private void ShowInfo(ExtensionEntry e) => _ = InfoAsync(e);
+
+    private async Task InfoAsync(ExtensionEntry e)
+    {
+        if (ExtensionsHub.Dialogs() is not { } d) return;
+        var action = await d.ExtensionInfo(e);
+        switch (action)
+        {
+            case "store": Hide(); ExtensionsHub.OpenUrl(ExtensionLibrary.StoreUrl(e.Id)); break;
+            case "options": Hide(); ExtensionsHub.OpenOptions(e.Id); break;
+        }
+    }
+
+    private void DownloadMenu(ExtensionEntry e, FrameworkElement target)
+    {
+        var menu = Look.Menu(
+        [
+            new Look.MenuItem("Скачать CRX", false, () => _ = ExtensionsHub.DownloadPackageAsync(e, true)),
+            new Look.MenuItem("Скачать ZIP", false, () => _ = ExtensionsHub.DownloadPackageAsync(e, false)),
+        ]);
+        menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedRight;
+        menu.ShowAt(target);
+    }
+
+    /// <summary>Меню «⋯» (и правая кнопка по строке): пункты самого расширения, включить/выключить, закрепить, параметры, о расширении, удалить.</summary>
+    private void MoreMenu(ExtensionEntry e, FrameworkElement target)
+    {
+        var enabled = ExtensionsHub.IsEnabled(e.Id);
+        var pinned = ExtensionsHub.IsPinned(e.Id);
+        var items = new List<Look.MenuItem>();
+        var (tw, url) = _owner.ActiveTabForExtensions();
+        if (enabled)
+        {
+            var own = ExtensionMenus.ActionItems(e.Id, tw, url);
+            if (own.Count > 0) { items.AddRange(own); items.Add(Look.MenuItem.Separator); }
+        }
+        items.Add(new(enabled ? "Выключить" : "Включить", false, () => _ = ExtensionsHub.SetEnabledAsync(e.Id, !enabled)));
+        items.Add(new(pinned ? "Открепить" : "Закрепить", false, () => TogglePin(e)));
+        items.Add(new("Параметры", false, () => { Hide(); ExtensionsHub.OpenOptions(e.Id); }) { Enabled = enabled && ExtensionsHub.HasOptions(e) });
+        items.Add(new("О расширении", false, () => ShowInfo(e)));
+        items.Add(Look.MenuItem.Separator);
+        items.Add(new("Удалить…", false, () => _ = ExtensionsHub.AskRemoveAsync(e)));
+        var menu = Look.Menu(items);
+        menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedRight;
+        menu.ShowAt(target);
+    }
+}

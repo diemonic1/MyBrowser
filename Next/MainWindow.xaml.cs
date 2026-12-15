@@ -223,6 +223,7 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(bar, 1);
         for (var i = 0; i < 3; i++) bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // расширения
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // кнопка загрузок
 
         _back = NavButton("", "Назад (Alt+←)", () => CurrentView?.CoreWebView2?.GoBack(), 0);
@@ -284,6 +285,7 @@ public sealed partial class MainWindow : Window
         inner.SizeChanged += (_, _) => UpdateAddressTitle();
         frame.Child = inner;
         bar.Children.Add(frame);
+        BuildExtensionsBar(bar);
         BuildDownloadsButton(bar);
         Root.Children.Add(bar);
     }
@@ -380,6 +382,7 @@ public sealed partial class MainWindow : Window
         BuildSites(sites);
         _ = StartHomeAsync();
         RestoreTabs();
+        _ = StartExtensionsAsync();
     }
 
     /// <summary>Приложения на боковой панели; щелчок открывает попап приложения у боковой панели.</summary>
@@ -526,6 +529,7 @@ public sealed partial class MainWindow : Window
     {
         var cw = view.CoreWebView2;
         cw.Settings.IsStatusBarEnabled = false;
+        AttachExtensions(view, tab);
         WireDownloads(cw, tab);
         WireTabNotifications(cw, tab);
         cw.StatusBarTextChanged += (_, _) => { if (view == CurrentView) ShowLinkStatus(cw.StatusBarText); };
@@ -572,6 +576,7 @@ public sealed partial class MainWindow : Window
         UpdateStar();
         UpdateBookmarksBar();
         CloseBookmarkPanels();
+        if (old != tab) ExtActivated();
         if (focusAddress) FocusAddress();
         else view.Focus(FocusState.Programmatic);
     }
@@ -599,6 +604,7 @@ public sealed partial class MainWindow : Window
 
     private void RemoveTab(BrowserTab tab)
     {
+        UnregisterExtTab(tab);
         _strip.Remove(tab);
         _pages.Children.Remove(tab.View);
         try { tab.View.Close(); } catch (Exception ex) { Journal.Log(ex); }

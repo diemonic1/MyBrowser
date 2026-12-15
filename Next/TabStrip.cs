@@ -21,6 +21,8 @@ public sealed class BrowserTab
     public string Url = "";
     public bool Loading;
     public bool IsActive;
+    /// <summary>Номер окна движка этой страницы (для chrome.tabs расширений); 0 — ещё не известен.</summary>
+    public int EngineWindow;
     /// <summary>До этого времени уведомления страницы не показываются (она только загрузилась).</summary>
     public DateTime NotifyQuietUntilUtc;
     /// <summary>Вкладка восстановлена с прошлого раза, страница ещё не загружена — загрузится, когда вкладку откроют.</summary>

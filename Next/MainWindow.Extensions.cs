@@ -1,0 +1,742 @@
+using Microsoft.UI;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.Web.WebView2.Core;
+using Windows.Foundation;
+using WinRT.Interop;
+using Color = Windows.UI.Color;
+
+namespace MyBrowser.Next;
+
+// Этап 11 плана: расширения. Движок расширений профиля (ExtensionRuntime и его скрытая страница-мост), закреплённые расширения
+// и кнопка менеджера справа от строки адреса, попапы и боковые панели расширений (слоями над страницей), страницы настроек —
+// вкладками, установка из Chrome Web Store. Сам список расширений — ExtensionsPanel.cs, окно моста — ExtensionBridge.
+public sealed partial class MainWindow
+{
+    private readonly StackPanel _pinnedPanel = new() { Orientation = Orientation.Horizontal };
+    private Grid _extManagerButton = null!;
+    private Image _extManagerImage = null!;
+    private ExtensionsPanel _extPanel = null!;
+    private Grid _extPopupLayer = null!;
+    private ExtensionPage? _extPopup;
+    private ExtensionPage? _extSide;
+    private ExtensionBridge? _extBridge;
+    private readonly Dictionary<int, BrowserTab> _extTabs = new();
+    private int _homeEngine;
+    /// <summary>Окно движка страницы расширения (попап, боковая панель) → номер окна MyBrowser, откуда её открыли.</summary>
+    private readonly Dictionary<int, int> _extPopups = new();
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _extUpdateTimer;
+    private ExtUi? _extUi;
+    private bool _extActive;
+    private string? _lastPopupClosedExt;
+    private DateTime _lastPopupClosedUtc;
+    private Dictionary<string, (Grid B, ExtensionEntry E, double Size, double Spacing)> _pinnedButtons = new();
+
+    /// <summary>Номер окна браузера для расширений (chrome.windows).</summary>
+    private const int ExtVw = 1000001;
+
+    // ───────────────────────────── кнопки у строки адреса ─────────────────────────────
+
+    /// <summary>Закреплённые расширения и кнопка менеджера — в панели навигации после строки адреса (колонка 4; загрузки — 5).</summary>
+    private void BuildExtensionsBar(Grid bar)
+    {
+        _extManagerImage = new Image { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        _extManagerButton = Look.Button(_extManagerImage, 32, 30, "", ToggleExtensionsManager);
+        _extManagerButton.VerticalAlignment = VerticalAlignment.Center;
+        Hint.Attach(_extManagerButton, () => "Расширения", this, () => HintSide.Below);
+        var host = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+        host.Children.Add(_pinnedPanel);
+        host.Children.Add(_extManagerButton);
+        Grid.SetColumn(host, 4);
+        bar.Children.Add(host);
+    }
+
+    /// <summary>Слои над страницей: список расширений и подложка попапа расширения (щелчок мимо попапа закрывает его).</summary>
+    private void BuildExtensionsOverlay()
+    {
+        _extPanel = new ExtensionsPanel(this);
+        Grid.SetRow(_extPanel, 3);
+        Grid.SetColumn(_extPanel, 1);
+        Root.Children.Add(_extPanel);
+
+        _extPopupLayer = new Grid { Background = new SolidColorBrush(Colors.Transparent), Visibility = Visibility.Collapsed };
+        Grid.SetRow(_extPopupLayer, 3);
+        Grid.SetColumn(_extPopupLayer, 1);
+        _extPopupLayer.PointerPressed += (_, e) =>
+        {
+            if (_extPopup != null && e.OriginalSource is DependencyObject src && IsInside(src, _extPopup)) return;
+            _extPopup?.Close();
+        };
+        var esc = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
+        esc.Invoked += (_, e) => { if (_extPopup != null) { _extPopup.Close(); e.Handled = true; } };
+        _extPopupLayer.KeyboardAccelerators.Add(esc);
+        Root.Children.Add(_extPopupLayer);
+
+        ExtensionsHub.Dialogs = () => _dialogs;
+        ExtensionsHub.Hwnd = () => _hwnd;
+        ExtensionsHub.Save = Session.SaveSoon;
+        ExtensionsHub.SaveUi = Session.SaveSoon;
+        ExtensionsHub.OpenUrl = url => OpenUrl(url);
+        ExtensionsHub.OpenExtensionPopup = (id, _) => OpenExtensionPopup(id);
+        ExtensionsHub.OpenOptions = OpenExtensionOptions;
+        ExtensionsHub.Changed += RenderExtensionsBar;
+        ExtensionsHub.ActionChanged += id => DispatcherQueue.TryEnqueue(() => UpdatePinnedButton(id));
+        Activated += (_, e) =>
+        {
+            _extActive = e.WindowActivationState != WindowActivationState.Deactivated;
+            if (_extActive) ExtensionsHub.Runtime?.WindowFocused(ExtVw);
+            else _extPopup?.Close();
+        };
+        // Окно тащат или растягивают — расширениям новое место уходит, когда оно остановилось, а не на каждый пиксель.
+        var moved = DispatcherQueue.CreateTimer();
+        moved.Interval = TimeSpan.FromMilliseconds(300);
+        moved.IsRepeating = false;
+        moved.Tick += (_, _) => ExtensionsHub.Runtime?.StateChanged();
+        AppWindow.Changed += (_, e) =>
+        {
+            if (e.DidSizeChange || e.DidPositionChange) { moved.Stop(); moved.Start(); }
+        };
+        RenderExtensionsBar();
+    }
+
+    private void ToggleExtensionsManager()
+    {
+        if (_extPanel.IsOpen) { _extPanel.Hide(); return; }
+        HideSuggestions();
+        CloseBookmarkPanels();
+        _history?.Hide();
+        _downloadsPanel?.Hide();
+        _extPopup?.Close();
+        Hint.HideNow();
+        _extPanel.Show(_ui);
+    }
+
+    /// <summary>Закреплённые расширения (до 10) и значок кнопки менеджера. Кнопки, что уже есть, только обновляются: панель не мигает.</summary>
+    private void RenderExtensionsBar()
+    {
+        var size = _ui.AddressBarIconSize;
+        _extManagerImage.Source = ExtensionsHub.ManagerIcon(_ui.ExtButtonIcon, _ui.ExtButtonCustomIcon);
+        _extManagerImage.Width = _extManagerImage.Height = size + 2;
+        _extManagerButton.Width = Math.Max(32, size + 16);
+        _extManagerButton.Height = Math.Max(30, size + 14);
+        if (ExtensionsHub.Runtime == null)
+        {
+            _pinnedPanel.Children.Clear();
+            _pinnedButtons.Clear();
+            return;
+        }
+        var spacing = _ui.AddressBarIconSpacing;
+        var keep = new Dictionary<string, (Grid B, ExtensionEntry E, double Size, double Spacing)>();
+        var buttons = new List<Grid>();
+        foreach (var id in ExtensionsHub.Pinned.ToList())
+        {
+            if (ExtensionLibrary.Find(id) is not { } e || ExtensionsHub.Runtime.IsHidden(id) || !ExtensionsHub.IsEnabled(id) || keep.ContainsKey(id)) continue;
+            if (_pinnedButtons.TryGetValue(id, out var c) && c.E == e && c.Size == size && c.Spacing == spacing) UpdatePinnedButton(c.B, e);
+            else c = (PinnedButton(e), e, size, spacing);
+            keep[id] = c;
+            buttons.Add(c.B);
+        }
+        _pinnedButtons = keep;
+        if (_pinnedPanel.Children.Count == buttons.Count && _pinnedPanel.Children.Cast<Grid>().SequenceEqual(buttons)) return;
+        _pinnedPanel.Children.Clear();
+        foreach (var b in buttons) _pinnedPanel.Children.Add(b);
+    }
+
+    private sealed class PinnedState
+    {
+        public Image Icon = null!;
+        public Border Badge = null!;
+        public TextBlock BadgeText = null!;
+    }
+
+    private Grid PinnedButton(ExtensionEntry e)
+    {
+        var size = _ui.AddressBarIconSize;
+        var state = new PinnedState { Icon = new Image { Width = size, Height = size } };
+        state.BadgeText = new TextBlock
+        {
+            FontSize = 9, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White), FontFamily = new FontFamily("Segoe UI"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        state.Badge = new Border
+        {
+            CornerRadius = new CornerRadius(3), Padding = new Thickness(2, 0, 2, 0), MinWidth = 12, Height = 12,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -5, -4),
+            Child = state.BadgeText, Visibility = Visibility.Collapsed, IsHitTestVisible = false,
+        };
+        var content = new Grid { Width = size, Height = size, Tag = state };
+        content.Children.Add(state.Icon);
+        content.Children.Add(state.Badge);
+        Grid? b = null;
+        b = Look.Button(content, Math.Max(30, size + 14), Math.Max(30, size + 14), "", () =>
+        {
+            if (_extDragged) { _extDragged = false; return; }
+            ClickExtension(e.Id, b!);
+        });
+        b.Margin = new Thickness(0, 0, _ui.AddressBarIconSpacing, 0);
+        b.Tag = e.Id;
+        b.RightTapped += (_, ev) => { ev.Handled = true; PinnedMenu(e, b); };
+        // Перетаскивание: потянули кнопку дальше 6 px — она встаёт на новое место среди закреплённых.
+        b.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, ev) =>
+        {
+            if (!ev.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
+            _extDragStart = ev.GetCurrentPoint(_pinnedPanel).Position;
+            _extDragId = e.Id;
+            _extDragged = false;
+        }), true);
+        b.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, ev) =>
+        {
+            if (_extDragId != e.Id || !ev.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
+            var p = ev.GetCurrentPoint(_pinnedPanel).Position;
+            if (!_extDragged && Math.Abs(p.X - _extDragStart.X) < 6) return;
+            _extDragged = true;
+            b.Opacity = 0.5;
+        }), true);
+        b.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, ev) =>
+        {
+            b.Opacity = 1;
+            if (_extDragId != e.Id) return;
+            _extDragId = null;
+            if (!_extDragged) return;
+            var x = ev.GetCurrentPoint(_pinnedPanel).Position.X;
+            var index = _pinnedPanel.Children.Cast<Grid>().Where(g => (string?)g.Tag != e.Id)
+                .Count(g => g.TransformToVisual(_pinnedPanel).TransformPoint(new Point(g.ActualWidth / 2, 0)).X < x);
+            ExtensionsHub.MovePin(e.Id, index);
+        }), true);
+        UpdatePinnedButton(b, e);
+        return b;
+    }
+
+    private Point _extDragStart;
+    private string? _extDragId;
+    private bool _extDragged;
+
+    private void UpdatePinnedButton(string id)
+    {
+        foreach (var b in _pinnedPanel.Children.OfType<Grid>())
+            if ((string?)b.Tag == id && ExtensionLibrary.Find(id) is { } e) UpdatePinnedButton(b, e);
+    }
+
+    /// <summary>Значок, бейдж и подпись кнопки — для открытой вкладки (action.* бывают свои у вкладки).</summary>
+    private void UpdatePinnedButton(Grid b, ExtensionEntry e)
+    {
+        if (b.Children.Count == 0 || b.Children[^1] is not Grid { Tag: PinnedState s }) return;
+        var tw = ActiveEngineWindow();
+        s.Icon.Source = ExtensionsHub.ActionIcon(e, tw);
+        var a = ExtensionsHub.Runtime?.Action(e.Id);
+        var text = a?.Get(tw, p => p.BadgeText);
+        if (string.IsNullOrEmpty(text)) s.Badge.Visibility = Visibility.Collapsed;
+        else
+        {
+            s.Badge.Visibility = Visibility.Visible;
+            s.BadgeText.Text = text.Length > 4 ? text[..4] : text;
+            s.Badge.Background = new SolidColorBrush(ColorText.Parse(a!.Get(tw, p => p.BadgeColor), Color.FromArgb(255, 0xD9, 0x30, 0x25)));
+            s.BadgeText.Foreground = new SolidColorBrush(ColorText.Parse(a.Get(tw, p => p.BadgeTextColor), Colors.White));
+        }
+        var title = a?.Get(tw, p => p.Title);
+        b.Tag = e.Id;
+        Hint.Attach(b, () => string.IsNullOrEmpty(title) ? ExtensionsHub.DisplayName(e) : title, this, () => HintSide.Below);
+        b.Opacity = a == null || a.IsEnabled(tw) ? 1 : 0.45;
+    }
+
+    private int? ActiveEngineWindow() =>
+        _active is { EngineWindow: > 0 } t ? t.EngineWindow : _active == null && _homeEngine > 0 ? _homeEngine : null;
+
+    /// <summary>Открытая вкладка для пунктов меню расширений: окно движка и адрес страницы.</summary>
+    internal (int? Window, string? Url) ActiveTabForExtensions()
+    {
+        string? url = null;
+        try { url = CurrentView?.CoreWebView2?.Source; } catch { /* страница закрывается */ }
+        return (ActiveEngineWindow(), url);
+    }
+
+    private void PinnedMenu(ExtensionEntry e, FrameworkElement button)
+    {
+        Hint.HideNow();
+        var items = new List<Look.MenuItem> { new(ExtensionsHub.DisplayName(e), false, () => { }) { Enabled = false }, Look.MenuItem.Separator };
+        var (tw, url) = ActiveTabForExtensions();
+        var own = ExtensionMenus.ActionItems(e.Id, tw, url);
+        if (own.Count > 0) { items.AddRange(own); items.Add(Look.MenuItem.Separator); }
+        items.Add(new("Параметры", false, () => OpenExtensionOptions(e.Id)) { Enabled = ExtensionsHub.HasOptions(e) });
+        items.Add(new("Открепить", false, () => ExtensionsHub.TogglePin(e.Id)));
+        items.Add(new("Выключить", false, () => _ = ExtensionsHub.SetEnabledAsync(e.Id, false)));
+        items.Add(new("О расширении", false, () => _ = ShowInfoAsync(e)));
+        items.Add(new("Удалить…", false, () => _ = ExtensionsHub.AskRemoveAsync(e)));
+        var menu = Look.Menu(items);
+        menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft;
+        menu.ShowAt(button);
+    }
+
+    private async Task ShowInfoAsync(ExtensionEntry e)
+    {
+        var action = await _dialogs.ExtensionInfo(e);
+        if (action == "store") OpenUrl(ExtensionLibrary.StoreUrl(e.Id));
+        else if (action == "options") OpenExtensionOptions(e.Id);
+    }
+
+    // ───────────────────────────── попапы, настройки, боковые панели ─────────────────────────────
+
+    /// <summary>Щелчок по значку расширения: попап, боковая панель или action.onClicked.</summary>
+    private void ClickExtension(string id, FrameworkElement anchor)
+    {
+        if (ExtensionsHub.Runtime is not { } rt) return;
+        var tw = ActiveEngineWindow();
+        if (rt.PopupUrl(id, tw) is { } url) ShowExtensionPopup(id, url, anchor);
+        else rt.ClickAction(id, tw, null);
+    }
+
+    /// <summary>Попап расширения у его кнопки (или у кнопки менеджера, если расширение не закреплено).</summary>
+    private void OpenExtensionPopup(string id)
+    {
+        if (ExtensionsHub.Runtime is not { } rt) return;
+        BringToFront();
+        var anchor = _pinnedPanel.Children.OfType<Grid>().FirstOrDefault(b => (string?)b.Tag == id) as FrameworkElement ?? _extManagerButton;
+        var tw = ActiveEngineWindow();
+        if (rt.PopupUrl(id, tw) is { } url) ShowExtensionPopup(id, url, anchor);
+        else rt.ClickAction(id, tw, null);
+    }
+
+    private void ShowExtensionPopup(string id, string url, FrameworkElement anchor)
+    {
+        // Попап этого расширения уже открыт (или только что закрылся от этого же щелчка) — щелчок его закрывает.
+        if (_extPopup is { } open && open.ExtensionId == id) { open.Close(); return; }
+        if (_lastPopupClosedExt == id && DateTime.UtcNow - _lastPopupClosedUtc < TimeSpan.FromMilliseconds(350)) return;
+        _extPopup?.Close();
+        _extPanel.Hide();
+        var page = new ExtensionPage(ExtensionPageKind.Popup, id) { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        _extPopup = page;
+        TrackPage(page);
+        void Place()
+        {
+            var layerW = _extPopupLayer.ActualWidth;
+            var layerH = _extPopupLayer.ActualHeight;
+            var corner = anchor.TransformToVisual(_extPopupLayer).TransformPoint(new Point(anchor.ActualWidth, anchor.ActualHeight));
+            var left = Math.Max(8, Math.Min(corner.X - page.Width, layerW - page.Width - 8));
+            var top = Math.Max(4, Math.Min(corner.Y + 4, layerH - page.Height - 8));
+            page.Margin = new Thickness(left, top, 0, 0);
+        }
+        page.Resized += Place;
+        page.Closed += () =>
+        {
+            _lastPopupClosedExt = id;
+            _lastPopupClosedUtc = DateTime.UtcNow;
+            _extPopupLayer.Children.Remove(page);
+            if (_extPopup == page) { _extPopup = null; _extPopupLayer.Visibility = Visibility.Collapsed; }
+        };
+        _extPopupLayer.Children.Add(page);
+        _extPopupLayer.Visibility = Visibility.Visible;
+        Place();
+        _ = page.StartAsync(url);
+    }
+
+    private void TrackPage(ExtensionPage page)
+    {
+        var engine = 0;
+        page.EngineWindow += w => { engine = w; _extPopups[w] = ExtVw; ExtensionsHub.Runtime?.StateChanged(); };
+        page.OpenInTab += url => OpenTab(url, activate: true, after: _active);
+        page.Closed += () =>
+        {
+            if (engine != 0) _extPopups.Remove(engine);
+            ExtensionsHub.Runtime?.StateChanged();
+        };
+    }
+
+    /// <summary>Страница настроек расширения — вкладкой браузера, с адресом chrome-extension://… в строке адреса.</summary>
+    private void OpenExtensionOptions(string id)
+    {
+        if (ExtensionLibrary.Find(id) is not { } e) return;
+        var info = ExtensionLibrary.Info(e);
+        if (info.OptionsPage is not { Length: > 0 } page || !ExtensionsHub.IsEnabled(id)) return;
+        var url = $"chrome-extension://{id}/{page.TrimStart('/')}";
+        BringToFront();
+        // Настройки расширения — всегда отдельной вкладкой с её адресом (уже открыты — переходим на неё).
+        if (_strip.Tabs.FirstOrDefault(t => string.Equals(t.Url, url, StringComparison.OrdinalIgnoreCase)) is { } opened) { Activate(opened); return; }
+        OpenTab(url, activate: true);
+    }
+
+    private void OpenExtensionSidePanel(string id, string url)
+    {
+        if (_extSide is { } open && open.ExtensionId == id) return;
+        _extSide?.Close();
+        var page = new ExtensionPage(ExtensionPageKind.SidePanel, id)
+        {
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Stretch, Margin = new Thickness(0, 4, 12, 12),
+        };
+        Grid.SetRow(page, 3);
+        Grid.SetColumn(page, 1);
+        _extSide = page;
+        TrackPage(page);
+        page.Closed += () =>
+        {
+            Root.Children.Remove(page);
+            if (_extSide == page) _extSide = null;
+        };
+        Root.Children.Add(page);
+        _ = page.StartAsync(url);
+    }
+
+    // ───────────────────────────── вкладки для chrome.tabs ─────────────────────────────
+
+    /// <summary>Регистрирует страницу как «вкладку» для chrome.tabs (по окну движка); tab == null — стартовая страница.</summary>
+    private async Task RegisterExtHostAsync(CoreWebView2 cw, BrowserTab? tab)
+    {
+        try
+        {
+            if (await ExtensionRuntime.WindowIdAsync(cw) is not { } w) return;
+            if (tab != null) { tab.EngineWindow = w; _extTabs[w] = tab; }
+            else _homeEngine = w;
+            ExtensionsHub.Runtime?.StateChanged();
+        }
+        catch { /* страницу уже закрыли */ }
+    }
+
+    private void UnregisterExtTab(BrowserTab tab)
+    {
+        if (tab.EngineWindow == 0) return;
+        _extTabs.Remove(tab.EngineWindow);
+        ExtensionsHub.TabClosed(tab.EngineWindow); // значки и бейджи, выставленные для этой вкладки, больше не нужны
+        ExtensionsHub.Runtime?.StateChanged();
+    }
+
+    /// <summary>Сменилась открытая страница окна: расширениям — tabs.onActivated, кнопкам — значки этой вкладки.</summary>
+    private void ExtActivated()
+    {
+        if (ExtensionsHub.Runtime is { } rt)
+        {
+            if (ActiveEngineWindow() is { } w) rt.TabActivated(w);
+            else rt.StateChanged();
+        }
+        _extPopup?.Close();
+        foreach (var b in _pinnedPanel.Children.OfType<Grid>())
+            if (b.Tag is string id && ExtensionLibrary.Find(id) is { } e) UpdatePinnedButton(b, e);
+    }
+
+    /// <summary>Подключение страницы (вкладки или стартовой) к расширениям: кнопка Web Store, меню расширений, номер окна движка.</summary>
+    private void AttachExtensions(WebView2 view, BrowserTab? tab)
+    {
+        var cw = view.CoreWebView2;
+        _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(StoreScript);
+        cw.WebMessageReceived += (_, e) =>
+        {
+            string? m = null;
+            try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+            if (m != null) HandleExtensionMessage(cw, m);
+        };
+        AttachExtensionMenu(cw, () => tab != null ? tab.EngineWindow : _homeEngine);
+        _ = RegisterExtHostAsync(cw, tab);
+    }
+
+    /// <summary>Пункты расширений в контекстном меню страницы (в том числе страницы приложения).</summary>
+    private static void AttachExtensionMenu(CoreWebView2 cw, Func<int> window)
+    {
+        cw.ContextMenuRequested += (_, e) =>
+        {
+            try
+            {
+                var w = window();
+                ExtensionMenus.AddPageItems(cw, e, w > 0 ? w : null);
+            }
+            catch (Exception ex) { Journal.Log(ex); }
+        };
+    }
+
+    // ───────────────────────────── движок расширений профиля ─────────────────────────────
+
+    /// <summary>Запуск движка расширений профиля: скрытая страница-мост и сверка с библиотекой.</summary>
+    private async Task StartExtensionsAsync()
+    {
+        if (Engine.EnvironmentTask is not { } envTask || Session.Profile is not { } profile) return;
+        var data = Session.Data;
+        try
+        {
+            var env = await envTask;
+            try
+            {
+                var version = env.BrowserVersionString.Split(' ')[0];
+                if (version.Count(c => c == '.') == 3) ExtensionLibrary.ProdVersion = version;
+            }
+            catch { /* версия по умолчанию */ }
+            await ExtensionsHub.RefreshDevAsync(); // правки в папках dev-расширений, пока программа была закрыта (диск — в фоне)
+            await Task.Run(ExtensionLibrary.UpgradeShims); // программа обновилась — свежий мост в копиях расширений
+            if (Engine.EnvironmentTask != envTask || Session.Data != data) return;
+            var bridge = new ExtensionBridge();
+            _extBridge = bridge;
+            var cw = await bridge.StartAsync(env);
+            if (Engine.EnvironmentTask != envTask || _extBridge != bridge) { bridge.Shutdown(); return; } // профиль уже закрыли
+            var rt = new ExtensionRuntime(cw, _extUi ??= new ExtUi(this), data.Extensions, Session.SaveSoon);
+            ExtensionsHub.ProfileId = profile.Id;
+            ExtensionsHub.Pinned = data.PinnedExtensions;
+            ExtensionsHub.Runtime = rt;
+            await rt.StartAsync();
+            if (Engine.EnvironmentTask != envTask) return;
+            ExtensionsHub.WatchUnpacked();
+            ExtensionsHub.RaiseChanged();
+            StartExtensionUpdates();
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    private void StopExtensions()
+    {
+        _extPanel?.Hide();
+        _extPopup?.Close();
+        _extSide?.Close();
+        ExtensionsHub.Runtime?.Dispose();
+        ExtensionsHub.Runtime = null;
+        _extBridge?.Shutdown();
+        _extBridge = null;
+        _extTabs.Clear();
+        _extPopups.Clear();
+        _homeEngine = 0;
+        ExtensionsHub.RaiseChanged();
+    }
+
+    /// <summary>Автообновление из Chrome Web Store: через 2 минуты после запуска, затем раз в 6 часов.</summary>
+    private void StartExtensionUpdates()
+    {
+        if (_extUpdateTimer != null) return;
+        _extUpdateTimer = DispatcherQueue.CreateTimer();
+        _extUpdateTimer.Interval = TimeSpan.FromMinutes(2);
+        _extUpdateTimer.Tick += async (_, _) =>
+        {
+            _extUpdateTimer!.Interval = TimeSpan.FromHours(6);
+            if (!_ui.ExtAutoUpdate || ExtensionsHub.Runtime == null) return;
+            if (!ExtensionLibrary.Entries.Any(e => e.FromStore)) return;
+            await ExtensionsHub.CheckUpdatesAsync();
+        };
+        _extUpdateTimer.Start();
+    }
+
+    // ───────────────────────────── Chrome Web Store ─────────────────────────────
+
+    /// <summary>На странице расширения в Chrome Web Store — кнопка «Установить в MyBrowser».</summary>
+    private const string StoreScript = """
+        (() => {
+          if (location.hostname !== 'chromewebstore.google.com' || window.top !== window || !window.chrome || !chrome.webview) return;
+          let id = null, btn = null, state = '';
+          function ensure() {
+            if (btn || !document.body) return;
+            btn = document.createElement('button');
+            btn.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:2147483647;padding:12px 20px;border:0;border-radius:22px;' +
+              'font:600 14px/1 "Segoe UI",Roboto,Arial,sans-serif;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.35);display:none;';
+            btn.addEventListener('click', () => { if (id && state !== 'busy') { setState('busy'); chrome.webview.postMessage('extinstall|' + id); } });
+            document.body.appendChild(btn);
+          }
+          function setState(s) {
+            state = s; ensure(); if (!btn) return;
+            btn.style.display = id ? 'block' : 'none';
+            const t = { installed: ['Установлено в MyBrowser', '#2a2a2a', '#9ad29a'], busy: ['Устанавливается…', '#2a2a2a', '#e8e8e8'],
+                        off: ['Включить в MyBrowser', '#1a73e8', '#fff'], '': ['Установить в MyBrowser', '#1a73e8', '#fff'] }[s] || ['Установить в MyBrowser', '#1a73e8', '#fff'];
+            btn.textContent = t[0]; btn.style.background = t[1]; btn.style.color = t[2];
+          }
+          function check() {
+            const m = location.pathname.match(/\/detail\/(?:[^/]+\/)?([a-p]{32})/);
+            const now = m ? m[1] : null;
+            if (now !== id) { id = now; setState(''); if (id) chrome.webview.postMessage('extstate|' + id); }
+          }
+          chrome.webview.addEventListener('message', (e) => {
+            const s = String(e.data || '');
+            if (!s.startsWith('extstate|')) return;
+            const p = s.split('|');
+            if (p[1] === id) setState(p[2]);
+          });
+          setInterval(check, 700);
+          document.addEventListener('DOMContentLoaded', check);
+        })();
+        """;
+
+    /// <summary>Сообщения скрипта Web Store. true — сообщение обработано.</summary>
+    private bool HandleExtensionMessage(CoreWebView2 cw, string message)
+    {
+        if (message.StartsWith("extstate|"))
+        {
+            var id = message[9..];
+            if (ExtensionPackage.IsValidId(id)) ReplyStoreState(cw, id);
+            return true;
+        }
+        if (message.StartsWith("extinstall|"))
+        {
+            var id = message[11..];
+            if (!ExtensionPackage.IsValidId(id) || !(cw.Source ?? "").StartsWith("https://chromewebstore.google.com/")) return true;
+            _ = InstallFromStoreAsync(cw, id);
+            return true;
+        }
+        return false;
+    }
+
+    private async Task InstallFromStoreAsync(CoreWebView2 cw, string id)
+    {
+        if (ExtensionLibrary.Find(id) is { } existing)
+        {
+            if (ExtensionsHub.Runtime is { } rt && (!rt.IsEnabled(id) || rt.IsHidden(id))) await ExtensionsHub.InstalledAsync(existing);
+        }
+        else await ExtensionsHub.InstallFromStoreAsync(id);
+        ReplyStoreState(cw, id);
+    }
+
+    private static void ReplyStoreState(CoreWebView2 cw, string id)
+    {
+        var state = ExtensionLibrary.Find(id) == null || ExtensionsHub.Runtime?.IsHidden(id) == true ? ""
+            : ExtensionsHub.IsEnabled(id) ? "installed" : "off";
+        try { cw.PostWebMessageAsString("extstate|" + id + "|" + state); } catch { /* страница закрылась */ }
+    }
+
+    // ───────────────────────────── для движка расширений (IExtensionUi) ─────────────────────────────
+
+    private sealed class ExtUi(MainWindow w) : IExtensionUi
+    {
+        public ExtensionTabsState BuildState(int bridgeWindow)
+        {
+            var st = new ExtensionTabsState();
+            var hosts = w._strip.Tabs.ToList();
+            for (var i = 0; i < hosts.Count; i++)
+            {
+                var t = hosts[i];
+                if (t.EngineWindow > 0 && t.EngineWindow != bridgeWindow) st.Tabs[t.EngineWindow] = (ExtVw, t == w._active, i);
+            }
+            if (w._homeEngine > 0 && w._homeEngine != bridgeWindow) st.Tabs[w._homeEngine] = (ExtVw, w._active == null, hosts.Count);
+            var pos = w.AppWindow.Position;
+            var size = w.AppWindow.Size;
+            st.Windows.Add((ExtVw, w._extActive, "normal", pos.X, pos.Y, size.Width, size.Height));
+            foreach (var (ew, owner) in w._extPopups) st.Popups[ew] = owner;
+            st.Focused = ExtVw;
+            return st;
+        }
+
+        public async Task<int> CreateTabAsync(string url, bool active, int? vw)
+        {
+            var tab = w.OpenTab(url, active, after: w._active);
+            if (tab.Loaded != null) await tab.Loaded;
+            if (tab.EngineWindow == 0 && tab.View.CoreWebView2 is { } cw) await w.RegisterExtHostAsync(cw, tab);
+            return tab.EngineWindow;
+        }
+
+        public void CloseTabs(IReadOnlyList<int> windows)
+        {
+            foreach (var id in windows)
+                if (w._extTabs.TryGetValue(id, out var tab) && !tab.Removed) w.CloseTab(tab);
+            ExtensionsHub.Runtime?.StateChanged();
+        }
+
+        public void ActivateTab(int window)
+        {
+            if (w._extTabs.TryGetValue(window, out var tab) && w._active != tab) w.Activate(tab);
+        }
+
+        // Окон-«попапов» расширений здесь нет: chrome.windows.create открывает адрес вкладкой.
+        public async Task<int> CreateWindowAsync(IReadOnlyList<string> urls, string type, int? width, int? height, bool focused)
+        {
+            var tab = w.OpenTab(urls.FirstOrDefault() ?? w._ui.StartUrl, activate: focused);
+            foreach (var u in urls.Skip(1)) w.OpenTab(u, activate: false, after: tab);
+            if (tab.Loaded != null) await tab.Loaded;
+            return ExtVw;
+        }
+
+        public void CloseWindow(int vw) { /* единственное окно браузера расширение не закрывает */ }
+
+        public void FocusWindow(int? vw) => w.BringToFront();
+
+        public void OpenPopup(string extId, int? callerWindow) => w.OpenExtensionPopup(extId);
+
+        public void OpenOptions(string extId) => w.OpenExtensionOptions(extId);
+
+        public void OpenSidePanel(string extId, string url) => w.OpenExtensionSidePanel(extId, url);
+
+        public async Task<string> CaptureAsync(string format, int? quality)
+        {
+            var cw = w.CurrentView?.CoreWebView2 ?? throw new InvalidOperationException("Нет открытой страницы.");
+            using var ms = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+            var png = format == "png";
+            await cw.CapturePreviewAsync(png ? CoreWebView2CapturePreviewImageFormat.Png : CoreWebView2CapturePreviewImageFormat.Jpeg, ms);
+            var bytes = new byte[ms.Size];
+            ms.Seek(0);
+            using var reader = new Windows.Storage.Streams.DataReader(ms);
+            await reader.LoadAsync((uint)ms.Size);
+            reader.ReadBytes(bytes);
+            return "data:image/" + (png ? "png" : "jpeg") + ";base64," + Convert.ToBase64String(bytes);
+        }
+
+        // «Сохранить как…» без окна выбора: файл ложится в папку загрузок расширений (ответ ждут сразу, окно выбора асинхронно).
+        public string? ChooseDownloadPath(string suggestedName, bool saveAs)
+        {
+            var name = string.Concat((suggestedName.Length > 0 ? suggestedName : "download").Split(System.IO.Path.GetInvalidFileNameChars()));
+            var folder = ExtensionRuntime.DownloadsFolder();
+            System.IO.Directory.CreateDirectory(folder);
+            var path = System.IO.Path.Combine(folder, System.IO.Path.GetFileName(name));
+            var stem = System.IO.Path.GetFileNameWithoutExtension(path);
+            var ext = System.IO.Path.GetExtension(path);
+            for (var i = 1; System.IO.File.Exists(path); i++) path = System.IO.Path.Combine(folder, $"{stem} ({i}){ext}");
+            return path;
+        }
+
+        /// <summary>Файл, скачанный расширением, — в менеджер загрузок (как любой другой).</summary>
+        public void DownloadFinished(string extId, string path) => Downloads.AddFinished("", path);
+
+        public void ShowNotification(string extId, string id, string title, string message, string? iconDataUrl, IReadOnlyList<string> buttons,
+            Action click, Action<int> button, Action closed)
+        {
+            var e = ExtensionLibrary.Find(extId);
+            var record = new NotificationRecord
+            {
+                SiteId = "ext:" + extId, App = e != null ? ExtensionsHub.DisplayName(e) : "Расширение",
+                Title = title, Body = message, Avatar = iconDataUrl is { Length: < 300_000 } ? iconDataUrl : null, TimeUtc = DateTime.UtcNow,
+            };
+            w._notifier.ShowToast(record, e != null ? ExtensionsHub.Icon(e) : null, click);
+        }
+
+        public void CloseNotification(string extId, string id) { /* окно уведомления уходит само */ }
+
+        public void ActionChanged(string extId) => ExtensionsHub.RaiseAction(extId);
+
+        public BookmarkStore Bookmarks => Session.Bookmarks;
+
+        public void BookmarkCreated(string url) { /* значок новой закладки подбирает панель закладок при показе */ }
+    }
+}
+
+/// <summary>
+/// Скрытое окно со страницей-мостом расширений (https://mybrowser-bridge.internal). Живёт, пока открыт профиль:
+/// спрятано средствами DWM (работает, но не видно и не ловит мышь), не берёт фокус и не появляется в Alt+Tab.
+/// </summary>
+public sealed class ExtensionBridge : Window
+{
+    private readonly WebView2 _view = new();
+
+    public ExtensionBridge()
+    {
+        Title = "MyBrowser — расширения";
+        Content = _view;
+        var hwnd = WindowNative.GetWindowHandle(this);
+        AppWindow.IsShownInSwitchers = false;
+        if (AppWindow.Presenter is OverlappedPresenter op)
+        {
+            op.SetBorderAndTitleBar(false, false);
+            op.IsResizable = false;
+            op.IsMaximizable = false;
+            op.IsMinimizable = false;
+        }
+        Native.MakeOverlay(hwnd, noActivate: true);
+        Native.SetClickThrough(hwnd, true);
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(400, 300));
+        AppWindow.Show(false);
+        Native.Cloak(hwnd, true);
+    }
+
+    public async Task<CoreWebView2> StartAsync(CoreWebView2Environment env)
+    {
+        var options = env.CreateCoreWebView2ControllerOptions();
+        options.ProfileName = "main";
+        await _view.EnsureCoreWebView2Async(env, options);
+        return _view.CoreWebView2;
+    }
+
+    public void Shutdown()
+    {
+        try { _view.Close(); } catch { /* уже */ }
+        try { Close(); } catch { /* уже */ }
+    }
+}

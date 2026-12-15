@@ -31,6 +31,7 @@ public partial class App : Application
             Session.Load();
             Engine.HardwareAcceleration = Session.Ui.HardwareAcceleration;
 
+            UiThread.Init();
             _main = new MainWindow(Session.Ui);
             _main.Activate();
             _edge = new EdgeController(Session.Ui, url => _main.OpenUrl(url), () => _main.BringToFront());

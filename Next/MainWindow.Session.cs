@@ -193,6 +193,7 @@ public sealed partial class MainWindow
         _notifier?.CloseAll();
         _notifier?.LoadHistory([]);
         _dialogs?.Dismiss();
+        StopExtensions();
         Icons.Reset();
         _recent.Clear();
         _closedTabs.Clear();

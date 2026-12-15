@@ -49,7 +49,7 @@ public sealed partial class MainWindow
         _downloadsButton = Look.Button(content, Math.Max(32, size + 16), Math.Max(30, size + 14), "", ToggleDownloads);
         _downloadsButton.VerticalAlignment = VerticalAlignment.Center;
         _downloadsButton.Margin = new Thickness(_ui.AddressBarIconSpacing, 0, 0, 0);
-        Grid.SetColumn(_downloadsButton, 4);
+        Grid.SetColumn(_downloadsButton, 5);
         bar.Children.Add(_downloadsButton);
         Hint.Attach(_downloadsButton, () => Downloads.ActiveCount > 0 ? $"Загрузки: качается {Downloads.ActiveCount}" : "Загрузки", this, () => HintSide.Below);
     }

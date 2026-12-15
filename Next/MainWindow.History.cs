@@ -22,6 +22,7 @@ public sealed partial class MainWindow
         Root.Children.Add(_history);
         BuildSuggestOverlay();
         BuildDownloadsOverlay();
+        BuildExtensionsOverlay();
         BuildNotifyOverlay();
 
         // Нажали где-то в окне, но не в истории — она закрывается (щелчок по странице ловит сама панель: она растянута на всю страницу).
@@ -36,6 +37,7 @@ public sealed partial class MainWindow
         Site.PageReady += cw =>
         {
             AttachImageMenu(cw, address => OpenUrl(address), fromApp: true);
+            AttachExtensionMenu(cw, () => 0);
             WireDownloads(cw, null);
         };
     }

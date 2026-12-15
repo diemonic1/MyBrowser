@@ -392,6 +392,19 @@ public static class Downloads
         _ => "не удалось скачать",
     };
 
+    /// <summary>Файл скачан не со страницы (расширением) — тоже в список.</summary>
+    public static void AddFinished(string url, string path)
+    {
+        long size = 0;
+        try { size = new System.IO.FileInfo(path).Length; } catch { /* нет */ }
+        Items.Insert(0, new DownloadRecord
+        {
+            Url = url, Path = path, TotalBytes = size, ReceivedBytes = size, State = DownloadState.Completed,
+            FinishedUtc = DateTime.UtcNow, IsNew = true,
+        });
+        RaiseChanged();
+    }
+
     // ───────────────────────────── действия ─────────────────────────────
 
     /// <summary>Открыть скачанный файл (и он больше не новый).</summary>

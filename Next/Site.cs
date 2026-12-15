@@ -50,6 +50,9 @@ public static class Engine
         // Вернулись в профиль, чей движок ещё завершается: новый в той же папке запускаем после него.
         if (Closing.Remove(folder, out var pid)) await WaitForExitAsync(pid);
         await NextStore.EnsureProfileSeededAsync(profile);
+        // Настройки расширений, перенесённые из другого браузера, — пока движок этого профиля не запущен.
+        try { ExtensionImport.ApplyPendingData(profile.Id, System.IO.Path.Combine(folder, "EBWebView", "WV2Profile_main")); }
+        catch (Exception ex) { Journal.Log(ex); }
         var args = BaseArgs + (HardwareAcceleration
             ? " --enable-prefer-compositing-to-lcd-text --enable-features=CompositeBackgroundAttachmentFixed"
             : " --disable-gpu --disable-gpu-compositing --disable-gpu-rasterization");
