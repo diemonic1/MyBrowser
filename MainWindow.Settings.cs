@@ -113,7 +113,7 @@ public sealed partial class MainWindow
         if (names.Contains(nameof(UiSettings.HideTrayIcon))) _tray.SetVisible(!_ui.HideTrayIcon);
         if (names.Contains(nameof(UiSettings.HardwareAcceleration))) Engine.HardwareAcceleration = _ui.HardwareAcceleration; // со следующего запуска
         if (names.Contains(nameof(UiSettings.ProfileHotkey))) ApplyProfileHotkey();
-        if (names.Contains(nameof(UiSettings.FrameColor))) ApplyFrameColor();
+        if (Any(names, "SidebarTint", "FrameColor")) QueueTint();
         if (Any(names, "SmoothScroll")) SmoothScroll.Apply(_ui);
 
         if (Any(names, "ShowSidebar", "SidebarWidth", "SidebarScale", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))

@@ -94,6 +94,7 @@ public sealed partial class MainWindow : Window
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // панель закладок
         Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
+        BuildFrame();
         BuildSidebar();
         BuildTitleBar();
         BuildToolbar();
@@ -357,6 +358,7 @@ public sealed partial class MainWindow : Window
         ShowProfileBadge(profile);
         BuildSites(sites);
         _ = StartHomeAsync();
+        _ = LoadFrameCacheAsync();
         RestoreTabs();
         _ = StartExtensionsAsync();
         _ = ShowTransferResultAsync();
@@ -408,7 +410,7 @@ public sealed partial class MainWindow : Window
                 var target = e.Uri;
                 DispatcherQueue.TryEnqueue(() => { if (!TryOpenInBackground(null, target)) OpenTab(target, activate: true); });
             };
-            cw.NavigationCompleted += (_, _) => _homeReady = true;
+            cw.NavigationCompleted += (_, _) => { _homeReady = true; _startLoadedAt = DateTime.UtcNow; if (_active == null) QueueTint(); };
             cw.Navigate(UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl);
         }
         catch (Exception ex) { Journal.Log(ex); }
@@ -551,7 +553,7 @@ public sealed partial class MainWindow : Window
         }
         if (old != tab) ShowLinkStatus(null);
         Title = tab != null ? TitleOf(tab) : "MyBrowser";
-        ApplyFrameColor();
+        QueueTint(); // стартовая — окрашенная рамка, вкладка — сплошной цвет
         ShowAddress();
         UpdateNavButtons();
         UpdateAutoReloadLabel();
@@ -561,14 +563,6 @@ public sealed partial class MainWindow : Window
         if (old != tab) ExtActivated();
         if (focusAddress) FocusAddress();
         else shown.Focus(FocusState.Programmatic);
-    }
-
-    /// <summary>Рамка окна (под боковой и верхней панелями): на любой вкладке, кроме стартовой, — цвет из настроек. Окрашивание по картинке стартовой — позже.</summary>
-    private void ApplyFrameColor()
-    {
-        var color = _active != null ? ColorText.Parse(_ui.FrameColor, Look.Bar) : Look.Bar;
-        if (Root.Background is SolidColorBrush b) { if (b.Color != color) b.Color = color; }
-        else Root.Background = new SolidColorBrush(color);
     }
 
     private static string TitleOf(BrowserTab tab) =>

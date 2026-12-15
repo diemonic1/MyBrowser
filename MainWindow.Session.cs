@@ -184,6 +184,7 @@ public sealed partial class MainWindow
     {
         var home = _home;
         _home = null;
+        ResetFrame();
         _history?.Hide();
         HideSuggestions();
         CloseBookmarkPanels();
