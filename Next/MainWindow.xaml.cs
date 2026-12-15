@@ -37,6 +37,7 @@ public sealed partial class MainWindow : Window
     private readonly List<AppTile> _tiles = new();
     private EdgeController? _edge;
 
+    private StackPanel _windowButtons = null!;
     private Grid _back = null!, _forward = null!, _reload = null!, _maxButton = null!;
     private FontIcon _maxGlyph = null!;
     private TextBox _address = null!;
@@ -68,6 +69,7 @@ public sealed partial class MainWindow : Window
 
         _strip = new TabStrip(this, ui);
         Build();
+        Root.SizeChanged += (_, _) => UpdateCaption();
         AppWindow.Changed += (_, e) => { if (e.DidSizeChange || e.DidPresenterChange) UpdateMaxButton(); };
         Closed += (_, _) => App.ExitApp();
         _ = StartHomeAsync();
@@ -105,7 +107,6 @@ public sealed partial class MainWindow : Window
             Visibility = Visibility.Collapsed, IsHitTestVisible = false,
         };
         cornerGrid.Children.Add(_corner);
-        cornerGrid.PointerPressed += (_, e) => { if (e.GetCurrentPoint(cornerGrid).Properties.IsLeftButtonPressed) CaptionPressed(); };
         Root.Children.Add(cornerGrid);
 
         _sidebar = new Grid { Width = width, Background = new SolidColorBrush(Colors.Transparent) };
@@ -143,13 +144,15 @@ public sealed partial class MainWindow : Window
         _strip.Activated += tab => Activate(tab);
         _strip.CloseRequested += CloseTab;
         _strip.NewTabClicked += () => Activate(null, focusAddress: true);
-        _strip.EmptyPressed += _ => CaptionPressed();
+        // После перекладки: у новой вкладки размер появится только на следующем проходе разметки.
+        _strip.LayoutChanged += () => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateCaption);
         bar.Children.Add(_strip);
 
-        var buttons = new StackPanel
+        _windowButtons = new StackPanel
         {
             Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 4, 6, 0),
         };
+        var buttons = _windowButtons;
         Grid.SetColumn(buttons, 1);
 
         // «Свернуть в трей»: скруглённый квадрат со стрелкой вниз — как в WPF-версии.
@@ -623,23 +626,38 @@ public sealed partial class MainWindow : Window
 
     // ───────────────────────────── окно ─────────────────────────────
 
-    private long _lastCaptionPress;
-    private Native.POINT _lastCaptionAt;
-
-    /// <summary>Нажали на шапку (не на вкладку и не на кнопку): двойной щелчок разворачивает окно, иначе окно тянут.</summary>
-    private void CaptionPressed()
+    /// <summary>
+    /// Где в шапке «заголовок окна»: вся строка вкладок и угол над боковой панелью, кроме вкладок, «+» и кнопок окна.
+    /// Перетаскивание за заголовок, прилипание к краям, двойной щелчок и меню окна делает сама Windows —
+    /// как у WindowChrome в WPF-версии. (Своё перетаскивание из обработчика нажатия WinUI не работает: WinUI
+    /// уже забрал нажатие, и Windows включала режим «окно едет за мышью до следующего щелчка».)
+    /// </summary>
+    private void UpdateCaption()
     {
-        var p = Native.Cursor();
-        var now = Environment.TickCount64;
-        if (Native.IsDoubleClick(_lastCaptionAt, p, now - _lastCaptionPress))
+        if (Root.XamlRoot is not { } root) return;
+        var k = root.RasterizationScale;
+        RectInt32 R(Windows.Foundation.Rect r) => new(
+            (int)Math.Round(r.X * k), (int)Math.Round(r.Y * k), (int)Math.Round(r.Width * k), (int)Math.Round(r.Height * k));
+        Windows.Foundation.Rect Bounds(FrameworkElement e) =>
+            e.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, e.ActualWidth, e.ActualHeight));
+        try
         {
-            _lastCaptionPress = 0;
-            ToggleMaximize();
-            return;
+            // Заголовок — только промежутки между нажимаемым (исключения Passthrough у окна без заголовка
+            // Windows не учитывала: кнопки и вкладки тоже становились заголовком).
+            var busy = _strip.Interactive.Where(e => e.ActualWidth > 0).Append(_windowButtons)
+                .Select(Bounds).Select(r => (L: r.Left, R: r.Right)).OrderBy(r => r.L).ToList();
+            var caption = new List<RectInt32>();
+            double x = 0;
+            foreach (var (l, r) in busy)
+            {
+                if (l > x + 1) caption.Add(R(new Windows.Foundation.Rect(x, 0, l - x, 38)));
+                x = Math.Max(x, r);
+            }
+            if (Root.ActualWidth > x + 1) caption.Add(R(new Windows.Foundation.Rect(x, 0, Root.ActualWidth - x, 38)));
+            var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+            source.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption, caption.ToArray());
         }
-        _lastCaptionPress = now;
-        _lastCaptionAt = p;
-        Native.DragMove(_hwnd);
+        catch (Exception ex) { NextStore.Log(ex); }
     }
 
     private void ToggleMaximize()

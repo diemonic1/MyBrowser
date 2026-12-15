@@ -149,7 +149,6 @@ public static partial class Native
     }
 
     [DllImport("user32.dll")] private static extern bool ClientToScreen(nint hwnd, ref POINT p);
-    [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
 
     /// <summary>Место элемента окна на экране, в пикселях.</summary>
     public static RECT ElementRect(Microsoft.UI.Xaml.FrameworkElement e, nint hwnd)
@@ -164,12 +163,6 @@ public static partial class Native
             Right = o.X + (int)Math.Round(b.Right * k), Bottom = o.Y + (int)Math.Round(b.Bottom * k),
         };
     }
-
-    /// <summary>Два нажатия подряд — двойной щелчок по меркам Windows (время и расстояние).</summary>
-    public static bool IsDoubleClick(POINT a, POINT b, long elapsedMs) =>
-        elapsedMs <= GetDoubleClickTime()
-        && Math.Abs(a.X - b.X) <= GetSystemMetrics(36 /* SM_CXDOUBLECLK */)
-        && Math.Abs(a.Y - b.Y) <= GetSystemMetrics(37 /* SM_CYDOUBLECLK */);
 
     /// <summary>Тёмная рамка окна (как фон панелей), без белой полосы Windows.</summary>
     public static void DarkFrame(nint hwnd, uint borderColorRef)

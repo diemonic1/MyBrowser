@@ -55,13 +55,15 @@ public sealed class TabStrip : Grid
     private readonly Grid _newTab;
     private readonly List<BrowserTab> _tabs = new();
     private double _tabWidth = MaxTabWidth;
-    private bool _pointed;
 
     public event Action<BrowserTab>? Activated;
     public event Action<BrowserTab>? CloseRequested;
     public event Action? NewTabClicked;
-    /// <summary>Нажали на пустое место полосы (не на вкладку): окно перетаскивают за него.</summary>
-    public event Action<PointerRoutedEventArgs>? EmptyPressed;
+    /// <summary>Вкладки встали на новые места: окну надо обновить, где в шапке «заголовок», а где нажимаемое.</summary>
+    public event Action? LayoutChanged;
+
+    /// <summary>Нажимаемое в полосе (вкладки и «+»): остальное место полосы — заголовок окна, за него окно тянут.</summary>
+    public IEnumerable<FrameworkElement> Interactive => _tabs.Select(t => (FrameworkElement)t.Cell).Append(_newTab);
 
     public IReadOnlyList<BrowserTab> Tabs => _tabs;
 
@@ -78,13 +80,8 @@ public sealed class TabStrip : Grid
         _canvas.Children.Add(_newTab);
         Motion.SetOpacity(_newTab, 0);
 
-        PointerEntered += (_, _) => { _pointed = true; Motion.Fade(_newTab, 1, Motion.HoverIn); };
-        PointerExited += (_, _) => { _pointed = false; Motion.Fade(_newTab, 0, Motion.HoverOut); };
-        PointerPressed += (_, e) =>
-        {
-            if (e.Handled || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-            EmptyPressed?.Invoke(e);
-        };
+        PointerEntered += (_, _) => Motion.Fade(_newTab, 1, Motion.HoverIn);
+        PointerExited += (_, _) => Motion.Fade(_newTab, 0, Motion.HoverOut);
         SizeChanged += (_, _) => Layout(animate: false);
     }
 
@@ -231,6 +228,7 @@ public sealed class TabStrip : Grid
         Canvas.SetTop(_newTab, 6);
         MoveTo(_newTab, SlotX(_tabs.Count, _tabWidth) + 2, animate);
         UpdateDividers();
+        LayoutChanged?.Invoke();
     }
 
     /// <summary>Ставит элемент на новое место: сразу или съездом с прежнего (смещение гаснет до нуля).</summary>
@@ -322,5 +320,6 @@ public sealed class TabStrip : Grid
         Motion.SetTranslation(tab.Cell, new Vector3((float)(_dragLeft - slot), 0, 0));
         Motion.Translate(tab.Cell, Vector3.Zero, Slide, () => Canvas.SetZIndex(tab.Cell, 0));
         UpdateDividers();
+        LayoutChanged?.Invoke();
     }
 }
