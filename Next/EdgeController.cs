@@ -168,6 +168,30 @@ public sealed class EdgeController : IDisposable
 
     private bool Enabled => _s.EdgeMode != EdgeMode.Off;
 
+    private DateTime _previewUntil;
+
+    /// <summary>Панель перетащили к другому краю или месту — открытая страница настроек показывает новые значения.</summary>
+    public event Action<EdgeSide, double>? PlacementChanged;
+
+    /// <summary>
+    /// Настройки панелей изменились (общий объект <c>_s</c> уже обновлён): панель и попап перенастраиваются.
+    /// <paramref name="preview"/> — показать панель у края на пару секунд, чтобы было видно, что поменялось.
+    /// </summary>
+    public void ApplySettings(bool preview)
+    {
+        CloseFlyout();
+        if (_panel.IsVisible) _panel.HideNow();
+        _panel.Configure(_s, _sites);
+        _popup.ApplySettings(_s);
+        if (!Enabled || !preview) return;
+        RefreshMonitors();
+        var target = _panel.Monitor ?? _monitors.FirstOrDefault(m => m.IsPrimary && Eligible(m)) ?? _monitors.FirstOrDefault(Eligible);
+        if (target == null) return;
+        _panel.Park(target);
+        _panel.Expand();
+        _previewUntil = DateTime.UtcNow.AddSeconds(2.5);
+    }
+
     private bool Eligible(Native.Monitor m) => _s.EdgeMonitors switch
     {
         EdgeMonitors.PrimaryOnly => m.IsPrimary,
@@ -219,7 +243,7 @@ public sealed class EdgeController : IDisposable
         if (_panel.IsOpen)
         {
             var scale = _panel.Monitor?.Scale ?? 1;
-            if (_panel.ScreenRect.Inflate((int)(10 * scale)).Contains(p) || _panel.MenuOpen || (_extraSource == PopupSource.Edge && _extra.HitTest(p)))
+            if (_panel.ScreenRect.Inflate((int)(10 * scale)).Contains(p) || _panel.MenuOpen || (_extraSource == PopupSource.Edge && _extra.HitTest(p)) || now < _previewUntil)
                 _leftSince = null;
             else if ((_leftSince ??= now) <= now - LeaveDelay)
             {
@@ -554,6 +578,7 @@ public sealed class EdgeController : IDisposable
         if (!_moving) return;
         _moving = false;
         _leftSince = _hoverSince = null;
+        PlacementChanged?.Invoke(_s.EdgeSide, _s.EdgeOffset);
         Session.SaveSoon(); // край и сдвиг — в настройках интерфейса (config.json)
     }
 

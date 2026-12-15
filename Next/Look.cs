@@ -19,7 +19,8 @@ public static class Look
     public static readonly Color Text = C(0xE8, 0xE8, 0xE8);
     public static readonly Color CardHover = C(0x2A, 0x2A, 0x2A);
     public static readonly Color ActiveCard = C(0x33, 0x33, 0x33);
-    public static readonly Color Accent = C(0xFF, 0xD6, 0xF0);
+    /// <summary>Цвет акцента из настроек (кнопки, выбранное); подхватывается при построении элементов.</summary>
+    public static Color Accent => ColorText.Parse(Session.Ui.AccentColor, C(0xFF, 0xD6, 0xF0));
     public static readonly Color Muted = C(0x88, 0x88, 0x88);
     public static readonly Color Line = C(0x2A, 0x2A, 0x2A);
     public static readonly Color Line2 = C(0x33, 0x33, 0x33);

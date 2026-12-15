@@ -14,7 +14,7 @@ public sealed partial class MainWindow
     private bool _placing;
 
     /// <summary>Мониторы по порядку слева направо — номера те же, что в настройках WPF-версии.</summary>
-    private static List<Native.Monitor> NumberedMonitors() =>
+    internal static List<Native.Monitor> NumberedMonitors() =>
         Native.Monitors().OrderBy(m => m.Bounds.Left).ThenBy(m => m.Bounds.Top).ToList();
 
     /// <summary>Куда поставить окно при запуске — настройка «Где открывать окно браузера»; обычно — развёрнутым на основном мониторе.</summary>

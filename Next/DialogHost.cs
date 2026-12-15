@@ -63,7 +63,7 @@ public sealed partial class DialogHost : Grid
     };
 
     /// <summary>Кнопка окна (DialogButton / PrimaryButton WPF-версии): карточка #202020, главная — цвета акцента.</summary>
-    private static FrameworkElement ButtonOf(string text, bool primary, Action click)
+    internal static FrameworkElement ButtonOf(string text, bool primary, Action click)
     {
         var label = new TextBlock
         {

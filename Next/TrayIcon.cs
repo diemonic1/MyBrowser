@@ -80,6 +80,7 @@ public sealed class TrayIcon : IDisposable
     private int _total = -1;
 
     public event Action? OpenRequested;
+    public event Action? SettingsRequested;
     public event Action? ExitRequested;
 
     public TrayIcon()
@@ -135,6 +136,7 @@ public sealed class TrayIcon : IDisposable
         try { SetPreferredAppMode(2 /* ForceDark */); FlushMenuThemes(); } catch { /* старая Windows — обычное меню */ }
         var menu = CreatePopupMenu();
         AppendMenu(menu, MF_STRING, 1, "Открыть MyBrowser");
+        AppendMenu(menu, MF_STRING, 3, "Настройки…");
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         AppendMenu(menu, MF_STRING, 2, "Выход");
         GetCursorPos(out var p);
@@ -142,6 +144,7 @@ public sealed class TrayIcon : IDisposable
         var cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, p.X, p.Y, 0, _window, 0);
         DestroyMenu(menu);
         if (cmd == 1) OpenRequested?.Invoke();
+        else if (cmd == 3) SettingsRequested?.Invoke();
         else if (cmd == 2) ExitRequested?.Invoke();
     }
 

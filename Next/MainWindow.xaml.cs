@@ -31,7 +31,8 @@ public sealed partial class MainWindow : Window
     private bool _homeReady;
     private BrowserTab? _active; // null — открыта стартовая страница
 
-    private Grid _sidebar = null!;
+    private Grid _sidebar = null!, _corner = null!;
+    private ScrollViewer _sidebarScroll = null!;
     private StackPanel _sitesPanel = null!;
     private Grid _profileButton = null!;
     private readonly Grid _profileBadge = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -108,7 +109,7 @@ public sealed partial class MainWindow : Window
         var width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) : 44;
 
         // Угол над боковой панелью: аватарка профиля. За угол, как и за шапку, окно перетаскивают.
-        var cornerGrid = new Grid { Width = width, Background = new SolidColorBrush(Colors.Transparent) };
+        var cornerGrid = _corner = new Grid { Width = width, Background = new SolidColorBrush(Colors.Transparent) };
         _profileButton = Look.Button(_profileBadge, 34, 30, "", ShowProfileMenu);
         _profileButton.Margin = new Thickness(0, 3, 0, 0);
         _profileButton.HorizontalAlignment = HorizontalAlignment.Center;
@@ -131,6 +132,10 @@ public sealed partial class MainWindow : Window
         _historyButton.HorizontalAlignment = HorizontalAlignment.Center;
         Hint.Attach(_historyButton, "История (Ctrl+H)", this, HintSide.Right);
         top.Children.Add(BuildSyncButton());
+        var gear = Look.IconButton("\uE713", 38, 34, 15, "", () => OpenSettings());
+        gear.HorizontalAlignment = HorizontalAlignment.Center;
+        Hint.Attach(gear, "Настройки", this, HintSide.Right);
+        top.Children.Add(gear);
         top.Children.Add(BuildBellButton());
         top.Children.Add(_historyButton);
         top.Children.Add(new Border
@@ -139,7 +144,7 @@ public sealed partial class MainWindow : Window
         });
         _sidebar.Children.Add(top);
 
-        var scroll = new ScrollViewer
+        var scroll = _sidebarScroll = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -353,11 +358,7 @@ public sealed partial class MainWindow : Window
             Key(VirtualKeyModifiers.Control, VirtualKey.Number1 + i, () => { if (index < _strip.Tabs.Count) Activate(_strip.Tabs[index]); });
         }
         Key(VirtualKeyModifiers.Control, VirtualKey.Number9, () => { if (_strip.Tabs.Count > 0) Activate(_strip.Tabs[^1]); });
-        if (ParseHotkey(_ui.ProfileHotkey) is { } hotkey) // мгновенно на основной профиль
-            Key(hotkey.Modifiers, hotkey.Key, () =>
-            {
-                if (Session.Config.Profiles.FirstOrDefault(p => p.IsDefault) is { } main) _ = App.SwitchProfileAsync(main);
-            });
+        ApplyProfileHotkey();
         Key(VirtualKeyModifiers.Control, VirtualKey.Tab, () => CycleTab(+1));
         Key(VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, VirtualKey.Tab, () => CycleTab(-1));
     }
@@ -383,6 +384,7 @@ public sealed partial class MainWindow : Window
         _ = StartHomeAsync();
         RestoreTabs();
         _ = StartExtensionsAsync();
+        _ = ShowTransferResultAsync();
     }
 
     /// <summary>Приложения на боковой панели; щелчок открывает попап приложения у боковой панели.</summary>
@@ -559,9 +561,10 @@ public sealed partial class MainWindow : Window
         if (old != tab) Session.SaveSoon();
         if (CurrentView is not { } view) return; // профиль закрывается — показывать нечего
         // Сначала показать новую страницу, потом спрятать прежнюю — между ними не мелькает пустота.
-        view.Visibility = Visibility.Visible;
+        UIElement shown = tab?.Page ?? view;
+        shown.Visibility = Visibility.Visible;
         foreach (UIElement child in _pages.Children)
-            if (child != view) child.Visibility = Visibility.Collapsed;
+            if (child != shown) child.Visibility = Visibility.Collapsed;
         foreach (var t in _strip.Tabs)
         {
             var active = t == tab;
@@ -578,7 +581,7 @@ public sealed partial class MainWindow : Window
         CloseBookmarkPanels();
         if (old != tab) ExtActivated();
         if (focusAddress) FocusAddress();
-        else view.Focus(FocusState.Programmatic);
+        else shown.Focus(FocusState.Programmatic);
     }
 
     private static string TitleOf(BrowserTab tab) =>
@@ -607,6 +610,7 @@ public sealed partial class MainWindow : Window
         UnregisterExtTab(tab);
         _strip.Remove(tab);
         _pages.Children.Remove(tab.View);
+        if (tab.IsSettings) SettingsTabRemoved(tab);
         try { tab.View.Close(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
@@ -645,12 +649,17 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Что набрано в строке: адрес сайта или поиск выбранной поисковой системой. (Настройки и страницы расширений — этапы 11–12.)</summary>
-    private string AddressTarget(string text) => UrlUtil.TryNormalizeSite(text) ?? UrlUtil.SearchUrl(_ui.SearchEngine, text);
+    private string AddressTarget(string text) => UrlUtil.IsSettings(text) ? UrlUtil.SettingsUrl : UrlUtil.TryNormalizeSite(text) ?? UrlUtil.SearchUrl(_ui.SearchEngine, text);
 
     /// <summary>Открывает адрес из строки: на открытой вкладке (на стартовой странице — в новой) или в новой вкладке.</summary>
     private void OpenFromAddress(string url, bool newTab)
     {
         HideSuggestions();
+        if (UrlUtil.IsSettings(url))
+        {
+            OpenSettings(UrlUtil.IsSiteData(url) ? "Общие" : null);
+            return;
+        }
         if (_active == null || newTab)
         {
             OpenTab(url, activate: true, after: _active);

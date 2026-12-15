@@ -93,6 +93,7 @@ public sealed partial class MainWindow
         _tray = new TrayIcon();
         _tray.SetVisible(!_ui.HideTrayIcon);
         _tray.OpenRequested += BringToFront;
+        _tray.SettingsRequested += () => OpenSettings();
         _tray.ExitRequested += App.ExitApp;
         Closed += (_, _) =>
         {
@@ -163,6 +164,7 @@ public sealed partial class MainWindow
         foreach (var s in _sites) s.ApplyMute();
         UpdateBell();
         _notifyPanel?.RefreshDnd();
+        _settingsPage?.RefreshPage();
     }
 
     private void UpdateBell()

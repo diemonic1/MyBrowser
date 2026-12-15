@@ -19,7 +19,7 @@ public static class ProfileBadge
             return new Ellipse
             {
                 Width = size, Height = size,
-                Fill = new ImageBrush { ImageSource = new BitmapImage(new Uri(path)), Stretch = Stretch.UniformToFill },
+                Fill = new ImageBrush { ImageSource = new BitmapImage { UriSource = new Uri(path), CreateOptions = BitmapCreateOptions.IgnoreImageCache }, Stretch = Stretch.UniformToFill },
             };
         }
         var name = p.Name.Trim();

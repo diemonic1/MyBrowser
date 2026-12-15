@@ -59,6 +59,23 @@ public static class Apps
         Changed?.Invoke();
     }
 
+    /// <summary>Сдвигает приложение на одно место вверх или вниз среди приложений своего списка (основных или «⋯»).</summary>
+    public static void Move(Site site, int delta)
+    {
+        var group = All.Where(s => s.IsExtra == site.IsExtra).ToList();
+        var from = group.IndexOf(site);
+        var to = from + delta;
+        if (from < 0 || to < 0 || to >= group.Count) return;
+        var other = group[to];
+        var (a, b) = (All.IndexOf(site), All.IndexOf(other));
+        All[a] = other;
+        All[b] = site;
+        var (ca, cb) = (Session.Data.Sites.IndexOf(site.Config), Session.Data.Sites.IndexOf(other.Config));
+        if (ca >= 0 && cb >= 0) (Session.Data.Sites[ca], Session.Data.Sites[cb]) = (Session.Data.Sites[cb], Session.Data.Sites[ca]);
+        Session.SaveSoon();
+        Changed?.Invoke();
+    }
+
     /// <summary>Ищет логотип приложения у самого сайта; нашёл крупнее текущего — сохраняет и обновляет панели.</summary>
     public static async Task FetchIconAsync(Site site)
     {

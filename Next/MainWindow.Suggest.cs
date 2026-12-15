@@ -464,7 +464,7 @@ public sealed partial class MainWindow
         _searchButtons.Visibility = AddressFocused ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Иконка кнопки: встроенный поиск — лупа, иначе картинка (из программы или своя) или буква.</summary>
-    private static FrameworkElement SearchButtonIcon(SearchButton b, double size)
+    internal static FrameworkElement SearchButtonIcon(SearchButton b, double size)
     {
         if (b.Builtin)
             return new FontIcon

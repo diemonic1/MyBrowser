@@ -125,6 +125,14 @@ public sealed class Site
 
     public string Id => _config.Id;
     public string Name => _config.Name;
+
+    /// <summary>Переименовать приложение (подпись и буква на иконке).</summary>
+    public void Rename(string name)
+    {
+        _config.Name = name;
+        Session.SaveSoon();
+        Changed?.Invoke();
+    }
     public string StartUrl => _config.Url;
     public bool Preload { get => _config.Preload; set { _config.Preload = value; Session.SaveSoon(); } }
     public bool KeepAlive { get => _config.KeepAlive; set { _config.KeepAlive = value; Session.SaveSoon(); } }

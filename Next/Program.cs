@@ -19,6 +19,7 @@ public static class Program
     {
         WinRT.ComWrappersSupport.InitializeComWrappers();
         var exit = args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase));
+        if (args.Length >= 2 && (args[0] is "--export" or "--import")) return RunTransfer(args[0], args[1]);
 
         using var single = new Mutex(true, MutexName, out var first);
         if (!first)
@@ -41,6 +42,55 @@ public static class Program
         });
 
         try { single.ReleaseMutex(); } catch (ApplicationException) { /* не наш */ }
+        return 0;
+    }
+
+    /// <summary>Файл с итогом экспорта или импорта: новый запуск показывает его окном и удаляет.</summary>
+    public static string TransferResultFile => Path.Combine(Store.Dir, "transfer-result.txt");
+
+    /// <summary>
+    /// «--export / --import архив»: ждём, пока прежняя копия закроется и её движок отпустит папки, сохраняем или
+    /// загружаем данные (пока ничего не открыто) и запускаем программу заново; итог она покажет окном.
+    /// </summary>
+    private static int RunTransfer(string command, string path)
+    {
+        var export = command == "--export";
+        string message;
+        using var single = new Mutex(false, MutexName);
+        var owned = false;
+        try
+        {
+            try { owned = single.WaitOne(TimeSpan.FromSeconds(60)); }
+            catch (AbandonedMutexException) { owned = true; }
+            if (!owned) message = "Прежняя копия MyBrowser не закрылась. Закройте её через «Выход» в трее и повторите.";
+            else if (!DataTransfer.WaitForBrowserExit(TimeSpan.FromSeconds(30))) message = "Браузерный движок ещё работает. Подождите немного и повторите.";
+            else if (export)
+            {
+                DataTransfer.Export(path);
+                message = "Данные сохранены.\nВсе данные сохранены в архив:\n" + path;
+            }
+            else
+            {
+                var backup = DataTransfer.Import(path);
+                message = "Данные загружены.\nПрежние данные сохранены в папке:\n" + backup;
+            }
+        }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            message = (export ? "Не удалось сохранить данные.\n" : "Не удалось загрузить данные.\n") + ex.Message;
+        }
+        finally
+        {
+            if (owned) try { single.ReleaseMutex(); } catch { /* не наш */ }
+        }
+        try
+        {
+            Directory.CreateDirectory(Store.Dir);
+            File.WriteAllText(TransferResultFile, message);
+            if (Environment.ProcessPath is { } exe) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Journal.Log(ex); }
         return 0;
     }
 

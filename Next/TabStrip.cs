@@ -46,6 +46,10 @@ public sealed class BrowserTab
     internal Grid Close = null!;
     internal bool Pointed;
     internal bool Removed;
+    /// <summary>Вкладка «Настройки»: вместо страницы движка показывается <see cref="Page"/>, значок — шестерёнка.</summary>
+    public bool IsSettings;
+    public UIElement? Page;
+    internal readonly FontIcon Gear = new() { Glyph = "\uE713", FontSize = 13, Visibility = Visibility.Collapsed };
 }
 
 /// <summary>
@@ -130,12 +134,20 @@ public sealed class TabStrip : Grid
     {
         tab.TitleText.Text = string.IsNullOrWhiteSpace(tab.Title) ? (tab.Url.Length > 0 ? tab.Url : "Новая вкладка") : tab.Title;
         tab.TitleText.Foreground = new SolidColorBrush(tab.IsActive ? Colors.White : TabTextColor);
-        tab.Icon.Visibility = tab.Loading ? Visibility.Collapsed : Visibility.Visible;
+        tab.TitleText.FontSize = Math.Clamp(_s.TabTextSize, 9, 18);
+        tab.Icon.Visibility = tab.Loading || tab.IsSettings ? Visibility.Collapsed : Visibility.Visible;
+        tab.Gear.Visibility = tab.IsSettings && !tab.Loading ? Visibility.Visible : Visibility.Collapsed;
         tab.Spinner.Visibility = tab.Loading ? Visibility.Visible : Visibility.Collapsed;
         if (tab.Loading) Spin(tab.Spinner); else Motion.VisualOf(tab.Spinner).StopAnimation("RotationAngleInDegrees");
         Motion.Fade(tab.Pill, tab.IsActive ? 1 : 0, Motion.HoverIn);
         Motion.Fade(tab.Close, tab.IsActive || tab.Pointed ? 1 : 0, Motion.HoverIn);
         UpdateDividers();
+    }
+
+    /// <summary>Перерисовать все вкладки (изменились размер или цвет текста).</summary>
+    public void RefreshAll()
+    {
+        foreach (var t in _tabs) Refresh(t);
     }
 
     public void SetIcon(BrowserTab tab, BitmapImage? icon) => tab.Icon.Source = icon;
@@ -170,6 +182,11 @@ public sealed class TabStrip : Grid
         tab.Spinner.VerticalAlignment = VerticalAlignment.Center;
         tab.Spinner.Visibility = Visibility.Collapsed;
         iconBox.Children.Add(tab.Icon);
+        tab.Gear.FontFamily = Look.IconFont;
+        tab.Gear.Foreground = new SolidColorBrush(Look.Text);
+        tab.Gear.HorizontalAlignment = HorizontalAlignment.Center;
+        tab.Gear.VerticalAlignment = VerticalAlignment.Center;
+        iconBox.Children.Add(tab.Gear);
         iconBox.Children.Add(tab.Spinner);
         row.Children.Add(iconBox);
 
