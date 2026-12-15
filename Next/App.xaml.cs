@@ -52,6 +52,7 @@ public partial class App : Application
     {
         if (_exiting) return;
         _exiting = true;
+        Hint.Close();
         try { _edge?.Dispose(); }
         catch (Exception ex) { NextStore.Log(ex); }
         try { _main?.Shutdown(); }

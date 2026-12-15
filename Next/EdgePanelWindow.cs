@@ -42,7 +42,7 @@ public sealed class EdgePanelWindow : Window
     private readonly CompositionPathGeometry _fillGeometry, _bodyClipGeometry, _glowClipGeometry;
     private readonly CompositionSpriteShape _fill;
     private readonly DropShadow _shadow;
-    private readonly SpriteVisual _glow;
+    private readonly ShapeVisual _glow;
     private readonly CompositionRadialGradientBrush _light;
 
     private UiSettings _s = new();
@@ -108,9 +108,11 @@ public sealed class EdgePanelWindow : Window
         _light = _c.CreateRadialGradientBrush();
         _light.MappingMode = CompositionMappingMode.Absolute;
         _light.EllipseRadius = new Vector2(120, 120);
-        _glow = _c.CreateSpriteVisual();
-        _glow.Brush = _light;
-        _glow.Clip = _c.CreateGeometricClip(_glowClipGeometry);
+        // Свет — заливка той же формы, что и панель: за её контур (на тень) он не выходит.
+        var glowShape = _c.CreateSpriteShape(_glowClipGeometry);
+        glowShape.FillBrush = _light;
+        _glow = _c.CreateShapeVisual();
+        _glow.Shapes.Add(glowShape);
         _glow.Opacity = 0;
         var container = _c.CreateContainerVisual();
         container.Children.InsertAtTop(_layer);
@@ -154,6 +156,7 @@ public sealed class EdgePanelWindow : Window
         var panelColor = Config.ParseColor(s.PanelColor, Colors.Black);
         var look = new TileLook
         {
+            Owner = this,
             Vertical = vertical,
             Side = s.EdgeSide,
             Tile = tile,
@@ -367,6 +370,7 @@ public sealed class EdgePanelWindow : Window
 
     public void Retract(bool instant = false)
     {
+        Hint.HideNow();
         if (!IsOpen && !instant) return;
         IsOpen = false;
         SetInteractive(false);
@@ -379,6 +383,7 @@ public sealed class EdgePanelWindow : Window
     /// <summary>Панель убирается совсем (на мониторе игра или видео во весь экран).</summary>
     public void HideNow()
     {
+        Hint.HideNow();
         IsOpen = false;
         SetInteractive(false);
         SnapToState();
@@ -461,6 +466,15 @@ public sealed class EdgePanelWindow : Window
         _glow.StartAnimation("Opacity", a);
     }
 
+    /// <summary>Подсказка — со стороны от края экрана, у которого панель.</summary>
+    private static HintSide HintSideFor(EdgeSide side) => side switch
+    {
+        EdgeSide.Left => HintSide.Right,
+        EdgeSide.Right => HintSide.Left,
+        EdgeSide.Top => HintSide.Below,
+        _ => HintSide.Above,
+    };
+
     // ───────────────────────────── кнопка «Открыть браузер» ─────────────────────────────
 
     private readonly Grid _openTile = new();
@@ -480,7 +494,7 @@ public sealed class EdgePanelWindow : Window
         _openTile.VerticalAlignment = VerticalAlignment.Center;
         _openTile.Children.Add(_openGlyph);
         _openCell.Children.Add(_openTile);
-        ToolTipService.SetToolTip(_openCell, "Открыть браузер");
+        Hint.Attach(_openCell, () => "Открыть браузер", this, () => HintSideFor(_s.EdgeSide));
         Tile.AttachScale(_openCell, _openTile, releaseTo: 1f);
         _openCell.Tapped += (_, _) => OpenClicked?.Invoke();
     }
@@ -489,6 +503,7 @@ public sealed class EdgePanelWindow : Window
 
     private sealed class TileLook
     {
+        public Window Owner = null!;
         public bool Vertical;
         public EdgeSide Side;
         public double Tile, CellWidth, CellHeight, Icon, Highlight, Badge, BadgeInset, ActiveBarLength, ActiveBackdropSize;
@@ -520,7 +535,7 @@ public sealed class EdgePanelWindow : Window
             _look = look;
             Cell.Width = look.CellWidth;
             Cell.Height = look.CellHeight;
-            ToolTipService.SetToolTip(Cell, site.Name);
+            Hint.Attach(Cell, () => site.Name, look.Owner, () => HintSideFor(look.Side));
 
             _tile.Width = _tile.Height = look.Tile;
             var highlight = new Ellipse { Width = look.Highlight, Height = look.Highlight, Fill = new SolidColorBrush(look.HoverColor) };

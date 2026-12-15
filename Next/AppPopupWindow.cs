@@ -95,6 +95,8 @@ public sealed class AppPopupWindow : Window
         buttons.Children.Add(Look.IconButton("", 28, 24, 12, "Обновить", () => ReloadClicked?.Invoke()));
         buttons.Children.Add(Look.IconButton("", 28, 24, 12, "Открыть в браузере", () => ExpandClicked?.Invoke()));
         buttons.Children.Add(Look.IconButton("", 28, 24, 10, "Закрыть", () => CloseClicked?.Invoke()));
+        foreach (var button in buttons.Children.OfType<FrameworkElement>())
+            Hint.Attach(button, (string)button.Tag, this, HintSide.Below);
         Grid.SetColumn(buttons, 2);
         header.Children.Add(buttons);
         header.PointerPressed += OnHeaderPressed;
@@ -277,6 +279,7 @@ public sealed class AppPopupWindow : Window
     public void HidePopup(Vector3 slideTo)
     {
         if (Site is not { } site) return;
+        Hint.HideNow();
         site.IsInPopup = false;
         Site = null;
         SetInteractive(false);

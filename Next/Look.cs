@@ -51,7 +51,7 @@ public static class Look
         b.Children.Add(hover);
         b.Children.Add(press);
         b.Children.Add(icon);
-        ToolTipService.SetToolTip(b, tip);
+        b.Tag = tip; // подсказку вешает окно кнопки (Hint.Attach): ей нужно знать окно
         Motion.AttachHover(b, hover);
         Motion.SetOpacity(press, 0);
         b.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
