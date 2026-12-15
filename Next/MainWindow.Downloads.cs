@@ -1,0 +1,199 @@
+using Microsoft.UI;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.Web.WebView2.Core;
+using Color = Windows.UI.Color;
+
+namespace MyBrowser.Next;
+
+// Этап 7 плана: загрузки. Менеджер — Downloads.cs (данные и движок), список — DownloadsPanel.cs, здесь: кнопка справа от строки
+// адреса со счётчиком идущих загрузок, короткое сообщение «Скачивается / Скачано», подключение страниц к менеджеру.
+public sealed partial class MainWindow
+{
+    private Grid _downloadsButton = null!;
+    private FontIcon _downloadsGlyph = null!;
+    private Border _downloadsBadge = null!;
+    private TextBlock _downloadsBadgeText = null!;
+    private DownloadsPanel _downloadsPanel = null!;
+    private Border _downloadNotice = null!;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _noticeTimer;
+    private int _noticeVersion;
+
+    /// <summary>Фоновые вкладки, открытые только ради «Скачать снова»: закрываются, когда загрузка началась.</summary>
+    private readonly HashSet<BrowserTab> _retryTabs = new();
+
+    /// <summary>Кнопка в панели навигации (после строки адреса). Зовётся из BuildToolbar с готовым bar.</summary>
+    private void BuildDownloadsButton(Grid bar)
+    {
+        var size = _ui.AddressBarIconSize;
+        _downloadsGlyph = new FontIcon
+        {
+            Glyph = "", FontFamily = Look.IconFont, FontSize = size, Foreground = new SolidColorBrush(Look.Text),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+        _downloadsBadgeText = new TextBlock
+        {
+            FontSize = 9.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White),
+            FontFamily = new FontFamily("Segoe UI"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+        _downloadsBadge = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(255, 0xE5, 0x48, 0x4D)), CornerRadius = new CornerRadius(7), MinWidth = 14, Height = 14,
+            Padding = new Thickness(3, 0, 3, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, -8, -6), Visibility = Visibility.Collapsed, IsHitTestVisible = false, Child = _downloadsBadgeText,
+        };
+        var content = new Grid();
+        content.Children.Add(_downloadsGlyph);
+        content.Children.Add(_downloadsBadge);
+        _downloadsButton = Look.Button(content, Math.Max(32, size + 16), Math.Max(30, size + 14), "", ToggleDownloads);
+        _downloadsButton.VerticalAlignment = VerticalAlignment.Center;
+        _downloadsButton.Margin = new Thickness(_ui.AddressBarIconSpacing, 0, 0, 0);
+        Grid.SetColumn(_downloadsButton, 4);
+        bar.Children.Add(_downloadsButton);
+        Hint.Attach(_downloadsButton, () => Downloads.ActiveCount > 0 ? $"Загрузки: качается {Downloads.ActiveCount}" : "Загрузки", this, () => HintSide.Below);
+    }
+
+    /// <summary>Слои над страницей: список загрузок и короткое сообщение. Зовётся из BuildOverlays.</summary>
+    private void BuildDownloadsOverlay()
+    {
+        Downloads.Init(DispatcherQueue);
+        Downloads.Hwnd = _hwnd;
+        Downloads.Ui = () => _ui;
+        Downloads.Retry = RetryDownload;
+        Downloads.Notice += ShowDownloadNotice;
+        Downloads.Changed += UpdateDownloadsButton;
+        Closed += (_, _) =>
+        {
+            Downloads.Changed -= UpdateDownloadsButton;
+            Downloads.Notice -= ShowDownloadNotice;
+        };
+
+        _downloadNotice = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(255, 0x24, 0x24, 0x24)), BorderBrush = new SolidColorBrush(Color.FromArgb(255, 0x3A, 0x3A, 0x3A)),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 9, 16, 9), MinWidth = 220,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 14, 0),
+            Visibility = Visibility.Collapsed,
+        };
+        Grid.SetRow(_downloadNotice, 3);
+        Grid.SetColumn(_downloadNotice, 1);
+        Root.Children.Add(_downloadNotice);
+
+        _downloadsPanel = new DownloadsPanel(this);
+        Grid.SetRow(_downloadsPanel, 3);
+        Grid.SetColumn(_downloadsPanel, 1);
+        Root.Children.Add(_downloadsPanel);
+        UpdateDownloadsButton();
+    }
+
+    private void ToggleDownloads()
+    {
+        if (_downloadsPanel.IsOpen)
+        {
+            _downloadsPanel.Hide();
+            return;
+        }
+        HideSuggestions();
+        CloseBookmarkPanels();
+        _history?.Hide();
+        Hint.HideNow();
+        HideDownloadNotice();
+        _downloadsPanel.Show(_ui);
+    }
+
+    private void UpdateDownloadsButton()
+    {
+        var active = Downloads.ActiveCount;
+        _downloadsButton.Visibility = _ui.DownloadButton switch
+        {
+            DownloadButtonMode.Never => Visibility.Collapsed,
+            DownloadButtonMode.WhenActive => active > 0 || Downloads.AnyNew ? Visibility.Visible : Visibility.Collapsed,
+            _ => Visibility.Visible,
+        };
+        _downloadsBadge.Visibility = active > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _downloadsBadgeText.Text = active > 99 ? "99+" : active.ToString();
+    }
+
+    // ───────────────────────────── страницы ─────────────────────────────
+
+    /// <summary>Загрузки страницы — в менеджер. Для вкладки, открытой ради «Скачать снова», вкладка закрывается, когда загрузка началась.</summary>
+    private void WireDownloads(CoreWebView2 cw, BrowserTab? tab)
+    {
+        if (tab == null)
+        {
+            Downloads.Attach(cw, () => false, () => { });
+            return;
+        }
+        Downloads.Attach(cw, () => _retryTabs.Contains(tab), () =>
+        {
+            _retryTabs.Remove(tab);
+            DispatcherQueue.TryEnqueue(() => { if (!tab.Removed) CloseTab(tab); });
+        });
+    }
+
+    private void RetryDownload(string url)
+    {
+        var tab = OpenTab(url, activate: false, after: _active);
+        _retryTabs.Add(tab);
+    }
+
+    // ───────────────────────────── сообщение ─────────────────────────────
+
+    /// <summary>Короткое сообщение в правом верхнем углу страницы: загрузка началась / закончилась (щелчок — открыть).</summary>
+    private void ShowDownloadNotice(DownloadRecord d, bool finished)
+    {
+        if (!AppWindow.IsVisible || _presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized || _downloadsPanel.IsOpen) return;
+        var (glyph, title) = !finished ? ("", "Скачивается")
+            : d.State == DownloadState.Completed ? ("", "Скачано") : ("", "Не удалось скачать");
+        var text = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock { Text = title, Foreground = new SolidColorBrush(Look.Muted), FontSize = 12, FontFamily = Look.UiFont });
+        text.Children.Add(new TextBlock
+        {
+            Text = d.FileName, Foreground = new SolidColorBrush(Look.Text), FontSize = 13.5, TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 260, FontFamily = Look.UiFont,
+        });
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(FileIcons.For(d.Path) is { } icon
+            ? new Image { Source = icon, Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center }
+            : new FontIcon { Glyph = glyph, FontFamily = Look.IconFont, FontSize = 18, Foreground = new SolidColorBrush(Look.Text), VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(text);
+        _downloadNotice.Child = row;
+        _downloadNotice.Tag = d;
+        _downloadNotice.Tapped -= NoticeTapped;
+        _downloadNotice.Tapped += NoticeTapped;
+        _downloadNotice.Visibility = Visibility.Visible;
+        Motion.SetOpacity(_downloadNotice, 0);
+        Motion.SetTranslation(_downloadNotice, new System.Numerics.Vector3(0, -6, 0));
+        Motion.Fade(_downloadNotice, 1, Motion.Show);
+        Motion.Translate(_downloadNotice, System.Numerics.Vector3.Zero, Motion.Show);
+
+        var version = ++_noticeVersion;
+        _noticeTimer?.Stop();
+        _noticeTimer = DispatcherQueue.CreateTimer();
+        _noticeTimer.Interval = TimeSpan.FromSeconds(finished ? 4 : 2.5);
+        _noticeTimer.IsRepeating = false;
+        _noticeTimer.Tick += (_, _) => { if (version == _noticeVersion) HideDownloadNotice(); };
+        _noticeTimer.Start();
+    }
+
+    private void NoticeTapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
+    {
+        var d = _downloadNotice.Tag as DownloadRecord;
+        HideDownloadNotice();
+        if (d == null) return;
+        if (d.FileExists) Downloads.Open(d);
+        else ToggleDownloads();
+    }
+
+    private void HideDownloadNotice()
+    {
+        var version = ++_noticeVersion;
+        _noticeTimer?.Stop();
+        if (_downloadNotice.Visibility != Visibility.Visible) return;
+        Motion.Fade(_downloadNotice, 0, TimeSpan.FromMilliseconds(250), () =>
+        {
+            if (version == _noticeVersion) _downloadNotice.Visibility = Visibility.Collapsed; // за это время показали новое — не трогать
+        });
+    }
+}

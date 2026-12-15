@@ -61,6 +61,7 @@ public static class Session
         Profile = profile;
         History.Reload(files);
         Bookmarks.Reload(files);
+        Downloads.Reload(files);
         Config.LastPlainProfileId = profile.Id;
     }
 
@@ -70,6 +71,7 @@ public static class Session
         Save();
         History.Reload(null); // дописывает историю и отпускает файлы профиля
         Bookmarks.Reload(null);
+        Downloads.Reload(null); // идущие загрузки отменяются, список сохраняется
         Profile = null;
         Files = null;
         Data = new();

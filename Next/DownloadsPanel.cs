@@ -1,0 +1,415 @@
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Microsoft.UI;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Foundation;
+using Windows.System;
+using Color = Windows.UI.Color;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Менеджер загрузок (как DownloadsPopup и DownloadsView WPF-версии): карточка в правом верхнем углу страницы, под кнопкой загрузок.
+/// Слой растянут на всю страницу: щелчок мимо карточки закрывает её. Строки живут, только пока карточка открыта.
+/// </summary>
+public sealed class DownloadsPanel : Grid
+{
+    private static readonly Color Text = Color.FromArgb(255, 0xE8, 0xE8, 0xE8);
+    private static readonly Color Muted = Color.FromArgb(255, 0x9A, 0x9A, 0x9A);
+    private static readonly Color ErrorColor = Color.FromArgb(255, 0xF0, 0x7A, 0x7A);
+    private static readonly Color Hover = Color.FromArgb(255, 0x2C, 0x2C, 0x2C);
+    private static readonly Color Track = Color.FromArgb(255, 0x3A, 0x3A, 0x3A);
+    private static readonly Color NewDot = Color.FromArgb(255, 0x4C, 0xA8, 0xFF);
+    private static readonly Color CardBg = Color.FromArgb(255, 0x1F, 0x1F, 0x1F);
+
+    private readonly Window _owner;
+    private readonly Border _card;
+    private readonly StackPanel _list = new();
+    private readonly TextBlock _empty;
+    private readonly Dictionary<DownloadRecord, FrameworkElement> _rows = new();
+    private readonly List<Action> _unsubscribe = new();
+    private bool _pending;
+
+    public bool IsOpen => Visibility == Visibility.Visible;
+    /// <summary>Нажали «Показать в папке» и т. п. — карточка закрывается.</summary>
+    public event Action? Closed;
+
+    public DownloadsPanel(Window owner)
+    {
+        _owner = owner;
+        Visibility = Visibility.Collapsed;
+        Background = new SolidColorBrush(Colors.Transparent);
+        PointerPressed += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject src && IsInside(src, _card)) return;
+            Hide();
+        };
+
+        _empty = new TextBlock
+        {
+            Text = "Загрузок пока нет", Foreground = new SolidColorBrush(Muted), FontSize = 13, Margin = new Thickness(8, 18, 8, 18),
+            HorizontalAlignment = HorizontalAlignment.Center, FontFamily = Look.UiFont,
+        };
+
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var head = new Grid { Margin = new Thickness(16, 12, 10, 8) };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.Children.Add(new TextBlock
+        {
+            Text = "Загрузки", Foreground = new SolidColorBrush(Look.Text), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont,
+        });
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        Grid.SetColumn(buttons, 1);
+        var folder = Look.IconButton("", 32, 30, 15, "", () => { Hide(); Downloads.OpenFolder(); });
+        Hint.Attach(folder, "Открыть папку загрузок", owner, HintSide.Below);
+        buttons.Children.Add(folder);
+        buttons.Children.Add(LinkButton("Очистить список", Downloads.Clear));
+        head.Children.Add(buttons);
+        root.Children.Add(head);
+
+        var scroll = new ScrollViewer
+        {
+            Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Padding = new Thickness(8, 0, 8, 0),
+        };
+        Grid.SetRow(scroll, 1);
+        root.Children.Add(scroll);
+        // Настройки загрузок (папка, «спрашивать куда») — раздел настроек, этап 12.
+        var spacer = new Border { Height = 10 };
+        Grid.SetRow(spacer, 2);
+        root.Children.Add(spacer);
+
+        var shadow = new Border { IsHitTestVisible = false };
+        PanelShadow.Attach(shadow, 12, CardBg);
+        _card = new Border
+        {
+            Background = new SolidColorBrush(CardBg), BorderBrush = new SolidColorBrush(Look.Line2), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12), Child = root,
+        };
+        var host = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 14, 14) };
+        host.Children.Add(shadow);
+        host.Children.Add(_card);
+        Children.Add(host);
+        PreviewKey();
+    }
+
+    private void PreviewKey()
+    {
+        var esc = new KeyboardAccelerator { Key = VirtualKey.Escape };
+        esc.Invoked += (_, e) => { if (IsOpen) { Hide(); e.Handled = true; } };
+        KeyboardAccelerators.Add(esc);
+    }
+
+    private static bool IsInside(DependencyObject element, DependencyObject container)
+    {
+        for (var e = element; e != null; e = VisualTreeHelper.GetParent(e))
+            if (e == container) return true;
+        return false;
+    }
+
+    private static FrameworkElement LinkButton(string text, Action click)
+    {
+        var label = new TextBlock
+        {
+            Text = text, FontSize = 13, Foreground = new SolidColorBrush(Look.Accent), VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont,
+        };
+        var b = new HandGrid { Padding = new Thickness(8, 0, 6, 0), Background = new SolidColorBrush(Colors.Transparent) };
+        b.Children.Add(label);
+        b.PointerEntered += (_, _) => Motion.Fade(label, 0.7f, Motion.HoverIn);
+        b.PointerExited += (_, _) => Motion.Fade(label, 1, Motion.HoverOut);
+        b.Tapped += (_, e) => { e.Handled = true; click(); };
+        return b;
+    }
+
+    // ───────────────────────────── показ ─────────────────────────────
+
+    public void Show(UiSettings ui)
+    {
+        _card.Width = Math.Max(320, Math.Min(ui.DownloadsWidth, 720));
+        _card.MaxHeight = Math.Max(200, ui.DownloadsHeight);
+        Visibility = Visibility.Visible;
+        Fill();
+        Downloads.Items.CollectionChanged += ItemsChanged;
+        Downloads.CheckFiles(); // на месте ли скачанные файлы — в фоне
+        Motion.SetOpacity(_card, 0);
+        Motion.SetTranslation(_card, new System.Numerics.Vector3(0, -8, 0));
+        Motion.Fade(_card, 1, Motion.Show);
+        Motion.Translate(_card, System.Numerics.Vector3.Zero, Motion.Show);
+    }
+
+    public void Hide()
+    {
+        if (!IsOpen) return;
+        Downloads.Items.CollectionChanged -= ItemsChanged;
+        foreach (var u in _unsubscribe) u();
+        _unsubscribe.Clear();
+        _rows.Clear();
+        _list.Children.Clear();
+        Visibility = Visibility.Collapsed;
+        Closed?.Invoke();
+    }
+
+    /// <summary>Несколько правок подряд (очистка, повтор) — одно обновление списка.</summary>
+    private void ItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_pending) return;
+        _pending = true;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { _pending = false; if (IsOpen) Fill(); });
+    }
+
+    /// <summary>Строки по загрузкам не пересоздаются при каждой правке списка — только новые; лишние уходят.</summary>
+    private void Fill()
+    {
+        var target = new List<UIElement>();
+        foreach (var d in Downloads.Items)
+        {
+            if (!_rows.TryGetValue(d, out var row)) _rows[d] = row = Row(d);
+            target.Add(row);
+        }
+        if (Downloads.Items.Count == 0) target.Add(_empty);
+        var wanted = new HashSet<UIElement>(target);
+        foreach (var gone in _rows.Where(r => !wanted.Contains(r.Value)).Select(r => r.Key).ToList()) _rows.Remove(gone);
+        for (var i = _list.Children.Count - 1; i >= 0; i--)
+            if (!wanted.Contains(_list.Children[i])) _list.Children.RemoveAt(i);
+        for (var i = 0; i < target.Count; i++)
+        {
+            if (i < _list.Children.Count && _list.Children[i] == target[i]) continue;
+            if (_list.Children.Contains(target[i])) _list.Children.Remove(target[i]);
+            _list.Children.Insert(Math.Min(i, _list.Children.Count), target[i]);
+        }
+    }
+
+    // ───────────────────────────── строка ─────────────────────────────
+
+    private FrameworkElement Row(DownloadRecord d)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var icon = new Image { Width = 28, Height = 28, Source = FileIcons.For(d.Path), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        grid.Children.Add(icon);
+
+        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var nameLine = new StackPanel { Orientation = Orientation.Horizontal };
+        var dot = new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(NewDot), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+        nameLine.Children.Add(dot);
+        var name = new TextBlock
+        {
+            Text = d.FileName, Foreground = new SolidColorBrush(Look.Text), FontSize = 13.5, TextTrimming = TextTrimming.CharacterEllipsis,
+            FontFamily = Look.UiFont, MaxWidth = 300,
+        };
+        nameLine.Children.Add(name);
+        info.Children.Add(nameLine);
+        var status = new TextBlock { FontSize = 12, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Look.UiFont };
+        info.Children.Add(status);
+        // Полоска: две доли строки — скачанное и остаток.
+        var bar = new Grid { Height = 4, Margin = new Thickness(0, 5, 0, 0), Background = new SolidColorBrush(Track), CornerRadius = new CornerRadius(2) };
+        var done = new ColumnDefinition { Width = new GridLength(0, GridUnitType.Star) };
+        var rest = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
+        bar.ColumnDefinitions.Add(done);
+        bar.ColumnDefinitions.Add(rest);
+        var fill = new Border { Background = new SolidColorBrush(NewDot), CornerRadius = new CornerRadius(2) };
+        bar.Children.Add(fill);
+        info.Children.Add(bar);
+        Grid.SetColumn(info, 1);
+        grid.Children.Add(info);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        Grid.SetColumn(buttons, 2);
+        grid.Children.Add(buttons);
+
+        var hover = new Border { CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Hover), IsHitTestVisible = false };
+        var row = new HandGrid { Margin = new Thickness(0, 0, 0, 2), Background = new SolidColorBrush(Colors.Transparent) };
+        grid.Padding = new Thickness(10, 8, 8, 8);
+        row.Children.Add(hover);
+        row.Children.Add(grid);
+        Motion.AttachHover(row, hover);
+
+        var lastState = (DownloadState?)null;
+        void Refresh(bool buttonsToo)
+        {
+            var active = d.IsActive;
+            bar.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            var p = d.HasTotal ? d.Progress : 0;
+            done.Width = new GridLength(p, GridUnitType.Star);
+            rest.Width = new GridLength(1 - p, GridUnitType.Star);
+            fill.Visibility = p > 0 ? Visibility.Visible : Visibility.Collapsed;
+            dot.Visibility = d.IsNew ? Visibility.Visible : Visibility.Collapsed;
+            status.Text = d.StatusText;
+            var bad = d.State == DownloadState.Failed || d.State == DownloadState.Completed && !d.FileExists;
+            status.Foreground = new SolidColorBrush(bad ? ErrorColor : Muted);
+            name.FontWeight = d.IsNew ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+            name.Opacity = d.State is DownloadState.Cancelled or DownloadState.Failed || d.State == DownloadState.Completed && !d.FileExists ? 0.6 : 1;
+            if (!buttonsToo && lastState == d.State) return;
+            lastState = d.State;
+            buttons.Children.Clear();
+            switch (d.State)
+            {
+                case DownloadState.InProgress:
+                    buttons.Children.Add(Glyph("", "Пауза", () => Downloads.Pause(d)));
+                    buttons.Children.Add(Glyph("", "Отменить", () => Downloads.Cancel(d)));
+                    break;
+                case DownloadState.Paused:
+                    buttons.Children.Add(Glyph("", "Продолжить", () => Downloads.Resume(d)));
+                    buttons.Children.Add(Glyph("", "Отменить", () => Downloads.Cancel(d)));
+                    break;
+                case DownloadState.Completed when d.FileExists:
+                    buttons.Children.Add(Glyph("", "Показать в папке", () => { Downloads.ShowInFolder(d); }));
+                    break;
+                default:
+                    buttons.Children.Add(Glyph("", "Скачать снова", () => Downloads.Again(d)));
+                    buttons.Children.Add(Glyph("", "Убрать из списка", () => Downloads.Remove(d)));
+                    break;
+            }
+            row.Opacity = 1;
+        }
+        // Подписка — только пока карточка открыта: загрузки живут всё время работы программы.
+        PropertyChangedEventHandler changed = (_, e) =>
+        {
+            if (e.PropertyName is nameof(DownloadRecord.StatusText) or nameof(DownloadRecord.IsNew) or nameof(DownloadRecord.FileExists)
+                or nameof(DownloadRecord.IsActive) or nameof(DownloadRecord.HasTotal))
+                DispatcherQueue.TryEnqueue(() => Refresh(false));
+        };
+        d.PropertyChanged += changed;
+        _unsubscribe.Add(() => d.PropertyChanged -= changed);
+        Refresh(true);
+
+        row.Tapped += (_, e) =>
+        {
+            if (e.Handled || !d.FileExists) return;
+            Hide();
+            Downloads.Open(d);
+        };
+        row.RightTapped += (_, e) =>
+        {
+            e.Handled = true;
+            Hint.HideNow();
+            Look.Menu(MenuOf(d)).ShowAt(row, new FlyoutShowOptions { Position = e.GetPosition(row), Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
+        };
+        return row;
+    }
+
+    private List<Look.MenuItem> MenuOf(DownloadRecord d) => new()
+    {
+        new("Открыть", false, () => { Hide(); Downloads.Open(d); }) { Enabled = d.FileExists },
+        new("Показать в папке", false, () => Downloads.ShowInFolder(d)),
+        Look.MenuItem.Separator,
+        new("Скачать снова", false, () => Downloads.Again(d)) { Enabled = d.Url.Length > 0 },
+        new("Копировать ссылку", false, () =>
+        {
+            try
+            {
+                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                data.SetText(d.Url);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+            }
+            catch (Exception ex) { Journal.Log(ex); }
+        }) { Enabled = d.Url.Length > 0 },
+        Look.MenuItem.Separator,
+        new("Отменить загрузку", false, () => Downloads.Cancel(d)) { Enabled = d.IsActive },
+        new("Убрать из списка", false, () => Downloads.Remove(d)),
+    };
+
+    private FrameworkElement Glyph(string glyph, string tip, Action click)
+    {
+        var b = Look.IconButton(glyph, 30, 30, 13, "", () => click());
+        Hint.Attach(b, tip, _owner, HintSide.Below);
+        return b;
+    }
+}
+
+/// <summary>Значки типов файлов из Windows (по расширению; сам файл может ещё не существовать).</summary>
+public static class FileIcons
+{
+    private static readonly Dictionary<string, ImageSource?> Cache = new(StringComparer.OrdinalIgnoreCase);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SHFILEINFO
+    {
+        public IntPtr hIcon;
+        public int iIcon;
+        public uint dwAttributes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szDisplayName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string szTypeName;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BITMAPINFOHEADER
+    {
+        public int Size, Width, Height;
+        public short Planes, BitCount;
+        public int Compression, SizeImage, XPels, YPels, ClrUsed, ClrImportant;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SHGetFileInfo(string path, uint attributes, ref SHFILEINFO info, uint size, uint flags);
+    [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("user32.dll")] private static extern bool DrawIconEx(IntPtr hdc, int x, int y, IntPtr icon, int cx, int cy, uint step, IntPtr brush, uint flags);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+    [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hdc);
+
+    /// <summary>Значок типа файла (null — не получилось, строка покажет пустое место).</summary>
+    public static ImageSource? For(string path)
+    {
+        var ext = System.IO.Path.GetExtension(path);
+        if (string.IsNullOrEmpty(ext)) ext = ".file";
+        if (Cache.TryGetValue(ext, out var cached)) return cached;
+        ImageSource? result = null;
+        try
+        {
+            var info = new SHFILEINFO();
+            const uint SHGFI_ICON = 0x100, SHGFI_USEFILEATTRIBUTES = 0x10;
+            SHGetFileInfo("x" + ext, 0x80, ref info, (uint)Marshal.SizeOf<SHFILEINFO>(), SHGFI_ICON | SHGFI_USEFILEATTRIBUTES);
+            if (info.hIcon != IntPtr.Zero)
+            {
+                result = ToBitmap(info.hIcon, 32);
+                DestroyIcon(info.hIcon);
+            }
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        return Cache[ext] = result;
+    }
+
+    /// <summary>Значок рисуется в 32-битную картинку с прозрачностью и переносится в WinUI.</summary>
+    private static WriteableBitmap? ToBitmap(IntPtr icon, int size)
+    {
+        var dc = CreateCompatibleDC(IntPtr.Zero);
+        var header = new BITMAPINFOHEADER { Size = Marshal.SizeOf<BITMAPINFOHEADER>(), Width = size, Height = -size, Planes = 1, BitCount = 32 };
+        var dib = CreateDIBSection(dc, ref header, 0, out var bits, IntPtr.Zero, 0);
+        if (dib == IntPtr.Zero) { DeleteDC(dc); return null; }
+        var old = SelectObject(dc, dib);
+        try
+        {
+            DrawIconEx(dc, 0, 0, icon, size, size, 0, IntPtr.Zero, 0x3 /* DI_NORMAL */);
+            var pixels = new byte[size * size * 4];
+            Marshal.Copy(bits, pixels, 0, pixels.Length);
+            var bmp = new WriteableBitmap(size, size);
+            using (var s = bmp.PixelBuffer.AsStream()) s.Write(pixels, 0, pixels.Length);
+            bmp.Invalidate();
+            return bmp;
+        }
+        finally
+        {
+            SelectObject(dc, old);
+            DeleteObject(dib);
+            DeleteDC(dc);
+        }
+    }
+}

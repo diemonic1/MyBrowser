@@ -21,6 +21,7 @@ public sealed partial class MainWindow
         _history.OpenRequested += url => OpenTab(url, activate: true, after: _active);
         Root.Children.Add(_history);
         BuildSuggestOverlay();
+        BuildDownloadsOverlay();
 
         // Нажали где-то в окне, но не в истории — она закрывается (щелчок по странице ловит сама панель: она растянута на всю страницу).
         Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
@@ -31,7 +32,11 @@ public sealed partial class MainWindow
         }), true);
 
         // Приложения, открытые у боковой панели или всплывающей, тоже получают пункты «найти по картинке».
-        Site.PageReady += cw => AttachImageMenu(cw, address => OpenUrl(address), fromApp: true);
+        Site.PageReady += cw =>
+        {
+            AttachImageMenu(cw, address => OpenUrl(address), fromApp: true);
+            WireDownloads(cw, null);
+        };
     }
 
     private static bool IsInside(DependencyObject element, DependencyObject container)

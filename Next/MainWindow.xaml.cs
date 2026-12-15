@@ -222,6 +222,7 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(bar, 1);
         for (var i = 0; i < 3; i++) bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // кнопка загрузок
 
         _back = NavButton("", "Назад (Alt+←)", () => CurrentView?.CoreWebView2?.GoBack(), 0);
         _forward = NavButton("", "Вперёд (Alt+→)", () => CurrentView?.CoreWebView2?.GoForward(), 1);
@@ -282,6 +283,7 @@ public sealed partial class MainWindow : Window
         inner.SizeChanged += (_, _) => UpdateAddressTitle();
         frame.Child = inner;
         bar.Children.Add(frame);
+        BuildDownloadsButton(bar);
         Root.Children.Add(bar);
     }
 
@@ -529,6 +531,7 @@ public sealed partial class MainWindow : Window
     {
         var cw = view.CoreWebView2;
         cw.Settings.IsStatusBarEnabled = false;
+        WireDownloads(cw, tab);
         cw.StatusBarTextChanged += (_, _) => { if (view == CurrentView) ShowLinkStatus(cw.StatusBarText); };
         cw.HistoryChanged += (_, _) => { if (view == CurrentView) UpdateNavButtons(); };
         // Ссылки «в новом окне» — новой вкладкой рядом с этой.

@@ -188,6 +188,7 @@ public sealed partial class MainWindow
         _history?.Hide();
         HideSuggestions();
         CloseBookmarkPanels();
+        _downloadsPanel?.Hide();
         _dialogs?.Dismiss();
         Icons.Reset();
         _recent.Clear();
