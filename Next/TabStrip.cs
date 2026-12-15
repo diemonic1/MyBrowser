@@ -23,6 +23,8 @@ public sealed class BrowserTab
     public bool IsActive;
     /// <summary>Вкладка восстановлена с прошлого раза, страница ещё не загружена — загрузится, когда вкладку откроют.</summary>
     public string? PendingUrl;
+    /// <summary>Страница подключается к движку (и переходит на адрес); завершилась — можно работать с CoreWebView2.</summary>
+    public Task? Loaded;
 
     // «Таблетка» вкладки (шаблон вкладки старого MainWindow.xaml)
     internal readonly Grid Cell = new() { Background = new SolidColorBrush(Colors.Transparent) };

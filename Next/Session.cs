@@ -23,6 +23,10 @@ public static class Session
     public static ProfileFiles? Files { get; private set; }
     public static ProfileData Data { get; private set; } = new();
 
+    /// <summary>История и закладки открытого профиля (у каждого профиля свои).</summary>
+    public static BrowsingHistory History { get; } = new();
+    public static BookmarkStore Bookmarks { get; } = new();
+
     /// <summary>Открытые вкладки окна и номер открытой (-1 — стартовая страница) — спрашиваются при каждом сохранении.</summary>
     public static Func<(List<TabState> Tabs, int Active)>? Tabs { get; set; }
 
@@ -55,6 +59,8 @@ public static class Session
         Data = ProfileStore.LoadData(files);
         Files = files;
         Profile = profile;
+        History.Reload(files);
+        Bookmarks.Reload(files);
         Config.LastPlainProfileId = profile.Id;
     }
 
@@ -62,6 +68,8 @@ public static class Session
     public static void Close()
     {
         Save();
+        History.Reload(null); // дописывает историю и отпускает файлы профиля
+        Bookmarks.Reload(null);
         Profile = null;
         Files = null;
         Data = new();

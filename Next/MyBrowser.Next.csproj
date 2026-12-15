@@ -25,7 +25,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- release-next.ps1 поднимает последнюю цифру перед каждой сборкой -->
-    <Version>0.0.12</Version>
+    <Version>0.0.13</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
@@ -41,6 +41,8 @@
   <ItemGroup>
     <Content Include="..\Assets\app.ico" Link="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" />
     <!-- Свои иконки сервисов (Telegram, ВКонтакте…) — те же, что у WPF-версии -->
+    <!-- Значки кнопок поиска в строке адреса (Claude, ChatGPT, YouTube) -->
+    <Content Include="..\Assets\search-*.png" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\Assets\telegram.png;..\Assets\vk.png;..\Assets\feedly.png;..\Assets\yandexmail.png" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

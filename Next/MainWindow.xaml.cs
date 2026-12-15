@@ -39,9 +39,10 @@ public sealed partial class MainWindow : Window
     private EdgeController? _edge;
 
     private StackPanel _windowButtons = null!;
-    private Grid _back = null!, _forward = null!, _reload = null!, _maxButton = null!;
+    private Grid _back = null!, _forward = null!, _reload = null!, _maxButton = null!, _historyButton = null!;
     private FontIcon _maxGlyph = null!;
     private TextBox _address = null!;
+    private Border _addressFrame = null!;
     private TextBlock _addressTitle = null!;
     private Border _linkStatus = null!;
     private TextBlock _linkStatusText = null!;
@@ -92,6 +93,7 @@ public sealed partial class MainWindow : Window
         BuildTitleBar();
         BuildToolbar();
         BuildContent();
+        BuildOverlays(); // над страницей: история и подсказки строки адреса
         BuildKeys();
     }
 
@@ -114,6 +116,22 @@ public sealed partial class MainWindow : Window
         _sidebar = new Grid { Width = width, Background = new SolidColorBrush(Colors.Transparent) };
         Grid.SetRow(_sidebar, 1);
         Grid.SetRowSpan(_sidebar, 2);
+        _sidebar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _sidebar.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        // Кнопки над приложениями (в WPF-версии: синхронизация, настройки, уведомления, история). Пока — история;
+        // остальные появятся на своих этапах плана.
+        var top = new StackPanel();
+        _historyButton = Look.IconButton("", 38, 34, 15, "", ToggleHistory);
+        _historyButton.HorizontalAlignment = HorizontalAlignment.Center;
+        Hint.Attach(_historyButton, "История (Ctrl+H)", this, HintSide.Right);
+        top.Children.Add(_historyButton);
+        top.Children.Add(new Border
+        {
+            Height = 1, Width = 26, Margin = new Thickness(0, 6, 0, 4), Background = new SolidColorBrush(Look.Line),
+        });
+        _sidebar.Children.Add(top);
+
         var scroll = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
@@ -131,6 +149,7 @@ public sealed partial class MainWindow : Window
             },
         };
         scroll.Content = _sitesPanel;
+        Grid.SetRow(scroll, 1);
         _sidebar.Children.Add(scroll);
         Root.Children.Add(_sidebar);
     }
@@ -211,8 +230,11 @@ public sealed partial class MainWindow : Window
             Height = 32, Margin = new Thickness(10, 0, 0, 0), CornerRadius = new CornerRadius(16),
             Background = new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF)),
         };
+        _addressFrame = frame;
         Grid.SetColumn(frame, 3);
         var inner = new Grid { Margin = new Thickness(16, 0, 10, 0) };
+        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _address = new TextBox
         {
             PlaceholderText = "Введите запрос или адрес",
@@ -220,16 +242,27 @@ public sealed partial class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center, IsSpellCheckEnabled = false, IsTextPredictionEnabled = false,
             SelectionHighlightColor = new SolidColorBrush(Color.FromArgb(0x59, 0xFF, 0xFF, 0xFF)),
         };
-        StyleAddressBox(_address);
+        Look.BareTextBox(_address);
         _address.KeyDown += Address_KeyDown;
         _address.GotFocus += (_, _) =>
         {
             ShowAddress();
+            UpdateSearchButtonsVisibility();
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _address.SelectAll());
         };
-        _address.LostFocus += (_, _) => ShowAddress();
-        _address.TextChanged += (_, _) => UpdateAddressTitle();
+        _address.LostFocus += (_, _) =>
+        {
+            HideSuggestions();
+            ShowAddress();
+            UpdateSearchButtonsVisibility();
+        };
+        _address.TextChanged += (_, _) =>
+        {
+            UpdateAddressTitle();
+            OnAddressTextChanged();
+        };
         inner.Children.Add(_address);
+        InitSuggest(inner);
 
         // Как в Яндексе: по центру строки — заголовок открытой страницы (только надпись), пока курсор не в строке.
         _addressTitle = new TextBlock
@@ -252,45 +285,6 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(b, column);
         Hint.Attach(b, tip, this, HintSide.Below);
         return b;
-    }
-
-    /// <summary>Строка адреса без оформления WinUI: прозрачная, без рамки и подложки при наведении и фокусе.</summary>
-    private static void StyleAddressBox(TextBox box)
-    {
-        var clear = new SolidColorBrush(Colors.Transparent);
-        var text = new SolidColorBrush(Look.Text);
-        var hint = new SolidColorBrush(Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
-        foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })
-        {
-            box.Resources["TextControlBackground" + state] = clear;
-            box.Resources["TextControlBorderBrush" + state] = clear;
-            box.Resources["TextControlForeground" + state] = text;
-            box.Resources["TextControlPlaceholderForeground" + state] = hint;
-        }
-        box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
-        box.Resources["TextControlThemeMinHeight"] = 0.0;
-        box.Loaded += (_, _) =>
-        {
-            // Крестик «очистить» WinUI: в WPF-версии его не было.
-            if (FindChild(box, "DeleteButton") is FrameworkElement del)
-            {
-                del.Width = 0;
-                del.MinWidth = 0;
-                del.Opacity = 0;
-                del.IsHitTestVisible = false;
-            }
-        };
-    }
-
-    private static DependencyObject? FindChild(DependencyObject parent, string name)
-    {
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-        {
-            var c = VisualTreeHelper.GetChild(parent, i);
-            if (c is FrameworkElement { Name: var n } && n == name) return c;
-            if (FindChild(c, name) is { } found) return found;
-        }
-        return null;
     }
 
     /// <summary>Место страниц: левый верхний угол скруглён, на подложке цвета страницы.</summary>
@@ -333,6 +327,7 @@ public sealed partial class MainWindow : Window
         Key(VirtualKeyModifiers.Control, VirtualKey.T, () => Activate(null, focusAddress: true));
         Key(VirtualKeyModifiers.Control, VirtualKey.W, () => { if (_active != null) CloseTab(_active); });
         Key(VirtualKeyModifiers.Control, VirtualKey.L, FocusAddress);
+        Key(VirtualKeyModifiers.Control, VirtualKey.H, ToggleHistory);
         Key(VirtualKeyModifiers.None, VirtualKey.F6, FocusAddress);
         Key(VirtualKeyModifiers.None, VirtualKey.F5, () => CurrentView?.CoreWebView2?.Reload());
         Key(VirtualKeyModifiers.Control, VirtualKey.R, () => CurrentView?.CoreWebView2?.Reload());
@@ -377,6 +372,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Приложения на боковой панели; щелчок открывает попап приложения у боковой панели.</summary>
     private void BuildSites(IReadOnlyList<Site> sites)
     {
+        _sites = sites;
         foreach (var t in _tiles) t.Detach();
         _tiles.Clear();
         _sitesPanel.Children.Clear();
@@ -418,6 +414,8 @@ public sealed partial class MainWindow : Window
             if (_home != home) return; // профиль уже сменили
             var cw = home.CoreWebView2;
             AttachCommon(home, null);
+            AttachImageMenu(cw, address => OpenTab(address, activate: false), fromApp: false);
+            AttachPasteImageSearch(cw);
             cw.NavigationStarting += (_, e) =>
             {
                 if (!_homeReady || e.IsRedirected || UrlUtil.IsStartPage(e.Uri, _ui.StartUrl)) return;
@@ -438,18 +436,30 @@ public sealed partial class MainWindow : Window
         BringToFront();
     }
 
-    private void OpenTab(string url, bool activate, BrowserTab? after = null)
+    /// <summary>
+    /// Открывает вкладку. <paramref name="url"/> — null: страница подключается к движку, но никуда не переходит
+    /// (дальше с ней работает вызвавший — например, отправляет картинку в поиск); ждать — <see cref="BrowserTab.Loaded"/>.
+    /// </summary>
+    private BrowserTab OpenTab(string? url, bool activate, BrowserTab? after = null)
     {
-        var tab = new BrowserTab { Url = url, Loading = true };
+        var tab = new BrowserTab { Url = url ?? "", Loading = true };
         _pages.Children.Add(tab.View);
         var anchor = after ?? _active;
         var index = anchor != null ? _strip.Tabs.ToList().IndexOf(anchor) + 1 : _strip.Tabs.Count;
         _strip.Add(tab, index);
         if (activate) Activate(tab);
-        _ = LoadTabAsync(tab, url);
+        tab.Loaded = LoadTabAsync(tab, url);
+        return tab;
     }
 
-    private async Task LoadTabAsync(BrowserTab tab, string url)
+    /// <summary>Запись в историю профиля: вкладка открыла страницу (стартовая и пустые не записываются).</summary>
+    private void RecordHistory(BrowserTab tab)
+    {
+        if (tab.Removed || !IsSaved(tab) || UrlUtil.IsStartPage(tab.Url, _ui.StartUrl)) return;
+        Session.History.Record(tab.Url, tab.Title, null);
+    }
+
+    private async Task LoadTabAsync(BrowserTab tab, string? url)
     {
         try
         {
@@ -457,12 +467,19 @@ public sealed partial class MainWindow : Window
             if (tab.Removed) return;
             var cw = tab.View.CoreWebView2;
             AttachCommon(tab.View, tab);
+            AttachImageMenu(cw, address => OpenTab(address, activate: false, after: tab), fromApp: false);
             cw.NavigationStarting += (_, _) => { tab.Loading = true; _strip.Refresh(tab); };
-            cw.NavigationCompleted += (_, _) => { tab.Loading = false; _strip.Refresh(tab); };
+            cw.NavigationCompleted += (_, e) =>
+            {
+                tab.Loading = false;
+                _strip.Refresh(tab);
+                if (e.IsSuccess) RecordHistory(tab);
+            };
             cw.DocumentTitleChanged += (_, _) =>
             {
                 tab.Title = cw.DocumentTitle ?? "";
                 _strip.Refresh(tab);
+                Session.History.UpdateTitle(tab.Url, tab.Title);
                 if (tab == _active) { UpdateAddressTitle(); Title = TitleOf(tab); }
             };
             cw.SourceChanged += (_, _) =>
@@ -470,6 +487,8 @@ public sealed partial class MainWindow : Window
                 tab.Url = cw.Source ?? "";
                 _strip.Refresh(tab);
                 if (tab == _active) ShowAddress();
+                // Одностраничные сайты меняют адрес без новой загрузки — во вкладках это тоже посещение.
+                RecordHistory(tab);
                 Session.SaveSoon();
             };
             cw.FaviconChanged += async (_, _) =>
@@ -487,7 +506,12 @@ public sealed partial class MainWindow : Window
                 }
                 catch (Exception ex) { Journal.Log(ex); }
             };
-            cw.Navigate(url);
+            if (url != null) cw.Navigate(url);
+            else
+            {
+                tab.Loading = false;
+                _strip.Refresh(tab);
+            }
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
@@ -513,6 +537,8 @@ public sealed partial class MainWindow : Window
     {
         var old = _active;
         _active = tab;
+        _history?.Hide(); // перешли на другую страницу — список истории больше не нужен
+        HideSuggestions();
         if (tab != null)
         {
             _recent.Remove(tab);
@@ -590,15 +616,10 @@ public sealed partial class MainWindow : Window
         if (e.Key == VirtualKey.Enter)
         {
             e.Handled = true;
+            HideSuggestions();
             var text = _address.Text.Trim();
             if (text.Length == 0) return;
-            var url = UrlUtil.TryNormalizeSite(text) ?? UrlUtil.SearchUrl(_ui.SearchEngine, text);
-            if (_active == null) OpenTab(url, activate: true);
-            else
-            {
-                _active.View.CoreWebView2?.Navigate(url);
-                _active.View.Focus(FocusState.Programmatic);
-            }
+            OpenFromAddress(AddressTarget(text), newTab: false);
         }
         else if (e.Key == VirtualKey.Escape)
         {
@@ -607,13 +628,32 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>Что набрано в строке: адрес сайта или поиск выбранной поисковой системой. (Настройки и страницы расширений — этапы 11–12.)</summary>
+    private string AddressTarget(string text) => UrlUtil.TryNormalizeSite(text) ?? UrlUtil.SearchUrl(_ui.SearchEngine, text);
+
+    /// <summary>Открывает адрес из строки: на открытой вкладке (на стартовой странице — в новой) или в новой вкладке.</summary>
+    private void OpenFromAddress(string url, bool newTab)
+    {
+        HideSuggestions();
+        if (_active == null || newTab)
+        {
+            OpenTab(url, activate: true, after: _active);
+            return;
+        }
+        var tab = _active;
+        if (tab.View.CoreWebView2 is { } cw) cw.Navigate(url);
+        else if (tab.Loaded is { } loading) // страница ещё подключается к движку — перейдёт, как только готова
+            _ = loading.ContinueWith(_ => DispatcherQueue.TryEnqueue(() => tab.View.CoreWebView2?.Navigate(url)));
+        tab.View.Focus(FocusState.Programmatic);
+    }
+
     private bool AddressFocused => _address.FocusState != FocusState.Unfocused;
 
     /// <summary>Адрес открытой страницы: в строке — полностью, пока в ней курсор, иначе коротко (без https:// и www).</summary>
     private void ShowAddress()
     {
         var url = _active?.Url ?? "";
-        _address.Text = AddressFocused ? url : Short(url);
+        SetAddressText(AddressFocused ? url : Short(url));
         UpdateAddressTitle();
     }
 

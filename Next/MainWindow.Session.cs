@@ -93,7 +93,8 @@ public sealed partial class MainWindow
             if (state == activeState) active = tab;
             _ = RestoreIconAsync(tab, files);
         }
-        TabIcons.Cleanup(files, saved.Select(t => t.Url));
+        // Значки сайтов нужны и вкладкам, и записям истории.
+        TabIcons.Cleanup(files, saved.Select(t => t.Url).Concat(Session.History.Items.Select(h => h.Url)));
         Activate(active);
     }
 
@@ -111,7 +112,7 @@ public sealed partial class MainWindow
         tab.PendingUrl = null;
         tab.Loading = true;
         _strip.Refresh(tab);
-        _ = LoadTabAsync(tab, url);
+        tab.Loaded = LoadTabAsync(tab, url);
     }
 
     /// <summary>Вкладки в порядке, в котором их открывали (последняя — открытая сейчас).</summary>
@@ -184,6 +185,9 @@ public sealed partial class MainWindow
     {
         var home = _home;
         _home = null;
+        _history?.Hide();
+        HideSuggestions();
+        Icons.Reset();
         _recent.Clear();
         _closedTabs.Clear();
         Activate(null);

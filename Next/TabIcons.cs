@@ -4,6 +4,32 @@ using Microsoft.UI.Xaml.Media.Imaging;
 namespace MyBrowser.Next;
 
 /// <summary>
+/// Значки сайтов для списков (подсказки строки адреса, история): сохранённый значок открывавшейся страницы того же сайта.
+/// Прочитанное помнится — файлы не перечитываются при каждой строке; у кого значка нет, тоже помнится (до новой записи значка).
+/// </summary>
+public static class Icons
+{
+    private static readonly Dictionary<string, BitmapImage?> Cache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Значок сайта этого адреса (null — не сохранён).</summary>
+    public static async Task<BitmapImage?> ForUrlAsync(string url)
+    {
+        var host = UrlUtil.HostOf(url);
+        if (host.Length == 0) return null;
+        if (Cache.TryGetValue(host, out var cached)) return cached;
+        var icon = await TabIcons.LoadAsync(Session.Files, url);
+        Cache[host] = icon;
+        return icon;
+    }
+
+    /// <summary>У сайта появился новый значок — прочитать заново.</summary>
+    public static void Forget(string url) => Cache.Remove(UrlUtil.HostOf(url));
+
+    /// <summary>Профиль сменился — значки другие.</summary>
+    public static void Reset() => Cache.Clear();
+}
+
+/// <summary>
 /// Значки сайтов открытых вкладок, сохранённые в файлах профиля (tab-icons/&lt;сайт&gt;.png): восстановленная вкладка
 /// сразу показывает свой значок, хотя её страница ещё не загружена. Из сети ничего не качается — только то,
 /// что отдала открытая пользователем страница.
@@ -19,7 +45,9 @@ public static class TabIcons
 
     public static void Save(ProfileFiles? files, string url, byte[] png)
     {
-        if (files != null && PathFor(url) is { } path) Task.Run(() => files.Write(path, png));
+        if (files == null || PathFor(url) is not { } path) return;
+        Icons.Forget(url);
+        Task.Run(() => files.Write(path, png));
     }
 
     public static async Task<BitmapImage?> LoadAsync(ProfileFiles? files, string url)

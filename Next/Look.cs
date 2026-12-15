@@ -99,6 +99,47 @@ public static class Look
         return b;
     }
 
+    /// <summary>
+    /// Поле ввода без оформления WinUI: прозрачное, без рамки и подложки при наведении и фокусе, без крестика «очистить».
+    /// Для строки адреса и поиска по истории — они стоят в своей «пилюле».
+    /// </summary>
+    public static void BareTextBox(TextBox box)
+    {
+        var clear = Brush(Colors.Transparent);
+        var text = Brush(Text);
+        var hint = Brush(Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
+        foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })
+        {
+            box.Resources["TextControlBackground" + state] = clear;
+            box.Resources["TextControlBorderBrush" + state] = clear;
+            box.Resources["TextControlForeground" + state] = text;
+            box.Resources["TextControlPlaceholderForeground" + state] = hint;
+        }
+        box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
+        box.Resources["TextControlThemeMinHeight"] = 0.0;
+        box.Loaded += (_, _) =>
+        {
+            if (FindChild(box, "DeleteButton") is FrameworkElement del)
+            {
+                del.Width = 0;
+                del.MinWidth = 0;
+                del.Opacity = 0;
+                del.IsHitTestVisible = false;
+            }
+        };
+    }
+
+    private static DependencyObject? FindChild(DependencyObject parent, string name)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var c = VisualTreeHelper.GetChild(parent, i);
+            if (c is FrameworkElement { Name: var n } && n == name) return c;
+            if (FindChild(c, name) is { } found) return found;
+        }
+        return null;
+    }
+
     /// <summary>Кнопка недоступна (назад, когда некуда): бледная и не нажимается.</summary>
     public static void SetEnabled(FrameworkElement button, bool enabled)
     {

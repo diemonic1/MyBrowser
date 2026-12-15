@@ -18,6 +18,9 @@ public static class Engine
         "--disable-features=HardwareMediaKeyHandling";
 
     private static Task<CoreWebView2Environment>? _env;
+
+    /// <summary>Окружение движка открытого профиля (нужно, чтобы собрать запрос с телом, например отправку картинки в поиск).</summary>
+    public static Task<CoreWebView2Environment>? EnvironmentTask => _env;
     private static string _folder = "";
     private static int _browserPid;
 
@@ -140,6 +143,9 @@ public sealed class Site
 
     public bool IsAlive => View != null;
 
+    /// <summary>Страница приложения подключилась к движку — окно браузера добавляет свои пункты в меню страницы.</summary>
+    public static event Action<CoreWebView2>? PageReady;
+
     private bool _isInPopup;
     /// <summary>Приложение сейчас открыто в попапе.</summary>
     public bool IsInPopup
@@ -181,10 +187,18 @@ public sealed class Site
         {
             await Engine.AttachAsync(view);
             if (View != view) return;
-            view.CoreWebView2.DocumentTitleChanged += (_, _) =>
+            var cw = view.CoreWebView2;
+            PageReady?.Invoke(cw);
+            cw.DocumentTitleChanged += (_, _) =>
             {
-                var m = TitleCount.Match(view.CoreWebView2.DocumentTitle ?? "");
+                var m = TitleCount.Match(cw.DocumentTitle ?? "");
                 Badge = m.Success && int.TryParse(m.Groups[1].Value, out var n) ? n : 0;
+                if (View == view) Session.History.UpdateTitle(cw.Source ?? "", cw.DocumentTitle ?? "");
+            };
+            // Открыли страницу в приложении — в историю профиля (как в WPF-версии: только успешные загрузки).
+            cw.NavigationCompleted += (_, e) =>
+            {
+                if (e.IsSuccess && View == view) Session.History.Record(cw.Source ?? "", cw.DocumentTitle ?? "", Id);
             };
             view.CoreWebView2.Navigate(StartUrl);
         }
