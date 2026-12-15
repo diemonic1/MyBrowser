@@ -1,125 +1,109 @@
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Threading;
+using Microsoft.UI;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
+using Color = Windows.UI.Color;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
-/// <summary>
-/// Значок синхронизации закладок под аватаркой профиля (виден, только когда синхронизация включена) и его попап
-/// с подробностями: этап, браузер, последняя сверка, что передано, ошибки, журнал.
-/// Цвет значка: зелёный — всё синхронизировано, белый — идёт синхронизация (ждём 10 секунд, запускаем браузер,
-/// сверяем, ждём отправки в облако), красный — ошибка.
-/// </summary>
-public partial class MainWindow
+// Этап 6б плана: значок синхронизации закладок на боковой панели (виден, только когда синхронизация включена) и его окно
+// с подробностями: этап, браузер, последняя сверка, что передано, ошибки, журнал.
+// Цвет значка: зелёный — всё синхронизировано, белый — идёт синхронизация, красный — ошибка.
+// Сама синхронизация — BookmarkSync.cs (порт WPF-версии: таймеры DispatcherQueueTimer, вопрос — DialogHost).
+public sealed partial class MainWindow
 {
-    private static readonly Brush SyncOkBrush = Frozen(Color.FromRgb(0x5B, 0xC4, 0x6A));
+    private static readonly Color SyncOk = Color.FromArgb(255, 0x5B, 0xC4, 0x6A);
+    private static readonly Color SyncBad = Color.FromArgb(255, 0xFF, 0x57, 0x57);
 
-    private Brush SyncBrush(SyncPhase phase) => phase switch
+    private Grid _syncButton = null!;
+    private FontIcon _syncGlyph = null!;
+    private Flyout? _syncFlyout;
+    private StackPanel? _syncBody;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _syncTick;
+    private static bool _syncLogOpen;
+
+    private static Color SyncColor(SyncPhase phase) => phase switch
     {
-        SyncPhase.Synced => SyncOkBrush,
-        SyncPhase.Error => (Brush)FindResource("BadgeBrush"),
-        _ => (Brush)FindResource("TextBrush"),
+        SyncPhase.Synced => SyncOk,
+        SyncPhase.Error => SyncBad,
+        _ => Look.Text,
     };
+
+    /// <summary>Кнопка над приложениями боковой панели; зовётся из BuildSidebar.</summary>
+    private Grid BuildSyncButton()
+    {
+        _syncButton = Look.IconButton("", 38, 34, 15, "", ToggleSyncPopup);
+        _syncGlyph = (FontIcon)_syncButton.Children[^1];
+        _syncButton.HorizontalAlignment = HorizontalAlignment.Center;
+        _syncButton.Visibility = Visibility.Collapsed;
+        Hint.Attach(_syncButton, () => $"Синхронизация закладок с «{BookmarkSync.Browser}»: {BookmarkSync.PhaseTitle.ToLowerInvariant()}", this, () => HintSide.Right);
+        return _syncButton;
+    }
+
+    private void StartBookmarkSync()
+    {
+        BookmarkSync.PhaseChanged += UpdateSyncButton;
+        BookmarkSync.Start(Session.Bookmarks, DispatcherQueue, () => _dialogs, () => Session.Profile?.Name);
+        UpdateSyncButton();
+    }
 
     private void UpdateSyncButton()
     {
         var phase = BookmarkSync.Phase;
         var visible = phase != SyncPhase.Off;
-        if ((SyncButton.Visibility == Visibility.Visible) != visible)
-            SyncButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        var was = _syncButton.Visibility == Visibility.Visible;
+        if (was != visible) _syncButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         if (!visible)
         {
-            if (_syncWindow != null) CloseSyncPopup();
+            _syncFlyout?.Hide();
             return;
         }
-        var brush = SyncBrush(phase);
-        if (SyncGlyph.Foreground != brush) SyncGlyph.Foreground = brush;
-        var tip = $"Синхронизация закладок с «{BookmarkSync.Browser}»: {BookmarkSync.PhaseTitle.ToLowerInvariant()}";
-        if (!Equals(SyncButton.ToolTip, tip)) SyncButton.ToolTip = tip;
-        if (_syncWindow != null) FillSyncPopup();
+        _syncGlyph.Foreground = new SolidColorBrush(SyncColor(phase));
+        if (_syncBody != null) FillSyncPopup();
     }
 
-    // ───────────────────────────── попап ─────────────────────────────
+    // ───────────────────────────── окно ─────────────────────────────
 
-    /// <summary>
-    /// Попап — отдельное окно без рамки, как история и уведомления (не WPF Popup: прозрачный Popup поверх страницы
-    /// заставлял её перерисовываться и мигать). Окно каждый раз новое и закрывается, а не прячется.
-    /// </summary>
-    private Window? _syncWindow;
-    private StackPanel? _syncBody;
-    private DispatcherTimer? _syncTick;
-    private DateTime _syncClosedAt;
-    private static bool _syncLogOpen;
-
-    private void Sync_Click(object sender, RoutedEventArgs e)
+    private void ToggleSyncPopup()
     {
-        if (_syncWindow != null) { CloseSyncPopup(); return; }
-        if ((DateTime.UtcNow - _syncClosedAt).TotalMilliseconds < 300) return; // этот же щелчок только что закрыл попап
-        OpenSyncPopup();
-    }
-
-    private void OpenSyncPopup()
-    {
-        _syncBody = new StackPanel { Margin = new Thickness(18, 14, 18, 16) };
-        var layers = new Grid { Margin = new Thickness(0, 0, 14, 14) };
-        layers.Children.Add(new Border
+        Hint.HideNow();
+        _syncBody = new StackPanel { Width = 364, Margin = new Thickness(18, 14, 18, 16) };
+        var flyout = new Flyout
         {
-            Background = Frozen(Color.FromRgb(0x1A, 0x1A, 0x1A)), CornerRadius = new CornerRadius(12), IsHitTestVisible = false,
-            Effect = new System.Windows.Media.Effects.DropShadowEffect
-            {
-                BlurRadius = 18, ShadowDepth = 3, Opacity = 0.55, Color = Colors.Black,
-                RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance,
-            },
-        });
-        layers.Children.Add(new Border
-        {
-            Width = 400, Background = Frozen(Color.FromRgb(0x1A, 0x1A, 0x1A)), CornerRadius = new CornerRadius(12),
-            BorderBrush = (Brush)FindResource("Line2Brush"), BorderThickness = new Thickness(1), Child = _syncBody,
-        });
-        var w = new Window
-        {
-            Owner = this, Title = "Синхронизация закладок", WindowStyle = WindowStyle.None, AllowsTransparency = true,
-            Background = Brushes.Transparent, ShowInTaskbar = false, ResizeMode = ResizeMode.NoResize,
-            SizeToContent = SizeToContent.WidthAndHeight, Content = layers,
+            Placement = FlyoutPlacementMode.RightEdgeAlignedTop, AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = false,
+            Content = _syncBody,
         };
-        w.Deactivated += (_, _) => { if (w == _syncWindow) CloseSyncPopup(); };
-        w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; CloseSyncPopup(); } };
-        w.Closed += (_, _) => { if (_syncWindow == w) _syncWindow = null; };
-        _syncWindow = w;
-        // Содержимое — до показа: окно появляется сразу готовым, без перерисовки после открытия.
+        var style = new Style(typeof(FlyoutPresenter));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, new SolidColorBrush(Color.FromArgb(255, 0x1A, 0x1A, 0x1A))));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, new SolidColorBrush(Look.Line2)));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+        style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(12)));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
+        style.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 0d));
+        style.Setters.Add(new Setter(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Auto));
+        flyout.FlyoutPresenterStyle = style;
         FillSyncPopup();
-
-        var x = SyncButton.TranslatePoint(new Point(SyncButton.ActualWidth, 0), RootGrid).X + 6;
-        var y = SyncButton.TranslatePoint(new Point(0, 0), RootGrid).Y;
-        var source = PresentationSource.FromVisual(RootGrid);
-        var screen = RootGrid.PointToScreen(new Point(x, y));
-        if (source?.CompositionTarget != null) screen = source.CompositionTarget.TransformFromDevice.Transform(screen);
-        w.Left = screen.X;
-        w.Top = screen.Y;
-        w.Show();
-        w.Activate();
-
-        // Обратный отсчёт («отправка через 7 с») — раз в секунду, пока попап открыт.
-        _syncTick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _syncTick.Tick += (_, _) => { if (_syncWindow != null) FillSyncPopup(); };
+        // Обратный отсчёт («отправка через 7 с») — раз в секунду, пока окно открыто.
+        _syncTick = DispatcherQueue.CreateTimer();
+        _syncTick.Interval = TimeSpan.FromSeconds(1);
+        _syncTick.Tick += (_, _) => { if (_syncBody != null) FillSyncPopup(); };
+        flyout.Closed += (_, _) =>
+        {
+            _syncTick?.Stop();
+            _syncTick = null;
+            _syncBody = null;
+            _syncFlyout = null;
+        };
+        _syncFlyout = flyout;
+        flyout.ShowAt(_syncButton);
         _syncTick.Start();
     }
 
-    private void CloseSyncPopup()
+    private TextBlock SyncText(string text, double size = 13, Color? color = null, bool bold = false, double bottom = 6) => new()
     {
-        _syncTick?.Stop();
-        _syncTick = null;
-        if (_syncWindow is not { } w) return;
-        _syncWindow = null;
-        _syncClosedAt = DateTime.UtcNow;
-        Dispatcher.BeginInvoke(() => { try { w.Close(); } catch { /* уже */ } });
-    }
-
-    private TextBlock SyncText(string text, double size = 13, Brush? brush = null, FontWeight? weight = null, double bottom = 6) => new()
-    {
-        Text = text, FontSize = size, Foreground = brush ?? (Brush)FindResource("MutedBrush"), FontWeight = weight ?? FontWeights.Normal,
+        Text = text, FontSize = size, Foreground = new SolidColorBrush(color ?? Look.Muted), FontFamily = Look.UiFont,
+        FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
         TextWrapping = TextWrapping.Wrap, LineHeight = size * 1.4, Margin = new Thickness(0, 0, 0, bottom),
     };
 
@@ -128,84 +112,109 @@ public partial class MainWindow
         if (_syncBody is not { } body) return;
         body.Children.Clear();
         var phase = BookmarkSync.Phase;
-        var text = (Brush)FindResource("TextBrush");
+        body.Children.Add(SyncText("СИНХРОНИЗАЦИЯ ЗАКЛАДОК", 13.8, bold: true, bottom: 12));
 
-        body.Children.Add(SyncText("СИНХРОНИЗАЦИЯ ЗАКЛАДОК", 13.8, weight: FontWeights.SemiBold, bottom: 12));
-
-        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-        var glyph = new TextBlock
+        var head = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.Children.Add(new FontIcon
         {
-            Text = phase == SyncPhase.Error ? "" : phase == SyncPhase.Synced ? "" : "",
-            FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 20, Foreground = SyncBrush(phase),
+            Glyph = phase == SyncPhase.Error ? "" : phase == SyncPhase.Synced ? "" : "",
+            FontFamily = Look.IconFont, FontSize = 20, Foreground = new SolidColorBrush(SyncColor(phase)),
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0),
-        };
-        DockPanel.SetDock(glyph, Dock.Left);
-        head.Children.Add(glyph);
-        head.Children.Add(new TextBlock
-        {
-            Text = BookmarkSync.PhaseTitle, FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = text,
-            VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap,
         });
+        var title = new TextBlock
+        {
+            Text = BookmarkSync.PhaseTitle, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Look.Text),
+            VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, FontFamily = Look.UiFont,
+        };
+        Grid.SetColumn(title, 1);
+        head.Children.Add(title);
         body.Children.Add(head);
         body.Children.Add(SyncText(BookmarkSync.PhaseText, bottom: 12));
 
         var browser = $"«{BookmarkSync.Browser}» — " + (BookmarkSync.Connected
             ? BookmarkSync.BrowserStartedByUs ? "запущен в фоне, расширение подключено" : "расширение подключено"
             : BookmarkSync.BrowserStartedByUs ? "запускается в фоне" : "закрыт");
-        body.Children.Add(SyncText("Браузер: " + browser, brush: text, bottom: 3));
+        body.Children.Add(SyncText("Браузер: " + browser, color: Look.Text, bottom: 3));
         if (BookmarkSync.LastSyncUtc is { } last)
-            body.Children.Add(SyncText($"Последняя сверка: {last.ToLocalTime():dd.MM.yyyy HH:mm:ss}", brush: text, bottom: 3));
+            body.Children.Add(SyncText($"Последняя сверка: {last.ToLocalTime():dd.MM.yyyy HH:mm:ss}", color: Look.Text, bottom: 3));
         if (BookmarkSync.LastSummary is { } summary)
             body.Children.Add(SyncText(summary, bottom: 3));
 
         if (BookmarkSync.Log.Count > 0)
         {
             // Журнал свёрнут: раскрывается щелчком по строке (и остаётся раскрытым до перезапуска программы).
-            var toggle = new Button
+            var toggle = new HandGrid { Margin = new Thickness(0, 10, 0, 4), HorizontalAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(Colors.Transparent) };
+            var line = new StackPanel { Orientation = Orientation.Horizontal };
+            line.Children.Add(new FontIcon
             {
-                Style = (Style)FindResource("LinkButton"), HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(-8, 10, 0, 4),
-                Content = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Children =
-                    {
-                        new TextBlock
-                        {
-                            Text = _syncLogOpen ? "\uE70D" : "\uE76C", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 10,
-                            Foreground = (Brush)FindResource("MutedBrush"), VerticalAlignment = VerticalAlignment.Center,
-                            Margin = new Thickness(0, 1, 6, 0),
-                        },
-                        SyncText($"Журнал ({BookmarkSync.Log.Count})", 12.5, bottom: 0),
-                    },
-                },
-            };
-            toggle.Click += (_, _) => { _syncLogOpen = !_syncLogOpen; FillSyncPopup(); };
+                Glyph = _syncLogOpen ? "" : "", FontFamily = Look.IconFont, FontSize = 10, Foreground = new SolidColorBrush(Look.Muted),
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 6, 0),
+            });
+            line.Children.Add(SyncText($"Журнал ({BookmarkSync.Log.Count})", 12.5, bottom: 0));
+            toggle.Children.Add(line);
+            toggle.Tapped += (_, _) => { _syncLogOpen = !_syncLogOpen; FillSyncPopup(); };
             body.Children.Add(toggle);
             if (_syncLogOpen)
                 foreach (var entry in BookmarkSync.Log.Take(15))
                 {
-                    var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
-                    var time = SyncText(entry.Time.ToString("HH:mm:ss"), 12, bottom: 0);
-                    time.Width = 58;
-                    DockPanel.SetDock(time, Dock.Left);
-                    row.Children.Add(time);
-                    row.Children.Add(SyncText(entry.Text, 12, entry.IsError ? (Brush)FindResource("BadgeBrush") : text, bottom: 0));
+                    var row = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    row.Children.Add(SyncText(entry.Time.ToString("HH:mm:ss"), 12, bottom: 0));
+                    var text = SyncText(entry.Text, 12, entry.IsError ? SyncBad : Look.Text, bottom: 0);
+                    Grid.SetColumn(text, 1);
+                    row.Children.Add(text);
                     body.Children.Add(row);
                 }
         }
 
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
-        var settings = new Button { Style = (Style)FindResource("DialogButton"), Content = "Настройки", Margin = new Thickness(0, 0, 8, 0) };
-        settings.Click += (_, _) => { CloseSyncPopup(); OpenBookmarkSettings(); };
-        var now = new Button
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0), Spacing = 8 };
+        buttons.Children.Add(FlyoutButton("Отключить", false, true, () =>
         {
-            Style = (Style)FindResource("PrimaryButton"), Content = "Синхронизировать сейчас",
-            IsEnabled = phase is SyncPhase.Synced or SyncPhase.Pending or SyncPhase.Error,
-        };
-        now.Click += (_, _) => BookmarkSync.SyncNow();
-        buttons.Children.Add(settings);
-        buttons.Children.Add(now);
+            _syncFlyout?.Hide();
+            BookmarkSync.Disable();
+        }));
+        buttons.Children.Add(FlyoutButton("Синхронизировать сейчас", true, phase is SyncPhase.Synced or SyncPhase.Pending or SyncPhase.Error, BookmarkSync.SyncNow));
         body.Children.Add(buttons);
+    }
+
+    /// <summary>Кнопка окна (DialogButton / PrimaryButton WPF-версии).</summary>
+    private static FrameworkElement FlyoutButton(string text, bool primary, bool enabled, Action click)
+    {
+        var face = new Border
+        {
+            CornerRadius = new CornerRadius(9), Padding = new Thickness(14, 0, 14, 0), Height = 34,
+            Background = new SolidColorBrush(primary ? Look.Accent : Color.FromArgb(255, 0x20, 0x20, 0x20)),
+            Child = new TextBlock
+            {
+                Text = text, FontSize = 13, FontFamily = Look.UiFont, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = new SolidColorBrush(primary ? Color.FromArgb(255, 0x1A, 0x10, 0x16) : Look.Text),
+                FontWeight = primary ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+            },
+        };
+        var hover = new Border
+        {
+            CornerRadius = new CornerRadius(9), IsHitTestVisible = false,
+            Background = new SolidColorBrush(primary ? Color.FromArgb(0x30, 0, 0, 0) : Look.CardHover),
+        };
+        var b = new HandGrid { Opacity = enabled ? 1 : 0.4, IsHitTestVisible = enabled };
+        b.Children.Add(face);
+        b.Children.Add(hover);
+        Motion.AttachHover(b, hover);
+        Motion.AttachPress(face);
+        b.Tapped += (_, e) => { e.Handled = true; click(); };
+        return b;
+    }
+
+    /// <summary>Пока синхронизация включена, импорт мог бы перепутать закладки в обоих браузерах — объясняем и не импортируем.</summary>
+    private bool ImportBlockedBySync()
+    {
+        if (!BookmarkSync.IsEnabled) return false;
+        _ = _dialogs.Info("Импорт недоступен",
+            $"Закладки синхронизируются с «{BookmarkSync.Browser}». Пока синхронизация включена, импорт закладок недоступен: " +
+            "он мог бы перепутать закладки в обоих браузерах. Чтобы импортировать, отключите синхронизацию (значок синхронизации на боковой панели).");
+        return true;
     }
 }

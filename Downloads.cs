@@ -3,14 +3,14 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Windows.Threading;
+using Microsoft.UI.Dispatching;
 using Microsoft.Web.WebView2.Core;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
 public enum DownloadState { InProgress, Paused, Completed, Failed, Cancelled }
 
-/// <summary>Скачанный (или скачиваемый) файл в менеджере загрузок профиля.</summary>
+/// <summary>Скачанный (или скачиваемый) файл в менеджере загрузок профиля. Формат downloads.json — тот же, что у WPF-версии.</summary>
 public sealed class DownloadRecord : Notify
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -55,10 +55,7 @@ public sealed class DownloadRecord : Notify
     /// </summary>
     [JsonIgnore] public long PendingBytes { get; set; }
 
-    /// <summary>
-    /// Есть ли файл на диске — запомненное (не спрашивать диск на каждую перерисовку строки). Проверяется в фоне,
-    /// когда открывают список загрузок (Downloads.CheckFiles); пока не проверено — считаем, что есть.
-    /// </summary>
+    /// <summary>Есть ли файл на диске — запомненное; проверяется в фоне при открытии списка (Downloads.CheckFiles).</summary>
     private bool? _exists;
 
     public void SetExists(bool exists)
@@ -113,8 +110,8 @@ public sealed class DownloadRecord : Notify
 }
 
 /// <summary>
-/// Менеджер загрузок: все скачивания со страниц профиля (вкладки, приложения) и расширений. Встроенное окно загрузок
-/// движка не показывается — файлы сохраняются в папку из настроек, список — в файлах профиля (downloads.json).
+/// Менеджер загрузок: все скачивания со страниц профиля (вкладки, приложения). Встроенное окно загрузок движка не
+/// показывается — файлы сохраняются в папку из настроек, список — в файлах профиля (downloads.json).
 /// </summary>
 public static class Downloads
 {
@@ -129,8 +126,8 @@ public static class Downloads
     };
 
     private static ProfileFiles? _files;
-    private static readonly DispatcherTimer SaveTimer = new() { Interval = TimeSpan.FromSeconds(2) };
-    private static readonly DispatcherTimer SpeedTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private static DispatcherQueue _ui = null!;
+    private static DispatcherQueueTimer _saveTimer = null!, _speedTimer = null!;
 
     /// <summary>Загрузки, новые — первыми.</summary>
     public static ObservableCollection<DownloadRecord> Items { get; } = new();
@@ -144,11 +141,20 @@ public static class Downloads
     public static Func<UiSettings> Ui { get; set; } = () => new UiSettings();
     /// <summary>Скачать снова: открыть адрес в фоновой вкладке (она закроется сама, когда начнётся загрузка).</summary>
     public static Action<string> Retry { get; set; } = _ => { };
+    /// <summary>Окно, от которого открываются окна выбора файла (задаёт главное окно).</summary>
+    public static nint Hwnd { get; set; }
 
-    static Downloads()
+    public static void Init(DispatcherQueue ui)
     {
-        SaveTimer.Tick += (_, _) => Flush();
-        SpeedTimer.Tick += (_, _) => UpdateSpeed();
+        _ui = ui;
+        _saveTimer = ui.CreateTimer();
+        _saveTimer.Interval = TimeSpan.FromSeconds(2);
+        _saveTimer.IsRepeating = false;
+        _saveTimer.Tick += (_, _) => Flush();
+        _speedTimer = ui.CreateTimer();
+        _speedTimer.Interval = TimeSpan.FromSeconds(1);
+        _speedTimer.IsRepeating = true;
+        _speedTimer.Tick += (_, _) => UpdateSpeed();
     }
 
     public static int ActiveCount => Items.Count(d => d.State == DownloadState.InProgress);
@@ -171,7 +177,7 @@ public static class Downloads
     {
         try
         {
-            if (Native.KnownFolder(new Guid("374DE290-123F-4565-9164-39C4925E467B")) is { } p) return p;
+            if (Windows.Storage.UserDataPaths.GetDefault().Downloads is { Length: > 0 } p) return p;
         }
         catch { /* ниже */ }
         return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
@@ -203,12 +209,12 @@ public static class Downloads
             if (files?.ReadJson<List<DownloadRecord>>(FileName, Json) is { } list)
                 foreach (var d in list)
                 {
-                    // Прерванные закрытием программы — ошибка (докачать можно кнопкой «Повторить»).
+                    // Прерванные закрытием программы — ошибка (докачать можно кнопкой «Скачать снова»).
                     if (d.IsActive) { d.State = DownloadState.Failed; d.Error = "прервано закрытием браузера"; }
                     Items.Add(d);
                 }
         }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
         RaiseChanged();
     }
 
@@ -217,26 +223,26 @@ public static class Downloads
     {
         var done = Items.Where(d => d.State == DownloadState.Completed).Select(d => (Record: d, d.Path)).ToList();
         if (done.Count == 0) return;
-        var dispatcher = Dispatcher.CurrentDispatcher;
         Task.Run(() =>
         {
             var result = done.Select(x => (x.Record, Exists: File.Exists(x.Path))).ToList();
-            dispatcher.BeginInvoke(() => { foreach (var (d, exists) in result) d.SetExists(exists); }, DispatcherPriority.Background);
+            _ui.TryEnqueue(DispatcherQueuePriority.Low, () => { foreach (var (d, exists) in result) d.SetExists(exists); });
         });
     }
 
     public static void Touch()
     {
-        SaveTimer.Stop();
-        SaveTimer.Start();
+        if (_saveTimer == null) return;
+        _saveTimer.Stop();
+        _saveTimer.Start();
     }
 
     public static void Flush()
     {
-        SaveTimer.Stop();
+        _saveTimer?.Stop();
         if (_files == null) return;
         try { _files.WriteText(FileName, JsonSerializer.Serialize(Items.ToList(), Json)); }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     private static void RaiseChanged()
@@ -253,49 +259,74 @@ public static class Downloads
     /// </summary>
     public static void Attach(CoreWebView2 cw, Func<bool> retryTab, Action closePage)
     {
-        cw.DownloadStarting += (_, e) =>
+        cw.DownloadStarting += async (_, e) =>
         {
             e.Handled = true; // своё окно загрузок у движка не показываем
-            var op = e.DownloadOperation;
-            var suggested = System.IO.Path.GetFileName(e.ResultFilePath);
-            if (Ui().DownloadAsk)
+            var deferral = e.GetDeferral();
+            try
             {
-                var dialog = new Microsoft.Win32.SaveFileDialog { FileName = suggested, InitialDirectory = Folder(), Title = "Сохранить файл" };
-                if (dialog.ShowDialog() != true) { e.Cancel = true; if (retryTab()) closePage(); return; }
-                e.ResultFilePath = dialog.FileName;
-            }
-            else e.ResultFilePath = UniquePath(Folder(), suggested);
+                var op = e.DownloadOperation;
+                var suggested = System.IO.Path.GetFileName(e.ResultFilePath);
+                if (Ui().DownloadAsk)
+                {
+                    var picked = await PickPathAsync(suggested);
+                    if (picked == null) { e.Cancel = true; if (retryTab()) closePage(); return; }
+                    e.ResultFilePath = picked;
+                }
+                else e.ResultFilePath = UniquePath(Folder(), suggested);
 
-            var record = new DownloadRecord
-            {
-                Url = op.Uri, Path = e.ResultFilePath, TotalBytes = (long)(op.TotalBytesToReceive ?? 0),
-                State = DownloadState.InProgress, Operation = op, LastTick = DateTime.UtcNow,
-            };
-            Track(record, op);
-            Items.Insert(0, record);
-            while (Items.Count > Max) Items.RemoveAt(Items.Count - 1);
-            RaiseChanged();
-            Notice?.Invoke(record, false);
-            if (retryTab()) closePage();
+                var record = new DownloadRecord
+                {
+                    Url = op.Uri, Path = e.ResultFilePath, TotalBytes = Math.Max(0, (long)op.TotalBytesToReceive),
+                    State = DownloadState.InProgress, Operation = op, LastTick = DateTime.UtcNow,
+                };
+                Track(record, op);
+                Items.Insert(0, record);
+                while (Items.Count > Max) Items.RemoveAt(Items.Count - 1);
+                RaiseChanged();
+                Notice?.Invoke(record, false);
+                if (retryTab()) closePage();
+            }
+            catch (Exception ex) { Journal.Log(ex); }
+            finally { deferral.Complete(); }
         };
+    }
+
+    private static async Task<string?> PickPathAsync(string suggested)
+    {
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = System.IO.Path.GetFileNameWithoutExtension(suggested) };
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, Hwnd);
+            var ext = System.IO.Path.GetExtension(suggested);
+            picker.FileTypeChoices.Add(ext.Length > 1 ? ext.TrimStart('.').ToUpperInvariant() + "-файл" : "Все файлы", new List<string> { ext.Length > 1 ? ext : "." });
+            var file = await picker.PickSaveFileAsync();
+            return file?.Path;
+        }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            return null;
+        }
     }
 
     private static void Track(DownloadRecord record, CoreWebView2DownloadOperation op)
     {
         op.BytesReceivedChanged += (_, _) =>
         {
-            record.PendingBytes = op.BytesReceived;
-            if (op.TotalBytesToReceive is { } t && (long)t != record.TotalBytes) record.TotalBytes = (long)t;
+            record.PendingBytes = (long)op.BytesReceived;
+            var t = (long)op.TotalBytesToReceive;
+            if (t > 0 && t != record.TotalBytes) record.TotalBytes = t;
         };
         op.StateChanged += (_, _) =>
         {
-            try { record.ReceivedBytes = record.PendingBytes = op.BytesReceived; } catch { /* операция уже недоступна */ }
+            try { record.ReceivedBytes = record.PendingBytes = (long)op.BytesReceived; } catch { /* операция уже недоступна */ }
             switch (op.State)
             {
                 case CoreWebView2DownloadState.Completed:
                     record.Path = op.ResultFilePath;
-                    record.ReceivedBytes = op.BytesReceived;
-                    record.TotalBytes = Math.Max(record.TotalBytes, op.BytesReceived);
+                    record.ReceivedBytes = (long)op.BytesReceived;
+                    record.TotalBytes = Math.Max(record.TotalBytes, (long)op.BytesReceived);
                     record.State = DownloadState.Completed;
                     record.FinishedUtc = DateTime.UtcNow;
                     record.IsNew = true;
@@ -321,7 +352,7 @@ public static class Downloads
             record.Speed = 0;
             RaiseChanged();
         };
-        SpeedTimer.Start();
+        _speedTimer.Start();
     }
 
     private static void UpdateSpeed()
@@ -340,7 +371,7 @@ public static class Downloads
             d.LastBytes = d.ReceivedBytes;
             d.LastTick = now;
         }
-        if (!any) SpeedTimer.Stop();
+        if (!any) _speedTimer.Stop();
     }
 
     private static string Reason(CoreWebView2DownloadInterruptReason r) => r switch
@@ -365,7 +396,7 @@ public static class Downloads
     public static void AddFinished(string url, string path)
     {
         long size = 0;
-        try { size = new FileInfo(path).Length; } catch { /* нет */ }
+        try { size = new System.IO.FileInfo(path).Length; } catch { /* нет */ }
         Items.Insert(0, new DownloadRecord
         {
             Url = url, Path = path, TotalBytes = size, ReceivedBytes = size, State = DownloadState.Completed,
@@ -382,7 +413,7 @@ public static class Downloads
         MarkSeen(d);
         if (!File.Exists(d.Path)) { ShowInFolder(d); return; }
         try { Process.Start(new ProcessStartInfo(d.Path) { UseShellExecute = true }); }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     public static void ShowInFolder(DownloadRecord d)
@@ -393,13 +424,13 @@ public static class Downloads
             if (File.Exists(d.Path)) Process.Start("explorer.exe", "/select,\"" + d.Path + "\"");
             else OpenFolder();
         }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     public static void OpenFolder()
     {
         try { Process.Start("explorer.exe", "\"" + Folder() + "\""); }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     public static void MarkSeen(DownloadRecord d)
@@ -425,7 +456,7 @@ public static class Downloads
                 d.State = DownloadState.InProgress;
                 d.LastBytes = d.ReceivedBytes;
                 d.LastTick = DateTime.UtcNow;
-                SpeedTimer.Start();
+                _speedTimer.Start();
                 RaiseChanged();
                 return;
             }
@@ -455,7 +486,6 @@ public static class Downloads
     /// <summary>Очистить список: уходят законченные, идущие остаются; новых файлов больше нет.</summary>
     public static void Clear()
     {
-        // Одним сбросом списка, а не по строке: каждое удаление перерисовывало список загрузок.
         var active = Items.Where(d => d.IsActive).ToList();
         Items.Clear();
         foreach (var d in active) Items.Add(d);

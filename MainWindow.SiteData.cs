@@ -1,10 +1,10 @@
-using System.Windows;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.Wpf;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
-public partial class MainWindow
+public sealed partial class MainWindow
 {
     /// <summary>Скрытая страница для «Данных сайтов», если в профиле ещё не открыто ни одной (обычно не нужна).</summary>
     private WebView2? _siteDataView;
@@ -12,26 +12,35 @@ public partial class MainWindow
     /// <summary>Движок текущего профиля: любая открытая страница — у всех приложений и вкладок профиля он общий.</summary>
     public async Task<CoreWebView2?> SiteDataViewAsync()
     {
-        var hosts = AllWindows.SelectMany(w => w._tabs.Cast<PageHost>().Append(w._home!)).Concat(AllSites);
-        foreach (var host in hosts)
-            if (host?.View.CoreWebView2 is { } cw && cw.Environment == _env) return cw;
-
-        if (_env == null) return null;
-        if (_siteDataView?.CoreWebView2 is { } ready && ready.Environment == _env) return ready;
+        var views = _strip.Tabs.Select(t => t.View).Append(_home).Concat(Apps.All.Select(s => s.View)).Append(_siteDataView);
+        foreach (var view in views)
+            if (view?.CoreWebView2 is { } cw) return cw;
+        if (Engine.EnvironmentTask == null) return null;
         try
         {
-            if (_siteDataView != null) { ContentHost.Children.Remove(_siteDataView); _siteDataView.Dispose(); }
-            _siteDataView = new WebView2 { Width = 1, Height = 1, Visibility = Visibility.Hidden };
-            ContentHost.Children.Add(_siteDataView);
-            var options = _env.CreateCoreWebView2ControllerOptions();
-            options.ProfileName = MainProfile;
-            await _siteDataView.EnsureCoreWebView2Async(_env, options);
+            if (_siteDataView != null)
+            {
+                _pages.Children.Remove(_siteDataView);
+                try { _siteDataView.Close(); } catch { /* уже закрыта */ }
+            }
+            _siteDataView = new WebView2 { Visibility = Visibility.Collapsed };
+            _pages.Children.Add(_siteDataView);
+            await Engine.AttachAsync(_siteDataView);
             return _siteDataView.CoreWebView2;
         }
         catch (Exception ex)
         {
-            App.Log(ex);
+            Journal.Log(ex);
             return null;
         }
+    }
+
+    /// <summary>Профиль закрывается: скрытая страница для «Данных сайтов» тоже.</summary>
+    private void CloseSiteDataView()
+    {
+        if (_siteDataView == null) return;
+        _pages.Children.Remove(_siteDataView);
+        try { _siteDataView.Close(); } catch { /* уже закрыта */ }
+        _siteDataView = null;
     }
 }

@@ -1,20 +1,82 @@
-﻿using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.IO;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Interop;
-using System.Windows.Media.Imaging;
-using Forms = System.Windows.Forms;
+using System.Runtime.InteropServices;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
-/// <summary>Значок в области уведомлений: открыть браузер, настройки, выход; красная точка — есть непрочитанные.</summary>
+/// <summary>
+/// Значок в области уведомлений (как TrayIcon WPF-версии): щелчок — открыть браузер, правая кнопка — меню «Открыть /
+/// Выход»; красная точка на значке — есть непрочитанные. Без WinForms: Shell_NotifyIcon и невидимое окно для сообщений.
+/// </summary>
 public sealed class TrayIcon : IDisposable
 {
-    private readonly Forms.NotifyIcon _icon = new();
-    private readonly Icon _plain = Draw(false);
-    private readonly Icon _unread = Draw(true);
+    private const int WM_USER = 0x0400, WM_TRAY = WM_USER + 1, WM_LBUTTONUP = 0x0202, WM_RBUTTONUP = 0x0205, WM_CONTEXTMENU = 0x007B;
+    private const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2, NIF_MESSAGE = 1, NIF_ICON = 2, NIF_TIP = 4;
+    private const uint MF_STRING = 0, MF_SEPARATOR = 0x800, TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 2, TPM_BOTTOMALIGN = 0x20;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct NOTIFYICONDATA
+    {
+        public int cbSize;
+        public nint hWnd;
+        public uint uID, uFlags, uCallbackMessage;
+        public nint hIcon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string szTip;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WNDCLASS
+    {
+        public uint style;
+        public WndProc lpfnWndProc;
+        public int cbClsExtra, cbWndExtra;
+        public nint hInstance, hIcon, hCursor, hbrBackground;
+        public string? lpszMenuName, lpszClassName;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BITMAPINFOHEADER
+    {
+        public int Size, Width, Height;
+        public short Planes, BitCount;
+        public int Compression, SizeImage, XPels, YPels, ClrUsed, ClrImportant;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ICONINFO { public bool fIcon; public int xHotspot, yHotspot; public nint hbmMask, hbmColor; }
+
+    private delegate nint WndProc(nint hwnd, uint msg, nint wParam, nint lParam);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool Shell_NotifyIcon(uint message, ref NOTIFYICONDATA data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern ushort RegisterClass(ref WNDCLASS wc);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint CreateWindowEx(int exStyle, string cls, string? title, int style, int x, int y, int w, int h, nint parent, nint menu, nint inst, nint param);
+    [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint DefWindowProc(nint hwnd, uint msg, nint wParam, nint lParam);
+    [DllImport("user32.dll")] private static extern nint CreatePopupMenu();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool AppendMenu(nint menu, uint flags, nuint id, string? text);
+    [DllImport("user32.dll")] private static extern bool DestroyMenu(nint menu);
+    [DllImport("user32.dll")] private static extern uint TrackPopupMenu(nint menu, uint flags, int x, int y, int reserved, nint hwnd, nint rect);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint LoadImage(nint inst, string name, uint type, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] private static extern bool DrawIconEx(nint hdc, int x, int y, nint icon, int cx, int cy, uint step, nint brush, uint flags);
+    [DllImport("user32.dll")] private static extern bool DestroyIcon(nint icon);
+    [DllImport("user32.dll")] private static extern nint CreateIconIndirect(ref ICONINFO info);
+    [DllImport("gdi32.dll")] private static extern nint CreateCompatibleDC(nint hdc);
+    [DllImport("gdi32.dll")] private static extern nint CreateDIBSection(nint hdc, ref BITMAPINFOHEADER bmi, uint usage, out nint bits, nint section, uint offset);
+    [DllImport("gdi32.dll")] private static extern nint CreateBitmap(int w, int h, uint planes, uint bits, byte[]? data);
+    [DllImport("gdi32.dll")] private static extern nint SelectObject(nint hdc, nint obj);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint obj);
+    [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint hdc);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandle(string? name);
+    // Тёмное меню, как у остальных окон Windows 11 (по порядковым номерам uxtheme — документированного вызова нет).
+    [DllImport("uxtheme.dll", EntryPoint = "#135")] private static extern int SetPreferredAppMode(int mode);
+    [DllImport("uxtheme.dll", EntryPoint = "#136")] private static extern void FlushMenuThemes();
+
+    private static readonly WndProc Proc = WindowProc; // держим делегат живым, пока работает окно
+    private static TrayIcon? _instance;
+    private readonly nint _window;
+    private readonly nint _plain, _unread;
+    private bool _visible, _disposed;
     private int _total = -1;
 
     public event Action? OpenRequested;
@@ -23,161 +85,111 @@ public sealed class TrayIcon : IDisposable
 
     public TrayIcon()
     {
-        _icon.Icon = _plain;
-        _icon.Text = "MyBrowser";
-        // Виден ли значок, решает настройка «Не показывать значок в трее» (см. SetVisible).
-        _icon.MouseClick += (_, e) =>
-        {
-            if (e.Button == Forms.MouseButtons.Left) OpenRequested?.Invoke();
-            else if (e.Button == Forms.MouseButtons.Right) ShowMenu();
-        };
+        _instance = this;
+        var cls = new WNDCLASS { lpfnWndProc = Proc, hInstance = GetModuleHandle(null), lpszClassName = "MyBrowserTray" };
+        RegisterClass(ref cls);
+        _window = CreateWindowEx(0, "MyBrowserTray", "MyBrowser — значок в трее", 0, 0, 0, 0, 0, -3 /* HWND_MESSAGE */, 0, cls.hInstance, 0);
+        var size = Math.Max(16, GetSystemMetrics(49 /* SM_CXSMICON */));
+        _plain = Draw(size, false);
+        _unread = Draw(size, true);
     }
 
-    /// <summary>Значок программы (Assets/app.ico) для окон и уведомлений: WPF сам берёт нужный размер.</summary>
-    public static BitmapSource WindowIcon() => _windowIcon ??= LoadWindowIcon();
-    private static BitmapSource? _windowIcon;
-
-    private static BitmapSource LoadWindowIcon()
+    private static nint WindowProc(nint hwnd, uint msg, nint wParam, nint lParam)
     {
-        var frame = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/app.ico"));
-        frame.Freeze();
-        return frame;
-    }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetSystemMetricsForDpi(int index, uint dpi);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
-
-    /// <summary>
-    /// Ставит окну значок программы напрямую, в точных размерах под масштаб экрана (большой — панель задач и Alt+Tab,
-    /// маленький — заголовок): так панель задач не показывает пустую плашку.
-    /// </summary>
-    public static void ApplyWindowIcon(Window window)
-    {
-        void Set()
+        if (msg == WM_TRAY && _instance is { } t)
         {
-            var hwnd = new WindowInteropHelper(window).Handle;
-            if (hwnd == IntPtr.Zero) return;
-            var dpi = GetDpiForWindow(hwnd);
-            if (dpi == 0) dpi = 96;
-            SendMessage(hwnd, 0x0080 /* WM_SETICON */, (IntPtr)1 /* ICON_BIG */, IconHandle(GetSystemMetricsForDpi(11 /* SM_CXICON */, dpi)));
-            SendMessage(hwnd, 0x0080, IntPtr.Zero /* ICON_SMALL */, IconHandle(GetSystemMetricsForDpi(49 /* SM_CXSMICON */, dpi)));
+            var e = (uint)lParam & 0xFFFF;
+            if (e == WM_LBUTTONUP) t.OpenRequested?.Invoke();
+            else if (e == WM_RBUTTONUP || e == WM_CONTEXTMENU) t.ShowMenu();
+            return 0;
         }
-        if (new WindowInteropHelper(window).Handle != IntPtr.Zero) Set();
-        else window.SourceInitialized += (_, _) => Set();
-        window.DpiChanged += (_, _) => Set();
-        window.Loaded += (_, _) => Set(); // WPF ставит свой значок при создании окна — наш поверх
+        return DefWindowProc(hwnd, msg, wParam, lParam);
     }
 
-    private static readonly Dictionary<int, Icon> WindowIcons = new();
-
-    /// <summary>Значок нужного размера из Assets/app.ico (живёт до конца работы программы, окна держат его handle).</summary>
-    private static IntPtr IconHandle(int size)
+    private NOTIFYICONDATA Data(uint flags) => new()
     {
-        if (size <= 0) size = 32;
-        if (!WindowIcons.TryGetValue(size, out var icon))
-        {
-            using var bmp = AppIconBitmap(size);
-            icon = Icon.FromHandle(bmp.GetHicon());
-            WindowIcons[size] = icon;
-        }
-        return icon.Handle;
-    }
+        cbSize = Marshal.SizeOf<NOTIFYICONDATA>(), hWnd = _window, uID = 1, uFlags = flags | NIF_MESSAGE | NIF_ICON | NIF_TIP,
+        uCallbackMessage = WM_TRAY, hIcon = _total > 0 ? _unread : _plain,
+        szTip = _total > 0 ? $"MyBrowser — непрочитанных: {_total}" : "MyBrowser",
+    };
 
     /// <summary>Показывает или прячет значок; программа при этом продолжает работать.</summary>
     public void SetVisible(bool visible)
     {
-        if (_icon.Visible != visible) _icon.Visible = visible;
+        if (_disposed || _visible == visible) return;
+        _visible = visible;
+        var d = Data(0);
+        Shell_NotifyIcon(visible ? NIM_ADD : NIM_DELETE, ref d);
     }
 
     public void SetUnread(int total)
     {
         if (total == _total) return;
         _total = total;
-        _icon.Icon = total > 0 ? _unread : _plain;
-        _icon.Text = total > 0 ? $"MyBrowser — непрочитанных: {total}" : "MyBrowser";
+        if (!_visible || _disposed) return;
+        var d = Data(0);
+        Shell_NotifyIcon(NIM_MODIFY, ref d);
     }
 
     private void ShowMenu()
     {
-        var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
-
-        void Add(string header, Action? action)
-        {
-            var item = new MenuItem { Header = header };
-            item.Click += (_, _) => action?.Invoke();
-            menu.Items.Add(item);
-        }
-
-        Add("Открыть MyBrowser", OpenRequested);
-        Add("Настройки…", SettingsRequested);
-        Add("Выход", ExitRequested);
-
-        // Меню закрывается щелчком мимо него только если наше приложение на переднем плане.
-        menu.Opened += (_, _) =>
-        {
-            if (PresentationSource.FromVisual(menu) is HwndSource source) Native.SetForegroundWindow(source.Handle);
-        };
-        menu.IsOpen = true;
+        try { SetPreferredAppMode(2 /* ForceDark */); FlushMenuThemes(); } catch { /* старая Windows — обычное меню */ }
+        var menu = CreatePopupMenu();
+        AppendMenu(menu, MF_STRING, 1, "Открыть MyBrowser");
+        AppendMenu(menu, MF_STRING, 3, "Настройки…");
+        AppendMenu(menu, MF_SEPARATOR, 0, null);
+        AppendMenu(menu, MF_STRING, 2, "Выход");
+        GetCursorPos(out var p);
+        SetForegroundWindow(_window); // иначе меню не закроется щелчком мимо
+        var cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, p.X, p.Y, 0, _window, 0);
+        DestroyMenu(menu);
+        if (cmd == 1) OpenRequested?.Invoke();
+        else if (cmd == 3) SettingsRequested?.Invoke();
+        else if (cmd == 2) ExitRequested?.Invoke();
     }
 
-    /// <summary>Значок для трея из Assets/app.ico под размер значков трея; для непрочитанных — красная точка.</summary>
-    private static Icon Draw(bool unread)
+    /// <summary>Значок программы (Assets/app.ico) нужного размера; для непрочитанных — красная точка справа сверху.</summary>
+    private static nint Draw(int size, bool unread)
     {
-        var size = Math.Max(16, Forms.SystemInformation.SmallIconSize.Width);
-        using var bmp = AppIconBitmap(size);
-        if (unread)
-        {
-            using var g = Graphics.FromImage(bmp);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float k = size / 32f;
-            using var border = new SolidBrush(Color.FromArgb(0x1B, 0x1B, 0x1F));
-            using var red = new SolidBrush(Color.FromArgb(0xE5, 0x48, 0x4D));
-            g.FillEllipse(border, 18 * k, 0, 14 * k, 14 * k);
-            g.FillEllipse(red, 20 * k, 2 * k, 10 * k, 10 * k);
-        }
-
-        var handle = bmp.GetHicon();
-        var icon = (Icon)Icon.FromHandle(handle).Clone();
-        Native.DestroyIcon(handle);
-        return icon;
-    }
-
-    /// <summary>
-    /// Значок программы из Assets/app.ico размером size×size (32 бита с прозрачностью). Берётся кадр ровно этого размера,
-    /// а если такого в .ico нет — самый крупный, уменьшенный до нужного. Единственный источник значка программы:
-    /// окна, панель задач, трей, медиапанель Windows (exe получает тот же файл через ApplicationIcon при сборке).
-    /// </summary>
-    public static Bitmap AppIconBitmap(int size)
-    {
-        var info = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"))
-                   ?? throw new InvalidOperationException("Нет Assets/app.ico");
-        using var ms = new MemoryStream();
-        using (var stream = info.Stream) stream.CopyTo(ms);
-
-        ms.Position = 0;
-        using (var exact = new Icon(ms, size, size))
-            if (exact.Width == size && exact.Height == size) return exact.ToBitmap();
-
-        ms.Position = 0;
-        using var largest = new Icon(ms, 256, 256);
-        using var source = largest.ToBitmap();
-        var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.Clear(Color.Transparent);
-            g.DrawImage(source, 0, 0, size, size);
-        }
-        return bmp;
+        var path = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+        var source = LoadImage(0, path, 1 /* IMAGE_ICON */, size, size, 0x10 /* LR_LOADFROMFILE */);
+        if (source == 0 || !unread) return source;
+        var dc = CreateCompatibleDC(0);
+        var header = new BITMAPINFOHEADER { Size = Marshal.SizeOf<BITMAPINFOHEADER>(), Width = size, Height = -size, Planes = 1, BitCount = 32 };
+        var dib = CreateDIBSection(dc, ref header, 0, out var bits, 0, 0);
+        var old = SelectObject(dc, dib);
+        DrawIconEx(dc, 0, 0, source, size, size, 0, 0, 3 /* DI_NORMAL */);
+        var pixels = new byte[size * size * 4];
+        Marshal.Copy(bits, pixels, 0, pixels.Length);
+        float k = size / 32f, cx = 25 * k, cy = 7 * k;
+        for (var y = 0; y < size; y++)
+            for (var x = 0; x < size; x++)
+            {
+                var d = MathF.Sqrt((x + 0.5f - cx) * (x + 0.5f - cx) + (y + 0.5f - cy) * (y + 0.5f - cy));
+                var i = (y * size + x) * 4;
+                if (d <= 7 * k) { pixels[i] = 0x1F; pixels[i + 1] = 0x1B; pixels[i + 2] = 0x1B; pixels[i + 3] = 255; }   // BGRA: рамка #1B1B1F
+                if (d <= 5 * k) { pixels[i] = 0x4D; pixels[i + 1] = 0x48; pixels[i + 2] = 0xE5; pixels[i + 3] = 255; }   // красный #E5484D
+            }
+        Marshal.Copy(pixels, 0, bits, pixels.Length);
+        SelectObject(dc, old);
+        var mask = CreateBitmap(size, size, 1, 1, null);
+        var info = new ICONINFO { fIcon = true, hbmMask = mask, hbmColor = dib };
+        var icon = CreateIconIndirect(ref info);
+        DeleteObject(mask);
+        DeleteObject(dib);
+        DeleteDC(dc);
+        DestroyIcon(source);
+        return icon != 0 ? icon : LoadImage(0, path, 1, size, size, 0x10);
     }
 
     public void Dispose()
     {
-        _icon.Visible = false;
-        _icon.Dispose();
-        _plain.Dispose();
-        _unread.Dispose();
+        if (_disposed) return;
+        SetVisible(false);
+        _disposed = true;
+        if (_instance == this) _instance = null;
+        DestroyWindow(_window);
+        if (_plain != 0) DestroyIcon(_plain);
+        if (_unread != 0) DestroyIcon(_unread);
     }
 }

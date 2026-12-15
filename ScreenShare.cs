@@ -1,7 +1,7 @@
 using Microsoft.Win32;
 using System.Runtime.InteropServices;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
 /// <summary>
 /// Показывается ли сейчас экран (трансляция, демонстрация в звонке, запись) — тогда уведомления не показываем и не звучим.
@@ -33,7 +33,7 @@ public static class ScreenShare
         try { _active = Presenting() || Capturing(); }
         catch (Exception ex)
         {
-            App.Log(ex);
+            Journal.Log(ex);
             _active = false;
         }
         return _active;

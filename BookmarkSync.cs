@@ -8,10 +8,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using System.Windows;
-using System.Windows.Threading;
+using Microsoft.UI.Dispatching;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
 /// <summary>Что сейчас происходит с синхронизацией закладок (значок под аватаркой профиля).</summary>
 public enum SyncPhase { Off, Synced, Pending, Starting, Syncing, WaitingCloud, Closing, Error }
@@ -96,7 +95,8 @@ public static class BookmarkSync
     };
 
     private static BookmarkStore? _store;
-    private static Func<Window?> _owner = () => null;
+    private static DispatcherQueue _ui = null!;
+    private static Func<DialogHost?> _dialogs = () => null;
     private static Func<string?> _profileName = () => null;
     private static ProfileFiles? _files;
     private static bool _filesKnown;
@@ -109,7 +109,7 @@ public static class BookmarkSync
     private static TcpListener? _listener;
 
     // Наши правки ждут отправки.
-    private static readonly DispatcherTimer _localTimer = new() { Interval = LocalDelay };
+    private static DispatcherQueueTimer _localTimer = null!;
     private static bool _pendingLocal;
     private static DateTime _pendingDueUtc;
 
@@ -117,8 +117,8 @@ public static class BookmarkSync
     private static Process? _launched;
     private static string? _launchedExe;
     private static DateTime _launchedAt;
-    private static readonly DispatcherTimer _launchTimer = new() { Interval = LaunchTimeout };
-    private static readonly DispatcherTimer _closeTimer = new();
+    private static DispatcherQueueTimer _launchTimer = null!;
+    private static DispatcherQueueTimer _closeTimer = null!;
     private static DateTime _closeDueUtc;
     private static bool _closing;
 
@@ -191,12 +191,16 @@ public static class BookmarkSync
     }
 
     /// <summary>Запускается главным окном один раз.</summary>
-    public static void Start(BookmarkStore store, Func<Window?> owner, Func<string?> profileName)
+    public static void Start(BookmarkStore store, DispatcherQueue ui, Func<DialogHost?> dialogs, Func<string?> profileName)
     {
         if (_store != null) return;
         _store = store;
-        _owner = owner;
+        _ui = ui;
+        _dialogs = dialogs;
         _profileName = profileName;
+        _localTimer = NewTimer(LocalDelay);
+        _launchTimer = NewTimer(LaunchTimeout);
+        _closeTimer = NewTimer(TimeSpan.FromSeconds(1));
         _localTimer.Tick += (_, _) =>
         {
             _localTimer.Stop();
@@ -213,12 +217,32 @@ public static class BookmarkSync
         {
             _closeTimer.Stop();
             // Пока вы правите или идёт сверка — подождать ещё.
-            if (_pendingLocal || _localTimer.IsEnabled || Active() is { Busy: true }) { ScheduleClose(TimeSpan.FromSeconds(5)); return; }
+            if (_pendingLocal || _localTimer.IsRunning || Active() is { Busy: true }) { ScheduleClose(TimeSpan.FromSeconds(5)); return; }
             CloseLaunched();
         };
         store.Changed += OnStoreChanged;
         OnStoreChanged();
         Listen();
+    }
+
+    private static DispatcherQueueTimer NewTimer(TimeSpan interval)
+    {
+        var t = _ui.CreateTimer();
+        t.Interval = interval;
+        t.IsRepeating = false;
+        return t;
+    }
+
+    /// <summary>Выполнить на потоке окна и дождаться (сообщения приходят из фоновых потоков).</summary>
+    private static Task OnUi(Action action)
+    {
+        var tcs = new TaskCompletionSource();
+        if (!_ui.TryEnqueue(() =>
+        {
+            try { action(); tcs.SetResult(); }
+            catch (Exception ex) { tcs.SetException(ex); }
+        })) tcs.SetResult();
+        return tcs.Task;
     }
 
     /// <summary>Выход из программы: закрыть подключения и запущенный нами браузер.</summary>
@@ -236,7 +260,7 @@ public static class BookmarkSync
                     if (!p.HasExited) p.Kill(entireProcessTree: true);
                 }
             }
-            catch (Exception ex) { App.Log(ex); }
+            catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>«Синхронизировать сейчас» из попапа: не ждать 10 секунд; браузер закрыт — запустить.</summary>
@@ -255,7 +279,7 @@ public static class BookmarkSync
     {
         _log.Insert(0, new SyncLogEntry(DateTime.Now, text, error));
         if (_log.Count > 40) _log.RemoveAt(_log.Count - 1);
-        if (error) App.Log(new InvalidOperationException("Синхронизация закладок: " + text));
+        if (error) Journal.Log(new InvalidOperationException("Синхронизация закладок: " + text));
     }
 
     private static void Fail(string text)
@@ -271,10 +295,10 @@ public static class BookmarkSync
         Phase = !IsEnabled ? SyncPhase.Off
             : _closing ? SyncPhase.Closing
             : active is { Busy: true } ? SyncPhase.Syncing
-            : _launched != null && active == null && _launchTimer.IsEnabled ? SyncPhase.Starting
+            : _launched != null && active == null && _launchTimer.IsRunning ? SyncPhase.Starting
             : _error != null ? SyncPhase.Error
-            : _pendingLocal || _localTimer.IsEnabled ? SyncPhase.Pending
-            : _launched != null && _closeTimer.IsEnabled ? SyncPhase.WaitingCloud
+            : _pendingLocal || _localTimer.IsRunning ? SyncPhase.Pending
+            : _launched != null && _closeTimer.IsRunning ? SyncPhase.WaitingCloud
             : SyncPhase.Synced;
         PhaseChanged?.Invoke();
     }
@@ -363,13 +387,13 @@ public static class BookmarkSync
     {
         if (_files == null) return new Config();
         try { return _files.ReadJson<Config>(ConfigFile, FileJson) ?? new Config(); }
-        catch (Exception ex) { App.Log(ex); return new Config(); }
+        catch (Exception ex) { Journal.Log(ex); return new Config(); }
     }
 
     private static void SaveConfig()
     {
         try { _files?.WriteText(ConfigFile, JsonSerializer.Serialize(_config, FileJson)); }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     private static Client? Active() =>
@@ -492,7 +516,7 @@ public static class BookmarkSync
         }
         catch (Exception ex)
         {
-            App.Log(ex);
+            Journal.Log(ex);
             Note($"Не удалось закрыть {b}: {ex.Message}", true);
         }
         finally
@@ -544,22 +568,22 @@ public static class BookmarkSync
         _asking = true;
         var installId = c.InstallId!;
         // Не изнутри обработчика сообщения: окно-вопрос ждёт ответа, а сообщения пусть идут своим чередом.
-        Application.Current.Dispatcher.BeginInvoke(() =>
+        _ui.TryEnqueue(async () =>
         {
             try
             {
                 var client = _clients.FirstOrDefault(x => x.InstallId == installId);
-                if (client == null || _files == null || _config.Enabled) return;
+                if (client == null || _files == null || _config.Enabled || _dialogs() is not { } dialogs) { return; }
                 var profile = _profileName();
-                var yes = Dialogs.Confirm(_owner(), $"Синхронизировать закладки с «{client.Browser}»?",
+                var yes = await dialogs.Choose($"Синхронизировать закладки с «{client.Browser}»?",
                     $"В «{client.Browser}» установлено расширение MyBrowser Sync. Если включить, закладки " +
                     (string.IsNullOrEmpty(profile) ? "этого профиля" : $"профиля «{profile}»") +
                     " и этого браузера объединятся (одинаковые не удвоятся) и дальше будут меняться вместе: " +
                     "добавили, переименовали, перенесли или удалили здесь — то же произойдёт там, и наоборот. " +
                     "Его «Другие закладки» — папка «Другие закладки» на нашей панели. Когда он закрыт, MyBrowser " +
                     "запускает его в фоне без окон, передаёт правки и закрывает.\n\n" +
-                    "Пока синхронизация включена, импорт закладок недоступен. Отключить — в настройках, раздел «Закладки».",
-                    "Включить");
+                    "Пока синхронизация включена, импорт закладок недоступен. Отключить — в окне значка синхронизации на боковой панели.",
+                    "Включить") == 0;
                 if (yes && _clients.Any(x => x.InstallId == installId)) Enable(installId);
                 else
                 {
@@ -568,6 +592,7 @@ public static class BookmarkSync
                     StatusChanged?.Invoke();
                 }
             }
+            catch (Exception ex) { Journal.Log(ex); }
             finally
             {
                 _asking = false;
@@ -606,7 +631,7 @@ public static class BookmarkSync
         try { result = BookmarkSyncMerge.Merge(_store.Bar, tree, _config.Base); }
         catch (Exception ex)
         {
-            App.Log(ex);
+            Journal.Log(ex);
             c.Busy = false;
             Fail("Не удалось сверить закладки: " + ex.Message);
             return;
@@ -715,7 +740,7 @@ public static class BookmarkSync
             case "tree":
                 SyncRemoteTree? tree = null;
                 try { tree = msg["tree"]?.Deserialize<SyncRemoteTree>(Json); }
-                catch (Exception ex) { App.Log(ex); }
+                catch (Exception ex) { Journal.Log(ex); }
                 OnTree(c, tree);
                 break;
             case "applied":
@@ -773,7 +798,7 @@ public static class BookmarkSync
             }
             catch (SocketException) { /* порт занят — следующий */ }
         }
-        App.Log(new InvalidOperationException("Синхронизация закладок: все порты заняты: " + string.Join(", ", Ports)));
+        Journal.Log(new InvalidOperationException("Синхронизация закладок: все порты заняты: " + string.Join(", ", Ports)));
     }
 
     private static async Task AcceptLoop(TcpListener listener)
@@ -828,8 +853,7 @@ public static class BookmarkSync
         catch { return; }
 
         var client = new Client { Socket = socket, ExePath = exe };
-        var dispatcher = Application.Current.Dispatcher;
-        await dispatcher.InvokeAsync(() => _clients.Add(client));
+                await OnUi(() => _clients.Add(client));
         try
         {
             var buffer = new byte[64 * 1024];
@@ -843,10 +867,10 @@ public static class BookmarkSync
                 if (!r.EndOfMessage) continue;
                 var text = Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length);
                 message.SetLength(0);
-                await dispatcher.InvokeAsync(() =>
+                await OnUi(() =>
                 {
                     try { OnMessage(client, text); }
-                    catch (Exception ex) { App.Log(ex); }
+                    catch (Exception ex) { Journal.Log(ex); }
                 });
             }
         }
@@ -854,7 +878,7 @@ public static class BookmarkSync
         finally
         {
             try { socket.Abort(); } catch { /* уже закрыт */ }
-            await dispatcher.InvokeAsync(() =>
+            await OnUi(() =>
             {
                 var wasActive = Active() == client;
                 _clients.Remove(client);

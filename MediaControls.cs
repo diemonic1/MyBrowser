@@ -1,22 +1,22 @@
-using System.IO;
-using System.Text.Json;
-using System.Windows.Interop;
-using System.Windows.Media.Imaging;
-using System.Windows.Threading;
+﻿using System.Text.Json;
+using Microsoft.UI.Dispatching;
 using Microsoft.Web.WebView2.Core;
 using Windows.Media;
 using Windows.Storage.Streams;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
 /// <summary>
 /// Медиапанель Windows (громкость, «пауза», «дальше» над часами и на экране блокировки). Свою панель движка мы
 /// выключаем (у него программа выглядит «неизвестным приложением»), а здесь показываем то, что играет на странице,
 /// под именем и значком программы (AppIdentity). Кнопки управляют страницей: её обработчиками navigator.mediaSession,
-/// а если их нет — самими &lt;video&gt;/&lt;audio&gt;.
+/// а если их нет — самими &lt;video&gt;/&lt;audio&gt;. (Порт MediaControls WPF-версии.)
 /// </summary>
 public static class MediaControls
 {
+    /// <summary>Что известно о странице, которая может играть: сам движок страницы и подписи для панели.</summary>
+    public sealed record Source(CoreWebView2 Page, Func<string> Url, Func<string> Title, Func<string> Name);
+
     /// <summary>Скрипт страницы: запоминает обработчики mediaSession и отдаёт, что играет.</summary>
     public const string PageScript = """
         (() => {
@@ -49,71 +49,70 @@ public static class MediaControls
         """;
 
     private static SystemMediaTransportControls? _smtc;
-    private static HwndSource? _window;
-    private static PageHost? _page;
-    private static Func<PageHost, string>? _sourceName;
+    private static Source? _page;
     private static string _lastInfo = "";
-    private static readonly DispatcherTimer Poll = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private static DispatcherQueueTimer? _poll;
 
     /// <summary>Идёт обновление: следующий тик или событие не запускают второе параллельно, а просят повторить после.</summary>
     private static bool _busy, _again;
 
-    static MediaControls() => Poll.Tick += async (_, _) =>
-    {
-        try { await RefreshAsync(); }
-        catch (Exception ex) { App.Log(ex); }
-    };
-
-    /// <summary>Создаёт скрытое окно медиапанели. <paramref name="sourceName"/> — подпись страницы (сайт или приложение).</summary>
-    public static void Init(Func<PageHost, string> sourceName)
+    /// <summary>Привязывает медиапанель к скрытому окну (один раз, в потоке интерфейса).</summary>
+    public static void Init()
     {
         if (_smtc != null) return;
-        _sourceName = sourceName;
         try
         {
-            _window = new HwndSource(new HwndSourceParameters("MyBrowser media") { Width = 0, Height = 0, WindowStyle = 0 });
-            AppIdentity.SetWindowAppId(_window.Handle);
-            _smtc = SystemMediaTransportControlsInterop.GetForWindow(_window.Handle);
+            var hwnd = SystemWindow.Handle;
+            AppIdentity.SetWindowAppId(hwnd);
+            _smtc = SystemMediaTransportControlsInterop.GetForWindow(hwnd);
             _smtc.IsEnabled = false;
             _smtc.IsPlayEnabled = true;
             _smtc.IsPauseEnabled = true;
-            _smtc.ButtonPressed += (_, e) => _window.Dispatcher.BeginInvoke(() => Pressed(e.Button));
+            _smtc.ButtonPressed += (_, e) => UiThread.Post(() => Pressed(e.Button));
+            _poll = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            _poll.Interval = TimeSpan.FromSeconds(1.5);
+            _poll.Tick += async (_, _) =>
+            {
+                try { await RefreshAsync(); }
+                catch (Exception ex) { Journal.Log(ex); }
+            };
         }
         catch (Exception ex)
         {
             _smtc = null;
-            App.Log(new Exception("Медиапанель Windows недоступна: " + ex.Message, ex));
+            Journal.Log(new Exception($"Медиапанель Windows недоступна (окно 0x{SystemWindow.Handle:X}): " + ex.Message, ex));
         }
     }
 
-    /// <summary>Подключает страницу (из WireAsync).</summary>
-    public static async Task AttachAsync(PageHost host, CoreWebView2 cw)
+    /// <summary>Подключает страницу. Скрипт ставится на каждую новую загрузку страницы.</summary>
+    public static async Task AttachAsync(Source source)
     {
         if (_smtc == null) return;
+        var cw = source.Page;
         cw.IsDocumentPlayingAudioChanged += async (_, _) =>
         {
             try
             {
-                if (cw.IsDocumentPlayingAudio) _page = host;
-                if (_page == host) await RefreshAsync();
+                if (cw.IsDocumentPlayingAudio) _page = source;
+                if (_page == source) await RefreshAsync();
             }
-            catch (Exception ex) { App.Log(ex); }
+            catch (Exception ex) { Journal.Log(ex); }
         };
         try { await cw.AddScriptToExecuteOnDocumentCreatedAsync(PageScript); }
         catch { /* страницу закрыли */ }
     }
 
     /// <summary>Страницу закрыли или выгрузили.</summary>
-    public static void Detach(PageHost host)
+    public static void Detach(CoreWebView2? page)
     {
-        if (_page != host) return;
+        if (_page == null || page == null || _page.Page != page) return;
         _page = null;
         Hide();
     }
 
     private static void Hide()
     {
-        Poll.Stop();
+        _poll?.Stop();
         _lastInfo = "";
         if (_smtc == null) return;
         _smtc.IsEnabled = false;
@@ -140,9 +139,8 @@ public static class MediaControls
     {
         if (_smtc == null) return;
         var page = _page;
-        CoreWebView2? cw = null;
-        try { cw = page?.View.CoreWebView2; } catch { /* закрыта */ }
-        if (page == null || cw == null) { _page = null; Hide(); return; }
+        if (page == null) { Hide(); return; }
+        var cw = page.Page;
 
         string json;
         try
@@ -154,7 +152,7 @@ public static class MediaControls
         if (_page != page) return;
 
         bool playing;
-        try { playing = cw.IsDocumentPlayingAudio; } catch { Detach(page); return; }
+        try { playing = cw.IsDocumentPlayingAudio; } catch { Detach(cw); return; }
         Info info;
         try { info = json.Length > 0 ? JsonSerializer.Deserialize<Info>(json) ?? new Info() : new Info(); }
         catch { info = new Info(); }
@@ -166,49 +164,37 @@ public static class MediaControls
         _smtc.IsPreviousEnabled = info.prev;
         // Опрашиваем, только пока играет: на паузе панель стоит как есть, а возобновление звука
         // приходит событием IsDocumentPlayingAudioChanged (или нажатием «play» на самой панели).
-        if (playing) Poll.Start();
-        else Poll.Stop();
+        if (playing) _poll?.Start();
+        else _poll?.Stop();
 
-        var key = json + "|" + page.Url;
+        var url = page.Url();
+        var key = json + "|" + url;
         if (key == _lastInfo) return;
         _lastInfo = key;
         var d = _smtc.DisplayUpdater;
         d.Type = MediaPlaybackType.Music;
-        var title = info.title.Length > 0 ? info.title : info.doc.Length > 0 ? info.doc : page.Title;
+        var title = info.title.Length > 0 ? info.title : info.doc.Length > 0 ? info.doc : page.Title();
         d.MusicProperties.Title = title ?? "";
-        d.MusicProperties.Artist = info.artist.Length > 0 ? info.artist : _sourceName?.Invoke(page) ?? "";
+        d.MusicProperties.Artist = info.artist.Length > 0 ? info.artist : page.Name();
         d.MusicProperties.AlbumTitle = info.album;
         RandomAccessStreamReference? thumb;
-        try { thumb = await ThumbnailAsync(info.art, page); } catch { thumb = null; }
+        try { thumb = await ThumbnailAsync(info.art, cw); } catch { thumb = null; }
         if (_page != page || _lastInfo != key) return; // пока готовилась обложка, сменилась страница или трек
         d.Thumbnail = thumb;
         d.Update();
     }
 
     /// <summary>Обложка: картинка из mediaSession (https) или значок сайта.</summary>
-    private static async Task<RandomAccessStreamReference?> ThumbnailAsync(string art, PageHost page)
+    private static async Task<RandomAccessStreamReference?> ThumbnailAsync(string art, CoreWebView2 cw)
     {
         if (Uri.TryCreate(art, UriKind.Absolute, out var u) && u.Scheme == "https") return RandomAccessStreamReference.CreateFromUri(u);
-        if (page.Icon is not BitmapSource icon) return null;
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(icon));
-        using var ms = new MemoryStream();
-        encoder.Save(ms);
-        var stream = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
-        {
-            writer.WriteBytes(ms.ToArray());
-            await writer.StoreAsync();
-            writer.DetachStream();
-        }
-        return RandomAccessStreamReference.CreateFromStream(stream);
+        var icon = await cw.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
+        return icon == null || icon.Size == 0 ? null : RandomAccessStreamReference.CreateFromStream(icon);
     }
 
     private static async void Pressed(SystemMediaTransportControlsButton button)
     {
-        var page = _page;
-        CoreWebView2? cw = null;
-        try { cw = page?.View.CoreWebView2; } catch { /* закрыта */ }
+        var cw = _page?.Page;
         if (cw == null) return;
         var action = button switch
         {
@@ -223,7 +209,7 @@ public static class MediaControls
         catch { /* страница закрыта */ }
         await Task.Delay(300);
         try { await RefreshAsync(); }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     private sealed class Info

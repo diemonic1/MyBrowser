@@ -1,38 +1,41 @@
 using System.Collections.ObjectModel;
 using System.IO;
-using System.Windows.Media;
+using Microsoft.UI.Xaml.Media;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
 /// <summary>
-/// Уведомления сайтов: показывает окна-уведомления (ToastWindow) стопкой у правого нижнего угла основного монитора,
-/// играет звук и хранит историю последних 10 (кнопка с колокольчиком слева сверху).
-/// В режиме «не беспокоить» окна и звук не показываются, но уведомления попадают в историю.
+/// Уведомления сайтов (как Notifier WPF-версии): окна-уведомления (ToastWindow) стопкой у правого нижнего угла основного
+/// монитора, звук и история последних 10 (кнопка с колокольчиком на боковой панели). В режиме «не беспокоить» окна и звук
+/// не показываются, но уведомления попадают в историю.
 /// </summary>
 public sealed class Notifier
 {
     public const int HistorySize = 10;
     /// <summary>
-    /// Сколько после загрузки страницы молчать: сайты (Telegram, почта…) при открытии присылают уведомления
-    /// о сообщениях, накопившихся до запуска, — о них не уведомляем, они видны на счётчике непрочитанных.
+    /// Сколько после загрузки страницы молчать: сайты (Telegram, почта…) при открытии присылают уведомления о сообщениях,
+    /// накопившихся до запуска, — о них не уведомляем, они видны на счётчике непрочитанных.
     /// </summary>
     public static readonly TimeSpan StartupQuiet = TimeSpan.FromSeconds(20);
     private const int MaxOnScreen = 4;
+    /// <summary>Во время трансляции экрана уведомление (без подробностей) показывается не чаще, чем раз в столько.</summary>
+    private static readonly TimeSpan SharingInterval = TimeSpan.FromMinutes(3);
 
     private readonly Func<UiSettings> _settings;
     private readonly Func<bool> _dnd;
     private readonly Action<DateTime?> _setDnd;
     private readonly List<ToastWindow> _toasts = new();
-    /// <summary>Во время трансляции экрана уведомление (без подробностей) показывается не чаще, чем раз в столько.</summary>
-    private static readonly TimeSpan SharingInterval = TimeSpan.FromMinutes(3);
     private DateTime _lastHiddenUtc = DateTime.MinValue;
+    private byte[]? _sound;
+    private nint _playing; // память, которую сейчас проигрывает winmm (пока звучит — не освобождать)
+
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] private static extern bool PlaySound(nint sound, nint module, uint flags);
 
     public ObservableCollection<NotificationRecord> History { get; } = new();
 
     /// <summary>История изменилась (её нужно сохранить).</summary>
     public event Action? HistoryChanged;
 
-    /// <param name="setDnd">Включить «не беспокоить» до заданного времени — из меню-шестерёнки на самом уведомлении.</param>
     public Notifier(Func<UiSettings> settings, Func<bool> dnd, Action<DateTime?> setDnd)
     {
         _settings = settings;
@@ -62,7 +65,7 @@ public sealed class Notifier
         ShowToast(record, appIcon, onClick);
     }
 
-    /// <summary>Только окно уведомления (со звуком), без записи в историю — например, уведомление другого профиля.</summary>
+    /// <summary>Только окно уведомления (со звуком), без записи в историю.</summary>
     public void ShowToast(NotificationRecord record, ImageSource? appIcon, Action onClick)
     {
         if (_dnd()) return;
@@ -78,37 +81,36 @@ public sealed class Notifier
         else _lastHiddenUtc = DateTime.MinValue; // трансляция закончилась — ограничение снято
         PlaySound(s.NotifyVolume);
 
-        var m = Native.Primary();
+        var m = Native.Monitors().FirstOrDefault(x => x.IsPrimary);
         if (m == null) return;
+        var life = TimeSpan.FromSeconds(Math.Clamp(s.NotifySeconds, 1, 10));
         var toast = hidden
-            ? new ToastWindow(record.App, appIcon, record.App, "Новое уведомление", null,
-                TimeSpan.FromSeconds(Math.Clamp(s.NotifySeconds, 1, 10)))
-            : new ToastWindow(record.App, appIcon, record.Title, record.Body, record.AvatarImage as ImageSource,
-                TimeSpan.FromSeconds(Math.Clamp(s.NotifySeconds, 1, 10)));
+            ? new ToastWindow(record.App, appIcon, record.App, "Новое уведомление", null, life)
+            : new ToastWindow(record.App, appIcon, record.Title, record.Body, record.AvatarImage as ImageSource, life);
         toast.Clicked += onClick;
         toast.DndChosen += until => _setDnd(until);
+        toast.Resized += Restack;
         toast.Gone += t =>
         {
             _toasts.Remove(t);
             Restack();
         };
 
-        // Лишние старые уведомления уходят, чтобы стопка не росла бесконечно. Dismiss только запускает затухание —
-        // окно остаётся в списке до конца анимации, поэтому считаем лишь те, что ещё не уходят, и каждое гасим один раз.
+        // Лишние старые уведомления уходят, чтобы стопка не росла бесконечно.
         var alive = _toasts.Where(t => !t.IsClosing).ToList();
         for (var i = 0; i <= alive.Count - MaxOnScreen; i++) alive[i].Dismiss();
         _toasts.Add(toast);
         toast.ShowAt(m, NextBottom(m, toast));
     }
 
-    /// <summary>Пробное уведомление из настроек.</summary>
+    /// <summary>Пробное уведомление (из настроек).</summary>
     public void Test() => Show(new NotificationRecord
     {
         App = "MyBrowser",
         Title = "Проверка уведомлений",
         Body = "Так будут выглядеть уведомления сайтов.",
         TimeUtc = DateTime.UtcNow,
-    }, TrayIcon.WindowIcon(), () => { });
+    }, null, () => { });
 
     private int NextBottom(Native.Monitor m, ToastWindow except)
     {
@@ -120,21 +122,18 @@ public sealed class Notifier
 
     private void Restack()
     {
-        var m = Native.Primary();
+        var m = Native.Monitors().FirstOrDefault(x => x.IsPrimary);
         if (m == null) return;
         var bottom = m.Work.Bottom;
         foreach (var t in _toasts)
         {
             if (t.PixelHeight == 0) continue;
-            t.MoveTo(m, bottom);
+            t.MoveTo(bottom);
             bottom -= t.PixelHeight;
         }
     }
 
-    /// <summary>
-    /// Звук уведомления: WAV из ресурсов программы, громкость — пересчётом самих отсчётов.
-    /// Играет системный SoundPlayer (раньше был WPF MediaPlayer — он при любой ошибке молчал, и звука не было).
-    /// </summary>
+    /// <summary>Звук уведомления: WAV из папки Assets рядом с программой, громкость — пересчётом самих отсчётов.</summary>
     public void PlaySound(double volume)
     {
         if (volume <= 0.001) return;
@@ -143,23 +142,20 @@ public sealed class Notifier
             _sound ??= LoadSound();
             if (_sound == null) return;
             var data = Scale(_sound, Math.Clamp(volume, 0, 1));
-            _player?.Stop();
-            _player = new System.Media.SoundPlayer(new MemoryStream(data));
-            _player.Play();   // асинхронно, интерфейс не ждёт
+            const uint SND_ASYNC = 1, SND_MEMORY = 4, SND_NODEFAULT = 2;
+            PlaySound(0, 0, 0); // предыдущий звук — стоп, и его память можно отдать
+            if (_playing != 0) System.Runtime.InteropServices.Marshal.FreeHGlobal(_playing);
+            _playing = System.Runtime.InteropServices.Marshal.AllocHGlobal(data.Length);
+            System.Runtime.InteropServices.Marshal.Copy(data, 0, _playing, data.Length);
+            PlaySound(_playing, 0, SND_MEMORY | SND_ASYNC | SND_NODEFAULT); // асинхронно, интерфейс не ждёт
         }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
-
-    private byte[]? _sound;
-    private System.Media.SoundPlayer? _player;
 
     private static byte[]? LoadSound()
     {
-        using var stream = typeof(Notifier).Assembly.GetManifestResourceStream("notify.wav");
-        if (stream == null) return null;
-        using var ms = new MemoryStream();
-        stream.CopyTo(ms);
-        return ms.ToArray();
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "notify.wav");
+        return File.Exists(path) ? File.ReadAllBytes(path) : null;
     }
 
     /// <summary>Копия WAV (16 бит) с отсчётами, умноженными на громкость (квадратичная кривая — ближе к слуху).</summary>
@@ -167,8 +163,7 @@ public sealed class Notifier
     {
         var copy = (byte[])wav.Clone();
         var k = volume * volume;
-        // Ищем блок «data»: отсчёты идут после его 8-байтного заголовка.
-        var pos = 12;
+        var pos = 12; // блок «data»: отсчёты идут после его 8-байтного заголовка
         while (pos + 8 <= copy.Length)
         {
             var id = System.Text.Encoding.ASCII.GetString(copy, pos, 4);
@@ -192,7 +187,7 @@ public sealed class Notifier
 
     public void CloseAll()
     {
-        foreach (var t in _toasts.ToList()) t.Close();
+        foreach (var t in _toasts.ToList()) t.CloseNow();
         _toasts.Clear();
     }
 }

@@ -1,14 +1,14 @@
-using System.Windows;
-using System.Windows.Input;
-using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.Wpf;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
 /// <summary>
 /// Сочетание клавиш браузера. <see cref="Combos"/> — нажатия в виде кода клавиши из JS (e.code): KeyT, Digit1, Tab, PageUp, F4…
 /// Native — сочетание, которое страница выполняет сама (обновить, назад…): пока фокус в странице, его не перехватываем,
 /// а вне страницы (строка адреса, вкладки) выполняем сами. Без Combos — только для списка в настройках (это делает движок).
+/// Та же таблица, что у WPF-версии, но без «Нового окна» (Ctrl+N): окно в новой версии одно.
 /// </summary>
 public sealed record BrowserShortcut(string Group, string Title, string Keys, string? Action,
     (bool Ctrl, bool Shift, bool Alt, string Code)[] Combos, bool Native = false, string Hint = "")
@@ -36,7 +36,6 @@ public sealed record BrowserShortcut(string Group, string Title, string Keys, st
             new("Вкладки", "Вкладка по номеру", "Ctrl+1 … Ctrl+8", "tabN", digits),
             new("Вкладки", "Последняя вкладка", "Ctrl+9", "last", [C("Digit9")]),
             new("Вкладки", "Выключить или включить звук вкладки", "Ctrl+M", "mute", [C("KeyM")]),
-            new("Вкладки", "Новое окно", "Ctrl+N", "window", [C("KeyN")]),
 
             new("Страница", "Строка адреса", "Ctrl+L  ·  Alt+D  ·  F6", "address", [C("KeyL"), A("KeyD"), K("F6")]),
             new("Страница", "Назад", "Alt+←", "back", [A("ArrowLeft")], Native: true),
@@ -68,26 +67,28 @@ public sealed record BrowserShortcut(string Group, string Title, string Keys, st
         return null;
     }
 
-    /// <summary>Клавиша WPF в виде кода клавиши из JS (e.code), чтобы сравнивать по одной таблице.</summary>
-    public static string? CodeOf(Key key) => key switch
+    /// <summary>Код клавиши из JS (e.code) в клавишу WinUI.</summary>
+    public static VirtualKey? KeyOf(string code)
     {
-        >= Key.A and <= Key.Z => "Key" + key,
-        >= Key.D0 and <= Key.D9 => "Digit" + (key - Key.D0),
-        >= Key.NumPad0 and <= Key.NumPad9 => "Digit" + (key - Key.NumPad0),
-        >= Key.F1 and <= Key.F12 => "F" + (key - Key.F1 + 1),
-        Key.Tab => "Tab",
-        Key.PageUp => "PageUp",
-        Key.PageDown => "PageDown",
-        Key.Left => "ArrowLeft",
-        Key.Right => "ArrowRight",
-        _ => null,
-    };
+        if (code.Length == 4 && code.StartsWith("Key") && code[3] is >= 'A' and <= 'Z') return VirtualKey.A + (code[3] - 'A');
+        if (code.Length == 6 && code.StartsWith("Digit") && char.IsAsciiDigit(code[5])) return VirtualKey.Number0 + (code[5] - '0');
+        if (code.Length is 2 or 3 && code[0] == 'F' && int.TryParse(code.AsSpan(1), out var f) && f is >= 1 and <= 12) return VirtualKey.F1 + (f - 1);
+        return code switch
+        {
+            "Tab" => VirtualKey.Tab,
+            "PageUp" => VirtualKey.PageUp,
+            "PageDown" => VirtualKey.PageDown,
+            "ArrowLeft" => VirtualKey.Left,
+            "ArrowRight" => VirtualKey.Right,
+            _ => null,
+        };
+    }
 }
 
-public partial class MainWindow
+// Горячие клавиши браузера: акселераторы окна (фокус вне страницы) и скрипт в странице (фокус в WebView2 — туда XAML клавиши не пускает).
+public sealed partial class MainWindow
 {
-    // Сочетания клавиш внутри страницы: WebView2 забирает клавиатуру себе, поэтому ловим их скриптом.
-    // hk| — для сочетания переключения профиля (Hotkey), sc| — сочетания браузера из BrowserShortcut.
+    // hk| — для сочетания переключения профиля, sc| — сочетания браузера из BrowserShortcut, bgopen — средний щелчок и Ctrl+щелчок.
     private static readonly string KeyScript = """
         (function () {
           if (window.top !== window) return;
@@ -101,81 +102,101 @@ public partial class MainWindow
               window.chrome.webview.postMessage('sc|' + id);
             }
           }, true);
-          // Средний щелчок и Ctrl+щелчок: новая вкладка откроется в фоне, как в Chrome (см. OnNewWindow).
+          // Средний щелчок и Ctrl+щелчок: новая вкладка откроется в фоне, как в Chrome (см. NewWindowRequested).
           window.addEventListener('mousedown', function (e) {
             if (e.button === 1 || (e.button === 0 && (e.ctrlKey || e.metaKey))) window.chrome.webview.postMessage('bgopen');
           }, true);
         })();
         """.Replace("{COMBOS}", "{" + string.Join(",", BrowserShortcut.PageCombos().Distinct().Select(c => $"'{c}':1")) + "}");
 
-    /// <summary>Только что закрытые вкладки (адреса), последняя — в конце. Общие для всех окон.</summary>
-    private static readonly List<string> _closedTabs = new();
+    /// <summary>Во вкладке только что нажали среднюю кнопку или Ctrl+щелчок: новое окно от неё открывается в фоне.</summary>
+    // Метка страницы, где нажали: вкладка или (если вкладки нет) стартовая страница.
+    private static readonly object StartKey = new();
+    private object? _backgroundHost;
+    private DateTime _backgroundUntil;
 
-    private void RememberClosedTab(BrowserTab tab)
+    private void BuildKeys()
     {
-        var url = tab.IsSettings ? UrlUtil.SettingsUrl : tab.Url;
-        if (tab.IsNewTab || string.IsNullOrEmpty(url) || url == "about:blank") return;
-        _closedTabs.Add(url);
-        if (_closedTabs.Count > 25) _closedTabs.RemoveAt(0);
-    }
-
-    private void ReopenClosedTab()
-    {
-        if (_closedTabs.Count == 0) return;
-        var url = _closedTabs[^1];
-        _closedTabs.RemoveAt(_closedTabs.Count - 1);
-        OpenUrlInNewTab(url);
-    }
-
-    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (TryProfileHotkey(Hotkey.FromEvent(e))) { e.Handled = true; return; }
-        if (TryImageSearchPaste(e)) { e.Handled = true; return; } // Ctrl+V с картинкой на стартовой — поиск по картинке
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (BrowserShortcut.CodeOf(key) is not { } code) return;
-        var mods = Keyboard.Modifiers;
-        var id = BrowserShortcut.ComboId(mods.HasFlag(ModifierKeys.Control), mods.HasFlag(ModifierKeys.Shift), mods.HasFlag(ModifierKeys.Alt), code);
-        if (BrowserShortcut.Find(id) is not { } found) return;
-        // То, что страница делает сама (обновить, назад…), пока фокус в странице — оставляем ей.
-        if (found.Shortcut.Native && Keyboard.FocusedElement is DependencyObject d && IsInsideWebView(d)) return;
-        e.Handled = true;
-        RunShortcut(found.Shortcut.Action!, found.Index);
-    }
-
-    private static bool IsInsideWebView(DependencyObject d)
-    {
-        for (var x = d; x != null; x = System.Windows.Media.VisualTreeHelper.GetParent(x) ?? LogicalTreeHelper.GetParent(x))
-            if (x is WebView2) return true;
-        return false;
-    }
-
-    /// <summary>Сочетание из скрипта страницы (сообщение «sc|ctrl|shift|alt|code»).</summary>
-    private void OnPageShortcut(string id)
-    {
-        if (BrowserShortcut.Find(id) is { } found) RunShortcut(found.Shortcut.Action!, found.Index);
+        foreach (var s in BrowserShortcut.All)
+        {
+            if (s.Action == null) continue;
+            for (var i = 0; i < s.Combos.Length; i++)
+            {
+                var (ctrl, shift, alt, code) = s.Combos[i];
+                if (BrowserShortcut.KeyOf(code) is not { } key) continue;
+                var mods = (ctrl ? VirtualKeyModifiers.Control : 0) | (shift ? VirtualKeyModifiers.Shift : 0) | (alt ? VirtualKeyModifiers.Menu : 0);
+                var (action, index) = (s.Action, i);
+                var a = new KeyboardAccelerator { Modifiers = mods, Key = key };
+                a.Invoked += (_, e) => { e.Handled = true; RunShortcut(action, index); };
+                Root.KeyboardAccelerators.Add(a);
+            }
+        }
+        ApplyProfileHotkey();
     }
 
     private void RunShortcut(string action, int index)
     {
-        var cw = _active?.View.CoreWebView2;
+        var cw = CurrentView?.CoreWebView2;
+        var tabs = _strip.Tabs;
         switch (action)
         {
-            case "newtab": _ = OpenStartAsync(); break;
+            case "newtab": Activate(null, focusAddress: true); break;
             case "reopen": ReopenClosedTab(); break;
-            case "close": if (_active is BrowserTab tab && tab != _home) CloseTab(tab); break;
+            case "close": if (_active != null) CloseTab(_active); break;
             case "next": CycleTab(1); break;
             case "prev": CycleTab(-1); break;
-            case "tabN": if (index < _tabs.Count) Activate(_tabs[index]); break;
-            case "last": if (_tabs.Count > 0) Activate(_tabs[^1]); break;
-            case "mute": if (_active is BrowserTab muteTab) ToggleTabMute(muteTab); break;
-            case "window": OpenWindow(from: this); break;
+            case "tabN": if (index < tabs.Count) Activate(tabs[index]); break;
+            case "last": if (tabs.Count > 0) Activate(tabs[^1]); break;
+            case "mute": if (_active != null) ToggleTabMute(_active); break;
             case "address": FocusAddress(); break;
             case "back": if (cw?.CanGoBack == true) cw.GoBack(); break;
             case "forward": if (cw?.CanGoForward == true) cw.GoForward(); break;
             case "reload": cw?.Reload(); break;
-            case "hardreload": if (cw != null) _ = cw.CallDevToolsProtocolMethodAsync("Page.reload", "{\"ignoreCache\":true}"); break;
+            case "hardreload": if (cw != null) _ = cw.CallDevToolsProtocolMethodAsync("Page.reload", "{\"ignoreCache\":true}").AsTask(); break;
             case "bookmark": ToggleBookmark(); break;
-            case "history": History_Click(this, new RoutedEventArgs()); break;
+            case "history": ToggleHistory(); break;
         }
+    }
+
+    /// <summary>Сообщение страницы с клавиатурой и мышью (hk|, sc|, bgopen). Страница приложения (<paramref name="site"/>) шлёт только переключение профиля.</summary>
+    private void OnPageKeyMessage(string message, BrowserTab? tab, Site? site)
+    {
+        if (message == "bgopen")
+        {
+            if (site != null) return; // приложения открывают ссылки сами (Site.NewWindowRequested)
+            _backgroundHost = (object?)tab ?? StartKey;
+            _backgroundUntil = DateTime.UtcNow.AddSeconds(3);
+        }
+        else if (message.StartsWith("hk|", StringComparison.Ordinal))
+        {
+            var p = message.Split('|');
+            if (p.Length != 5 || ParseHotkey(_ui.ProfileHotkey) is not { } want || BrowserShortcut.KeyOf(p[4]) is not { } key) return;
+            var mods = (p[1] == "1" ? VirtualKeyModifiers.Control : 0) | (p[2] == "1" ? VirtualKeyModifiers.Menu : 0) | (p[3] == "1" ? VirtualKeyModifiers.Shift : 0);
+            if (mods == want.Modifiers && key == want.Key) SwitchToMainProfile();
+        }
+        else if (message.StartsWith("sc|", StringComparison.Ordinal))
+        {
+            // Только страница, которая сейчас на экране: у стартовой tab и site пусты, у вкладки — вкладка.
+            if (site != null || tab != _active) return;
+            if (BrowserShortcut.Find(message[3..]) is { } found) RunShortcut(found.Shortcut.Action!, found.Index);
+        }
+    }
+
+    private void SwitchToMainProfile()
+    {
+        if (Session.Config.Profiles.FirstOrDefault(p => p.IsDefault) is { } main) _ = App.SwitchProfileAsync(main);
+    }
+
+    /// <summary>Ссылку открыли средней кнопкой или Ctrl+щелчком — вкладка в фоне после открытой (и после прежних фоновых). Иначе false.</summary>
+    private bool TryOpenInBackground(BrowserTab? source, string url)
+    {
+        // source == null — стартовая страница: её ссылки тоже можно открыть в фоне.
+        if (_backgroundHost == null || _backgroundHost != (object?)source && !(source == null && _backgroundHost == StartKey) || DateTime.UtcNow >= _backgroundUntil) return false;
+        _backgroundHost = null;
+        // Несколько ссылок подряд встают друг за другом (общие _backgroundTail/_backgroundFrom — как у закладок).
+        var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } tail ? tail : source ?? _active;
+        _backgroundTail = OpenTab(url, activate: false, after: after);
+        _backgroundFrom = _active;
+        return true;
     }
 }

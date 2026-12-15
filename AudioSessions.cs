@@ -1,8 +1,8 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
 /// <summary>
 /// Звук страниц играет не MyBrowser.exe, а служебный процесс движка WebView2 (msedgewebview2.exe, «AudioService») —
@@ -37,7 +37,7 @@ public static class AudioSessions
     private static SessionEvents? _proxyEvents;
 
     /// <summary>Сеансы движка, за громкостью которых следим (ключ — идентификатор экземпляра сеанса).</summary>
-    private static readonly Dictionary<string, Tracked> Engine = new();
+    private static readonly Dictionary<string, Tracked> EngineSessions = new();
 
     private sealed record Tracked(IAudioSessionControl2 Control, ISimpleAudioVolume Volume, SessionEvents Events);
 
@@ -114,7 +114,7 @@ public static class AudioSessions
             _proxyControl.RegisterAudioSessionNotification(_proxyEvents);
 
             // Новое устройство — звук движка подстраивается под громкость «пульта» на нём.
-            foreach (var t in Engine.Values) CopyFromProxy(t.Volume);
+            foreach (var t in EngineSessions.Values) CopyFromProxy(t.Volume);
         }
         finally { Marshal.ReleaseComObject(device); }
     }
@@ -124,7 +124,7 @@ public static class AudioSessions
     /// <summary>Сбой — в errors.log, но каждый только раз: проверка идёт каждые несколько секунд.</summary>
     private static void LogOnce(string message)
     {
-        if (Logged.Add(message)) App.Log(new Exception(message));
+        if (Logged.Add(message)) Journal.Log(new Exception(message));
     }
 
     private static void ReleaseProxy()
@@ -173,10 +173,10 @@ public static class AudioSessions
             finally { Marshal.ReleaseComObject(devices); }
         }
 
-        foreach (var key in Engine.Keys.Where(k => !seen.Contains(k)).ToList())
+        foreach (var key in EngineSessions.Keys.Where(k => !seen.Contains(k)).ToList())
         {
-            var t = Engine[key];
-            Engine.Remove(key);
+            var t = EngineSessions[key];
+            EngineSessions.Remove(key);
             try { t.Control.UnregisterAudioSessionNotification(t.Events); } catch { /* сеанс закрылся */ }
             try { Marshal.ReleaseComObject(t.Volume); } catch { /* уже отпущен */ }
             try { Marshal.ReleaseComObject(t.Control); } catch { /* уже отпущен */ }
@@ -211,11 +211,11 @@ public static class AudioSessions
 
                         if (s.GetSessionInstanceIdentifier(out var key) != 0 || string.IsNullOrEmpty(key)) continue;
                         seen.Add(key);
-                        if (Engine.ContainsKey(key)) continue;
+                        if (EngineSessions.ContainsKey(key)) continue;
                         var volume = (ISimpleAudioVolume)s;
                         var events = new SessionEvents(fromProxy: false);
                         s.RegisterAudioSessionNotification(events);
-                        Engine[key] = new Tracked(s, volume, events);
+                        EngineSessions[key] = new Tracked(s, volume, events);
                         keep = true;
                         CopyFromProxy(volume);
                     }
@@ -242,7 +242,7 @@ public static class AudioSessions
                         _proxyVolume.SetMasterVolume(level, ref _syncContext);
                         _proxyVolume.SetMute(mute, ref _syncContext);
                     }
-                    foreach (var t in Engine.Values)
+                    foreach (var t in EngineSessions.Values)
                     {
                         try
                         {

@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <!-- Windows SDK — ради медиапанели Windows (SystemMediaTransportControls); работает с Windows 10 1809 -->
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <!-- Только ради значка в трее (NotifyIcon) -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Значок программы — единственный файл Assets\app.ico: exe, ярлыки, окна, панель задач, трей, медиапанель.
+         Заменить файл и пересобрать (release.ps1) -->
+    <ApplicationIcon>..\Assets\app.ico</ApplicationIcon>
+    <!-- Манифест с PerMonitorV2 нужен WPF; совет WinForms задавать DPI через API тут не подходит -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>MyBrowser</AssemblyName>
+    <!-- Версия программы: видна в настройках (под разделами) и в свойствах exe («Версия файла»).
+         release.ps1 перед каждой сборкой поднимает последнюю цифру; первые две меняются вручную -->
+    <Version>1.0.19</Version>
+    <!-- «Версия продукта» у exe — те же три цифры, без хэша коммита -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- Быстрый запуск и отклик: код заранее скомпилирован (ReadyToRun), горячие места дооптимизируются по ходу работы (PGO),
+         сборка мусора — фоновая, не останавливает интерфейс надолго -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <TieredPGO>true</TieredPGO>
+    <TieredCompilation>true</TieredCompilation>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <RootNamespace>MyBrowser</RootNamespace>
+    <!-- Склонированные репозитории-образцы не входят в сборку -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinForms подключён только для трея: его типы не должны путаться с WPF -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Emoji.Wpf" Version="0.3.4" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Общее ядро обеих версий программы: модели, настройки, профили, закладки, история -->
+    <ProjectReference Include="../Core/MyBrowser.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="../Assets/app.ico" Link="Assets/app.ico" />
+    <Resource Include="../Assets/telegram.png" Link="Assets/telegram.png" />
+    <Resource Include="../Assets/vk.png" Link="Assets/vk.png" />
+    <Resource Include="../Assets/feedly.png" Link="Assets/feedly.png" />
+    <Resource Include="../Assets/yandexmail.png" Link="Assets/yandexmail.png" />
+    <Resource Include="../Assets/search-claude.png" Link="Assets/search-claude.png" />
+    <Resource Include="../Assets/search-chatgpt.png" Link="Assets/search-chatgpt.png" />
+    <Resource Include="../Assets/search-youtube.png" Link="Assets/search-youtube.png" />
+    <!-- Звук уведомления: лежит рядом с программой, его играет MediaPlayer -->
+    <EmbeddedResource Include="../Assets/notify.wav" Link="Assets/notify.wav" LogicalName="notify.wav" />
+    <!-- Значки кнопки менеджера расширений (варианты из D!EMONIC Extension Manager) -->
+    <Resource Include="../Assets/ext-icons/*.png" Link="Assets/ext-icons/%(Filename)%(Extension)" />
+    <Resource Include="../Assets/download.png" Link="Assets/download.png" />
+  </ItemGroup>
+</Project>

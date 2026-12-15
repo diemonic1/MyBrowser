@@ -1,11 +1,11 @@
-using System.IO;
+﻿using System.IO;
 using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
 /// <summary>Cookie сайта (обёртка над cookie движка, чтобы удалить именно его).</summary>
 public sealed class SiteCookie
@@ -15,7 +15,7 @@ public sealed class SiteCookie
     public string Value => Raw.Value;
     public string Domain => Raw.Domain;
     public string Path => Raw.Path;
-    public DateTime? Expires => Raw.IsSession ? null : Raw.Expires;
+    public DateTime? Expires => Raw.IsSession ? null : DateTimeOffset.FromUnixTimeSeconds((long)Raw.Expires).UtcDateTime;
     public long Size => Name.Length + Value.Length;
 }
 
@@ -140,7 +140,7 @@ public static class SiteDataService
             ScrapeOrigins(Path.Combine(dir, "Service Worker", "Database"), origins);
             ScrapeOrigins(Path.Combine(dir, "WebStorage"), origins, topOnly: true);
         }
-        catch (Exception ex) { App.Log(ex); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>
@@ -215,7 +215,7 @@ public static class SiteDataService
 
     /// <summary>Удаляет данные источника: всё (types = "all") или один вид («indexeddb», «local_storage»…).</summary>
     public static Task ClearOriginAsync(CoreWebView2 cw, string origin, string types) =>
-        cw.CallDevToolsProtocolMethodAsync("Storage.clearDataForOrigin", JsonSerializer.Serialize(new { origin, storageTypes = types }));
+        cw.CallDevToolsProtocolMethodAsync("Storage.clearDataForOrigin", JsonSerializer.Serialize(new { origin, storageTypes = types })).AsTask();
 
     public static void DeleteCookie(CoreWebView2 cw, SiteCookie cookie) => cw.CookieManager.DeleteCookie(cookie.Raw);
 

@@ -1,53 +1,55 @@
-using System.Windows;
 using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.Wpf;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
 /// <summary>
 /// Окна, которые показывает сама страница (alert, confirm, prompt, «Покинуть сайт?»), — в оформлении программы,
-/// а не системные окна WebView2.
+/// а не системные окна WebView2. Показываются в окне-вопросе главного окна (<see cref="DialogHost"/>).
 /// </summary>
 public static class ScriptDialogs
 {
-    public static void Attach(WebView2 view)
+    /// <summary>Окно вопросов главного окна (null — профиль закрывается).</summary>
+    public static Func<DialogHost?> Host { get; set; } = () => null;
+
+    /// <summary>Главное окно спрятано (трей, свёрнуто) — вывести его, чтобы вопрос был виден.</summary>
+    public static Action Reveal { get; set; } = () => { };
+
+    public static void Attach(CoreWebView2 cw)
     {
-        var cw = view.CoreWebView2;
         cw.Settings.AreDefaultScriptDialogsEnabled = false;
-        cw.ScriptDialogOpening += (_, e) =>
+        cw.ScriptDialogOpening += async (_, e) =>
         {
-            // Страница ждёт ответа, пока не завершена отсрочка; окно показываем после выхода из обработчика.
+            // Страница ждёт ответа, пока не завершена отсрочка.
             var deferral = e.GetDeferral();
-            view.Dispatcher.BeginInvoke(() =>
-            {
-                try { Answer(Window.GetWindow(view), e); }
-                catch { /* окно не показалось — страница получит «отмену» */ }
-                finally { deferral.Complete(); }
-            });
+            try { await AnswerAsync(e); }
+            catch (Exception ex) { Journal.Log(ex); /* окно не показалось — страница получит «отмену» */ }
+            finally { deferral.Complete(); }
         };
     }
 
-    private static void Answer(Window? owner, CoreWebView2ScriptDialogOpeningEventArgs e)
+    private static async Task AnswerAsync(CoreWebView2ScriptDialogOpeningEventArgs e)
     {
+        if (Host() is not { } dialogs) return;
+        Reveal();
         var site = Site(e.Uri);
         switch (e.Kind)
         {
             case CoreWebView2ScriptDialogKind.Alert:
-                Dialogs.Info(owner, $"Сообщение от {site}", e.Message);
+                await dialogs.Info($"Сообщение от {site}", e.Message);
                 e.Accept();
                 break;
             case CoreWebView2ScriptDialogKind.Confirm:
-                if (Dialogs.Confirm(owner, $"Вопрос от {site}", e.Message, "ОК")) e.Accept();
+                if (await dialogs.Choose($"Вопрос от {site}", e.Message, "ОК") == 0) e.Accept();
                 break;
             case CoreWebView2ScriptDialogKind.Prompt:
-                if (Dialogs.Prompt(owner, $"Вопрос от {site}", e.Message, e.DefaultText) is { } text)
+                if (await dialogs.Prompt($"Вопрос от {site}", e.Message, e.DefaultText) is { } text)
                 {
                     e.ResultText = text;
                     e.Accept();
                 }
                 break;
             case CoreWebView2ScriptDialogKind.Beforeunload:
-                if (Dialogs.Confirm(owner, "Покинуть страницу?", "Внесённые изменения могут не сохраниться.", "Покинуть")) e.Accept();
+                if (await dialogs.Choose("Покинуть страницу?", "Внесённые изменения могут не сохраниться.", "Покинуть") == 0) e.Accept();
                 break;
         }
     }

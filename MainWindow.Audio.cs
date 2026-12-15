@@ -1,37 +1,35 @@
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Input;
-using System.Windows.Threading;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.Web.WebView2.Core;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
 /// <summary>
 /// Звук вкладок. Пока со вкладки идёт звук (и ещё 2 секунды после), слева от крестика виден динамик.
 /// Щелчок — выключить/включить звук вкладки (значок перечёркнут, пока выключен). Правой кнопкой — меню
 /// «Отключить звук насовсем» для сайта: запоминается домен (vk.com — вместе с m.vk.com, vk.com/mail…),
 /// и на всех вкладках этого сайта звук выключен сразу при открытии. Щелчок по перечёркнутому динамику такого
-/// сайта включает звук и снимает «насовсем».
+/// сайта включает звук и снимает «насовсем». (Порт MainWindow.Audio WPF-версии.)
 /// </summary>
-public partial class MainWindow
+public sealed partial class MainWindow
 {
     private static readonly TimeSpan AudioLinger = TimeSpan.FromSeconds(2);
-    private readonly DispatcherTimer _audioTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
-    private bool _audioTimerWired;
+    private DispatcherQueueTimer? _audioTimer;
 
-    /// <summary>Подключает звук вкладки (из WireAsync). Работает в том окне, где вкладка сейчас.</summary>
-    private void WireAudio(BrowserTab tab, CoreWebView2 cw)
+    /// <summary>Подключает звук вкладки (после подключения страницы к движку).</summary>
+    private void WireTabAudio(BrowserTab tab, CoreWebView2 cw)
     {
         cw.IsDocumentPlayingAudioChanged += (_, _) =>
         {
             if (!cw.IsDocumentPlayingAudio) tab.AudioStoppedUtc = DateTime.UtcNow;
-            (WindowOf(tab) ?? this).UpdateAudio(tab);
+            UpdateAudio(tab);
         };
         cw.IsMutedChanged += (_, _) =>
         {
-            tab.IsMuted = ShownMuted(tab, cw);
-            (WindowOf(tab) ?? this).UpdateAudio(tab);
+            tab.IsMuted = cw.IsMuted;
+            UpdateAudio(tab);
         };
         cw.SourceChanged += (_, _) => ApplySiteMute(tab);
         ApplySiteMute(tab);
@@ -48,13 +46,12 @@ public partial class MainWindow
         return string.Join('.', parts[^Math.Min(take, parts.Length)..]);
     }
 
-    private static bool IsSiteMuted(string? url) => SiteKey(url) is { } key && _ui.MutedSites.Contains(key);
+    private bool IsSiteMuted(string? url) => SiteKey(url) is { } key && _ui.MutedSites.Contains(key);
 
     /// <summary>Правило «насовсем» для открытого во вкладке сайта: выключить звук или снять выключение, сделанное правилом.</summary>
-    private static void ApplySiteMute(BrowserTab tab)
+    private void ApplySiteMute(BrowserTab tab)
     {
-        var cw = tab.View.CoreWebView2;
-        if (cw == null) return;
+        if (tab.View.CoreWebView2 is not { } cw) return;
         if (IsSiteMuted(cw.Source))
         {
             tab.MutedBySite = true;
@@ -63,64 +60,72 @@ public partial class MainWindow
         else if (tab.MutedBySite)
         {
             tab.MutedBySite = false;
-            if (cw.IsMuted && !tab.Held) cw.IsMuted = false;
+            if (cw.IsMuted) cw.IsMuted = false;
         }
-        tab.IsMuted = ShownMuted(tab, cw);
+        tab.IsMuted = cw.IsMuted;
+        _strip.Refresh(tab);
     }
-
-    /// <summary>
-    /// Выключен ли звук вкладки — для значка. Пока фоновую вкладку не открыли, звук в движке выключен всегда
-    /// (PreloadTabAsync), а на значке — так, как будет после открытия.
-    /// </summary>
-    private static bool ShownMuted(BrowserTab tab, CoreWebView2 cw) => tab.Held ? tab.MuteAfterHold || tab.MutedBySite : cw.IsMuted;
 
     /// <summary>Виден ли динамик: звук идёт, недавно шёл или выключен.</summary>
     private void UpdateAudio(BrowserTab tab)
     {
-        var cw = tab.View.CoreWebView2;
-        var playing = cw?.IsDocumentPlayingAudio == true;
+        var playing = SafePlaying(tab);
         tab.AudioVisible = tab.IsMuted || playing || DateTime.UtcNow - tab.AudioStoppedUtc < AudioLinger;
-        if (!_audioTimerWired)
+        _strip.Refresh(tab);
+        if (!tab.AudioVisible || playing || tab.IsMuted) return;
+        // Через 2 секунды после конца звука значок уйдёт.
+        _audioTimer ??= CreateAudioTimer();
+        if (!_audioTimer.IsRunning) _audioTimer.Start();
+    }
+
+    private static bool SafePlaying(BrowserTab tab)
+    {
+        try { return tab.View.CoreWebView2?.IsDocumentPlayingAudio == true; }
+        catch { return false; }
+    }
+
+    private DispatcherQueueTimer CreateAudioTimer()
+    {
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(250);
+        timer.Tick += (_, _) =>
         {
-            _audioTimerWired = true;
-            _audioTimer.Tick += (_, _) =>
+            var waiting = false;
+            foreach (var t in _strip.Tabs.ToList())
             {
-                var waiting = false;
-                foreach (var t in _tabs)
+                if (!t.AudioVisible || t.IsMuted || SafePlaying(t)) continue;
+                if (DateTime.UtcNow - t.AudioStoppedUtc >= AudioLinger)
                 {
-                    if (!t.AudioVisible || t.IsMuted || t.View.CoreWebView2?.IsDocumentPlayingAudio == true) continue;
-                    if (DateTime.UtcNow - t.AudioStoppedUtc >= AudioLinger) t.AudioVisible = false;
-                    else waiting = true;
+                    t.AudioVisible = false;
+                    _strip.Refresh(t);
                 }
-                if (!waiting) _audioTimer.Stop();
-            };
-        }
-        if (tab.AudioVisible && !playing && !tab.IsMuted) _audioTimer.Start(); // через 2 секунды значок уйдёт
+                else waiting = true;
+            }
+            if (!waiting) timer.Stop();
+        };
+        return timer;
     }
 
     /// <summary>Щелчок по динамику (и Ctrl+M): выключить или включить звук вкладки. Включение снимает «насовсем».</summary>
     private void ToggleTabMute(BrowserTab tab)
     {
-        var cw = tab.View.CoreWebView2;
-        if (cw == null) return;
-        if (ShownMuted(tab, cw))
+        if (tab.View.CoreWebView2 is not { } cw) return;
+        if (cw.IsMuted)
         {
             if (SiteKey(cw.Source) is { } key && _ui.MutedSites.Remove(key))
             {
-                RequestSave();
+                Session.SaveSoon();
                 ForEachSiteTab(key, t =>
                 {
                     t.MutedBySite = false;
-                    if (t != tab && t.View.CoreWebView2 is { } other) { other.IsMuted = t.Held; t.IsMuted = ShownMuted(t, other); }
+                    if (t != tab && t.View.CoreWebView2 is { } other) { other.IsMuted = false; t.IsMuted = false; }
                 });
             }
             tab.MutedBySite = false;
-            tab.MuteAfterHold = false;
-            if (!tab.Held) cw.IsMuted = false;
+            cw.IsMuted = false;
         }
-        else if (tab.Held) tab.MuteAfterHold = true;
         else cw.IsMuted = true;
-        tab.IsMuted = ShownMuted(tab, cw);
+        tab.IsMuted = cw.IsMuted;
         UpdateAudio(tab);
     }
 
@@ -130,46 +135,54 @@ public partial class MainWindow
         if (SiteKey(tab.View.CoreWebView2?.Source ?? tab.Url) is not { } key) return;
         if (muted) { if (!_ui.MutedSites.Contains(key)) _ui.MutedSites.Add(key); }
         else _ui.MutedSites.Remove(key);
-        RequestSave();
+        Session.SaveSoon();
         ForEachSiteTab(key, t =>
         {
             if (t.View.CoreWebView2 is not { } cw) return;
             t.MutedBySite = muted;
-            cw.IsMuted = muted || t.Held;
-            t.IsMuted = ShownMuted(t, cw);
+            cw.IsMuted = muted;
+            t.IsMuted = muted;
+            _strip.Refresh(t);
         });
     }
 
-    private static void ForEachSiteTab(string key, Action<BrowserTab> act)
+    private void ForEachSiteTab(string key, Action<BrowserTab> act)
     {
-        foreach (var w in AllWindows)
-            foreach (var t in w._tabs.ToList())
-                if (SiteKey(t.View.CoreWebView2?.Source ?? t.Url) == key) act(t);
+        foreach (var t in _strip.Tabs.ToList())
+            if (SiteKey(t.View.CoreWebView2?.Source ?? t.Url) == key) act(t);
     }
 
-    private void TabAudio_Click(object sender, RoutedEventArgs e)
+    /// <summary>Правая кнопка по динамику: выключить звук вкладки и «Отключить звук насовсем (сайт)».</summary>
+    private void ShowAudioMenu(BrowserTab tab, FrameworkElement button)
     {
-        if ((sender as FrameworkElement)?.DataContext is BrowserTab tab) ToggleTabMute(tab);
-    }
-
-    private void TabAudio_RightClick(object sender, MouseButtonEventArgs e)
-    {
-        e.Handled = true;
-        if (sender is not FrameworkElement button || button.DataContext is not BrowserTab tab) return;
         var key = SiteKey(tab.View.CoreWebView2?.Source ?? tab.Url);
-        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
-        var mute = new MenuItem { Header = tab.IsMuted ? "Включить звук вкладки" : "Выключить звук вкладки" };
-        mute.Click += (_, _) => ToggleTabMute(tab);
-        menu.Items.Add(mute);
+        var items = new List<Look.MenuItem>
+        {
+            new(tab.IsMuted ? "Включить звук вкладки" : "Выключить звук вкладки", false, () => ToggleTabMute(tab)),
+        };
         if (key != null)
         {
-            var forever = new MenuItem
-            {
-                Header = $"Отключить звук насовсем ({key})", IsCheckable = true, IsChecked = _ui.MutedSites.Contains(key),
-            };
-            forever.Click += (_, _) => SetSiteMuted(tab, forever.IsChecked);
-            menu.Items.Add(forever);
+            var already = _ui.MutedSites.Contains(key);
+            items.Add(new($"Отключить звук насовсем ({key})", already, () => SetSiteMuted(tab, !already)));
         }
-        menu.IsOpen = true;
+        Look.Menu(items).ShowAt(button, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
     }
+
+    /// <summary>Звук и медиапанель: окно, события полосы вкладок, звуковые сеансы Windows. Зовётся один раз из BuildPageExtras.</summary>
+    private void InitAudio()
+    {
+        _strip.AudioClicked += ToggleTabMute;
+        _strip.AudioMenuRequested += ShowAudioMenu;
+        AppIdentity.Register();
+        MediaControls.Init();
+        AudioSessions.Start();
+        Site.PageClosing += OnSitePageClosing;
+        Closed += (_, _) =>
+        {
+            Site.PageClosing -= OnSitePageClosing;
+            _audioTimer?.Stop();
+        };
+    }
+
+    private static void OnSitePageClosing(Site site, CoreWebView2 cw) => MediaControls.Detach(cw);
 }

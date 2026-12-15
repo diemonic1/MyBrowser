@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using Microsoft.Win32;
 
-namespace MyBrowser;
+namespace MyBrowser.Next;
 
 /// <summary>
 /// Имя и значок программы для Windows (медиапанель с кнопками «пауза», «дальше»). Чтобы переименовать программу,
@@ -29,15 +29,13 @@ public static class AppIdentity
             if (string.IsNullOrEmpty(exe)) return;
             // Картинка для медиапанели Windows — из того же app.ico; переписывается, когда значок в сборке сменился.
             var icon = Path.Combine(Store.Dir, "app-icon.png");
-            byte[] png;
-            using (var bmp = TrayIcon.AppIconBitmap(256))
-            using (var ms = new MemoryStream())
+            var png = LargestPng(Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico"));
+            var iconChanged = false;
+            if (png != null)
             {
-                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
-                png = ms.ToArray();
+                iconChanged = !File.Exists(icon) || !File.ReadAllBytes(icon).AsSpan().SequenceEqual(png);
+                if (iconChanged) File.WriteAllBytes(icon, png);
             }
-            var iconChanged = !File.Exists(icon) || !File.ReadAllBytes(icon).AsSpan().SequenceEqual(png);
-            if (iconChanged) File.WriteAllBytes(icon, png);
             using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Classes\AppUserModelId\" + AppId))
             {
                 key.SetValue("DisplayName", Name);
@@ -51,7 +49,28 @@ public static class AppIdentity
             // Значок сменился — просим Проводник обновить кэш значков (exe, ярлыки, закреплённые на панели задач).
             if (iconChanged) SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0, IntPtr.Zero, IntPtr.Zero);
         }
-        catch (Exception ex) { App.Log(new Exception("Имя программы для Windows не записалось: " + ex.Message, ex)); }
+        catch (Exception ex) { Journal.Log(new Exception("Имя программы для Windows не записалось: " + ex.Message, ex)); }
+    }
+
+    /// <summary>Самая крупная картинка из .ico, если она хранится как PNG (так лежат кадры 256×256); иначе null.</summary>
+    private static byte[]? LargestPng(string ico)
+    {
+        try
+        {
+            var data = File.ReadAllBytes(ico);
+            int count = BitConverter.ToUInt16(data, 4), bestSize = 0, bestOffset = -1, bestLength = 0;
+            for (var i = 0; i < count; i++)
+            {
+                var entry = 6 + i * 16;
+                var width = data[entry] == 0 ? 256 : data[entry];
+                var length = BitConverter.ToInt32(data, entry + 8);
+                var offset = BitConverter.ToInt32(data, entry + 12);
+                var isPng = offset + 4 <= data.Length && data[offset] == 0x89 && data[offset + 1] == 0x50 && data[offset + 2] == 0x4E && data[offset + 3] == 0x47;
+                if (isPng && width > bestSize) { bestSize = width; bestOffset = offset; bestLength = length; }
+            }
+            return bestOffset < 0 ? null : data.AsSpan(bestOffset, bestLength).ToArray();
+        }
+        catch { return null; }
     }
 
     /// <summary>Окну — свой AppUserModelID (у остальных окон программы его нет).</summary>

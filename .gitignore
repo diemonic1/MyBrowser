@@ -5,6 +5,6 @@ obj/
 # склонированные репозитории-образцы
 nexus/
 WebView2Browser/
-publish-next/
-
 publish/
+publish-next/
+publish-legacy/
