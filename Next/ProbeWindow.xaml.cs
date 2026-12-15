@@ -17,8 +17,6 @@ public sealed partial class ProbeWindow : Window
     private const string StartPage = "https://ya.ru";
 
     private readonly nint _hwnd;
-    private NotchWindow? _notch;
-    private CompositionRoundedRectangleGeometry? _clipShape;
     private bool _cardShown;
 
     public ProbeWindow()
@@ -37,10 +35,9 @@ public sealed partial class ProbeWindow : Window
         int w = Math.Min((int)(1280 * scale), area.Width), h = Math.Min((int)(820 * scale), area.Height);
         AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
 
-        foreach (var b in new UIElement[] { BackButton, ForwardButton, ReloadButton, NotchButton, CardButton, FloatButton })
+        foreach (var b in new UIElement[] { BackButton, ForwardButton, ReloadButton, CardButton, FloatButton })
             Motion.AttachPress(b);
 
-        PageFrame.SizeChanged += (_, _) => UpdatePageClip();
         Closed += (_, _) => App.ExitApp();
         _ = StartAsync();
     }
@@ -52,13 +49,12 @@ public sealed partial class ProbeWindow : Window
             if (!NextStore.IsSeeded) Status.Text = "Один раз копирую настройки и входы в аккаунты из MyBrowser…";
             await NextStore.EnsureSeededAsync();
             Status.Text = "";
-            var env = await CoreWebView2Environment.CreateWithOptionsAsync("", NextStore.WebViewDir,
-                new CoreWebView2EnvironmentOptions());
-            await Page.EnsureCoreWebView2Async(env);
+            // Тот же профиль движка «main», что у WPF-версии: входы в аккаунты из копии данных работают.
+            await Engine.AttachAsync(Page);
             Page.CoreWebView2.SourceChanged += (_, _) => Address.Text = Page.Source?.ToString() ?? "";
             Page.CoreWebView2.DocumentTitleChanged += (_, _) => Title = Page.CoreWebView2.DocumentTitle + " — MyBrowser Next";
-            Page.CoreWebView2.Navigate(StartPage);
-            _notch = new NotchWindow();
+            Page.CoreWebView2.Navigate(_pendingUrl ?? StartPage);
+            _pendingUrl = null;
         }
         catch (Exception ex)
         {
@@ -67,17 +63,14 @@ public sealed partial class ProbeWindow : Window
         }
     }
 
-    /// <summary>Скруглённые углы страницы — обрезкой композиции, без своих окон и масок.</summary>
-    private void UpdatePageClip()
+    private string? _pendingUrl;
+
+    /// <summary>Открывает адрес в окне (кнопка «Открыть в браузере» попапа приложения).</summary>
+    public void OpenUrl(string url)
     {
-        var visual = Motion.VisualOf(PageFrame);
-        if (_clipShape == null)
-        {
-            _clipShape = visual.Compositor.CreateRoundedRectangleGeometry();
-            _clipShape.CornerRadius = new Vector2(10, 10);
-            visual.Clip = visual.Compositor.CreateGeometricClip(_clipShape);
-        }
-        _clipShape.Size = new Vector2((float)PageFrame.ActualWidth, (float)PageFrame.ActualHeight);
+        if (Page.CoreWebView2 != null) Page.CoreWebView2.Navigate(url);
+        else _pendingUrl = url;
+        BringToFront();
     }
 
     public void BringToFront()
@@ -90,7 +83,6 @@ public sealed partial class ProbeWindow : Window
     /// <summary>Перед выходом: страница закрывается штатно, движок дописывает данные.</summary>
     public void Shutdown()
     {
-        _notch?.Close();
         Page.Close();
     }
 
@@ -119,8 +111,6 @@ public sealed partial class ProbeWindow : Window
         Page.CoreWebView2.Navigate(url);
         Page.Focus(FocusState.Programmatic);
     }
-
-    private void OnToggleNotch(object sender, RoutedEventArgs e) => _notch?.Toggle();
 
     private void OnToggleCard(object sender, RoutedEventArgs e)
     {

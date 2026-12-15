@@ -1,74 +1,284 @@
 using System.Runtime.InteropServices;
-using Windows.Foundation;
 
 namespace MyBrowser.Next;
 
 /// <summary>Функции Windows, которых нет в WinUI.</summary>
-internal static partial class Native
+public static partial class Native
 {
-    private const int GWL_EXSTYLE = -20;
-    private const long WS_EX_TOOLWINDOW = 0x80;
-    private const long WS_EX_NOACTIVATE = 0x08000000;
-    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-    private const int DWMWA_BORDER_COLOR = 34;
-    private const int DWMWCP_DONOTROUND = 1;
-    private const uint DWMWA_COLOR_NONE = 0xFFFFFFFE;
-    private const int WINDING = 2;
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int X, Y; }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct POINT { public int X, Y; }
-
-    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
-    private static partial nint GetWindowLongPtr(nint hWnd, int index);
-
-    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
-    private static partial nint SetWindowLongPtr(nint hWnd, int index, nint value);
-
-    [LibraryImport("user32.dll")]
-    public static partial uint GetDpiForWindow(nint hWnd);
-
-    [LibraryImport("user32.dll")]
-    private static partial int SetWindowRgn(nint hWnd, nint hRgn, [MarshalAs(UnmanagedType.Bool)] bool redraw);
-
-    [LibraryImport("gdi32.dll")]
-    private static partial nint CreatePolygonRgn([In] POINT[] points, int count, int fillMode);
-
-    [LibraryImport("gdi32.dll")]
-    private static partial nint CreateRectRgn(int left, int top, int right, int bottom);
-
-    [LibraryImport("dwmapi.dll")]
-    private static partial int DwmSetWindowAttribute(nint hWnd, int attribute, ref uint value, int size);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool SetForegroundWindow(nint hWnd);
-
-    /// <summary>Окно-панель: не на панели задач, не забирает фокус при щелчке.</summary>
-    public static void MakeToolNoActivate(nint hwnd)
+    public struct RECT
     {
-        var ex = (long)GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-        SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)(ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE));
+        public int Left, Top, Right, Bottom;
+        public readonly int Width => Right - Left;
+        public readonly int Height => Bottom - Top;
+        public readonly bool Contains(POINT p) => p.X >= Left && p.X < Right && p.Y >= Top && p.Y < Bottom;
+        public readonly RECT Inflate(int d) => new() { Left = Left - d, Top = Top - d, Right = Right + d, Bottom = Bottom + d };
     }
 
-    /// <summary>Без скругления углов и рамки, которые Windows 11 рисует окнам сама.</summary>
-    public static void NoSystemFrame(nint hwnd)
+    /// <summary>Монитор: границы и рабочая область (без панели задач) в пикселях, масштаб (1 = 100 %).</summary>
+    public sealed record Monitor(nint Handle, RECT Bounds, RECT Work, bool IsPrimary, double Scale);
+
+    // ───────── мониторы и курсор ─────────
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
+
+    private delegate bool MonitorEnumProc(nint hMonitor, nint hdc, ref RECT rect, nint data);
+
+    [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(nint hdc, nint clip, MonitorEnumProc proc, nint data);
+    [DllImport("user32.dll")] private static extern bool GetMonitorInfo(nint hMonitor, ref MONITORINFO info);
+    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(nint hMonitor, int type, out uint dpiX, out uint dpiY);
+    [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+
+    public static List<Monitor> Monitors()
     {
-        uint corner = DWMWCP_DONOTROUND, border = DWMWA_COLOR_NONE;
-        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(uint));
-        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref border, sizeof(uint));
+        var list = new List<Monitor>();
+        EnumDisplayMonitors(0, 0, (nint h, nint _, ref RECT _, nint _) =>
+        {
+            if (Of(h) is { } m) list.Add(m);
+            return true;
+        }, 0);
+        return list;
+    }
+
+    private static Monitor? Of(nint h)
+    {
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(h, ref info)) return null;
+        double scale = 1;
+        try { if (GetDpiForMonitor(h, 0, out var dx, out _) == 0) scale = dx / 96.0; } catch { /* старые Windows */ }
+        return new Monitor(h, info.rcMonitor, info.rcWork, (info.dwFlags & 1) != 0, scale);
+    }
+
+    /// <summary>Монитор, на котором окно (большей частью).</summary>
+    public static Monitor? MonitorOf(nint hwnd) => Of(MonitorFromWindow(hwnd, 2 /* MONITOR_DEFAULTTONEAREST */));
+
+    public static POINT Cursor() => GetCursorPos(out var p) ? p : default;
+
+    /// <summary>Левая кнопка мыши (с учётом переставленных кнопок) сейчас зажата.</summary>
+    public static bool MouseButtonDown()
+    {
+        var key = GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0 ? 0x02 : 0x01;
+        return (GetAsyncKeyState(key) & 0x8000) != 0;
+    }
+
+    // ───────── окна ─────────
+
+    private const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
+    private const long WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hWnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern nint SetWindowLongPtr(nint hWnd, int index, nint value);
+    [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(nint hWnd);
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint hWnd, int attribute, ref uint value, int size);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint hWnd);
+    [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(nint hwnd, out RECT rect);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);
+    [DllImport("user32.dll")] private static extern bool IsZoomed(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint GetAncestor(nint hwnd, uint flags);
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(POINT p);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint hwnd, System.Text.StringBuilder name, int max);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
+    [DllImport("user32.dll")] private static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] private static extern nint SendMessage(nint hwnd, uint msg, nint wParam, nint lParam);
+
+    /// <summary>
+    /// Окно без рамки с прозрачным фоном (под содержимым видно то, что за окном), поверх остальных.
+    /// Windows не рисует ему ни рамку, ни тень, ни скругление: всё, что видно, рисуем сами.
+    /// Окно «слоистое» (layered) — тогда можно на лету делать его сквозным для мыши (<see cref="SetClickThrough"/>).
+    /// </summary>
+    public static void MakeOverlay(nint hwnd, bool noActivate)
+    {
+        var ex = (long)GetWindowLongPtr(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED | WS_EX_TOOLWINDOW;
+        if (noActivate) ex |= WS_EX_NOACTIVATE;
+        SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)ex);
+        SetLayeredWindowAttributes(hwnd, 0, 255, 2 /* LWA_ALPHA */);
+        uint off = 1 /* DWMNCRP_DISABLED */, corner = 1 /* DWMWCP_DONOTROUND */, border = 0xFFFFFFFE /* DWMWA_COLOR_NONE */;
+        DwmSetWindowAttribute(hwnd, 2 /* DWMWA_NCRENDERING_POLICY */, ref off, 4);
+        DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref corner, 4);
+        DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, ref border, 4);
+    }
+
+    /// <summary>Окно целиком пропускает мышь насквозь (к тому, что под ним) или снова ловит её.</summary>
+    public static void SetClickThrough(nint hwnd, bool through)
+    {
+        var ex = (long)GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+        var next = through ? ex | WS_EX_TRANSPARENT : ex & ~WS_EX_TRANSPARENT;
+        if (next != ex) SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)next);
+    }
+
+    /// <summary>Скрывает окно средствами Windows (DWM cloak): оно остаётся «показанным», страницы в нём живут.</summary>
+    public static void Cloak(nint hwnd, bool cloak)
+    {
+        uint v = cloak ? 1u : 0u;
+        DwmSetWindowAttribute(hwnd, 13 /* DWMWA_CLOAK */, ref v, 4);
+    }
+
+    private static readonly nint HWND_TOPMOST = -1;
+    private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
+
+    /// <summary>Ставит окно поверх всех (не активируя), на место и в размер в пикселях.</summary>
+    public static void PlaceTopmost(nint hwnd, int x, int y, int w, int h) =>
+        SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+
+    /// <summary>Поднимает окно поверх всех, не двигая и не активируя.</summary>
+    public static void RaiseTopmost(nint hwnd) =>
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+
+    /// <summary>Перетаскивание окна мышью, как за заголовок (вызывать при нажатой кнопке). Возвращается, когда отпустили.</summary>
+    public static void DragMove(nint hwnd)
+    {
+        ReleaseCapture();
+        SendMessage(hwnd, 0x0112 /* WM_SYSCOMMAND */, 0xF012 /* SC_MOVE | HTCAPTION */, 0);
+    }
+
+    /// <summary>Сторона или угол, за который тянут окно, чтобы изменить размер.</summary>
+    public enum SizeEdge { Left = 1, Right = 2, Top = 3, TopLeft = 4, TopRight = 5, Bottom = 6, BottomLeft = 7, BottomRight = 8 }
+
+    /// <summary>Изменение размера окна мышью за край (вызывать при нажатой кнопке). Возвращается, когда отпустили.</summary>
+    public static void DragResize(nint hwnd, SizeEdge edge)
+    {
+        ReleaseCapture();
+        SendMessage(hwnd, 0x0112 /* WM_SYSCOMMAND */, 0xF000 + (int)edge /* SC_SIZE */, 0);
+    }
+
+    public static string ClassName(nint hwnd)
+    {
+        var sb = new System.Text.StringBuilder(256);
+        return GetClassName(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : "";
+    }
+
+    /// <summary>Окно верхнего уровня в точке экрана.</summary>
+    public static nint RootWindowAt(POINT p)
+    {
+        var h = WindowFromPoint(p);
+        return h == 0 ? h : GetAncestor(h, 2 /* GA_ROOT */);
+    }
+
+    /// <summary>Окно — это <paramref name="owner"/> или принадлежит ему (диалоги страницы: выбор файла, печать).</summary>
+    public static bool BelongsTo(nint hwnd, nint owner) =>
+        hwnd != 0 && (hwnd == owner || GetAncestor(hwnd, 3 /* GA_ROOTOWNER */) == owner);
+
+    public static string ProcessName(nint hwnd)
+    {
+        try
+        {
+            GetWindowThreadProcessId(hwnd, out var pid);
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            return p.ProcessName;
+        }
+        catch { return ""; }
     }
 
     /// <summary>
-    /// Окно видно и ловит мышь только внутри фигуры (точки — в единицах интерфейса, scale — масштаб экрана).
-    /// Вне фигуры щелчки проходят насквозь к тому, что под окном.
+    /// На мониторе окно во весь экран (игра, видео, презентация). Развёрнутое обычное окно с заголовком,
+    /// которое на мониторе без панели задач тоже накрывает его целиком, не считается.
     /// </summary>
-    public static void SetShape(nint hwnd, IReadOnlyList<Point> points, double scale)
+    public static bool FullscreenOn(Monitor m)
     {
-        var pts = points.Select(p => new POINT { X = (int)Math.Round(p.X * scale), Y = (int)Math.Round(p.Y * scale) }).ToArray();
-        var rgn = CreatePolygonRgn(pts, pts.Length, WINDING);
-        SetWindowRgn(hwnd, rgn, true); // регион теперь принадлежит окну
+        var fg = GetForegroundWindow();
+        if (fg == 0 || ClassName(fg) is "Progman" or "WorkerW" or "Shell_TrayWnd") return false;
+        if (!GetWindowRect(fg, out var r)) return false;
+        if (!(r.Left <= m.Bounds.Left && r.Top <= m.Bounds.Top && r.Right >= m.Bounds.Right && r.Bottom >= m.Bounds.Bottom)) return false;
+        const long WsCaption = 0x00C00000;
+        var style = (long)GetWindowLongPtr(fg, GWL_STYLE);
+        return !(IsZoomed(fg) && (style & WsCaption) == WsCaption);
     }
 
-    /// <summary>Окно целиком пропускает мышь и ничего не показывает, оставаясь открытым (без мигания при показе).</summary>
-    public static void SetEmptyShape(nint hwnd) => SetWindowRgn(hwnd, CreateRectRgn(0, 0, 0, 0), true);
+    // ───────── мышь по всей системе ─────────
+
+    private delegate nint HookProc(int code, nint wParam, nint lParam);
+
+    [DllImport("user32.dll", SetLastError = true)] private static extern nint SetWindowsHookEx(int id, HookProc proc, nint module, uint thread);
+    [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(nint hook);
+    [DllImport("user32.dll")] private static extern nint CallNextHookEx(nint hook, int code, nint wParam, nint lParam);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandle(string? name);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG { public nint hwnd; public uint message; public nint wParam, lParam; public uint time; public POINT pt; }
+
+    [DllImport("user32.dll")] private static extern int GetMessage(out MSG msg, nint hwnd, uint min, uint max);
+    [DllImport("user32.dll")] private static extern bool PeekMessage(out MSG msg, nint hwnd, uint min, uint max, uint remove);
+    [DllImport("user32.dll")] private static extern bool PostThreadMessage(uint thread, uint msg, nint wParam, nint lParam);
+
+    /// <summary>
+    /// Мышь по всей системе. <paramref name="moved"/> вызывается прямо в потоке хука, на каждое движение, — должен быть
+    /// мгновенным (им окна становятся сквозными или нет до того, как щелчок до них дойдёт). <paramref name="clicked"/> —
+    /// на каждое нажатие кнопки, в потоке интерфейса. Хук живёт в своём фоновом потоке: пока интерфейс занят,
+    /// мышь по системе не тормозит.
+    /// </summary>
+    public sealed class MouseWatcher : IDisposable
+    {
+        private readonly HookProc _proc; // держим ссылку, иначе делегат соберёт GC
+        private readonly Action<POINT> _moved;
+        private readonly Action<POINT> _clicked;
+        private readonly Microsoft.UI.Dispatching.DispatcherQueue _ui;
+        private readonly ManualResetEventSlim _ready = new();
+        private nint _hook;
+        private uint _threadId;
+        private volatile bool _disposed;
+
+        public MouseWatcher(Action<POINT> moved, Action<POINT> clicked)
+        {
+            _moved = moved;
+            _clicked = clicked;
+            _proc = Callback;
+            _ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            new Thread(Run) { IsBackground = true, Name = "mouse-hook" }.Start();
+        }
+
+        private void Run()
+        {
+            _threadId = GetCurrentThreadId();
+            PeekMessage(out _, 0, 0, 0, 0); // заводим очередь сообщений потока, чтобы до него дошёл WM_QUIT
+            _ready.Set();
+            if (_disposed) return;
+            _hook = SetWindowsHookEx(14 /* WH_MOUSE_LL */, _proc, GetModuleHandle(null), 0);
+            try
+            {
+                while (GetMessage(out _, 0, 0, 0) > 0) { /* хук вызывается внутри GetMessage */ }
+            }
+            finally
+            {
+                if (_hook != 0) UnhookWindowsHookEx(_hook);
+                _hook = 0;
+            }
+        }
+
+        private nint Callback(int code, nint wParam, nint lParam)
+        {
+            const int WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_RBUTTONDOWN = 0x204, WM_MBUTTONDOWN = 0x207;
+            if (code >= 0 && !_disposed)
+            {
+                var p = Marshal.PtrToStructure<POINT>(lParam); // MSLLHOOKSTRUCT начинается с точки
+                switch ((int)wParam)
+                {
+                    case WM_MOUSEMOVE:
+                        try { _moved(p); } catch { /* хук не должен падать */ }
+                        break;
+                    case WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN:
+                        try { _moved(p); } catch { }
+                        _ui.TryEnqueue(() => { if (!_disposed) _clicked(p); });
+                        break;
+                }
+            }
+            return CallNextHookEx(_hook, code, wParam, lParam);
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            if (_ready.Wait(500)) PostThreadMessage(_threadId, 0x0012 /* WM_QUIT */, 0, 0);
+        }
+    }
 }

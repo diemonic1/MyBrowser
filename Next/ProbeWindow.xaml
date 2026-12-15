@@ -14,7 +14,7 @@
         </Grid.RowDefinitions>
 
         <Grid x:Name="TitleBar" Background="Transparent">
-            <TextBlock Text="MyBrowser Next — этап 0: пробы WinUI 3" VerticalAlignment="Center"
+            <TextBlock Text="MyBrowser Next — этап 1: всплывающая панель и попап приложения (это окно — пока проба)" VerticalAlignment="Center"
                        Margin="14,0,0,0" FontSize="12" Opacity="0.75" />
         </Grid>
 
@@ -37,12 +37,12 @@
                 <FontIcon Glyph="&#xE72C;" FontSize="14" />
             </Button>
             <TextBox x:Name="Address" Grid.Column="3" PlaceholderText="Адрес или поиск" KeyDown="OnAddressKey" />
-            <Button x:Name="NotchButton" Grid.Column="4" Content="Панель: спрятать / показать" Click="OnToggleNotch" />
             <Button x:Name="CardButton" Grid.Column="5" Content="Карточка поверх страницы" Click="OnToggleCard" />
         </Grid>
 
         <Grid Grid.Row="2" Margin="8">
-            <Grid x:Name="PageFrame" Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <!-- Скругление углов страницы — обычным CornerRadius контейнера -->
+            <Grid x:Name="PageFrame" Background="#161616" CornerRadius="10">
                 <controls:WebView2 x:Name="Page" />
                 <TextBlock x:Name="Status" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.7" />
             </Grid>

@@ -1,0 +1,371 @@
+using System.Numerics;
+using Microsoft.UI.Dispatching;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Всплывающая панель и попап приложения: когда панель выезжает и прячется, что открывается по щелчку
+/// и куда ставится попап (поведение — как EdgeController в WPF-версии).
+/// </summary>
+public sealed class EdgeController : IDisposable
+{
+    private static readonly TimeSpan LeaveDelay = TimeSpan.FromMilliseconds(260);
+    private static readonly TimeSpan SharedEdgeExtra = TimeSpan.FromMilliseconds(230);
+    private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(2);
+    private const double SlideDistance = 16;
+
+    private readonly UiSettings _s;
+    private readonly List<Site> _sites;
+    private readonly EdgePanelWindow _panel = new();
+    private readonly AppPopupWindow _popup = new();
+    private readonly DispatcherQueueTimer _timer;
+    private readonly Native.MouseWatcher _mouse;
+    private readonly Action<string> _openInBrowser;
+    private readonly Action _showBrowser;
+
+    private List<Native.Monitor> _monitors = new();
+    private DateTime _monitorsAt;
+    private DateTime? _hoverSince, _leftSince;
+    private bool _hiddenForFullscreen;
+    private Native.Monitor? _popupMonitor;
+
+    public EdgeController(UiSettings settings, List<Site> sites, Action<string> openInBrowser, Action showBrowser)
+    {
+        _s = settings;
+        _sites = sites;
+        _openInBrowser = openInBrowser;
+        _showBrowser = showBrowser;
+
+        _panel.Configure(settings, sites);
+        _panel.SiteClicked += OnSiteClicked;
+        _panel.OpenClicked += () =>
+        {
+            HidePopup();
+            _panel.Retract();
+            _showBrowser();
+        };
+
+        _popup.ApplySettings(settings);
+        _popup.CloseClicked += () =>
+        {
+            if (_popup.Site is not { } site) return;
+            HidePopup();
+            // Закрыли крестиком — страница выгружается, если приложению не велено оставаться в памяти.
+            if (!site.KeepAlive) site.Unload();
+        };
+        _popup.ReloadClicked += () => _popup.Site?.View?.Reload();
+        _popup.ExpandClicked += () =>
+        {
+            if (_popup.Site is not { } site) return;
+            var url = site.View?.Source?.ToString() is { Length: > 0 } u && u != "about:blank" ? u : site.StartUrl;
+            HidePopup();
+            _panel.Retract();
+            _openInBrowser(url);
+        };
+        _popup.LayoutChosen += layout =>
+        {
+            if (_popup.Site is not { } site) return;
+            site.SetPlace(PopupSource.Edge, new PopupPlace { Layout = layout });
+            PlacePopup(site);
+        };
+        _popup.PlaceChangedByUser += SavePlace;
+
+        // Страницы приложений «загружать сразу» — при запуске, в спрятанном попапе.
+        foreach (var site in sites.Where(x => x.Preload && !x.IsExtra)) _popup.Preload(site);
+
+        RefreshMonitors();
+        _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        _timer.Interval = TimeSpan.FromMilliseconds(30);
+        _timer.Tick += (_, _) => Tick();
+        _timer.Start();
+
+        // Окна сквозные для мыши везде, кроме самой панели и попапа: тень и прозрачные поля не мешают щёлкать по тому, что под ними.
+        _mouse = new Native.MouseWatcher(p =>
+        {
+            _panel.SetInteractive(_panel.HitTest(p));
+            _popup.SetInteractive(_popup.HitTest(p));
+        }, OnGlobalClick);
+    }
+
+    private bool Enabled => _s.EdgeMode != EdgeMode.Off;
+
+    private bool Eligible(Native.Monitor m) => _s.EdgeMonitors switch
+    {
+        EdgeMonitors.PrimaryOnly => m.IsPrimary,
+        EdgeMonitors.AllExceptPrimary => !m.IsPrimary,
+        _ => true,
+    };
+
+    private void RefreshMonitors()
+    {
+        _monitors = Native.Monitors();
+        _monitorsAt = DateTime.UtcNow;
+        if (_panel.Monitor is { } current && _panel.IsVisible)
+        {
+            var fresh = _monitors.FirstOrDefault(x => x.Handle == current.Handle);
+            if (fresh == null || !Eligible(fresh)) _panel.HideNow();
+            else if (fresh != current && !_panel.IsOpen) _panel.Park(fresh);
+        }
+    }
+
+    private void Tick()
+    {
+        var now = DateTime.UtcNow;
+        if (!Enabled)
+        {
+            if (_panel.IsVisible) _panel.HideNow();
+            return;
+        }
+        if (now - _monitorsAt >= RefreshEvery) RefreshMonitors();
+
+        // Пока открыт попап, панель остаётся открытой рядом с ним.
+        if (_popup.IsOpen) { _hoverSince = _leftSince = null; return; }
+
+        var p = Native.Cursor();
+        if (_panel.IsOpen)
+        {
+            var scale = _panel.Monitor?.Scale ?? 1;
+            if (_panel.ScreenRect.Inflate((int)(10 * scale)).Contains(p)) _leftSince = null;
+            else if ((_leftSince ??= now) <= now - LeaveDelay) { _panel.Retract(); _leftSince = null; }
+            return;
+        }
+
+        // Закрытая панель стоит у края того монитора, где курсор (если он подходит по настройкам).
+        var m = _monitors.FirstOrDefault(x => x.Bounds.Contains(p));
+        var target = m != null && Eligible(m) ? m
+            : _panel.IsVisible ? _panel.Monitor
+            : _monitors.FirstOrDefault(Eligible);
+        if (target == null) return;
+
+        // Игра, видео или презентация во весь экран: панели нет совсем, пока окно не уйдёт.
+        if (Native.FullscreenOn(target))
+        {
+            if (_panel.IsVisible) _panel.HideNow();
+            _hiddenForFullscreen = true;
+            _hoverSince = null;
+            return;
+        }
+        if (_hiddenForFullscreen || _panel.Monitor?.Handle != target.Handle || !_panel.IsVisible)
+        {
+            _hiddenForFullscreen = false;
+            _panel.Park(target);
+        }
+
+        var host = _panel.Monitor;
+        if (host == null || m?.Handle != host.Handle || Native.MouseButtonDown() || !InTriggerZone(host, p))
+        {
+            _hoverSince = null;
+            return;
+        }
+
+        // Если за краем другой монитор, курсор пересекает край по пути туда: ждём, пока он задержится.
+        var hover = TimeSpan.FromMilliseconds(Math.Clamp(_s.HoverDelayMs, 0, 1000));
+        var delay = AtScreenEdge(host, p) && HasNeighbour(host, p) ? hover + SharedEdgeExtra : hover;
+        if ((_hoverSince ??= now) > now - delay) return;
+        _hoverSince = null;
+        _panel.Expand();
+    }
+
+    private bool InTriggerZone(Native.Monitor m, Native.POINT p)
+    {
+        var r = _panel.ScreenRect;
+        var reach = (int)Math.Round(Math.Clamp(_s.TriggerDistance, 0, 400) * m.Scale);
+        return _s.EdgeSide switch
+        {
+            EdgeSide.Left => p.Y >= r.Top && p.Y < r.Bottom && p.X - m.Bounds.Left <= reach,
+            EdgeSide.Right => p.Y >= r.Top && p.Y < r.Bottom && m.Bounds.Right - 1 - p.X <= reach,
+            EdgeSide.Top => p.X >= r.Left && p.X < r.Right && p.Y - m.Bounds.Top <= reach,
+            _ => p.X >= r.Left && p.X < r.Right && m.Bounds.Bottom - 1 - p.Y <= reach,
+        };
+    }
+
+    private bool AtScreenEdge(Native.Monitor m, Native.POINT p) => _s.EdgeSide switch
+    {
+        EdgeSide.Left => p.X <= m.Bounds.Left,
+        EdgeSide.Right => p.X >= m.Bounds.Right - 1,
+        EdgeSide.Top => p.Y <= m.Bounds.Top,
+        _ => p.Y >= m.Bounds.Bottom - 1,
+    };
+
+    private bool HasNeighbour(Native.Monitor m, Native.POINT p)
+    {
+        var probe = _s.EdgeSide switch
+        {
+            EdgeSide.Left => new Native.POINT { X = m.Bounds.Left - 1, Y = p.Y },
+            EdgeSide.Right => new Native.POINT { X = m.Bounds.Right, Y = p.Y },
+            EdgeSide.Top => new Native.POINT { X = p.X, Y = m.Bounds.Top - 1 },
+            _ => new Native.POINT { X = p.X, Y = m.Bounds.Bottom },
+        };
+        return _monitors.Any(x => x.Handle != m.Handle && x.Bounds.Contains(probe));
+    }
+
+    // ───────────────────────────── попап приложения ─────────────────────────────
+
+    /// <summary>Щелчок по приложению: открыть его; если оно уже открыто — спрятать попап.</summary>
+    private void OnSiteClicked(Site site)
+    {
+        if (_popup.Site == site)
+        {
+            HidePopup();
+            return;
+        }
+        // У каждого приложения своё место: при переключении попап переезжает на место нового приложения.
+        PlacePopup(site);
+        _popup.Show(site, SlideVector(+1));
+        _panel.BringToTop();
+        _panel.ExcludeShadow(_popup.PopupRect, AppPopupWindow.Radius);
+    }
+
+    private void HidePopup()
+    {
+        if (!_popup.IsOpen) return;
+        _popup.HidePopup(SlideVector(+1) * 0.5f);
+        _panel.ExcludeShadow(null, 0);
+    }
+
+    /// <summary>Откуда попап выезжает и куда уезжает — со стороны панели.</summary>
+    private Vector3 SlideVector(int sign)
+    {
+        var d = (float)(SlideDistance * sign);
+        return _s.PopupSlide switch
+        {
+            Next.PopupSlide.FromLeft => new Vector3(-d, 0, 0),
+            Next.PopupSlide.FromRight => new Vector3(d, 0, 0),
+            Next.PopupSlide.FromTop => new Vector3(0, -d, 0),
+            Next.PopupSlide.FromBottom => new Vector3(0, d, 0),
+            _ => _s.EdgeSide switch
+            {
+                EdgeSide.Left => new Vector3(-d, 0, 0),
+                EdgeSide.Right => new Vector3(d, 0, 0),
+                EdgeSide.Top => new Vector3(0, -d, 0),
+                _ => new Vector3(0, d, 0),
+            },
+        };
+    }
+
+    /// <summary>Ставит попап: на запомненное место или по раскладке, относительно панели.</summary>
+    private void PlacePopup(Site site)
+    {
+        if (_panel.Monitor is not { } m) return;
+        _popupMonitor = m;
+        var saved = site.PlaceFor(PopupSource.Edge);
+        var layout = saved?.Layout ?? PopupLayout.CenterCompact;
+        if (layout == PopupLayout.Fullscreen) layout = PopupLayout.CenterCompact; // отдельное окно — этап 9 плана
+        _popup.CurrentLayout = layout;
+        var work = m.Work;
+
+        Native.RECT rect;
+        if (saved is { RelX: { } rx, RelY: { } ry, RelW: { } rw, RelH: { } rh } && rw > 0 && rh > 0)
+        {
+            int w = Math.Max((int)(AppPopupWindow.MinW * m.Scale), (int)Math.Round(rw * work.Width));
+            int h = Math.Max((int)(AppPopupWindow.MinH * m.Scale), (int)Math.Round(rh * work.Height));
+            int x = work.Left + (int)Math.Round(rx * work.Width), y = work.Top + (int)Math.Round(ry * work.Height);
+            rect = new Native.RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
+        }
+        else rect = LayoutRect(m, layout, _panel.ScreenRect);
+        _popup.Place(rect, m.Scale);
+        if (_popup.IsOpen) _panel.ExcludeShadow(_popup.PopupRect, AppPopupWindow.Radius);
+    }
+
+    /// <summary>Размер и место попапа для раскладки — как в WPF-версии.</summary>
+    private Native.RECT LayoutRect(Native.Monitor m, PopupLayout layout, Native.RECT panel)
+    {
+        var side = _s.EdgeSide;
+        var vertical = side is EdgeSide.Left or EdgeSide.Right;
+        var k = m.Scale;
+        var work = m.Work;
+        var gap = (int)Math.Round(10 * k);
+        static int Clamp(int v, int min, int max) => max < min ? min : Math.Clamp(v, min, max);
+        Native.RECT R(int x, int y, int w, int h) => new() { Left = x, Top = y, Right = x + w, Bottom = y + h };
+
+        if (layout == PopupLayout.CenterCompact)
+        {
+            int w = (int)Math.Round((vertical ? 460 : 520) * k);
+            int h = (int)Math.Round(Math.Min((vertical ? 900 : 760) * k, work.Height * (vertical ? 0.86 : 0.72)));
+            int cy = Clamp(panel.Top + panel.Height / 2 - h / 2, work.Top + gap, work.Bottom - h - gap);
+            int cx = Clamp(panel.Left + panel.Width / 2 - w / 2, work.Left + gap, work.Right - w - gap);
+            return side switch
+            {
+                EdgeSide.Left => R(panel.Right + gap, cy, w, h),
+                EdgeSide.Right => R(panel.Left - gap - w, cy, w, h),
+                EdgeSide.Top => R(cx, panel.Bottom + gap, w, h),
+                _ => R(cx, panel.Top - gap - h, w, h),
+            };
+        }
+
+        if (layout is PopupLayout.WideCenter or PopupLayout.TallCenter)
+        {
+            double sw = work.Width, sh = work.Height, cw, ch;
+            if (layout == PopupLayout.WideCenter)
+            {
+                ch = sh * 0.8;
+                cw = Math.Min(sw * 0.7, Math.Max(ch * 1.45, sw * 0.5));
+            }
+            else
+            {
+                ch = sh * 0.9;
+                cw = Math.Min(ch * 0.62, sw * 0.45);
+            }
+            int w = (int)cw, h = (int)ch;
+            return R(work.Left + (work.Width - w) / 2, work.Top + (work.Height - h) / 2, w, h);
+        }
+
+        // Широкий «от начала края» — всё место от панели до противоположного края экрана.
+        if (!vertical)
+        {
+            var depth = side == EdgeSide.Top ? work.Bottom - panel.Bottom : panel.Top - work.Top;
+            int w = (int)(work.Width * 0.65), h = depth - 2 * gap;
+            return R(work.Left + gap, side == EdgeSide.Top ? panel.Bottom + gap : panel.Top - gap - h, w, h);
+        }
+        else
+        {
+            var depth = side == EdgeSide.Left ? work.Right - panel.Right : panel.Left - work.Left;
+            int w = (int)((depth - 2 * gap) * 0.75), h = work.Height - 2 * gap;
+            return R(side == EdgeSide.Left ? panel.Right + gap : panel.Left - gap - w, work.Top + gap, w, h);
+        }
+    }
+
+    /// <summary>Попап передвинули или изменили размер: место запоминается долями рабочей области монитора.</summary>
+    private void SavePlace()
+    {
+        if (_popup.Site is not { } site) return;
+        var r = _popup.PopupRect;
+        var center = new Native.POINT { X = r.Left + r.Width / 2, Y = r.Top + r.Height / 2 };
+        var m = _monitors.FirstOrDefault(x => x.Bounds.Contains(center)) ?? _popupMonitor;
+        if (m == null || m.Work.Width <= 0 || m.Work.Height <= 0) return;
+        site.SetPlace(PopupSource.Edge, new PopupPlace
+        {
+            Layout = _popup.CurrentLayout,
+            Width = r.Width / m.Scale,
+            Height = r.Height / m.Scale,
+            X = r.Left,
+            Y = r.Top,
+            RelX = (r.Left - m.Work.Left) / (double)m.Work.Width,
+            RelY = (r.Top - m.Work.Top) / (double)m.Work.Height,
+            RelW = r.Width / (double)m.Work.Width,
+            RelH = r.Height / (double)m.Work.Height,
+        });
+        _panel.ExcludeShadow(_popup.PopupRect, AppPopupWindow.Radius);
+    }
+
+    /// <summary>Щелчок где угодно на экране: за пределами попапа и панели — попап прячется.</summary>
+    private void OnGlobalClick(Native.POINT p)
+    {
+        if (!_popup.IsOpen || _popup.MenuOpen) return;
+        if (_popup.HitTest(p)) return;
+        if (_panel.IsVisible && _panel.ScreenRect.Contains(p)) return;
+        var root = Native.RootWindowAt(p);
+        // Окна самого попапа (меню, подсказки, диалоги страницы) и окна движка страниц — не «снаружи».
+        if (Native.BelongsTo(root, _popup.Hwnd)) return;
+        if (Native.ProcessName(root) == "msedgewebview2") return;
+        HidePopup();
+    }
+
+    public void Dispose()
+    {
+        _timer.Stop();
+        _mouse.Dispose();
+        try { _popup.Shutdown(); } catch (Exception ex) { NextStore.Log(ex); }
+        try { _panel.Close(); } catch (Exception ex) { NextStore.Log(ex); }
+    }
+}
