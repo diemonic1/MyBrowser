@@ -366,6 +366,8 @@ public sealed partial class MainWindow : Window
     {
         _edge = edge;
         edge.SidebarAnchor = SidebarAnchor;
+        edge.SidebarMore = SidebarMoreAnchor;
+        edge.SidebarDragTarget = SidebarDragTarget;
     }
 
     /// <summary>
@@ -386,18 +388,7 @@ public sealed partial class MainWindow : Window
         _sites = sites;
         _notifier.LoadHistory(Session.Data.Notifications ?? new());
         foreach (var r in _notifier.History) r.AppIcon = FindSite(r.SiteId)?.Icon;
-        foreach (var site in sites) site.Changed += () => OnSiteChanged(site);
-        foreach (var t in _tiles) t.Detach();
-        _tiles.Clear();
-        _sitesPanel.Children.Clear();
-        var look = TileLook.ForSidebar(_ui, this, _sidebar.Width);
-        foreach (var site in sites.Where(s => !s.IsExtra))
-        {
-            var tile = new AppTile(site, look);
-            tile.Clicked += () => _edge?.OpenFromSidebar(site);
-            _tiles.Add(tile);
-            _sitesPanel.Children.Add(tile.Cell);
-        }
+        RebuildSidebar();
     }
 
     /// <summary>Где боковая панель на экране — от неё открывается попап; null, если окна не видно.</summary>

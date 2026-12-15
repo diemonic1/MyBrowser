@@ -1,0 +1,40 @@
+namespace MyBrowser.Next;
+
+/// <summary>Меню приложения (правая кнопка по иконке на любой панели): те же пункты, что в WPF-версии.</summary>
+public static class AppMenu
+{
+    /// <summary>Меню открыто: панель и список «⋯» в это время не прячутся.</summary>
+    public static bool IsOpen { get; private set; }
+
+    public static void Show(Site site, Microsoft.UI.Xaml.FrameworkElement anchor)
+    {
+        Hint.HideNow();
+        var items = new List<Look.MenuItem>
+        {
+            new("Обновить", false, () => site.View?.Reload()) { Enabled = site.IsAlive },
+            site.IsAlive
+                ? new("Выгрузить из памяти", false, () => Unload(site))
+                : new("Загрузить в память", false, () => Apps.Edge?.Preload(site)),
+            Look.MenuItem.Separator,
+            new("Загружать в память сразу", site.Preload, () =>
+            {
+                site.Preload = !site.Preload;
+                if (site.Preload) Apps.Edge?.Preload(site);
+            }),
+            new("Держать в памяти постоянно", site.KeepAlive, () => site.KeepAlive = !site.KeepAlive),
+            new("Дополнительное (за «⋯»)", site.IsExtra, () => Apps.SetExtra(site, !site.IsExtra)),
+            Look.MenuItem.Separator,
+            new("Удалить с панелей", false, () => Apps.Remove(site)),
+        };
+        var flyout = Look.Menu(items, () => IsOpen = false);
+        flyout.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Right;
+        IsOpen = true;
+        flyout.ShowAt(anchor);
+    }
+
+    private static void Unload(Site site)
+    {
+        Apps.Edge?.Release(site);
+        site.Unload();
+    }
+}

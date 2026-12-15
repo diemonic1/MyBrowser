@@ -22,6 +22,22 @@ public sealed class TileLook
     public LoadedStyle LoadedStyle;
     public ActiveStyle ActiveStyle;
 
+    /// <summary>Расстояние между ячейками вдоль панели.</summary>
+    public double Gap => Math.Max(0, (Vertical ? CellHeight : CellWidth) - Tile);
+
+    /// <summary>Те же размеры и цвета для списка «⋯»: он всегда вертикальный, окно — своё.</summary>
+    public TileLook ForFlyout(Window owner, HintSide hint)
+    {
+        var l = (TileLook)MemberwiseClone();
+        l.Owner = owner;
+        l.HintSide = hint;
+        l.Vertical = true;
+        l.Side = EdgeSide.Left;
+        l.CellWidth = Tile;
+        l.CellHeight = Tile + Gap;
+        return l;
+    }
+
     /// <summary>Иконки боковой панели — один в один как на всплывающей (ApplySidebarScale в WPF-версии).</summary>
     public static TileLook ForSidebar(UiSettings s, Window owner, double cellWidth)
     {
@@ -72,6 +88,22 @@ public sealed class AppTile
     private readonly Border _activeBar = new() { CornerRadius = new CornerRadius(1.5), IsHitTestVisible = false };
 
     public event Action? Clicked;
+    /// <summary>Правая кнопка по иконке: меню приложения.</summary>
+    public event Action<Site, FrameworkElement>? ContextRequested;
+
+    private readonly Ellipse _hoverEllipse;
+
+    public Site Site => _site;
+
+    /// <summary>Прямоугольник иконки на экране в пикселях (<paramref name="hwnd"/> — окно, где она стоит).</summary>
+    public Native.RECT ScreenRect(nint hwnd) => Native.ElementRect(Cell, hwnd);
+
+    /// <summary>Подсветка, как при наведении курсора (файлы тащат над иконкой: событий мыши у окон тогда нет).</summary>
+    public void Highlight(bool on)
+    {
+        Motion.Fade(_hoverEllipse, on ? 1 : 0, on ? Motion.HoverIn : Motion.HoverOut);
+        Motion.Scale(_tile, on ? 1.05f : 1f, TimeSpan.FromMilliseconds(120));
+    }
 
     public AppTile(Site site, TileLook look)
     {
@@ -83,6 +115,7 @@ public sealed class AppTile
 
         _tile.Width = _tile.Height = look.Tile;
         var highlight = new Ellipse { Width = look.Highlight, Height = look.Highlight, Fill = new SolidColorBrush(look.HoverColor) };
+        _hoverEllipse = highlight;
         _backdrop.Width = _backdrop.Height = look.ActiveBackdropSize;
         _backdrop.Fill = new SolidColorBrush(look.ActiveBackdropColor);
         if (site.Icon != null)
@@ -168,6 +201,11 @@ public sealed class AppTile
         Motion.AttachHover(Cell, highlight);
         AttachScale(Cell, _tile, releaseTo: 1.05f);
         Cell.Tapped += (_, _) => Clicked?.Invoke();
+        Cell.RightTapped += (_, e) =>
+        {
+            e.Handled = true;
+            ContextRequested?.Invoke(site, Cell);
+        };
         site.Changed += Update;
         Update();
     }

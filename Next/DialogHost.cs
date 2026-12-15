@@ -15,10 +15,11 @@ public sealed record BookmarkInput(bool Saved, bool Delete, string Title, string
 /// Свои окна-вопросы (никаких MessageBox): затемнение поверх окна браузера и карточка в оформлении программы —
 /// #1E1E1E, рамка #333333, скругление 12 (как BookmarkDialog и Dialogs WPF-версии). Показывается по одному.
 /// </summary>
-public sealed class DialogHost : Grid
+public sealed partial class DialogHost : Grid
 {
     private readonly Border _card;
     private readonly Grid _cardHost;
+    private double _nextWidth = 460;
     private TaskCompletionSource<object?>? _open;
     private Action? _cancel;
     private FrameworkElement? _focusBack;
@@ -93,6 +94,8 @@ public sealed class DialogHost : Grid
         _open = tcs;
         _focusBack = FocusManager.GetFocusedElement(XamlRoot) as FrameworkElement;
         _card.Child = content;
+        _card.Width = _nextWidth;
+        _nextWidth = 460;
         _cancel = () => Finish(onCancel());
         start(tcs);
         Visibility = Visibility.Visible;

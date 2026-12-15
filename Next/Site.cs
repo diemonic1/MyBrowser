@@ -95,7 +95,10 @@ public sealed class Site
         _config = config;
         // Свои иконки для сервисов, чей значок с сайта плохо смотрится (как IconService.Builtin в WPF-версии) — главнее всего.
         if (BuiltinIcon(StartUrl) is { } builtin)
+        {
             Icon = new BitmapImage(new Uri(builtin)) { DecodePixelType = DecodePixelType.Logical };
+            IconWidth = int.MaxValue; // favicon сайта её не заменит
+        }
         else if (files is FolderFiles folder && folder.PathOf(Store.IconFile(Id)) is var path && System.IO.File.Exists(path))
             Icon = new BitmapImage(new Uri(path)) { DecodePixelType = DecodePixelType.Logical };
     }
@@ -120,10 +123,22 @@ public sealed class Site
     public string Id => _config.Id;
     public string Name => _config.Name;
     public string StartUrl => _config.Url;
-    public bool Preload => _config.Preload;
-    public bool KeepAlive => _config.KeepAlive;
-    public bool IsExtra => _config.Extra;
-    public BitmapImage? Icon { get; }
+    public bool Preload { get => _config.Preload; set { _config.Preload = value; Session.SaveSoon(); } }
+    public bool KeepAlive { get => _config.KeepAlive; set { _config.KeepAlive = value; Session.SaveSoon(); } }
+    public bool IsExtra { get => _config.Extra; set { _config.Extra = value; Session.SaveSoon(); } }
+    public string? IconUrl => _config.IconUrl;
+    public SiteConfig Config => _config;
+    /// <summary>Значок приложения (null — нет, рисуется буква). Ширина найденного значка — чтобы более крупный заменял мелкий.</summary>
+    public BitmapImage? Icon { get; private set; }
+    public int IconWidth { get; private set; }
+
+    /// <summary>Новый значок (из сети или каталога): панели перестраиваются и рисуют его.</summary>
+    public void SetIcon(BitmapImage icon, int width)
+    {
+        Icon = icon;
+        IconWidth = width;
+        Changed?.Invoke();
+    }
 
     public PopupPlace? PlaceFor(PopupSource source) => source == PopupSource.Sidebar ? _config.SidebarPopup : _config.Popup;
 

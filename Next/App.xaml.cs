@@ -34,6 +34,7 @@ public partial class App : Application
             _main = new MainWindow(Session.Ui);
             _main.Activate();
             _edge = new EdgeController(Session.Ui, url => _main.OpenUrl(url), () => _main.BringToFront());
+            Apps.Edge = _edge;
             _main.SetEdge(_edge);
             if (Session.StartProfile() is { } profile) OpenProfile(profile);
         }
@@ -46,9 +47,9 @@ public partial class App : Application
         Session.Open(profile);
         Engine.Open(profile);
         var files = Session.Files!;
-        var sites = Session.Data.Sites.Where(s => !string.IsNullOrWhiteSpace(s.Url)).Select(s => new Site(s, files)).ToList();
-        _main!.OpenProfile(profile, sites);
-        _edge!.SetSites(sites);
+        Apps.Load(files, Session.Data.Sites);
+        _main!.OpenProfile(profile, Apps.All);
+        _edge!.SetSites(Apps.All);
     }
 
     /// <summary>

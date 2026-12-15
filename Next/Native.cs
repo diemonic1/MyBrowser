@@ -230,6 +230,48 @@ public static partial class Native
         return !(IsZoomed(fg) && (style & WsCaption) == WsCaption);
     }
 
+    // ───────── перетаскивание файлов ─────────
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CURSORINFO { public int cbSize; public int flags; public nint hCursor; public POINT pt; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GUITHREADINFO
+    {
+        public int cbSize; public int flags;
+        public nint hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret;
+        public RECT rcCaret;
+    }
+
+    [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CURSORINFO info);
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+    [DllImport("user32.dll")] private static extern nint LoadCursor(nint instance, nint name);
+
+    /// <summary>Курсоры, с которыми кнопку держат точно не для перетаскивания: текст, размеры, перекрестие.</summary>
+    private static readonly HashSet<nint> NotDragCursors = new[] { 32513, 32515, 32642, 32643, 32644, 32645, 32646 }
+        .Select(id => LoadCursor(0, id)).Where(h => h != 0).ToHashSet();
+
+    private static readonly HashSet<nint> StandardCursors =
+        new[] { 32512, 32513, 32514, 32515, 32516, 32631, 32640, 32641, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651 }
+            .Select(id => LoadCursor(0, id)).Where(h => h != 0).ToHashSet();
+
+    /// <summary>
+    /// Что-то перетаскивают (файлы из проводника, текст, ссылку): зажата левая кнопка, окно не двигают и не растягивают,
+    /// меню не открыто, и либо курсор — курсор перетаскивания (не обычный), либо программа под мышью захватила её
+    /// для перетаскивания (так делает проводник, курсор при этом может оставаться обычной стрелкой).
+    /// </summary>
+    public static bool DragInProgress()
+    {
+        if ((GetAsyncKeyState(0x01) & 0x8000) == 0) return false;
+        var gti = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        var hasInfo = GetGUIThreadInfo(0, ref gti);
+        if (hasInfo && (gti.flags & (0x2 | 0x4 | 0x10)) != 0) return false; // окно двигают, меню, всплывающее меню
+        var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+        if (!GetCursorInfo(ref ci) || ci.hCursor == 0) return hasInfo && gti.hwndCapture != 0;
+        if (NotDragCursors.Contains(ci.hCursor)) return false;
+        return !StandardCursors.Contains(ci.hCursor) || (hasInfo && gti.hwndCapture != 0);
+    }
+
     // ───────── мышь по всей системе ─────────
 
     private delegate nint HookProc(int code, nint wParam, nint lParam);

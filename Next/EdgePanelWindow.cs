@@ -35,6 +35,8 @@ public sealed class EdgePanelWindow : Window
     private readonly Grid _openCell = new HandGrid();
     private readonly MoveGrip _gripStart = new(), _gripEnd = new();
     private readonly Dictionary<Site, AppTile> _tiles = new();
+    private MoreTile? _more;
+    private List<Site> _extras = new();
 
     private readonly Compositor _c;
     /// <summary>
@@ -62,6 +64,14 @@ public sealed class EdgePanelWindow : Window
 
     public event Action<Site>? SiteClicked;
     public event Action? OpenClicked;
+    /// <summary>Иконки сейчас — размеры и цвета (для списка «⋯»).</summary>
+    public TileLook TileStyle { get; private set; } = new();
+    /// <summary>Масштаб панели («размер панели»).</summary>
+    public double Scale => _k;
+    /// <summary>Скругление списка «⋯»: как у панели, но не больше четверти плитки сверху.</summary>
+    public double FlyoutRadius => Math.Min(_s.PanelRadius, Math.Clamp(_s.TileSize, 24, 96) / 2 + 4);
+    public IReadOnlyList<Site> Extras => _extras;
+    public bool MenuOpen => AppMenu.IsOpen;
     /// <summary>Панель взяли за ручку, ведут (курсор в пикселях экрана), отпустили.</summary>
     public event Action? MoveStarted, MoveEnded;
     public event Action<Native.POINT>? MoveDragged;
@@ -172,6 +182,7 @@ public sealed class EdgePanelWindow : Window
     {
         _s = s;
         _sites = sites.Where(x => !x.IsExtra).ToList();
+        _extras = sites.Where(x => x.IsExtra).ToList();
         var vertical = s.EdgeSide is EdgeSide.Left or EdgeSide.Right;
 
         var tile = Math.Clamp(s.TileSize, 24, 96);
@@ -206,14 +217,18 @@ public sealed class EdgePanelWindow : Window
         };
 
         // Иконки приложений: те же квадратики, что в WPF-версии.
+        TileStyle = look;
         foreach (var t in _tiles.Values) t.Detach();
         _tiles.Clear();
+        _more?.Detach();
+        _more = null;
         _sitesPanel.Children.Clear();
         _sitesPanel.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
         foreach (var site in _sites)
         {
             var t = new AppTile(site, look);
             t.Clicked += () => SiteClicked?.Invoke(site);
+            t.ContextRequested += AppMenu.Show;
             _tiles[site] = t;
             _sitesPanel.Children.Add(t.Cell);
         }
@@ -251,6 +266,13 @@ public sealed class EdgePanelWindow : Window
         }
         _stack.Children.Add(_gripStart);
         _stack.Children.Add(_sitesPanel);
+        if (_extras.Count > 0)
+        {
+            // «⋯» — за ней дополнительные приложения; список открывается при наведении.
+            _more = new MoreTile(look);
+            _more.SetExtras(_extras);
+            _sitesPanel.Children.Add(_more.Cell);
+        }
         _stack.Children.Add(_openCell);
         _stack.Children.Add(_gripEnd);
 
@@ -277,7 +299,7 @@ public sealed class EdgePanelWindow : Window
         };
 
         // Размер открытой панели по числу ячеек.
-        var count = _sites.Count + 1;
+        var count = _sites.Count + 1 + (_extras.Count > 0 ? 1 : 0);
         _openDepth = tile + 2 * pad;
         var shoulder = s.PanelNotch ? Math.Min(16, _openDepth * 0.36) : 0;
         _openLength = Math.Max(cell, count * cell + openShift) + 2 * GripLength + 2 * pad + 2 * shoulder;
@@ -528,6 +550,25 @@ public sealed class EdgePanelWindow : Window
         EdgeSide.Top => HintSide.Below,
         _ => HintSide.Above,
     };
+
+    // ───────────────────────────── иконки под курсором ─────────────────────────────
+
+    /// <summary>Приложение, над иконкой которого курсор (пиксели экрана); только пока панель открыта.</summary>
+    public Site? SiteAt(Native.POINT p) =>
+        IsOpen ? _tiles.Values.FirstOrDefault(t => t.ScreenRect(_hwnd).Contains(p))?.Site : null;
+
+    public bool MoreAt(Native.POINT p) => IsOpen && _more != null && _more.ScreenRect(_hwnd).Contains(p);
+
+    /// <summary>Кнопка «⋯» на экране (для места списка); пуста, если дополнительных приложений нет.</summary>
+    public Native.RECT? MoreRect => _more is { } m ? m.ScreenRect(_hwnd) : null;
+
+    /// <summary>Подсветка иконки, над которой тащат файлы (null — снять).</summary>
+    public void HighlightSite(Site? site)
+    {
+        foreach (var (s, t) in _tiles) t.Highlight(s == site);
+    }
+
+    public void HighlightMore(bool on) => _more?.Highlight(on);
 
     // ───────────────────────────── перетаскивание за ручку ─────────────────────────────
 

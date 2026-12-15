@@ -10,8 +10,18 @@ namespace MyBrowser.Next;
 /// <summary>От какой панели открыт попап: откуда, на каком мониторе, прямоугольник панели на экране и её край.</summary>
 public sealed record PopupAnchor(PopupSource Source, Native.Monitor Monitor, Native.RECT Rect, EdgeSide Side);
 
+/// <summary>Кнопка «⋯» боковой панели: где она на экране, какие приложения за ней, какой у них вид и окно, где она стоит.</summary>
+public sealed record MoreAnchor(Native.RECT Rect, IReadOnlyList<Site> Extras, TileLook Look, nint Hwnd);
+
+/// <summary>Что под курсором, пока над панелью тащат файлы: приложение (задержка — открыть его) или «⋯».</summary>
+public sealed record DragTarget(object Key, Action Open, Action<bool>? Highlight = null, TimeSpan? Delay = null);
+
 public sealed class EdgeController : IDisposable
 {
+    private static readonly TimeSpan DragOpenDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan DragOpenAliveDelay = TimeSpan.FromMilliseconds(150);
+    private static readonly TimeSpan FlyoutLeaveDelay = TimeSpan.FromMilliseconds(350);
+
     private static readonly TimeSpan LeaveDelay = TimeSpan.FromMilliseconds(260);
     private static readonly TimeSpan SharedEdgeExtra = TimeSpan.FromMilliseconds(230);
     private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(2);
@@ -31,11 +41,21 @@ public sealed class EdgeController : IDisposable
     private DateTime? _hoverSince, _leftSince;
     private bool _hiddenForFullscreen;
     private PopupAnchor? _anchor;
+    private readonly ExtraFlyout _extra = new();
+    private PopupSource? _extraSource;
+    private DateTime? _extraOutSince;
+    private DragTarget? _dragTarget;
+    private DateTime _dragSince;
+    private bool _dragFired, _dragActive;
     /// <summary>Приложения в отдельных окнах (раскладка «Отдельным окном»).</summary>
     private readonly Dictionary<Site, SiteWindow> _windows = new();
 
     /// <summary>Боковая панель основного окна (null — окна не видно): её место для попапа и щелчков «мимо».</summary>
     public Func<PopupAnchor?>? SidebarAnchor { get; set; }
+    /// <summary>«⋯» боковой панели (null — её нет или окна не видно).</summary>
+    public Func<MoreAnchor?>? SidebarMore { get; set; }
+    /// <summary>Что на боковой панели под курсором, пока над ней тащат файлы.</summary>
+    public Func<Native.POINT, DragTarget?>? SidebarDragTarget { get; set; }
 
     public EdgeController(UiSettings settings, Action<string> openInBrowser, Action showBrowser)
     {
@@ -55,6 +75,19 @@ public sealed class EdgeController : IDisposable
             _showBrowser();
         };
 
+        _extra.SiteClicked += site =>
+        {
+            var source = _extraSource;
+            CloseFlyout();
+            if (source != null) OpenFrom(site, source.Value);
+        };
+        // Добавили, убрали приложение или перенесли за «⋯»: панель перестраивается.
+        Apps.Changed += () =>
+        {
+            CloseFlyout();
+            if (_panel.IsVisible) _panel.HideNow();
+            _panel.Configure(_s, _sites);
+        };
         _panel.MoveStarted += BeginMove;
         _panel.MoveDragged += MoveTo;
         _panel.MoveEnded += EndMove;
@@ -98,6 +131,7 @@ public sealed class EdgeController : IDisposable
         {
             _panel.SetInteractive(_panel.HitTest(p));
             _popup.SetInteractive(_popup.HitTest(p));
+            _extra.SetInteractive(_extra.HitTest(p));
         }, OnGlobalClick);
     }
 
@@ -112,7 +146,7 @@ public sealed class EdgeController : IDisposable
         if (_panel.IsVisible) _panel.HideNow();
         _panel.Configure(_s, sites);
         // Страницы приложений «загружать сразу» — сразу, в спрятанном попапе.
-        foreach (var site in sites.Where(x => x.Preload && !x.IsExtra)) _popup.Preload(site);
+        foreach (var site in sites.Where(x => x.Preload)) _popup.Preload(site);
     }
 
     /// <summary>
@@ -154,6 +188,15 @@ public sealed class EdgeController : IDisposable
             _hoverSince = _leftSince = null;
             return;
         }
+
+        // Тащат файлы: над иконкой приложения — подсказка «Открыть в …», задержка открывает его попап.
+        // Начатое перетаскивание идёт, пока зажата кнопка: открывшийся попап становится активным окном, и над панелью
+        // курсор — обычный «бросить нельзя», по которому перетаскивание уже не узнать.
+        var dragging = Native.DragInProgress() || (_dragActive && Native.MouseButtonDown());
+        _dragActive = dragging;
+        if (dragging) DragTick(now, Native.Cursor());
+        else if (_dragTarget != null) EndDrag();
+        FlyoutTick(now, Native.Cursor(), dragging);
         if (!Enabled)
         {
             if (_panel.IsVisible) _panel.HideNow();
@@ -168,8 +211,14 @@ public sealed class EdgeController : IDisposable
         if (_panel.IsOpen)
         {
             var scale = _panel.Monitor?.Scale ?? 1;
-            if (_panel.ScreenRect.Inflate((int)(10 * scale)).Contains(p)) _leftSince = null;
-            else if ((_leftSince ??= now) <= now - LeaveDelay) { _panel.Retract(); _leftSince = null; }
+            if (_panel.ScreenRect.Inflate((int)(10 * scale)).Contains(p) || _panel.MenuOpen || (_extraSource == PopupSource.Edge && _extra.HitTest(p)))
+                _leftSince = null;
+            else if ((_leftSince ??= now) <= now - LeaveDelay)
+            {
+                CloseFlyout();
+                _panel.Retract();
+                _leftSince = null;
+            }
             return;
         }
 
@@ -195,7 +244,7 @@ public sealed class EdgeController : IDisposable
         }
 
         var host = _panel.Monitor;
-        if (host == null || m?.Handle != host.Handle || Native.MouseButtonDown() || !InTriggerZone(host, p))
+        if (host == null || m?.Handle != host.Handle || (Native.MouseButtonDown() && !dragging) || !InTriggerZone(host, p))
         {
             _hoverSince = null;
             return;
@@ -301,11 +350,134 @@ public sealed class EdgeController : IDisposable
         // У каждого приложения своё место: при переключении попап переезжает на место нового приложения.
         PlacePopup(site, anchor);
         _popup.Show(site, SlideVector(anchor, +1));
+        FileDropHint.Raise();
         if (anchor.Source == PopupSource.Edge)
         {
             _panel.BringToTop();
             _panel.ExcludeShadow(_popup.PopupRect, AppPopupWindow.Radius);
         }
+    }
+
+    // ───────────────────────────── список «⋯» ─────────────────────────────
+
+    /// <summary>Кнопка «⋯» той панели, с которой открыт список, на экране (null — её уже нет).</summary>
+    private Native.RECT? FlyoutAnchor() => _extraSource == PopupSource.Edge
+        ? (_panel.IsOpen ? _panel.MoreRect : null)
+        : SidebarMore?.Invoke()?.Rect;
+
+    /// <summary>Список открывается, когда курсор над кнопкой «⋯», и закрывается, когда ушёл и с кнопки, и со списка.</summary>
+    private void FlyoutTick(DateTime now, Native.POINT p, bool dragging)
+    {
+        if (_extra.IsOpen)
+        {
+            if (FlyoutAnchor() is not { } anchor) { CloseFlyout(); return; }
+            var scale = _panel.Monitor?.Scale ?? 1;
+            var over = AppMenu.IsOpen || anchor.Inflate(2).Contains(p) || _extra.CardRect.Inflate((int)(4 * scale)).Contains(p);
+            if (over) _extraOutSince = null;
+            else if ((_extraOutSince ??= now) < now - FlyoutLeaveDelay) CloseFlyout();
+            return;
+        }
+        if (dragging) return; // при перетаскивании файлов список открывает DragTick (по задержке)
+        if (_panel.MoreAt(p)) OpenFlyout(PopupSource.Edge);
+        else if (SidebarMore?.Invoke() is { } sm && sm.Rect.Contains(p) && Native.BelongsTo(Native.RootWindowAt(p), sm.Hwnd))
+            OpenFlyout(PopupSource.Sidebar);
+    }
+
+    /// <summary>Открыть список «⋯» (файлы тащат над кнопкой боковой панели и задержались).</summary>
+    public void OpenExtraFlyout(PopupSource source) => OpenFlyout(source);
+
+    private void OpenFlyout(PopupSource source)
+    {
+        if (_extra.IsOpen && _extraSource == source) return;
+        if (source == PopupSource.Edge)
+        {
+            if (_panel.Monitor is not { } m || _panel.Extras.Count == 0 || _panel.MoreRect is not { } r) return;
+            _extra.Open(_panel.Extras, _panel.TileStyle, _panel.Scale, m, r, _s.EdgeSide, _panel.FlyoutRadius);
+        }
+        else
+        {
+            if (SidebarMore?.Invoke() is not { } sm || Native.MonitorOf(sm.Hwnd) is not { } m || sm.Extras.Count == 0) return;
+            _extra.Open(sm.Extras, sm.Look, 1, m, sm.Rect, EdgeSide.Left, Math.Min(_s.PanelRadius, sm.Look.Tile / 2 + 4));
+        }
+        _extraSource = source;
+        _extraOutSince = null;
+    }
+
+    private void CloseFlyout()
+    {
+        if (!_extra.IsOpen) return;
+        _extra.Dismiss();
+        _extraSource = null;
+    }
+
+    // ───────────────────────────── файлы над панелями ─────────────────────────────
+
+    private void DragTick(DateTime now, Native.POINT p)
+    {
+        DragTarget? target = null;
+        if (_panel.SiteAt(p) is { } site)
+            target = SiteTarget(site, PopupSource.Edge, on => _panel.HighlightSite(on ? site : null));
+        else if (_panel.MoreAt(p))
+            target = new DragTarget("edge-more", () => OpenFlyout(PopupSource.Edge), on => _panel.HighlightMore(on));
+        if (target == null && _extra.TileAt(p) is { } tile && _extraSource is { } source)
+            target = SiteTarget(tile.Site, source, tile.Highlight);
+        target ??= SidebarDragTarget?.Invoke(p);
+
+        if (target?.Key is Site hinted) FileDropHint.Show(hinted.Name);
+        else FileDropHint.Hide();
+
+        if (!Equals(target?.Key, _dragTarget?.Key))
+        {
+            _dragTarget?.Highlight?.Invoke(false);
+            _dragTarget = target;
+            _dragSince = now;
+            _dragFired = false;
+            target?.Highlight?.Invoke(true);
+            return;
+        }
+        if (target != null && !_dragFired && now - _dragSince >= (target.Delay ?? DragOpenDelay))
+        {
+            _dragFired = true;
+            target.Open();
+        }
+    }
+
+    /// <summary>Иконка приложения под тащимыми файлами: задержка — открыть его (страница сама примет файлы).</summary>
+    public DragTarget SiteTarget(Site site, PopupSource source, Action<bool> highlight) =>
+        new(site, () => OpenFrom(site, source, fromDrag: true), highlight, site.IsAlive ? DragOpenAliveDelay : DragOpenDelay);
+
+    private void EndDrag()
+    {
+        _dragTarget?.Highlight?.Invoke(false);
+        _dragTarget = null;
+        _dragFired = false;
+        FileDropHint.Hide();
+    }
+
+    /// <summary>Открыть приложение с панели <paramref name="source"/> (если открыто с неё же — при перетаскивании ничего не делаем).</summary>
+    private void OpenFrom(Site site, PopupSource source, bool fromDrag = false)
+    {
+        var anchor = source == PopupSource.Edge ? EdgeAnchor() : SidebarAnchor?.Invoke();
+        if (anchor == null) return;
+        if (fromDrag)
+        {
+            CloseFlyout();
+            if ((_popup.Site == site && _anchor?.Source == source) || _windows.ContainsKey(site)) return;
+        }
+        Open(site, anchor);
+    }
+
+    /// <summary>Приложение удаляют или выгружают из памяти: попап и окно, где оно открыто, закрываются.</summary>
+    public void Release(Site site)
+    {
+        CloseWindow(site);
+        if (_popup.Site == site) HidePopup();
+    }
+
+    /// <summary>Загрузить страницу приложения в память заранее, не показывая её.</summary>
+    public void Preload(Site site)
+    {
+        if (!site.IsAlive) _popup.Preload(site);
     }
 
     // ───────────────────────────── перетаскивание панели за ручку ─────────────────────────────
@@ -584,6 +756,7 @@ public sealed class EdgeController : IDisposable
         if (!_popup.IsOpen || _popup.MenuOpen) return;
         if (_popup.HitTest(p)) return;
         if (_panel.IsVisible && _panel.ScreenRect.Contains(p)) return;
+        if (_extra.HitTest(p)) return;
         // Щелчок по боковой панели браузера — тоже не «мимо»: там переключают приложения.
         if (SidebarAnchor?.Invoke() is { } side && side.Rect.Contains(p)) return;
         var root = Native.RootWindowAt(p);
@@ -597,6 +770,8 @@ public sealed class EdgeController : IDisposable
     {
         _timer.Stop();
         _mouse.Dispose();
+        FileDropHint.Close();
+        try { _extra.Shutdown(); } catch (Exception ex) { Journal.Log(ex); }
         foreach (var w in _windows.Values.ToList())
             try { w.Shutdown(); } catch (Exception ex) { Journal.Log(ex); }
         _windows.Clear();
