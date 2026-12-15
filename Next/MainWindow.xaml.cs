@@ -337,36 +337,6 @@ public sealed partial class MainWindow : Window
         Root.Children.Add(content);
     }
 
-    private void BuildKeys()
-    {
-        void Key(VirtualKeyModifiers mods, VirtualKey key, Action action)
-        {
-            var a = new KeyboardAccelerator { Modifiers = mods, Key = key };
-            a.Invoked += (_, e) => { e.Handled = true; action(); };
-            Root.KeyboardAccelerators.Add(a);
-        }
-        Key(VirtualKeyModifiers.Control, VirtualKey.T, () => Activate(null, focusAddress: true));
-        Key(VirtualKeyModifiers.Control, VirtualKey.W, () => { if (_active != null) CloseTab(_active); });
-        Key(VirtualKeyModifiers.Control, VirtualKey.L, FocusAddress);
-        Key(VirtualKeyModifiers.Control, VirtualKey.H, ToggleHistory);
-        Key(VirtualKeyModifiers.Control, VirtualKey.D, ToggleBookmark);
-        Key(VirtualKeyModifiers.None, VirtualKey.F6, FocusAddress);
-        Key(VirtualKeyModifiers.None, VirtualKey.F5, () => CurrentView?.CoreWebView2?.Reload());
-        Key(VirtualKeyModifiers.Control, VirtualKey.R, () => CurrentView?.CoreWebView2?.Reload());
-        Key(VirtualKeyModifiers.Menu, VirtualKey.Left, () => CurrentView?.CoreWebView2?.GoBack());
-        Key(VirtualKeyModifiers.Menu, VirtualKey.Right, () => CurrentView?.CoreWebView2?.GoForward());
-        Key(VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, VirtualKey.T, ReopenClosedTab);
-        for (var i = 0; i < 8; i++)
-        {
-            var index = i;
-            Key(VirtualKeyModifiers.Control, VirtualKey.Number1 + i, () => { if (index < _strip.Tabs.Count) Activate(_strip.Tabs[index]); });
-        }
-        Key(VirtualKeyModifiers.Control, VirtualKey.Number9, () => { if (_strip.Tabs.Count > 0) Activate(_strip.Tabs[^1]); });
-        ApplyProfileHotkey();
-        Key(VirtualKeyModifiers.Control, VirtualKey.Tab, () => CycleTab(+1));
-        Key(VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, VirtualKey.Tab, () => CycleTab(-1));
-    }
-
     // ───────────────────────────── профиль и приложения ─────────────────────────────
 
     public void SetEdge(EdgeController edge)
@@ -547,7 +517,8 @@ public sealed partial class MainWindow : Window
         {
             e.Handled = true;
             var target = e.Uri;
-            DispatcherQueue.TryEnqueue(() => OpenTab(target, activate: true, after: tab));
+            // Средняя кнопка и Ctrl+щелчок — вкладка в фоне, открытая остаётся на месте (скрипт клавиш шлёт «bgopen» заранее).
+            DispatcherQueue.TryEnqueue(() => { if (!TryOpenInBackground(tab, target)) OpenTab(target, activate: true, after: tab); });
         };
     }
 

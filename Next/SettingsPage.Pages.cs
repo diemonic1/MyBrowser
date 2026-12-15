@@ -39,7 +39,7 @@ public sealed partial class SettingsPage
             s.HardwareAcceleration, v => s.HardwareAcceleration = v);
 
         Group("Прокрутка");
-        Switch("Плавная прокрутка колесом", Later("Страница едет к цели плавно и замедляясь. Выключено — обычная прокрутка движка.", "этап 15"),
+        Switch("Плавная прокрутка колесом", "Страница едет к цели плавно и замедляясь. Выключено — обычная прокрутка движка.",
             s.SmoothScroll, v => { s.SmoothScroll = v; Rebuild(); });
         if (s.SmoothScroll)
         {
@@ -80,7 +80,7 @@ public sealed partial class SettingsPage
             Chips("Монитор", "Мониторы пронумерованы слева направо. Если выбранный монитор отключён, окно откроется на основном.",
                 s.WindowMonitorNumber, v => s.WindowMonitorNumber = v, options.ToArray());
         }
-        Chips("Как открываются новые окна", Later("Окно вынесенной вкладки и «Новое окно»: развёрнутое или обычного размера.", "этап 15"),
+        Chips("Как открываются новые окна", Later("Окно вынесенной вкладки и «Новое окно»: развёрнутое или обычного размера.", "этап 16"),
             s.NewWindowsMaximized, v => s.NewWindowsMaximized = v,
             (true, "Развёрнутыми"), (false, "Оконными"));
 
@@ -920,36 +920,15 @@ public sealed partial class SettingsPage
 
     // ───────────────────────────── Сочетания клавиш ─────────────────────────────
 
-    private static readonly (string Group, string Title, string Keys, string Hint)[] Shortcuts =
-    [
-        ("Вкладки", "Новая вкладка", "Ctrl+T", ""),
-        ("Вкладки", "Открыть только что закрытую вкладку", "Ctrl+Shift+T", "Можно нажимать несколько раз — вкладки вернутся в обратном порядке."),
-        ("Вкладки", "Закрыть вкладку", "Ctrl+W", ""),
-        ("Вкладки", "Следующая вкладка", "Ctrl+Tab", ""),
-        ("Вкладки", "Предыдущая вкладка", "Ctrl+Shift+Tab", ""),
-        ("Вкладки", "Вкладка по номеру", "Ctrl+1 … Ctrl+8", ""),
-        ("Вкладки", "Последняя вкладка", "Ctrl+9", ""),
-        ("Страница", "Строка адреса", "Ctrl+L  ·  F6", ""),
-        ("Страница", "Назад", "Alt+←", ""),
-        ("Страница", "Вперёд", "Alt+→", ""),
-        ("Страница", "Обновить", "F5  ·  Ctrl+R", ""),
-        ("Страница", "Найти на странице", "Ctrl+F", ""),
-        ("Страница", "Масштаб страницы", "Ctrl+Плюс  ·  Ctrl+Минус  ·  Ctrl+0", "Или Ctrl и колёсико мыши."),
-        ("Страница", "Печать", "Ctrl+P", ""),
-        ("Закладки и история", "Добавить страницу в закладки или изменить закладку", "Ctrl+D", ""),
-        ("Закладки и история", "История", "Ctrl+H", ""),
-    ];
-
     private void BuildShortcuts()
     {
-        foreach (var group in Shortcuts.GroupBy(x => x.Group))
+        foreach (var group in BrowserShortcut.All.GroupBy(x => x.Group))
         {
             Group(group.Key);
             foreach (var sc in group) Row(sc.Title, sc.Hint, KeyChips(sc.Keys), sc.Keys);
         }
         Group("Профили");
         Row("На основной профиль", "Своё сочетание — в разделе «Профили».", KeyChips(_settings.ProfileHotkey), _settings.ProfileHotkey);
-        Note("Остальные сочетания (звук вкладки, новое окно, обновление мимо кэша, когда фокус в странице) появятся на этапе 15 плана.");
     }
 
     /// <summary>Сочетания в виде «клавиш»: «Ctrl+W  ·  Ctrl+F4» — две плашки.</summary>

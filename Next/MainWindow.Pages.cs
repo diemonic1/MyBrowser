@@ -23,12 +23,32 @@ public sealed partial class MainWindow
     private void AttachPageExtras(CoreWebView2 cw, BrowserTab? tab, Site? site)
     {
         ScriptDialogs.Attach(cw);
+        _ = SmoothScroll.AttachAsync(cw, _ui); // плавная прокрутка колесом (настройка «Прокрутка»)
+        AttachKeys(cw, tab, site);
         _ = SelectionPopup.AttachAsync(cw, text => SearchSelection(text, fromApp: tab == null && site != null), CopyText);
         _ = MediaControls.AttachAsync(new MediaControls.Source(
             cw,
             () => tab?.Url is { Length: > 0 } url ? url : cw.Source ?? "",
             () => tab?.Title is { Length: > 0 } title ? title : cw.DocumentTitle ?? "",
             () => site?.Name ?? UrlUtil.HostOf(cw.Source)));
+    }
+
+    /// <summary>Клавиши внутри страницы: фокус в WebView2 — XAML-акселераторы не срабатывают, поэтому сочетания ловит скрипт.</summary>
+    private void AttachKeys(CoreWebView2 cw, BrowserTab? tab, Site? site)
+    {
+        cw.WebMessageReceived += (_, e) =>
+        {
+            string? message = null;
+            try { message = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+            if (message != null) OnPageKeyMessage(message, tab, site);
+        };
+        _ = AddKeyScriptAsync(cw);
+    }
+
+    private static async Task AddKeyScriptAsync(CoreWebView2 cw)
+    {
+        try { await cw.AddScriptToExecuteOnDocumentCreatedAsync(KeyScript); }
+        catch { /* страницу закрыли */ }
     }
 
     /// <summary>Лупа над выделенным текстом: поиск в новой вкладке рядом с открытой.</summary>

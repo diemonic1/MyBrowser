@@ -113,6 +113,7 @@ public sealed partial class MainWindow
         if (names.Contains(nameof(UiSettings.HideTrayIcon))) _tray.SetVisible(!_ui.HideTrayIcon);
         if (names.Contains(nameof(UiSettings.HardwareAcceleration))) Engine.HardwareAcceleration = _ui.HardwareAcceleration; // со следующего запуска
         if (names.Contains(nameof(UiSettings.ProfileHotkey))) ApplyProfileHotkey();
+        if (Any(names, "SmoothScroll")) SmoothScroll.Apply(_ui);
 
         if (Any(names, "ShowSidebar", "SidebarWidth", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))
             ApplySidebar();
@@ -162,7 +163,7 @@ public sealed partial class MainWindow
         a.Invoked += (s, e) =>
         {
             e.Handled = true;
-            if (Session.Config.Profiles.FirstOrDefault(p => p.IsDefault) is { } main) _ = App.SwitchProfileAsync(main);
+            SwitchToMainProfile();
         };
         Root.KeyboardAccelerators.Add(a);
         _profileKey = a;
