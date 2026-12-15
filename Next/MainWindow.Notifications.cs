@@ -148,11 +148,7 @@ public sealed partial class MainWindow
             _notifyPanel.Hide();
             return;
         }
-        HideSuggestions();
-        CloseBookmarkPanels();
-        _history?.Hide();
-        _downloadsPanel?.Hide();
-        Hint.HideNow();
+        CloseOverlays();
         _notifyPanel.Show();
     }
 

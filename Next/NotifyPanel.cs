@@ -26,7 +26,7 @@ public sealed class NotifyPanel : Grid
     private readonly Action<NotificationRecord> _open;
     private readonly Border _card;
     private readonly TextBlock _statusText = new() { FontSize = 12.5, Foreground = new SolidColorBrush(Muted), FontFamily = Look.UiFont, Margin = new Thickness(16, 0, 16, 8) };
-    private readonly StackPanel _chips = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 12, 10) };
+    private readonly WrapPanel _chips = new() { Margin = new Thickness(12, 0, 12, 6) };
     private readonly StackPanel _list = new();
     private readonly TextBlock _empty = new()
     {
@@ -161,8 +161,10 @@ public sealed class NotifyPanel : Grid
                 Background = new SolidColorBrush(active ? Look.ActiveCard : Colors.Transparent), CornerRadius = new CornerRadius(13),
                 BorderBrush = new SolidColorBrush(Look.Line2), BorderThickness = new Thickness(1), Padding = new Thickness(10, 0, 10, 0), Child = label,
             };
-            var chip = Look.Button(chipBox, 24 + text.Length * 7.2, 28, "", () => { _setDnd(until()); BuildDnd(); });
-            chip.Margin = new Thickness(0, 0, 4, 0);
+            // Ширина — по тексту (кириллица шире, чем «длина × 7,2»), не влезающие кнопки переносятся на строку ниже.
+            label.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            var chip = Look.Button(chipBox, Math.Ceiling(label.DesiredSize.Width) + 22, 28, "", () => { _setDnd(until()); BuildDnd(); });
+            chip.Margin = new Thickness(0, 0, 4, 4);
             _chips.Children.Add(chip);
         }
     }

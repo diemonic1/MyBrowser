@@ -405,7 +405,7 @@ public sealed partial class MainWindow : Window
                 if (!_homeReady || e.IsRedirected || UrlUtil.IsStartPage(e.Uri, _ui.StartUrl)) return;
                 e.Cancel = true;
                 var target = e.Uri;
-                DispatcherQueue.TryEnqueue(() => OpenTab(target, activate: true));
+                DispatcherQueue.TryEnqueue(() => { if (!TryOpenInBackground(null, target)) OpenTab(target, activate: true); });
             };
             cw.NavigationCompleted += (_, _) => _homeReady = true;
             cw.Navigate(UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl);
@@ -527,8 +527,7 @@ public sealed partial class MainWindow : Window
     {
         var old = _active;
         _active = tab;
-        _history?.Hide(); // перешли на другую страницу — список истории больше не нужен
-        HideSuggestions();
+        CloseOverlays(); // перешли на другую страницу — панели над страницей больше не нужны
         if (tab != null)
         {
             _recent.Remove(tab);

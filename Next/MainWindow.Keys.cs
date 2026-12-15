@@ -110,7 +110,9 @@ public sealed partial class MainWindow
         """.Replace("{COMBOS}", "{" + string.Join(",", BrowserShortcut.PageCombos().Distinct().Select(c => $"'{c}':1")) + "}");
 
     /// <summary>Во вкладке только что нажали среднюю кнопку или Ctrl+щелчок: новое окно от неё открывается в фоне.</summary>
-    private BrowserTab? _backgroundHost;
+    // Метка страницы, где нажали: вкладка или (если вкладки нет) стартовая страница.
+    private static readonly object StartKey = new();
+    private object? _backgroundHost;
     private DateTime _backgroundUntil;
 
     private void BuildKeys()
@@ -161,8 +163,8 @@ public sealed partial class MainWindow
     {
         if (message == "bgopen")
         {
-            if (tab == null) return;
-            _backgroundHost = tab;
+            if (site != null) return; // приложения открывают ссылки сами (Site.NewWindowRequested)
+            _backgroundHost = (object?)tab ?? StartKey;
             _backgroundUntil = DateTime.UtcNow.AddSeconds(3);
         }
         else if (message.StartsWith("hk|", StringComparison.Ordinal))
@@ -188,10 +190,11 @@ public sealed partial class MainWindow
     /// <summary>Ссылку открыли средней кнопкой или Ctrl+щелчком — вкладка в фоне после открытой (и после прежних фоновых). Иначе false.</summary>
     private bool TryOpenInBackground(BrowserTab? source, string url)
     {
-        if (source == null || _backgroundHost != source || DateTime.UtcNow >= _backgroundUntil) return false;
+        // source == null — стартовая страница: её ссылки тоже можно открыть в фоне.
+        if (_backgroundHost == null || _backgroundHost != (object?)source && !(source == null && _backgroundHost == StartKey) || DateTime.UtcNow >= _backgroundUntil) return false;
         _backgroundHost = null;
         // Несколько ссылок подряд встают друг за другом (общие _backgroundTail/_backgroundFrom — как у закладок).
-        var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } tail ? tail : source;
+        var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } tail ? tail : source ?? _active;
         _backgroundTail = OpenTab(url, activate: false, after: after);
         _backgroundFrom = _active;
         return true;

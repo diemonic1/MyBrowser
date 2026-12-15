@@ -48,7 +48,15 @@ public sealed partial class DialogHost : Grid
             _cancel();
         };
         // Нажатия мимо карточки ничего не должны доставать из-под окна.
-        PointerPressed += (_, e) => e.Handled = true;
+        // Щелчок на затемнённый фон позади карточки — то же, что «Отмена» / Esc.
+        PointerPressed += (_, e) =>
+        {
+            e.Handled = true;
+            if (_cancel == null || e.OriginalSource is not DependencyObject source) return;
+            for (var x = source; x != null; x = VisualTreeHelper.GetParent(x))
+                if (x == _card) return;
+            _cancel();
+        };
     }
 
     private static TextBlock Label(string text) => new()

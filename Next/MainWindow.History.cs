@@ -25,12 +25,15 @@ public sealed partial class MainWindow
         BuildExtensionsOverlay();
         BuildNotifyOverlay();
 
-        // Нажали где-то в окне, но не в истории — она закрывается (щелчок по странице ловит сама панель: она растянута на всю страницу).
+        // Нажали где-то в окне, но не в открытой панели — она закрывается. Щелчок по странице ловит сама панель (её слой растянут
+        // на всю страницу), здесь — всё остальное: строка адреса, боковая панель, вкладки, кнопки других панелей.
         Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
         {
-            if (_history is not { IsOpen: true } panel || e.OriginalSource is not DependencyObject source) return;
-            if (IsInside(source, panel) || IsInside(source, _historyButton)) return;
-            panel.Hide();
+            if (e.OriginalSource is not DependencyObject source) return;
+            if (_history is { IsOpen: true } panel && !IsInside(source, panel) && !IsInside(source, _historyButton)) panel.Hide();
+            if (_notifyPanel is { IsOpen: true } n && !IsInside(source, n) && !IsInside(source, _bellButton)) n.Hide();
+            if (_downloadsPanel is { IsOpen: true } d && !IsInside(source, d) && !IsInside(source, _downloadsButton)) d.Hide();
+            if (_extPanel is { IsOpen: true } x && !IsInside(source, x) && !IsInside(source, _extManagerButton)) x.Hide();
         }), true);
 
         // Приложения, открытые у боковой панели или всплывающей, тоже получают пункты «найти по картинке».
@@ -49,6 +52,20 @@ public sealed partial class MainWindow
         return false;
     }
 
+    /// <summary>Закрывает всё, что висит над страницей: подсказки адреса, папки закладок, историю, загрузки, уведомления, менеджер и попап расширений, окно синхронизации.</summary>
+    private void CloseOverlays()
+    {
+        HideSuggestions();
+        CloseBookmarkPanels();
+        _history?.Hide();
+        _downloadsPanel?.Hide();
+        _notifyPanel?.Hide();
+        _extPanel?.Hide();
+        _extPopup?.Close();
+        _syncFlyout?.Hide();
+        Hint.HideNow();
+    }
+
     private void ToggleHistory()
     {
         if (_history == null) return;
@@ -57,9 +74,7 @@ public sealed partial class MainWindow
             _history.Hide();
             return;
         }
-        HideSuggestions();
-        CloseBookmarkPanels();
-        Hint.HideNow();
+        CloseOverlays();
         _history.Show();
     }
 

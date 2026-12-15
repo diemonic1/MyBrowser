@@ -106,12 +106,7 @@ public sealed partial class MainWindow
     private void ToggleExtensionsManager()
     {
         if (_extPanel.IsOpen) { _extPanel.Hide(); return; }
-        HideSuggestions();
-        CloseBookmarkPanels();
-        _history?.Hide();
-        _downloadsPanel?.Hide();
-        _extPopup?.Close();
-        Hint.HideNow();
+        CloseOverlays();
         _extPanel.Show(_ui);
     }
 

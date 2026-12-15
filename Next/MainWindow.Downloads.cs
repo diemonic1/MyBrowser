@@ -95,10 +95,7 @@ public sealed partial class MainWindow
             _downloadsPanel.Hide();
             return;
         }
-        HideSuggestions();
-        CloseBookmarkPanels();
-        _history?.Hide();
-        Hint.HideNow();
+        CloseOverlays();
         HideDownloadNotice();
         _downloadsPanel.Show(_ui);
     }

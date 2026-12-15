@@ -22,6 +22,7 @@ public sealed partial class DialogHost
         var head = new Grid { Margin = new Thickness(0, 0, 0, 12), ColumnSpacing = 14 };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         if (ExtensionsHub.Icon(e, 96) is { } icon)
             head.Children.Add(new Image { Source = icon, Width = 48, Height = 48, VerticalAlignment = VerticalAlignment.Top });
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -36,6 +37,12 @@ public sealed partial class DialogHost
         });
         Grid.SetColumn(names, 1);
         head.Children.Add(names);
+        // Крестик в правом верхнем углу вместо кнопки «Закрыть» (закрывает и щелчок на фон, и Esc).
+        var x = Look.IconButton("\uE711", 32, 30, 14, "", () => Finish(null));
+        x.VerticalAlignment = VerticalAlignment.Top;
+        x.Margin = new Thickness(0, -6, -10, 0);
+        Grid.SetColumn(x, 2);
+        head.Children.Add(x);
         stack.Children.Add(head);
 
         if (info.Description.Length > 0)
@@ -69,8 +76,7 @@ public sealed partial class DialogHost
         if (inStore) Line("Web Store", store);
         if (info.Permissions.Count > 0) Line("Разрешения", string.Join(", ", info.Permissions));
 
-        var buttons = new ItemsControl();
-        var wrap = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemHeight = 42 };
+        var wrap = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         var on = ExtensionsHub.IsEnabled(e.Id);
         void Btn(string caption, Action click, bool primary = false, bool enabled = true)
         {
@@ -79,7 +85,6 @@ public sealed partial class DialogHost
             if (!enabled) { b.Opacity = 0.4; b.IsHitTestVisible = false; }
             wrap.Children.Add(b);
         }
-        Btn("Закрыть", () => Finish(null), primary: true);
         if (inStore) Btn("Открыть в Web Store", () => Finish("store"));
         if (e.IsDev && e.SourcePath != null) Btn("Открыть папку", () => System.Diagnostics.Process.Start("explorer.exe", "\"" + e.SourcePath + "\""));
         if (ExtensionsHub.HasOptions(e)) Btn("Параметры", () => Finish("options"), enabled: on);
