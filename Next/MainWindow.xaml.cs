@@ -130,6 +130,7 @@ public sealed partial class MainWindow : Window
         _historyButton = Look.IconButton("", 38, 34, 15, "", ToggleHistory);
         _historyButton.HorizontalAlignment = HorizontalAlignment.Center;
         Hint.Attach(_historyButton, "История (Ctrl+H)", this, HintSide.Right);
+        top.Children.Add(BuildSyncButton());
         top.Children.Add(_historyButton);
         top.Children.Add(new Border
         {

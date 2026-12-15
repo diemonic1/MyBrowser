@@ -136,6 +136,7 @@ public sealed partial class MainWindow
         _bookmarkSyncTimer.Interval = TimeSpan.FromMinutes(10);
         _bookmarkSyncTimer.Tick += async (_, _) => await SyncBookmarksAsync();
         _bookmarkSyncTimer.Start();
+        StartBookmarkSync();
     }
 
     private void OnBookmarksChanged()
@@ -591,6 +592,7 @@ public sealed partial class MainWindow
     /// </summary>
     private async Task SyncBookmarksAsync()
     {
+        if (BookmarkSync.IsEnabled) return; // закладки и так синхронизируются с браузером
         if (_bookmarkSyncing || Session.Files == null || SyncPeriod(_ui.BookmarkSync) is not { } period || string.IsNullOrEmpty(_ui.BookmarkSyncFile)) return;
         if (_ui.BookmarkLastImportUtc is { } last && DateTime.UtcNow - last < period) return;
         var source = BookmarkTransfer.FindSources().FirstOrDefault(src =>
@@ -679,6 +681,7 @@ public sealed partial class MainWindow
 
     private async void ImportBookmarks(BookmarkTransfer.Source source)
     {
+        if (ImportBlockedBySync()) return;
         try
         {
             var imported = await Task.Run(() => BookmarkTransfer.ReadChromium(source.File));
@@ -695,6 +698,7 @@ public sealed partial class MainWindow
 
     private async void ImportBookmarksHtml()
     {
+        if (ImportBlockedBySync()) return;
         try
         {
             var picker = new Windows.Storage.Pickers.FileOpenPicker();

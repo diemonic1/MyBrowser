@@ -85,6 +85,8 @@ public partial class App : Application
     {
         if (_exiting) return;
         _exiting = true;
+        try { BookmarkSync.Stop(); }
+        catch (Exception ex) { Journal.Log(ex); }
         Session.Close();
         Hint.Close();
         try { _edge?.Dispose(); }
