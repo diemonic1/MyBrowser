@@ -113,9 +113,10 @@ public sealed partial class MainWindow
         if (names.Contains(nameof(UiSettings.HideTrayIcon))) _tray.SetVisible(!_ui.HideTrayIcon);
         if (names.Contains(nameof(UiSettings.HardwareAcceleration))) Engine.HardwareAcceleration = _ui.HardwareAcceleration; // со следующего запуска
         if (names.Contains(nameof(UiSettings.ProfileHotkey))) ApplyProfileHotkey();
+        if (names.Contains(nameof(UiSettings.FrameColor))) ApplyFrameColor();
         if (Any(names, "SmoothScroll")) SmoothScroll.Apply(_ui);
 
-        if (Any(names, "ShowSidebar", "SidebarWidth", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))
+        if (Any(names, "ShowSidebar", "SidebarWidth", "SidebarScale", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))
             ApplySidebar();
         if (preview || Any(names, "Edge", "Panel", "Popup", "Hover", "Trigger", "ShowHandle", "Glow", "AnimationMs", "Tile", "Icon",
                 "Badge", "Open", "Active", "Loaded", "AccentColor"))
@@ -139,7 +140,7 @@ public sealed partial class MainWindow
     /// <summary>Ширина, выравнивание и значки боковой панели.</summary>
     private void ApplySidebar()
     {
-        var width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) : 44;
+        var width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) * Math.Clamp(_ui.SidebarScale, 0.5, 2.5) : 44;
         _corner.Width = width;
         _sidebar.Width = width;
         _sidebarScroll.Visibility = _ui.ShowSidebar ? Visibility.Visible : Visibility.Collapsed;

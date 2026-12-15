@@ -424,6 +424,7 @@ public sealed class EdgeController : IDisposable
         CloseWindow(site);
         // У каждого приложения своё место: при переключении попап переезжает на место нового приложения.
         PlacePopup(site, anchor);
+        _popup.Animated = _s.PopupAnimation;
         _popup.Show(site, SlideVector(anchor, +1));
         FileDropHint.Raise();
         if (anchor.Source == PopupSource.Edge)
@@ -709,6 +710,7 @@ public sealed class EdgeController : IDisposable
     private void HidePopup()
     {
         if (!_popup.IsOpen) return;
+        _popup.Animated = _s.PopupAnimation;
         _popup.HidePopup(_anchor is { } a ? SlideVector(a, +1) * 0.5f : Vector3.Zero);
         _panel.ExcludeShadow(null, 0);
     }

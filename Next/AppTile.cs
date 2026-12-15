@@ -41,8 +41,10 @@ public sealed class TileLook
     /// <summary>Иконки боковой панели — один в один как на всплывающей (ApplySidebarScale в WPF-версии).</summary>
     public static TileLook ForSidebar(UiSettings s, Window owner, double cellWidth)
     {
-        var tile = Math.Clamp(s.TileSize, 24, 96);
-        var icon = Math.Clamp(s.IconSize, 12, 64);
+        // «Масштаб боковой панели»: иконки, промежутки и счётчик растут вместе с полосой (в WPF — LayoutTransform всей панели).
+        var k = Math.Clamp(s.SidebarScale, 0.5, 2.5);
+        var tile = Math.Clamp(s.TileSize, 24, 96) * k;
+        var icon = Math.Clamp(s.IconSize, 12, 64) * k;
         var panel = Color.FromArgb(255, 0x11, 0x11, 0x11);
         return new TileLook
         {
@@ -52,11 +54,11 @@ public sealed class TileLook
             Side = EdgeSide.Left,
             Tile = tile,
             CellWidth = cellWidth,
-            CellHeight = tile + Math.Clamp(s.TileGap, 0, 40),
+            CellHeight = tile + Math.Clamp(s.TileGap, 0, 40) * k,
             Icon = icon,
-            Highlight = icon + 8,
+            Highlight = icon + 8 * k,
             HoverColor = ColorText.Lighten(panel, 26),
-            Badge = Math.Clamp(s.BadgeSize, 10, 28),
+            Badge = Math.Clamp(s.BadgeSize, 10, 28) * k,
             BadgeColor = ColorText.Parse(s.BadgeColor, Color.FromArgb(255, 0xE5, 0x48, 0x4D)),
             PanelColor = panel,
             BadgeCorner = s.BadgeCorner,

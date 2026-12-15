@@ -71,6 +71,9 @@ public sealed class AppPopupWindow : Window
     public event Action? ExpandClicked;
     public event Action? CloseClicked;
 
+    /// <summary>Выезд и уход анимацией (настройка «Анимация выезда»); выключено — сразу.</summary>
+    public bool Animated { get; set; }
+
     public nint Hwnd => _hwnd;
 
     public AppPopupWindow()
@@ -263,6 +266,15 @@ public sealed class AppPopupWindow : Window
         {
             Native.Cloak(_hwnd, false);
             Native.RaiseTopmost(_hwnd);
+            if (!Animated)
+            {
+                // Настройка «Анимация выезда» выключена — появляется сразу.
+                Motion.SetOpacity(_root, 1);
+                Motion.SetTranslation(_root, Vector3.Zero);
+                Motion.SetScale(_root, 1);
+            }
+            else
+            {
             // Появление: короткое проявление и сдвиг со стороны панели.
             Motion.SetOpacity(_root, 0);
             Motion.SetTranslation(_root, slideFrom);
@@ -270,6 +282,7 @@ public sealed class AppPopupWindow : Window
             Motion.Fade(_root, 1, Motion.Show);
             Motion.Translate(_root, Vector3.Zero, Motion.Show);
             Motion.Scale(_root, 1, Motion.Show);
+            }
         }
         Activate();
         Native.SetForegroundWindow(_hwnd);
@@ -305,13 +318,15 @@ public sealed class AppPopupWindow : Window
         site.IsInPopup = false;
         Site = null;
         SetInteractive(false);
-        Motion.Translate(_root, slideTo, Motion.Hide);
-        Motion.Fade(_root, 0, Motion.Hide, () =>
+        void Finish()
         {
             if (IsOpen) return;
             Native.Cloak(_hwnd, true);
             foreach (var v in _host.Children.OfType<WebView2>()) v.Visibility = Visibility.Collapsed;
-        });
+        }
+        if (!Animated) { Motion.SetOpacity(_root, 0); Finish(); return; }
+        Motion.Translate(_root, slideTo, Motion.Hide);
+        Motion.Fade(_root, 0, Motion.Hide, Finish);
     }
 
     // ───────────────────────────── перетаскивание и размер ─────────────────────────────

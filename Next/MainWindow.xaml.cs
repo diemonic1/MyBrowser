@@ -109,7 +109,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Левый верхний угол (профиль) и боковая панель с приложениями.</summary>
     private void BuildSidebar()
     {
-        var width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) : 44;
+        var width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) * Math.Clamp(_ui.SidebarScale, 0.5, 2.5) : 44;
 
         // Угол над боковой панелью: аватарка профиля. За угол, как и за шапку, окно перетаскивают.
         var cornerGrid = _corner = new Grid { Width = width, Background = new SolidColorBrush(Colors.Transparent) };
@@ -551,6 +551,7 @@ public sealed partial class MainWindow : Window
         }
         if (old != tab) ShowLinkStatus(null);
         Title = tab != null ? TitleOf(tab) : "MyBrowser";
+        ApplyFrameColor();
         ShowAddress();
         UpdateNavButtons();
         UpdateAutoReloadLabel();
@@ -560,6 +561,14 @@ public sealed partial class MainWindow : Window
         if (old != tab) ExtActivated();
         if (focusAddress) FocusAddress();
         else shown.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Рамка окна (под боковой и верхней панелями): на любой вкладке, кроме стартовой, — цвет из настроек. Окрашивание по картинке стартовой — позже.</summary>
+    private void ApplyFrameColor()
+    {
+        var color = _active != null ? ColorText.Parse(_ui.FrameColor, Look.Bar) : Look.Bar;
+        if (Root.Background is SolidColorBrush b) { if (b.Color != color) b.Color = color; }
+        else Root.Background = new SolidColorBrush(color);
     }
 
     private static string TitleOf(BrowserTab tab) =>
@@ -767,6 +776,15 @@ public sealed partial class MainWindow : Window
     {
         Hint.HideNow();
         AppWindow.Hide();
+    }
+
+    /// <summary>Строит окно, не показывая его: накрыто (cloak) на время первого кадра, потом спрятано как «в трей».</summary>
+    public void ActivateHidden()
+    {
+        Native.Cloak(_hwnd, true);
+        Activate();
+        AppWindow.Hide();
+        Native.Cloak(_hwnd, false);
     }
 
     public void BringToFront()

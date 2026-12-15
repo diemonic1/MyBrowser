@@ -35,7 +35,8 @@ public partial class App : Application
 
             UiThread.Init();
             _main = new MainWindow(Session.Ui);
-            _main.Activate();
+            // «Запускаться свёрнутым в трей»: окно строится (страницам нужен хозяин), но на экран не выходит.
+            if (Session.Ui.StartInTray) _main.ActivateHidden(); else _main.Activate();
             _edge = new EdgeController(Session.Ui, url => _main.OpenUrl(url), () => _main.BringToFront());
             Apps.Edge = _edge;
             _main.SetEdge(_edge);

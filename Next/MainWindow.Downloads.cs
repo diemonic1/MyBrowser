@@ -2,6 +2,7 @@ using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
 using Color = Windows.UI.Color;
 
@@ -102,8 +103,46 @@ public sealed partial class MainWindow
         _downloadsPanel.Show(_ui);
     }
 
+    private Image? _downloadsImage;
+    private string? _downloadsIconKey = "";
+
+    /// <summary>Значок кнопки: своя картинка пользователя (data-адрес) или стандартная стрелка Assets\download.png; нет файла — глиф.</summary>
+    private async void ApplyDownloadsIcon()
+    {
+        var key = _ui.DownloadButtonIcon ?? "";
+        var size = _ui.AddressBarIconSize;
+        if (_downloadsImage != null) _downloadsImage.Width = _downloadsImage.Height = size + 2;
+        _downloadsGlyph.FontSize = size;
+        if (key == _downloadsIconKey) return;
+        _downloadsIconKey = key;
+        try
+        {
+            ImageSource? source = null;
+            if (key.IndexOf("base64,", StringComparison.Ordinal) is var i and >= 0)
+                source = await TabIcons.DecodeAsync(Convert.FromBase64String(key[(i + 7)..]));
+            else
+            {
+                var file = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "download.png");
+                if (System.IO.File.Exists(file)) source = new BitmapImage(new Uri(file));
+            }
+            if (key != _downloadsIconKey) return; // за время загрузки настройку сменили
+            if (source == null) { if (_downloadsImage != null) _downloadsImage.Visibility = Visibility.Collapsed; _downloadsGlyph.Visibility = Visibility.Visible; return; }
+            if (_downloadsImage == null)
+            {
+                _downloadsImage = new Image { Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+                ((Grid)_downloadsGlyph.Parent).Children.Insert(0, _downloadsImage);
+            }
+            _downloadsImage.Width = _downloadsImage.Height = size + 2;
+            _downloadsImage.Source = source;
+            _downloadsImage.Visibility = Visibility.Visible;
+            _downloadsGlyph.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
     private void UpdateDownloadsButton()
     {
+        ApplyDownloadsIcon();
         var active = Downloads.ActiveCount;
         _downloadsButton.Visibility = _ui.DownloadButton switch
         {
