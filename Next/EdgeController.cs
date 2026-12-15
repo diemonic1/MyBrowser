@@ -29,7 +29,13 @@ public sealed class EdgeController : IDisposable
 
     private readonly UiSettings _s;
     private IReadOnlyList<Site> _sites = [];
-    private readonly EdgePanelWindow _panel = new();
+    /// <summary>
+    /// Всплывающая панель: своя копия на каждом подходящем мониторе (окно не переезжает с монитора на монитор — у мониторов
+    /// разный масштаб), открыта может быть только одна. <see cref="_panel"/> — «текущая»: открытая или та, что на мониторе с курсором.
+    /// </summary>
+    private readonly List<EdgePanelWindow> _panels = new();
+    private volatile EdgePanelWindow[] _panelsView = [];
+    private EdgePanelWindow _panel = null!;
     private readonly AppPopupWindow _popup = new();
     private readonly DispatcherQueueTimer _timer;
     private readonly Native.MouseWatcher _mouse;
@@ -39,7 +45,6 @@ public sealed class EdgeController : IDisposable
     private List<Native.Monitor> _monitors = new();
     private DateTime _monitorsAt;
     private DateTime? _hoverSince, _leftSince;
-    private bool _hiddenForFullscreen;
     private PopupAnchor? _anchor;
     private readonly ExtraFlyout _extra = new();
     private PopupSource? _extraSource;
@@ -63,17 +68,7 @@ public sealed class EdgeController : IDisposable
         _openInBrowser = openInBrowser;
         _showBrowser = showBrowser;
 
-        _panel.Configure(settings, _sites);
-        _panel.SiteClicked += site =>
-        {
-            if (EdgeAnchor() is { } a) Open(site, a);
-        };
-        _panel.OpenClicked += () =>
-        {
-            HidePopup();
-            _panel.Retract();
-            _showBrowser();
-        };
+        _panel = NewPanel();
 
         _extra.SiteClicked += site =>
         {
@@ -85,12 +80,8 @@ public sealed class EdgeController : IDisposable
         Apps.Changed += () =>
         {
             CloseFlyout();
-            if (_panel.IsVisible) _panel.HideNow();
-            _panel.Configure(_s, _sites);
+            ReconfigurePanels();
         };
-        _panel.MoveStarted += BeginMove;
-        _panel.MoveDragged += MoveTo;
-        _panel.MoveEnded += EndMove;
 
         _popup.ApplySettings(settings);
         _popup.CloseClicked += () =>
@@ -129,7 +120,7 @@ public sealed class EdgeController : IDisposable
         // Окна сквозные для мыши везде, кроме самой панели и попапа: тень и прозрачные поля не мешают щёлкать по тому, что под ними.
         _mouse = new Native.MouseWatcher(p =>
         {
-            _panel.SetInteractive(_panel.HitTest(p));
+            foreach (var pn in _panelsView) pn.SetInteractive(pn.HitTest(p));
             _popup.SetInteractive(_popup.HitTest(p));
             _extra.SetInteractive(_extra.HitTest(p));
         }, OnGlobalClick);
@@ -143,8 +134,7 @@ public sealed class EdgeController : IDisposable
         foreach (var old in _sites) old.Unload();
         _sites = sites;
         // Сменилось число иконок, а с ним и размер панели: прячем — у края она встанет заново, уже с новым размером.
-        if (_panel.IsVisible) _panel.HideNow();
-        _panel.Configure(_s, sites);
+        ReconfigurePanels();
         // Страницы приложений «загружать сразу» — сразу, в спрятанном попапе.
         // Не в самом запуске: пока окно только создаётся, добавить страницу в спрятанный попап не удаётся (0x800F1000 в журнале).
         var preload = sites.Where(x => x.Preload).ToList();
@@ -170,6 +160,66 @@ public sealed class EdgeController : IDisposable
 
     private DateTime _previewUntil;
 
+    private EdgePanelWindow NewPanel()
+    {
+        var w = new EdgePanelWindow();
+        w.Configure(_s, _sites);
+        w.SiteClicked += site =>
+        {
+            if (EdgeAnchor() is { } a) Open(site, a);
+        };
+        w.OpenClicked += () =>
+        {
+            HidePopup();
+            _panel.Retract();
+            _showBrowser();
+        };
+        w.MoveStarted += BeginMove;
+        w.MoveDragged += MoveTo;
+        w.MoveEnded += EndMove;
+        _panels.Add(w);
+        _panelsView = _panels.ToArray();
+        return w;
+    }
+
+    /// <summary>Панель на этом мониторе (null — её там нет: монитор не подходит или на нём что-то во весь экран).</summary>
+    private EdgePanelWindow? PanelOn(Native.Monitor m) => _panels.FirstOrDefault(x => x.Monitor?.Handle == m.Handle);
+
+    /// <summary>Ставит у края монитора свою панель, если её там ещё нет (берёт свободную или делает новую).</summary>
+    private EdgePanelWindow EnsurePanel(Native.Monitor m)
+    {
+        if (PanelOn(m) is { } have) return have;
+        var w = _panels.FirstOrDefault(x => x.Monitor == null) ?? NewPanel();
+        w.Park(m);
+        return w;
+    }
+
+    /// <summary>Приложения или настройки изменились: все панели прячутся и перенастраиваются, потом встают у краёв заново.</summary>
+    private void ReconfigurePanels()
+    {
+        foreach (var w in _panels)
+        {
+            if (w.IsVisible) w.HideNow();
+            w.Configure(_s, _sites);
+        }
+        if (Enabled) SyncPanels();
+    }
+
+    /// <summary>По панели на каждый подходящий монитор; лишние (монитор отключили, настройки сузили) прячутся.</summary>
+    private void SyncPanels()
+    {
+        foreach (var w in _panels)
+        {
+            if (w.Monitor is not { } cur) continue;
+            var fresh = _monitors.FirstOrDefault(x => x.Handle == cur.Handle);
+            if (!Enabled || fresh == null || !Eligible(fresh)) w.HideNow();
+            else if (!w.IsOpen) w.Park(fresh);
+        }
+        if (!Enabled) return;
+        foreach (var m in _monitors.Where(Eligible))
+            if (!Native.FullscreenOn(m)) EnsurePanel(m);
+    }
+
     /// <summary>Панель перетащили к другому краю или месту — открытая страница настроек показывает новые значения.</summary>
     public event Action<EdgeSide, double>? PlacementChanged;
 
@@ -180,14 +230,13 @@ public sealed class EdgeController : IDisposable
     public void ApplySettings(bool preview)
     {
         CloseFlyout();
-        if (_panel.IsVisible) _panel.HideNow();
-        _panel.Configure(_s, _sites);
+        RefreshMonitors();
+        ReconfigurePanels();
         _popup.ApplySettings(_s);
         if (!Enabled || !preview) return;
-        RefreshMonitors();
-        var target = _panel.Monitor ?? _monitors.FirstOrDefault(m => m.IsPrimary && Eligible(m)) ?? _monitors.FirstOrDefault(Eligible);
+        var target = _panel.Monitor is { } cur && Eligible(cur) ? cur : _monitors.FirstOrDefault(m => m.IsPrimary && Eligible(m)) ?? _monitors.FirstOrDefault(Eligible);
         if (target == null) return;
-        _panel.Park(target);
+        _panel = EnsurePanel(target);
         _panel.Expand();
         _previewUntil = DateTime.UtcNow.AddSeconds(2.5);
     }
@@ -203,12 +252,8 @@ public sealed class EdgeController : IDisposable
     {
         _monitors = Native.Monitors();
         _monitorsAt = DateTime.UtcNow;
-        if (_panel.Monitor is { } current && _panel.IsVisible)
-        {
-            var fresh = _monitors.FirstOrDefault(x => x.Handle == current.Handle);
-            if (fresh == null || !Eligible(fresh)) _panel.HideNow();
-            else if (fresh != current && !_panel.IsOpen) _panel.Park(fresh);
-        }
+        SyncPanels();
+        if (!_panel.IsVisible && _panels.FirstOrDefault(x => x.IsVisible) is { } any) _panel = any;
     }
 
     private void Tick()
@@ -231,7 +276,7 @@ public sealed class EdgeController : IDisposable
         FlyoutTick(now, Native.Cursor(), dragging);
         if (!Enabled)
         {
-            if (_panel.IsVisible) _panel.HideNow();
+            foreach (var w in _panels) if (w.IsVisible) w.HideNow();
             return;
         }
         if (now - _monitorsAt >= RefreshEvery) RefreshMonitors();
@@ -254,25 +299,23 @@ public sealed class EdgeController : IDisposable
             return;
         }
 
-        // Закрытая панель стоит у края того монитора, где курсор (если он подходит по настройкам).
+        // На каждом подходящем мониторе у края своя закрытая панель; «текущая» — на том, где курсор.
         var m = _monitors.FirstOrDefault(x => x.Bounds.Contains(p));
-        var target = m != null && Eligible(m) ? m
-            : _panel.IsVisible ? _panel.Monitor
-            : _monitors.FirstOrDefault(Eligible);
-        if (target == null) return;
+        if (m == null || !Eligible(m)) return;
+        var target = m;
 
-        // Игра, видео или презентация во весь экран: панели нет совсем, пока окно не уйдёт.
+        // Игра, видео или презентация во весь экран: панели на этом мониторе нет совсем, пока окно не уйдёт.
         if (Native.FullscreenOn(target))
         {
-            if (_panel.IsVisible) _panel.HideNow();
-            _hiddenForFullscreen = true;
+            if (PanelOn(target) is { } hidden) hidden.HideNow();
             _hoverSince = null;
             return;
         }
-        if (_hiddenForFullscreen || _panel.Monitor?.Handle != target.Handle || !_panel.IsVisible)
+        var here = EnsurePanel(target);
+        if (here != _panel)
         {
-            _hiddenForFullscreen = false;
-            _panel.Park(target);
+            _panel = here;
+            _hoverSince = null;
         }
 
         var host = _panel.Monitor;
@@ -352,7 +395,7 @@ public sealed class EdgeController : IDisposable
             var m = _monitors.FirstOrDefault(x => x.Bounds.Contains(p) && Eligible(x)) ?? _monitors.FirstOrDefault(Eligible);
             if (m != null)
             {
-                if (_panel.Monitor?.Handle != m.Handle || !_panel.IsVisible) _panel.Park(m);
+                _panel = EnsurePanel(m);
                 _panel.Expand();
                 Open(site, EdgeAnchor()!);
                 return;
@@ -569,8 +612,12 @@ public sealed class EdgeController : IDisposable
         var sideChanged = side != _s.EdgeSide;
         _s.EdgeSide = side;
         _s.EdgeOffset = offset;
-        if (sideChanged) _panel.Configure(_s, _sites); // раскладка панели (вдоль или поперёк) меняется вместе с краем
-        _panel.Park(m);
+        // Край и сдвиг общие для всех мониторов: остальные панели встают на то же место на своих.
+        foreach (var w in _panels)
+        {
+            if (sideChanged) w.Configure(_s, _sites); // раскладка панели (вдоль или поперёк) меняется вместе с краем
+            if (w.Monitor is { } wm && (w == _panel || !w.IsOpen)) w.Park(w == _panel ? m : _monitors.FirstOrDefault(x => x.Handle == wm.Handle) ?? wm);
+        }
     }
 
     private void EndMove()
@@ -641,7 +688,7 @@ public sealed class EdgeController : IDisposable
                 RefreshMonitors();
                 var target = (monitor != null ? _monitors.FirstOrDefault(x => x.Handle == monitor.Handle && Eligible(x)) : null)
                              ?? _monitors.FirstOrDefault(Eligible);
-                if (target != null) _panel.Park(target);
+                if (target != null) _panel = EnsurePanel(target);
             }
             anchor = EdgeAnchor();
             // Открываем со всплывающей панели — с той же раскладкой, что выбрали.
@@ -796,7 +843,15 @@ public sealed class EdgeController : IDisposable
         // Окна самого попапа (меню, подсказки, диалоги страницы) и окна движка страниц — не «снаружи».
         if (Native.BelongsTo(root, _popup.Hwnd)) return;
         if (Native.ProcessName(root) == "msedgewebview2") return;
+        // Попап и всплывающая панель закрываются одновременно: панель не ждёт, пока доиграет анимация попапа.
+        var fromEdge = _anchor?.Source == PopupSource.Edge;
         HidePopup();
+        if (fromEdge && _panel.IsOpen && !_panel.MenuOpen)
+        {
+            CloseFlyout();
+            _panel.Retract();
+            _leftSince = null;
+        }
     }
 
     public void Dispose()
@@ -809,6 +864,7 @@ public sealed class EdgeController : IDisposable
             try { w.Shutdown(); } catch (Exception ex) { Journal.Log(ex); }
         _windows.Clear();
         try { _popup.Shutdown(); } catch (Exception ex) { Journal.Log(ex); }
-        try { _panel.Close(); } catch (Exception ex) { Journal.Log(ex); }
+        foreach (var w in _panels)
+            try { w.Close(); } catch (Exception ex) { Journal.Log(ex); }
     }
 }

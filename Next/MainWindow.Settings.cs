@@ -234,7 +234,7 @@ public sealed partial class MainWindow
                 if (file == null) return;
                 if (await w._dialogs.Choose("Сохранить все данные в архив?",
                         "Программа закроется, сохранит приложения, закладки, историю, входы в аккаунты и настройки в архив и откроется снова. " +
-                        "Архив содержит входы в аккаунты — берегите его как пароль.", "Сохранить", "Отмена") != 0) return;
+                        "Архив содержит входы в аккаунты — берегите его как пароль.", "Сохранить") != 0) return;
                 Restart("--export", file.Path);
             }
             catch (Exception ex) { Journal.Log(ex); }
@@ -251,7 +251,7 @@ public sealed partial class MainWindow
                 if (file == null) return;
                 if (await w._dialogs.Choose("Загрузить данные из архива?",
                         "Все текущие данные будут заменены данными из архива (прежние сохранятся в соседней папке «before-import»). " +
-                        "Программа закроется и откроется снова.", "Загрузить", "Отмена") != 0) return;
+                        "Программа закроется и откроется снова.", "Загрузить") != 0) return;
                 Restart("--import", file.Path);
             }
             catch (Exception ex) { Journal.Log(ex); }
@@ -355,7 +355,7 @@ public sealed partial class MainWindow
                     System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
                 }
                 if (await w._dialogs.Choose("Удалить профиль «" + p.Name + "»?",
-                        "Удалятся все его приложения, входы в аккаунты, закладки и история. Это нельзя отменить.", "Удалить", "Отмена") != 0) return;
+                        "Удалятся все его приложения, входы в аккаунты, закладки и история. Это нельзя отменить.", "Удалить") != 0) return;
                 if (p == Session.Profile && Session.Config.Profiles.FirstOrDefault(x => x.IsDefault) is { } main)
                     await App.SwitchProfileAsync(main);
                 if (p == Session.Profile) return;
