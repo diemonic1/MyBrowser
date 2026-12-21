@@ -22,6 +22,8 @@ public sealed class TileLook
     public Color FlyoutColor = Color.FromArgb(255, 0x1B, 0x1B, 0x1F);
     /// <summary>Размер значка «⋯» — «Размер кнопок «⋯» и «Открыть браузер»» (OpenButtonSize).</summary>
     public double MoreGlyph = 16;
+    /// <summary>«Масштаб боковой панели» (у всплывающей — 1): буква, полоски «загружено» и «открыто» растут вместе с ним.</summary>
+    public double Scale = 1;
     public BadgeCorner BadgeCorner;
     public LoadedStyle LoadedStyle;
     public ActiveStyle ActiveStyle;
@@ -74,6 +76,7 @@ public sealed class TileLook
             PanelColor = panel,
             FlyoutColor = FlyoutColorOf(s),
             MoreGlyph = Math.Clamp(s.OpenButtonSize, 8, 32) * k,
+            Scale = k,
             BadgeCorner = s.BadgeCorner,
             BadgeInset = Math.Max(0, (tile - icon) / 2 - 6),
             LoadedStyle = s.LoadedStyle,
@@ -104,7 +107,7 @@ public sealed class AppTile
 
     public event Action? Clicked;
     /// <summary>Правая кнопка по иконке: меню приложения.</summary>
-    public event Action<Site, FrameworkElement>? ContextRequested;
+    public event Action<Site, FrameworkElement, Windows.Foundation.Point>? ContextRequested;
 
     private readonly Ellipse _hoverEllipse;
 
@@ -146,15 +149,20 @@ public sealed class AppTile
         }
         else
         {
+            // Буква — кружок размером со значок, шрифт 13 (как в WPF-версии; на боковой — с её масштабом).
             _card.Children.Add(new Border
             {
-                CornerRadius = new CornerRadius(look.Tile / 2),
+                Width = look.Icon,
+                Height = look.Icon,
+                CornerRadius = new CornerRadius(look.Icon / 2),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
                 Background = new SolidColorBrush(site.LetterColor),
                 Child = new TextBlock
                 {
                     Text = site.Letter,
                     Foreground = new SolidColorBrush(Colors.White),
-                    FontSize = 18,
+                    FontSize = 13 * look.Scale,
                     FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
@@ -206,26 +214,46 @@ public sealed class AppTile
             bar.Margin = new Thickness(1);
             Cell.Children.Add(bar);
         }
-        _loadedBar.Width = look.Vertical ? 3 : 8;
-        _loadedBar.Height = look.Vertical ? 8 : 3;
+        double thin = 3 * look.Scale, loaded = 8 * look.Scale, length = look.ActiveBarLength * look.Scale;
+        _loadedBar.CornerRadius = _activeBar.CornerRadius = new CornerRadius(thin / 2);
+        _loadedBar.Width = look.Vertical ? thin : loaded;
+        _loadedBar.Height = look.Vertical ? loaded : thin;
         _loadedBar.Background = new SolidColorBrush(Color.FromArgb(255, 0xF2, 0xF2, 0xF2));
-        _activeBar.Width = look.Vertical ? 3 : look.ActiveBarLength;
-        _activeBar.Height = look.Vertical ? look.ActiveBarLength : 3;
+        _activeBar.Width = look.Vertical ? thin : length;
+        _activeBar.Height = look.Vertical ? length : thin;
         _activeBar.Background = new SolidColorBrush(look.ActiveBarColor);
 
         Motion.AttachHover(Cell, highlight);
         AttachScale(Cell, _tile, releaseTo: 1.05f);
-        Cell.Tapped += (_, _) => Clicked?.Invoke();
+        // Нажатие после перетаскивания (или сдвинули, не дождавшись) — не щелчок.
+        Cell.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _suppressTap = false), true);
+        Cell.Tapped += (_, _) =>
+        {
+            if (_suppressTap) { _suppressTap = false; return; }
+            Clicked?.Invoke();
+        };
         Cell.RightTapped += (_, e) =>
         {
             e.Handled = true;
-            ContextRequested?.Invoke(site, Cell);
+            ContextRequested?.Invoke(site, Cell, e.GetPosition(Cell));
         };
         site.Changed += Update;
         Update();
     }
 
     public void Detach() => _site.Changed -= Update;
+
+    private bool _suppressTap;
+
+    /// <summary>Отпускание, которое закончило перетаскивание: следующий Tapped не открывает приложение.</summary>
+    public void SuppressTap() => _suppressTap = true;
+
+    /// <summary>Приложение удерживают и переставляют: иконка крупнее и подсвечена (как в WPF-версии).</summary>
+    public void SetDragging(bool on)
+    {
+        Motion.Fade(_hoverEllipse, on ? 1 : 0, on ? Motion.HoverIn : Motion.HoverOut);
+        Motion.Scale(_tile, on ? 1.15f : 1f, TimeSpan.FromMilliseconds(120));
+    }
 
     private void Update()
     {

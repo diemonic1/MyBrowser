@@ -36,6 +36,10 @@ public sealed partial class MainWindow
     private static bool IsWebUrl(string? url) =>
         url != null && (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Что можно добавить в закладки: сайт, настройки (mybrowser://settings) или страницу расширения (chrome-extension://).</summary>
+    private static bool IsBookmarkable(string? url) =>
+        IsWebUrl(url) || UrlUtil.IsSettings(url ?? "") || (url ?? "").StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase);
+
     private static string NodeSig(BookmarkNode n) => $"{n.IsFolder}\n{n.Title}\n{n.Url}";
 
     private static string BookmarkTitle(BookmarkNode node) =>
@@ -379,7 +383,7 @@ public sealed partial class MainWindow
     {
         if (_star == null) return;
         var url = _active?.Url;
-        if (!IsWebUrl(url))
+        if (!IsBookmarkable(url))
         {
             _star.Visibility = Visibility.Collapsed;
             return;
@@ -393,7 +397,7 @@ public sealed partial class MainWindow
     /// <summary>Звёздочка и Ctrl+D: добавляет открытую страницу на панель закладок, а уже добавленную — даёт изменить или удалить.</summary>
     private void ToggleBookmark()
     {
-        if (_active == null || !IsWebUrl(_active.Url)) return;
+        if (_active == null || !IsBookmarkable(_active.Url)) return;
         var url = _active.Url;
         if (Session.Bookmarks.FindByUrl(url) is { } existing)
         {
@@ -412,7 +416,8 @@ public sealed partial class MainWindow
     private void OpenBookmark(string url, bool newTab)
     {
         if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false); return; } // закладка на настройки
-        if (!IsWebUrl(url)) return;
+        if (!IsBookmarkable(url)) return;
+        if (!IsWebUrl(url)) { OpenFromAddress(url, newTab); return; } // страница расширения — тем же путём, что из строки адреса
         if (!newTab && _active is { } tab && tab.View.CoreWebView2 is { } cw)
         {
             cw.Navigate(url);
@@ -429,7 +434,7 @@ public sealed partial class MainWindow
     private void OpenBookmarkInBackground(string url)
     {
         if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false); return; } // настройки — не страница, в фон их не отправить
-        if (!IsWebUrl(url)) return;
+        if (!IsBookmarkable(url)) return;
         DebugLog.Write($"OPEN background {url} panels={_panels.Count}");
         var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } ? _backgroundTail : _active;
         var tab = OpenTab(url, activate: false, after: after);
@@ -469,7 +474,7 @@ public sealed partial class MainWindow
         if (node is { IsFolder: false })
         {
             Add("Открыть", () => OpenBookmark(node.Url!, newTab: false), opens: true);
-            Add("Открыть в новой вкладке", () => OpenBookmark(node.Url!, newTab: true), opens: true);
+            Add("Открыть в новой вкладке", () => OpenBookmark(node.Url!, newTab: true)); // папка остаётся открытой (как в WPF-версии)
             Sep();
             Add("Изменить…", () => EditBookmark(node));
             Add("Удалить", () => Session.Bookmarks.Remove(node));
@@ -477,7 +482,7 @@ public sealed partial class MainWindow
         }
         else if (node != null)
         {
-            Add("Открыть все в новых вкладках", () => OpenFolderInBackground(node), opens: true);
+            Add("Открыть все в новых вкладках", () => OpenFolderInBackground(node));
             Add("Переименовать…", () => EditBookmark(node));
             Add("Удалить папку", () => DeleteFolder(node));
             Sep();
@@ -496,7 +501,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            var url = _active != null && IsWebUrl(_active.Url) ? _active.Url : "";
+            var url = _active != null && IsBookmarkable(_active.Url) ? _active.Url : "";
             var title = folder ? "Новая папка"
                 : url.Length == 0 ? ""
                 : _active?.View.CoreWebView2?.DocumentTitle is { Length: > 0 } t ? t : _active?.Title ?? "";

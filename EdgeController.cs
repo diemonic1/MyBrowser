@@ -78,10 +78,11 @@ public sealed class EdgeController : IDisposable
             if (source != null) OpenFrom(site, source.Value);
         };
         // Добавили, убрали приложение или перенесли за «⋯»: панель перестраивается.
+        // Как при смене настроек — на месте: открытая панель не пропадает (например, после «Дополнительное» из её же меню).
         Apps.Changed += () =>
         {
             CloseFlyout();
-            ReconfigurePanels();
+            Redraw(preview: false);
         };
 
         _popup.ApplySettings(settings);
@@ -100,6 +101,7 @@ public sealed class EdgeController : IDisposable
             HidePopup();
             _panel.Retract();
             _openInBrowser(url);
+            LeaveForBrowser(site);
         };
         _popup.LayoutChosen += layout =>
         {
@@ -253,6 +255,12 @@ public sealed class EdgeController : IDisposable
     {
         CloseFlyout();
         _popup.ApplySettings(_s);
+        Redraw(preview);
+    }
+
+    /// <summary>Панели перерисовываются под нынешние настройки и приложения, не пропадая с экрана.</summary>
+    private void Redraw(bool preview)
+    {
         // Предпросмотр — до SyncPanels: в режиме «когда браузер в трее» панель видна и при открытом браузере.
         if (preview && _s.EdgeMode != EdgeMode.Off) _previewUntil = DateTime.UtcNow.AddSeconds(2.5);
         RefreshMonitors();
@@ -605,10 +613,19 @@ public sealed class EdgeController : IDisposable
     }
 
     /// <summary>С какой панели открыт попап приложения; null — приложение не в попапе.</summary>
-    public PopupSource? SourceOf(Site site) => _popup.IsOpen && _popup.Site == site ? _anchor?.Source : null;
+    /// <remarks>Отдельное окно — с той панели, с которой его открыли (ссылки из него идут по её настройке).</remarks>
+    public PopupSource? SourceOf(Site site) =>
+        _windows.TryGetValue(site, out var w) ? w.Source : _popup.IsOpen && _popup.Site == site ? _anchor?.Source : null;
 
     /// <summary>Попап приложения закрывается (например, ссылка открылась во внешнем браузере — попап не должен его заслонять).</summary>
     public void ClosePopup() => HidePopup();
+
+    /// <summary>Закрывает попап и список «⋯», если они открыты с этой панели (окно браузера свернули — с боковой).</summary>
+    public void ClosePopupFrom(PopupSource source)
+    {
+        if (_popup.IsOpen && _anchor?.Source == source) HidePopup();
+        if (_extraSource == source) CloseFlyout();
+    }
 
     /// <summary>Приложение удаляют или выгружают из памяти: попап и окно, где оно открыто, закрываются.</summary>
     public void Release(Site site)
@@ -743,8 +760,10 @@ public sealed class EdgeController : IDisposable
             w.ExpandRequested += window =>
             {
                 var url = window.Site.View?.Source?.ToString() is { Length: > 0 } u && u != "about:blank" ? u : window.Site.StartUrl;
-                CloseWindow(window.Site);
+                var site = window.Site;
+                CloseWindow(site);
                 _openInBrowser(url);
+                LeaveForBrowser(site);
             };
             w.ClosedByUser += window =>
             {
@@ -762,6 +781,22 @@ public sealed class EdgeController : IDisposable
         site.IsInPopup = true;
         if (_panel.IsOpen) _panel.Retract();
         w.ShowOn(anchor.Monitor);
+    }
+
+    /// <summary>
+    /// Приложение открыли в браузере: страница продолжается во вкладке, а своя копия выгружается — иначе две живые страницы
+    /// (двойные звуки и уведомления). Остаётся только у приложения «держать в памяти постоянно» (ради его уведомлений).
+    /// </summary>
+    private void LeaveForBrowser(Site site)
+    {
+        if (site.KeepAlive) { _popup.Keep(site); return; }
+        // После того как попап уехал (его анимация — доли секунды): иначе страница пропадёт из него на глазах.
+        _ = Task.Delay(400).ContinueWith(_ => UiThread.Post(() =>
+        {
+            if (_popup.Site == site || _windows.ContainsKey(site)) return; // успели открыть снова
+            _popup.Release(site);
+            site.Unload();
+        }));
     }
 
     /// <summary>Закрывает отдельное окно приложения, забрав из него страницу (она возвращается в попап или уходит в браузер).</summary>

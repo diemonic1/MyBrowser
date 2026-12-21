@@ -163,6 +163,17 @@ public sealed class Site
         Changed?.Invoke();
     }
 
+    /// <summary>Значок приложения файлом PNG (свой из Assets или сохранённый с сайта); null — нет, рисуется буква.</summary>
+    public byte[]? IconPng()
+    {
+        try
+        {
+            if (BuiltinIcon(StartUrl) is { } builtin) return System.IO.File.ReadAllBytes(builtin);
+            return Icon != null ? Session.Files?.Read(Store.IconFile(Id)) : null;
+        }
+        catch (Exception ex) { Journal.Log(ex); return null; }
+    }
+
     public PopupPlace? PlaceFor(PopupSource source) => source == PopupSource.Sidebar ? _config.SidebarPopup : _config.Popup;
 
     public void SetPlace(PopupSource source, PopupPlace? place)

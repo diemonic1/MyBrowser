@@ -187,9 +187,29 @@ public sealed partial class MainWindow
         }
     }
 
-    private void SwitchToMainProfile()
+    private static void SwitchToMainProfile()
     {
         if (Session.Config.Profiles.FirstOrDefault(p => p.IsDefault) is { } main) _ = App.SwitchProfileAsync(main);
+    }
+
+    /// <summary>
+    /// Сочетание «на основной профиль» (Alt+S) в окне приложения — попапе или отдельном окне, — когда клавиатура у его рамки,
+    /// а не у страницы (из страницы его ловит скрипт, hk|).
+    /// </summary>
+    internal static void AttachProfileHotkey(UIElement root)
+    {
+        root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, e) =>
+        {
+            if (ParseHotkey(Session.Ui.ProfileHotkey) is not { } want || e.Key != want.Key) return;
+            static bool Down(VirtualKey k) =>
+                Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+            var mods = (Down(VirtualKey.Control) ? VirtualKeyModifiers.Control : 0) | (Down(VirtualKey.Menu) ? VirtualKeyModifiers.Menu : 0)
+                | (Down(VirtualKey.Shift) ? VirtualKeyModifiers.Shift : 0)
+                | (Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows) ? VirtualKeyModifiers.Windows : 0);
+            if (mods != want.Modifiers) return;
+            e.Handled = true;
+            SwitchToMainProfile();
+        }), true);
     }
 
     /// <summary>Ссылку открыли средней кнопкой или Ctrl+щелчком — вкладка в фоне после открытой (и после прежних фоновых). Иначе false.</summary>

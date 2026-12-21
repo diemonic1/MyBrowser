@@ -44,6 +44,7 @@ public sealed partial class MainWindow
                 _edge?.OpenFromSidebar(site);
             };
             tile.ContextRequested += AppMenu.Show;
+            WireReorder(tile);
             _tiles.Add(tile);
             _sitesPanel.Children.Add(tile.Cell);
         }
@@ -54,6 +55,82 @@ public sealed partial class MainWindow
             _more.SetExtras(extras);
             _sitesPanel.Children.Add(_more.Cell);
         }
+    }
+
+    /// <summary>
+    /// Перестановка приложений на боковой панели (как в WPF-версии): приложение удерживают секунду — оно увеличивается,
+    /// и его можно перетащить на другое место. Сдвинули мышь раньше секунды — ни щелчка, ни перетаскивания.
+    /// </summary>
+    private void WireReorder(AppTile tile)
+    {
+        var cell = tile.Cell;
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromSeconds(1);
+        timer.IsRepeating = false;
+        Windows.Foundation.Point from = default;
+        Pointer? pointer = null;
+        bool pressed = false, cancelled = false, dragging = false;
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (!pressed || cancelled || pointer == null) return;
+            dragging = true;
+            Hint.HideNow();
+            cell.CapturePointer(pointer); // курсор уходит с иконки — движения всё равно приходят ей
+            tile.SetDragging(true);
+        };
+        cell.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
+        {
+            if (!e.GetCurrentPoint(cell).Properties.IsLeftButtonPressed) return;
+            pressed = true;
+            cancelled = dragging = false;
+            pointer = e.Pointer;
+            from = e.GetCurrentPoint(_sitesPanel).Position;
+            timer.Start();
+        }), true);
+        cell.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) =>
+        {
+            if (!pressed) return;
+            var p = e.GetCurrentPoint(_sitesPanel).Position;
+            if (!dragging)
+            {
+                if (Math.Abs(p.X - from.X) > 8 || Math.Abs(p.Y - from.Y) > 8)
+                {
+                    cancelled = true;
+                    timer.Stop();
+                }
+                return;
+            }
+            // Иконка встаёт на место той, над которой курсор; переставляются соседи — сама она остаётся в дереве (и с захватом мыши).
+            var me = _sitesPanel.Children.IndexOf(cell);
+            for (var i = 0; i < _tiles.Count; i++)
+            {
+                var other = _tiles[i].Cell;
+                var at = _sitesPanel.Children.IndexOf(other);
+                if (other == cell || at < 0) continue;
+                var top = other.TransformToVisual(_sitesPanel).TransformPoint(default).Y;
+                if (p.Y < top || p.Y >= top + other.ActualHeight) continue;
+                _sitesPanel.Children.RemoveAt(at);
+                _sitesPanel.Children.Insert(me, other);
+                break;
+            }
+        }), true);
+        void Finish(bool released)
+        {
+            if (!pressed) return;
+            pressed = false;
+            timer.Stop();
+            if (cancelled || dragging) tile.SuppressTap();
+            if (!dragging) return;
+            dragging = false;
+            tile.SetDragging(false);
+            cell.ReleasePointerCaptures();
+            var order = _sitesPanel.Children.Select(c => _tiles.FirstOrDefault(t => t.Cell == c)?.Site).OfType<Site>().ToList();
+            Apps.Reorder(order);
+        }
+        cell.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => Finish(true)), true);
+        cell.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, _) => Finish(false)), true);
+        cell.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, _) => Finish(false)), true);
     }
 
     /// <summary>Правая кнопка по пустому месту боковой панели: добавить приложение (до раздела настроек, этап 12).</summary>

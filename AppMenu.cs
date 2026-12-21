@@ -6,7 +6,8 @@ public static class AppMenu
     /// <summary>Меню открыто: панель и список «⋯» в это время не прячутся.</summary>
     public static bool IsOpen { get; private set; }
 
-    public static void Show(Site site, Microsoft.UI.Xaml.FrameworkElement anchor)
+    /// <summary>Меню у курсора (<paramref name="at"/> — точка в иконке), как в WPF-версии; у края экрана оно не уходит за него.</summary>
+    public static void Show(Site site, Microsoft.UI.Xaml.FrameworkElement anchor, Windows.Foundation.Point at)
     {
         Hint.HideNow();
         var items = new List<Look.MenuItem>
@@ -27,9 +28,12 @@ public static class AppMenu
             new("Удалить с панелей", false, () => Apps.Remove(site)),
         };
         var flyout = Look.Menu(items, () => IsOpen = false);
-        flyout.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Right;
         IsOpen = true;
-        flyout.ShowAt(anchor);
+        flyout.ShowAt(anchor, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions
+        {
+            Position = at,
+            Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft,
+        });
     }
 
     private static void Unload(Site site)

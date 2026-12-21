@@ -76,6 +76,23 @@ public static class Apps
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// Новый порядок основных приложений (перетащили на боковой панели). Дополнительные («⋯») остаются в своём порядке после них.
+    /// </summary>
+    public static void Reorder(IReadOnlyList<Site> main)
+    {
+        var rest = All.Where(s => !main.Contains(s)).ToList();
+        var order = main.Where(All.Contains).Concat(rest).ToList();
+        if (order.SequenceEqual(All)) return;
+        All = order;
+        var configs = order.Select(s => s.Config).ToList();
+        var others = Session.Data.Sites.Where(c => !configs.Contains(c)).ToList(); // без адреса (не загружены) — в конце, как были
+        Session.Data.Sites.Clear();
+        Session.Data.Sites.AddRange(configs.Concat(others));
+        Session.SaveSoon();
+        Changed?.Invoke();
+    }
+
     /// <summary>Ищет логотип приложения у самого сайта; нашёл крупнее текущего — сохраняет и обновляет панели.</summary>
     public static async Task FetchIconAsync(Site site)
     {

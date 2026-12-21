@@ -83,6 +83,12 @@ public static partial class Native
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(nint hWnd);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint hWnd, int attribute, ref uint value, int size);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint hWnd);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(nint hWnd);
+    [DllImport("user32.dll")] public static extern bool DestroyIcon(nint hIcon);
+    [DllImport("user32.dll")] private static extern nint CreateIconFromResourceEx(byte[] data, uint size, bool icon, uint version, int cx, int cy, uint flags);
+
+    /// <summary>Значок Windows из картинки PNG (как значок окна на панели задач); 0 — не вышло. Освобождать — <see cref="DestroyIcon"/>.</summary>
+    public static nint IconFromPng(byte[] png) => png.Length > 0 ? CreateIconFromResourceEx(png, (uint)png.Length, true, 0x00030000, 0, 0, 0) : 0;
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int processId);
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint attach, uint to, bool on);
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(nint hwnd);

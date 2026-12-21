@@ -77,6 +77,7 @@ public sealed class SiteWindow : Window
         Grid.SetRow(_host, 1);
         _root.Children.Add(_host);
         Content = _root;
+        MainWindow.AttachProfileHotkey(_root); // Alt+S, когда клавиатура у рамки окна, а не у страницы
 
         _root.SizeChanged += (_, _) => UpdateCaption();
         AppWindow.Changed += (_, e) =>
@@ -93,18 +94,30 @@ public sealed class SiteWindow : Window
         };
     }
 
-    private void BuildHeader(out Grid layoutButton, out Grid maxButton, out FontIcon maxGlyph)
+    private readonly Grid _titleIcon = new() { Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0) };
+    private readonly TextBlock _titleText = new()
     {
-        _header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        FontSize = 12.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = Look.UiFont,
+        Foreground = Look.Brush(Look.Text), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+    };
+    private object? _shownIcon;
+    private string? _shownName;
+    private nint _taskbarIcon;
 
-        var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-        var iconBox = new Grid { Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0) };
+    /// <summary>Имя и значок приложения в шапке; значок окна на панели задач и в Alt+Tab — значок приложения.</summary>
+    private void UpdateTitle()
+    {
+        if (_shownName == Site.Name && ReferenceEquals(_shownIcon, Site.Icon) && _titleIcon.Children.Count > 0) return;
+        _shownName = Site.Name;
+        _shownIcon = Site.Icon;
+        Title = Site.Name;
+        _titleText.Text = Site.Name;
+        _titleIcon.Children.Clear();
         if (Site.Icon != null)
-            iconBox.Children.Add(new Image { Source = Site.Icon, Width = 16, Height = 16 });
+            _titleIcon.Children.Add(new Image { Source = Site.Icon, Width = 16, Height = 16 });
         else
         {
-            iconBox.Children.Add(new Border
+            _titleIcon.Children.Add(new Border
             {
                 CornerRadius = new CornerRadius(8),
                 Background = Look.Brush(Site.LetterColor),
@@ -115,13 +128,31 @@ public sealed class SiteWindow : Window
                 },
             });
         }
-        title.Children.Add(iconBox);
-        title.Children.Add(new TextBlock
+        try
         {
-            Text = Site.Name, FontSize = 12.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = Look.UiFont,
-            Foreground = Look.Brush(Look.Text), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-        });
+            if (Site.IconPng() is { } png && Native.IconFromPng(png) is var h && h != 0)
+            {
+                AppWindow.SetIcon(Microsoft.UI.Win32Interop.GetIconIdFromIcon(h));
+                if (_taskbarIcon != 0) Native.DestroyIcon(_taskbarIcon);
+                _taskbarIcon = h;
+            }
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    private void BuildHeader(out Grid layoutButton, out Grid maxButton, out FontIcon maxGlyph)
+    {
+        _header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+        title.Children.Add(_titleIcon);
+        title.Children.Add(_titleText);
         _header.Children.Add(title);
+        UpdateTitle();
+        // Переименовали, догрузился значок — шапка, заголовок и значок на панели задач меняются сразу.
+        Site.Changed += UpdateTitle;
+        Closed += (_, _) => Site.Changed -= UpdateTitle;
 
         layoutButton = Look.IconButton("", 34, 28, 12, "Расположение окна", ShowLayoutMenu);
         _buttons.Children.Add(layoutButton);

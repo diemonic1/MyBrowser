@@ -223,9 +223,27 @@ public sealed partial class MainWindow
         TrackFrames(cw);
         cw.ContextMenuRequested += (_, e) =>
         {
+            try { AddSearchItem(cw, e, openUrl); }
+            catch (Exception ex) { Journal.Log(ex); }
             try { Host(tab).AddImageItems(cw, e, openUrl, fromApp); }
             catch (Exception ex) { Journal.Log(ex); }
         };
+    }
+
+    /// <summary>Выделен текст — сверху меню «Искать «…» в Google/Яндексе» (как в WPF-версии): поиск открывается новой вкладкой.</summary>
+    private void AddSearchItem(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, Action<string> openUrl)
+    {
+        var target = e.ContextMenuTarget;
+        if (!target.HasSelection) return;
+        var text = System.Text.RegularExpressions.Regex.Replace(ExtensionMenus.Safe(() => target.SelectionText) ?? "", @"\s+", " ").Trim();
+        if (text.Length == 0) return;
+        var shown = text.Length > 32 ? text[..32].TrimEnd() + "…" : text;
+        var engine = _ui.SearchEngine == SearchEngine.Yandex ? "Яндексе" : "Google";
+        var item = cw.Environment.CreateContextMenuItem($"Искать «{shown.Replace("&", "&&")}» в {engine}", null, CoreWebView2ContextMenuItemKind.Command);
+        var url = UrlUtil.SearchUrl(_ui.SearchEngine, text);
+        item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => openUrl(url));
+        e.MenuItems.Insert(0, cw.Environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
+        e.MenuItems.Insert(0, item);
     }
 
     /// <summary>

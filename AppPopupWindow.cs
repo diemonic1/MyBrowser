@@ -128,6 +128,7 @@ public sealed class AppPopupWindow : Window
         _root.Children.Add(frameBorder);
         AddGrips();
         Content = _root;
+        MainWindow.AttachProfileHotkey(_root); // Alt+S, когда клавиатура у рамки окна, а не у страницы
 
         _hwnd = WindowNative.GetWindowHandle(this);
         AppWindow.IsShownInSwitchers = false;
@@ -245,15 +246,17 @@ public sealed class AppPopupWindow : Window
         var wasOpen = IsOpen;
         var previous = Site;
         if (previous != null && previous != site) previous.IsInPopup = false;
+        if (previous != null) previous.Changed -= UpdateHeader;
         Site = site;
         site.IsInPopup = true;
-
-        _name.Text = site.Name;
-        _icon.Source = site.Icon;
-        _icon.Visibility = site.Icon != null ? Visibility.Visible : Visibility.Collapsed;
-        _letter.Visibility = site.Icon == null ? Visibility.Visible : Visibility.Collapsed;
-        _letter.Background = new SolidColorBrush(site.LetterColor);
-        _letterText.Text = site.Letter;
+        site.Changed += UpdateHeader; // переименовали, догрузился значок — шапка меняется сразу
+        UpdateHeader();
+        // Окно, у которого была клавиатура до открытия попапа: после закрытия она вернётся ему.
+        if (!wasOpen)
+        {
+            var fg = Native.GetForegroundWindow();
+            _returnFocusTo = fg != _hwnd ? fg : 0;
+        }
 
         var view = site.MoveTo(_host);
         // Новая страница — наверх, старая прячется, когда новая проявилась.
@@ -304,6 +307,20 @@ public sealed class AppPopupWindow : Window
         view.Focus(FocusState.Programmatic);
     }
 
+    private nint _returnFocusTo;
+
+    /// <summary>Имя и значок приложения в шапке.</summary>
+    private void UpdateHeader()
+    {
+        if (Site is not { } site) return;
+        _name.Text = site.Name;
+        _icon.Source = site.Icon;
+        _icon.Visibility = site.Icon != null ? Visibility.Visible : Visibility.Collapsed;
+        _letter.Visibility = site.Icon == null ? Visibility.Visible : Visibility.Collapsed;
+        _letter.Background = new SolidColorBrush(site.LetterColor);
+        _letterText.Text = site.Letter;
+    }
+
     /// <summary>Загружает страницу приложения заранее, не показывая попап.</summary>
     public void Preload(Site site) => site.MoveTo(_host);
 
@@ -329,9 +346,14 @@ public sealed class AppPopupWindow : Window
     {
         if (Site is not { } site) return;
         Hint.HideNow();
+        site.Changed -= UpdateHeader;
         site.IsInPopup = false;
         Site = null;
         SetInteractive(false);
+        // Клавиатура — окну, которое было активным до попапа (если попап всё ещё её держит), а не «в никуда».
+        if (_returnFocusTo != 0 && Native.GetForegroundWindow() == _hwnd && Native.IsWindowVisible(_returnFocusTo))
+            Native.SetForegroundWindow(_returnFocusTo);
+        _returnFocusTo = 0;
         void Finish()
         {
             if (IsOpen) return;

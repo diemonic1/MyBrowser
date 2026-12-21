@@ -88,6 +88,8 @@ public sealed partial class MainWindow : Window
         {
             if (e.DidSizeChange || e.DidPresenterChange) UpdateMaxButton();
             if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) RememberPlace();
+            // Окно свернули (в том числе Win+↓) или убрали в трей: попап с его боковой панели не висит над пустым местом.
+            if ((e.DidPresenterChange || e.DidVisibilityChange) && !Shown && (_sidebarWindow ?? Primary) == this) _edge?.ClosePopupFrom(PopupSource.Sidebar);
         };
         Activated += (_, e) => { if (e.WindowActivationState != WindowActivationState.Deactivated) _lastActive = this; };
         if (primary)
