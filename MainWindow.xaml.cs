@@ -258,6 +258,7 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(bar, 1);
         for (var i = 0; i < 3; i++) bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // перевод страницы
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // расширения
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // кнопка загрузок
 
@@ -324,6 +325,7 @@ public sealed partial class MainWindow : Window
         inner.SizeChanged += (_, _) => UpdateAddressTitle();
         frame.Child = inner;
         bar.Children.Add(frame);
+        BuildTranslateButton(bar);
         BuildExtensionsBar(bar);
         BuildDownloadsButton(bar);
         Root.Children.Add(bar);
@@ -595,6 +597,7 @@ public sealed partial class MainWindow : Window
             AttachCommon(tab.View, tab);
             AttachImageMenu(cw, address => Host(tab).OpenTab(address, activate: true, after: tab), fromApp: false, tab);
             WireTabAudio(tab, cw);
+            WireTranslation(tab, cw);
             cw.NavigationStarting += (_, _) => { var w = Host(tab); tab.Loading = true; w._strip.Refresh(tab); w.UpdateReloadGlyph(); };
             cw.NavigationCompleted += (_, e) =>
             {
@@ -775,6 +778,7 @@ public sealed partial class MainWindow : Window
         UpdateNavButtons();
         UpdateAutoReloadLabel();
         UpdateStar();
+        UpdateTranslateButton();
         UpdateBookmarksBar();
         CloseBookmarkPanels();
         if (old != tab) ExtActivated();

@@ -44,7 +44,7 @@ public sealed partial class MainWindow
 
     // ───────────────────────────── кнопки у строки адреса ─────────────────────────────
 
-    /// <summary>Закреплённые расширения и кнопка менеджера — в панели навигации после строки адреса (колонка 4; загрузки — 5).</summary>
+    /// <summary>Закреплённые расширения и кнопка менеджера — в панели навигации после строки адреса (колонка 5; перевод — 4, загрузки — 6).</summary>
     private void BuildExtensionsBar(Grid bar)
     {
         _extManagerImage = new Image { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -54,7 +54,7 @@ public sealed partial class MainWindow
         var host = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
         host.Children.Add(_pinnedPanel);
         host.Children.Add(_extManagerButton);
-        Grid.SetColumn(host, 4);
+        Grid.SetColumn(host, 5);
         bar.Children.Add(host);
     }
 

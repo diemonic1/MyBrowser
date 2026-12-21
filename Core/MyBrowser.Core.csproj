@@ -26,5 +26,7 @@
   <ItemGroup>
     <!-- Мост расширений: кладётся в копию каждого расширения (папка mybrowser-shim) -->
     <EmbeddedResource Include="Extensions/Bridge/*.*" LogicalName="ext-bridge/%(Filename)%(Extension)" />
+    <!-- Скрипт перевода страницы (PageTranslation) -->
+    <EmbeddedResource Include="Translation/page-translate.js" LogicalName="page-translate.js" />
   </ItemGroup>
 </Project>

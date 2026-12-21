@@ -62,6 +62,9 @@ public sealed class BrowserTab
     internal Grid Speaker = null!;
     internal FontIcon SpeakerGlyph = null!;
 
+    /// <summary>Перевод страницы этой вкладки (кнопка у строки адреса); null — страница ещё не подключена к движку.</summary>
+    internal PageTranslation? Translation;
+
     // Автообновление вкладки (MainWindow.AutoReload)
     public int AutoReloadSeconds;
     public DateTime AutoReloadAtUtc;

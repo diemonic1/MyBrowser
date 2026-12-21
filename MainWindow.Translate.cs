@@ -1,0 +1,105 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.Web.WebView2.Core;
+using Color = Windows.UI.Color;
+
+namespace MyBrowser.Next;
+
+// Перевод страницы: кнопка-«пилюля» между строкой адреса и расширениями. Видна, только если страница не на языке системы.
+// Слева — «Перевести» (потом «Оригинал»), справа стрелка — на какой язык. Сам перевод — PageTranslation.
+public sealed partial class MainWindow
+{
+    private Border _translate = null!;
+    private FontIcon _translateGlyph = null!;
+    private TextBlock _translateText = null!;
+    private Grid _translateArrow = null!;
+
+    private void BuildTranslateButton(Grid bar)
+    {
+        var hover = Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF);
+        _translateGlyph = new FontIcon { Glyph = "\uF2B7", FontFamily = Look.IconFont, FontSize = 14, Foreground = Look.Brush(Look.Text) };
+        _translateText = new TextBlock { FontSize = 13, FontFamily = Look.UiFont, Foreground = Look.Brush(Look.Text), VerticalAlignment = VerticalAlignment.Center };
+        var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        label.Children.Add(_translateGlyph);
+        label.Children.Add(_translateText);
+        var main = Look.Button(label, double.NaN, 32, "", TranslateClick, hover);
+        _translateArrow = Look.IconButton("\uE70D", 28, 32, 9, "", ShowTranslateMenu, hoverBackground: hover);
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(main);
+        row.Children.Add(new Border { Width = 1, Height = 16, Background = Look.Brush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(_translateArrow);
+        _translate = new Border
+        {
+            Height = 32, CornerRadius = new CornerRadius(16), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            Background = Look.Brush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF)), Child = row, Visibility = Visibility.Collapsed,
+        };
+        Grid.SetColumn(_translate, 4);
+        bar.Children.Add(_translate);
+        // Узкое окно — только значок, строке адреса нужнее место.
+        bar.SizeChanged += (_, e) => _translateText.Visibility = e.NewSize.Width < 640 ? Visibility.Collapsed : Visibility.Visible;
+        Hint.Attach(main, TranslateHint, this, () => HintSide.Below);
+        Hint.Attach(_translateArrow, () => "Выбрать язык перевода", this, () => HintSide.Below);
+    }
+
+    private void WireTranslation(BrowserTab tab, CoreWebView2 cw)
+    {
+        tab.Translation = new PageTranslation(cw);
+        tab.Translation.Changed += () => { if (Host(tab) is var w && tab == w._active) w.UpdateTranslateButton(); };
+    }
+
+    private void UpdateTranslateButton()
+    {
+        if (_translate == null) return;
+        var t = _active?.Translation;
+        if (t == null || t.State == TranslateState.None)
+        {
+            _translate.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _translateText.Text = t.State switch
+        {
+            TranslateState.Working => "Перевожу…",
+            TranslateState.Translated => "Оригинал",
+            TranslateState.Failed => "Повторить",
+            _ => "Перевести",
+        };
+        _translateGlyph.Foreground = Look.Brush(t.HasTranslated ? Look.Accent : Look.Text);
+        if (_translate.Visibility == Visibility.Visible) return;
+        Motion.SetOpacity(_translate, 0);
+        _translate.Visibility = Visibility.Visible;
+        Motion.Fade(_translate, 1, Motion.Show);
+    }
+
+    private string TranslateHint() => _active?.Translation is not { } t ? "" : t.State switch
+    {
+        TranslateState.Working => "Перевожу — нажмите, чтобы вернуть оригинал",
+        TranslateState.Translated => $"Переведено: {PageTranslation.NameOf(t.From)} → {PageTranslation.NameOf(t.To)}. Показать оригинал",
+        TranslateState.Failed => "Google Переводчик не ответил. Попробовать ещё раз",
+        _ => $"Перевести страницу: {PageTranslation.NameOf(t.From)} → {PageTranslation.NameOf(t.To)} (текст отправится в Google Переводчик)",
+    };
+
+    private void TranslateClick()
+    {
+        if (_active?.Translation is not { } t) return;
+        if (t.State is TranslateState.Working or TranslateState.Translated) t.ShowOriginal();
+        else t.Translate(t.To);
+    }
+
+    /// <summary>Выбор языка сразу переводит на него. Язык страницы в списке не нужен.</summary>
+    private void ShowTranslateMenu()
+    {
+        if (_active?.Translation is not { } t) return;
+        var own = PageLanguage.Own;
+        var items = new List<Look.MenuItem>();
+        if (t.HasTranslated)
+        {
+            items.Add(new Look.MenuItem("Показать оригинал", false, t.ShowOriginal));
+            items.Add(Look.MenuItem.Separator);
+        }
+        foreach (var code in PageTranslation.Languages.Select(l => l.Code).Prepend(own).Distinct())
+            if (code != t.From) items.Add(new Look.MenuItem(PageTranslation.NameOf(code), code == t.To, () => t.Translate(code)));
+        Look.Menu(items).ShowAt(_translateArrow);
+    }
+}
