@@ -84,6 +84,30 @@ public static partial class Native
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint hWnd, int attribute, ref uint value, int size);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint hWnd);
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int processId);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint attach, uint to, bool on);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(nint hwnd);
+
+    /// <summary>
+    /// Поднимает окно наверх и отдаёт ему фокус, даже если Windows не даёт перехватить фокус (запуск из трея, повторный запуск):
+    /// ввод на время присоединяется к потоку окна, у которого фокус сейчас (как Native.BringToFront WPF-версии) —
+    /// без переключения «поверх всех» туда-обратно.
+    /// </summary>
+    public static void ForceForeground(nint h)
+    {
+        if (GetForegroundWindow() == h) return;
+        SetWindowPos(h, 0 /* HWND_TOP */, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);
+        if (SetForegroundWindow(h) && GetForegroundWindow() == h) return;
+        var fg = GetForegroundWindow();
+        var fgThread = fg == 0 ? 0 : GetWindowThreadProcessId(fg, out _);
+        var me = GetCurrentThreadId();
+        if (fgThread == 0 || fgThread == me || !AttachThreadInput(me, fgThread, true)) return;
+        try
+        {
+            BringWindowToTop(h);
+            SetForegroundWindow(h);
+        }
+        finally { AttachThreadInput(me, fgThread, false); }
+    }
     [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool GetWindowRect(nint hwnd, out RECT rect);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);

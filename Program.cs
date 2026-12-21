@@ -33,10 +33,16 @@ public static class Program
         {
             // Запущенной копии можно вывести окно на передний план (Windows разрешает это только тому, кого запустил пользователь).
             Native.AllowSetForegroundWindow(-1 /* ASFW_ANY */);
-            // «--new-window» — пункт «Новое окно» у значка на панели задач: ещё одно окно браузера.
-            var newWindow = args.Any(a => a.Equals("--new-window", StringComparison.OrdinalIgnoreCase));
-            Signal(exit ? ExitEventName : newWindow ? NewWindowEventName : ShowEventName);
-            if (exit) WaitForExit();
+            // «--monitor N», «--window-per-monitor», «--new-window» (пункт «Новое окно» у значка на панели задач) — запущенной
+            // копии по каналу; без них ей хватает «покажись». Канал не ответил — хотя бы новое окно или «покажись».
+            if (exit)
+            {
+                Signal(ExitEventName);
+                WaitForExit();
+                return 0;
+            }
+            var options = LaunchOptions.Current;
+            if (!options.HasWindowRequest || !SendToRunning(args)) Signal(options.NewWindow ? NewWindowEventName : ShowEventName);
             return 0;
         }
         if (exit)
@@ -105,9 +111,50 @@ public static class Program
         return 0;
     }
 
-    /// <summary>Слушает повторные запуски: «показаться», «закрыться» и «новое окно».</summary>
-    public static void Listen(DispatcherQueue ui, Action show, Action exit, Action newWindow)
+    /// <summary>Канал, по которому повторный запуск передаёт аргументы окна (свой у пользователя и сеанса Windows).</summary>
+    private static string PipeName => $"MyBrowser.Launch.{Environment.UserName}.{System.Diagnostics.Process.GetCurrentProcess().SessionId}";
+
+    private static bool SendToRunning(string[] args)
     {
+        try
+        {
+            using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", PipeName, System.IO.Pipes.PipeDirection.Out, System.IO.Pipes.PipeOptions.CurrentUserOnly);
+            pipe.Connect(3000);
+            using var writer = new StreamWriter(pipe);
+            writer.Write(string.Join('\n', args));
+            writer.Flush();
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// Слушает повторные запуски: «показаться», «закрыться», «новое окно» и аргументы окна по каналу
+    /// (<paramref name="launch"/>: --monitor, --window-per-monitor, --new-window).
+    /// </summary>
+    public static void Listen(DispatcherQueue ui, Action show, Action exit, Action newWindow, Action<LaunchOptions> launch)
+    {
+        new Thread(() =>
+        {
+            while (true)
+            {
+                try
+                {
+                    using var pipe = new System.IO.Pipes.NamedPipeServerStream(PipeName, System.IO.Pipes.PipeDirection.In, 1,
+                        System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.CurrentUserOnly);
+                    pipe.WaitForConnection();
+                    using var reader = new StreamReader(pipe);
+                    var options = LaunchOptions.Parse(reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries));
+                    ui.TryEnqueue(() => launch(options));
+                }
+                catch (Exception ex)
+                {
+                    Journal.Log(ex);
+                    Thread.Sleep(1000);
+                }
+            }
+        }) { IsBackground = true, Name = "launch-args" }.Start();
+
         var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
         var exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName);
         var newWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, NewWindowEventName);

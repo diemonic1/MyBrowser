@@ -22,7 +22,7 @@ public partial class App : Application
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
-        Program.Listen(DispatcherQueue.GetForCurrentThread(), () => _main?.BringToFront(), ExitApp, MainWindow.NewWindowFromLaunch);
+        Program.Listen(DispatcherQueue.GetForCurrentThread(), () => _main?.BringToFront(), ExitApp, MainWindow.NewWindowFromLaunch, MainWindow.HandleLaunch);
         try
         {
             // Первый запуск после переезда с WPF-версии: резервная копия данных рядом с ними.
@@ -36,11 +36,13 @@ public partial class App : Application
             UiThread.Init();
             _main = new MainWindow(Session.Ui);
             // «Запускаться свёрнутым в трей»: окно строится (страницам нужен хозяин), но на экран не выходит.
-            if (Session.Ui.StartInTray) _main.ActivateHidden(); else _main.Activate();
+            // «--monitor N» и «--window-per-monitor» показывают окно всё равно.
+            if (MainWindow.StartsInTray) _main.ActivateHidden(); else _main.Activate();
             _edge = new EdgeController(Session.Ui, url => (MainWindow.Focused ?? _main).OpenUrl(url), () => (MainWindow.Focused ?? _main).BringToFront());
             Apps.Edge = _edge;
             MainWindow.SetEdge(_edge);
             if (Session.StartProfile() is { } profile) OpenProfile(profile);
+            MainWindow.ApplyLaunchArgsAfterStart(); // «--window-per-monitor»: окна на остальных мониторах
             // Пункт «Новое окно» у значка на панели задач (ставится и после запуска движка — он ставит свой список).
             AppIdentity.SetJumpList();
             AppIdentity.ReapplyJumpListLater(DispatcherQueue.GetForCurrentThread());

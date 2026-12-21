@@ -786,7 +786,8 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void UpdateCaption()
     {
-        if (Root.XamlRoot is not { } root) return;
+        // Окно уже закрыли (полоса вкладок закрытого окна ещё досылает перестройку) — шапки у него больше нет.
+        if (_closed || AppWindow == null || Root.XamlRoot is not { } root) return;
         var k = root.RasterizationScale;
         RectInt32 R(Windows.Foundation.Rect r) => new(
             (int)Math.Round(r.X * k), (int)Math.Round(r.Y * k), (int)Math.Round(r.Width * k), (int)Math.Round(r.Height * k));
@@ -971,9 +972,9 @@ public sealed partial class MainWindow : Window
             _presenter.Maximize(); // показывает окно сразу развёрнутым
         }
         else if (!AppWindow.IsVisible) AppWindow.Show();
-        if (_presenter.State == OverlappedPresenterState.Minimized) _presenter.Restore();
+        if (_presenter.State == OverlappedPresenterState.Minimized) _presenter.Restore(); // в прежнем состоянии (развёрнутым, если было)
         Activate();
-        Native.SetForegroundWindow(_hwnd);
+        Native.ForceForeground(_hwnd); // поверх и с фокусом, даже когда Windows не даёт его перехватить
     }
 
     /// <summary>Выход: страницы закрываются штатно (движок дописывает данные).</summary>

@@ -17,10 +17,25 @@ public sealed partial class MainWindow
     internal static List<Native.Monitor> NumberedMonitors() =>
         Native.Monitors().OrderBy(m => m.Bounds.Left).ThenBy(m => m.Bounds.Top).ToList();
 
-    /// <summary>Куда поставить окно при запуске — настройка «Где открывать окно браузера»; обычно — развёрнутым на основном мониторе.</summary>
     /// <summary>Запуск в трей: окно ещё не показывали, а развернуть его нужно — при первом показе (<see cref="BringToFront"/>).</summary>
     private bool _maximizeOnShow;
 
+    /// <summary>Запуск свёрнутым в трей: по настройке, если аргументы запуска (--monitor, --window-per-monitor) не просят окно сразу.</summary>
+    internal static bool StartsInTray => Session.Ui.StartInTray && !LaunchOptions.Current.ForcesShow;
+
+    /// <summary>Монитор по номеру из настроек и «--monitor N»: 1 — самый левый, 0 — основной; такого нет — null.</summary>
+    internal static Native.Monitor? MonitorByNumber(int number)
+    {
+        var list = NumberedMonitors();
+        if (number == 0) return list.FirstOrDefault(m => m.IsPrimary) ?? list.FirstOrDefault();
+        return number >= 1 && number <= list.Count ? list[number - 1] : null;
+    }
+
+    /// <summary>
+    /// Куда поставить основное окно при запуске: аргумент --monitor (--window-per-monitor — основной монитор), иначе настройка
+    /// «Где открывать окно браузера»; обычно — развёрнутым на основном мониторе. Запуск в трей на это не влияет:
+    /// рамка окна уже стоит на нужном мониторе, и из трея окно развернётся там же.
+    /// </summary>
     private void PlaceAtStartup()
     {
         var monitors = NumberedMonitors();
@@ -30,7 +45,10 @@ public sealed partial class MainWindow
         try
         {
             Native.Monitor? target = null;
-            if (_ui.WindowMonitor == WindowMonitorMode.Remember && Session.Config.MainWindow is { } place)
+            var launch = LaunchOptions.Current;
+            if (launch.Monitor is { } n) target = MonitorByNumber(n);
+            else if (launch.PerMonitor) target = MonitorByNumber(0);
+            else if (_ui.WindowMonitor == WindowMonitorMode.Remember && Session.Config.MainWindow is { } place)
             {
                 // Оконный размер возвращается как был, если тот монитор всё ещё подключён.
                 if (place is { Maximized: false, Width: > 200, Height: > 150 } && At(place.Left + 40, place.Top + 20) != null)
@@ -41,7 +59,7 @@ public sealed partial class MainWindow
                 target = At(place.MonitorX, place.MonitorY);
             }
             else if (_ui.WindowMonitor == WindowMonitorMode.Specific)
-                target = monitors.ElementAtOrDefault(_ui.WindowMonitorNumber - 1);
+                target = MonitorByNumber(Math.Max(1, _ui.WindowMonitorNumber)); // отключён — на основном
             target ??= monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors.FirstOrDefault();
             if (target != null)
             {
@@ -50,7 +68,7 @@ public sealed partial class MainWindow
                 AppWindow.MoveAndResize(new RectInt32(work.Left + (work.Width - w) / 2, work.Top + (work.Height - h) / 2, w, h));
             }
             // Разворачивание само показывает окно: при запуске в трей на экране мелькало пустое чёрное окно. Тогда развернём при первом показе.
-            if (_ui.StartInTray) _maximizeOnShow = true;
+            if (StartsInTray) _maximizeOnShow = true;
             else _presenter.Maximize();
         }
         finally { _placing = false; }
@@ -59,7 +77,8 @@ public sealed partial class MainWindow
     /// <summary>Запоминает, где окно: монитор, развёрнуто ли, а оконное — ещё и рамку.</summary>
     private void RememberPlace()
     {
-        if (_placing || !AppWindow.IsVisible || _presenter.State == OverlappedPresenterState.Minimized) return;
+        // Место помнит только основное окно: дополнительные не должны перезаписывать «там, где закрыли».
+        if (!_isPrimary || _placing || !AppWindow.IsVisible || _presenter.State == OverlappedPresenterState.Minimized) return;
         var (pos, size) = (AppWindow.Position, AppWindow.Size);
         if (size.Width <= 0 || size.Height <= 0 || pos.X <= -30000) return;
         var place = Session.Config.MainWindow ??= new WindowPlace();

@@ -155,15 +155,77 @@ public sealed partial class MainWindow
         return list[(i + 1) % list.Count]; // окно не нашлось ни на одном (i = -1) — первый
     }
 
+    /// <summary>Пункт «Новое окно» у значка на панели задач, когда аргументы по каналу не дошли (запасной сигнал).</summary>
+    public static void NewWindowFromLaunch() => HandleLaunch(new LaunchOptions(null, false, true));
+
     /// <summary>
-    /// Пункт «Новое окно» у значка на панели задач (запуск с --new-window). Ни одного окна на экране — достаточно показать браузер,
-    /// иначе — ещё одно окно рядом с тем, с которым работают (как в WPF-версии).
+    /// Программу запустили ещё раз с аргументами окна (описание — LaunchOptions.cs; как HandleLaunch WPF-версии).
+    /// --new-window: ни одного окна на экране — достаточно показать браузер, иначе ещё одно окно (с --monitor — на том мониторе).
+    /// --monitor без --new-window: браузер показывается и переезжает на тот монитор. --window-per-monitor: окна туда, где их нет.
     /// </summary>
-    public static void NewWindowFromLaunch()
+    public static void HandleLaunch(LaunchOptions o)
     {
-        if (Primary is not { } primary) return;
-        if (!All.Any(w => w.Shown)) { primary.BringToFront(); return; }
-        OpenWindow(Focused is { Shown: true } f ? f : All.FirstOrDefault(w => w.Shown));
+        if (Primary is not { } primary || App.IsExiting || App.IsSwitching) return;
+        if (o.PerMonitor)
+        {
+            if (!All.Any(w => w.Shown)) primary.BringToFront();
+            OpenWindowsOnFreeMonitors();
+            return;
+        }
+        var monitor = o.Monitor is { } n ? MonitorByNumber(n) : null;
+        if (o.NewWindow)
+        {
+            if (!All.Any(w => w.Shown))
+            {
+                primary.BringToFront();
+                if (monitor != null) primary.MoveToMonitor(monitor);
+                return;
+            }
+            OpenWindow(Focused is { Shown: true } f ? f : All.FirstOrDefault(w => w.Shown), monitor: monitor, maximized: monitor != null ? true : null);
+            return;
+        }
+        primary.BringToFront();
+        if (monitor != null && Native.MonitorOf(primary._hwnd)?.Handle != monitor.Handle) primary.MoveToMonitor(monitor);
+    }
+
+    /// <summary>Основное окно запущено и профиль открыт: «--window-per-monitor» — окна на остальных мониторах.</summary>
+    public static void ApplyLaunchArgsAfterStart()
+    {
+        if (LaunchOptions.Current.PerMonitor) OpenWindowsOnFreeMonitors();
+    }
+
+    /// <summary>«--window-per-monitor»: развёрнутое окно на каждый монитор, где окна браузера ещё нет.</summary>
+    private static void OpenWindowsOnFreeMonitors()
+    {
+        foreach (var m in NumberedMonitors())
+        {
+            var taken = All.Any(w => w.Shown && Native.MonitorOf(w._hwnd)?.Handle == m.Handle);
+            if (!taken) OpenWindow(Focused, monitor: m, maximized: true, focused: false);
+        }
+    }
+
+    /// <summary>Переносит окно на монитор, по центру; развёрнутое остаётся развёрнутым (как MoveToMonitor WPF-версии).</summary>
+    private void MoveToMonitor(Native.Monitor m)
+    {
+        if (_pageFullScreen) return;
+        if (_maximizeOnShow)
+        {
+            CenterOn(m); // окно ещё ни разу не показывали — развернётся там при показе
+            return;
+        }
+        var maximized = _presenter.State == OverlappedPresenterState.Maximized;
+        _placing = true;
+        try
+        {
+            if (maximized) _presenter.Restore();
+            var size = AppWindow.Size;
+            var work = m.Work;
+            int w = Math.Min(Math.Max(size.Width, (int)(760 * m.Scale)), work.Width - 40), h = Math.Min(Math.Max(size.Height, (int)(480 * m.Scale)), work.Height - 40);
+            AppWindow.MoveAndResize(new RectInt32(work.Left + (work.Width - w) / 2, work.Top + (work.Height - h) / 2, w, h));
+            if (maximized) _presenter.Maximize();
+        }
+        finally { _placing = false; }
+        RememberPlace();
     }
 
     /// <summary>Основное окно показали из трея (или с панели): свёрнутые в трей дополнительные окна возвращаются тоже.</summary>
