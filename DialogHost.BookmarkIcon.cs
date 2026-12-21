@@ -1,0 +1,187 @@
+﻿using Microsoft.UI;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Color = Windows.UI.Color;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Выбор иконки в окне «Закладка» (как BookmarkDialog WPF-версии): плитки вариантов, «Авто» и «Файл». Варианты добавляет
+/// окно браузера (<see cref="Gather"/>): сразу — то, что есть без сети; по кнопке «Найти на сайте» — картинки с сайта.
+/// Адрес закладки сам никогда не запрашивается: за ним может быть действие.
+/// </summary>
+public sealed class IconPicker
+{
+    /// <summary>У закладки уже своя (закреплённая) иконка — выбрана её плитка, а не «Авто».</summary>
+    public bool Pinned { get; init; }
+    /// <summary>Собрать варианты без сети (зовётся, когда окно построено).</summary>
+    public Func<IconPicker, Task>? Gather { get; init; }
+    /// <summary>Кнопка «Найти на сайте»: картинки с сайта закладки (по явному действию пользователя).</summary>
+    public Func<IconPicker, Task>? FindOnSite { get; init; }
+    /// <summary>Кнопка «Файл»: картинка с компьютера (PNG до 128 px) или null.</summary>
+    public Func<Task<byte[]?>>? PickFile { get; init; }
+
+    internal Action<byte[], string, string, bool>? AddCore;
+    internal Action<string>? HintCore;
+
+    /// <summary>Вариант иконки; одинаковые картинки из разных источников показываются один раз.</summary>
+    public void Add(byte[] png, string label, string tip, bool select = false) => AddCore?.Invoke(png, label, tip, select);
+
+    /// <summary>Строка под плитками: откуда ещё могут взяться иконки.</summary>
+    public void Hint(string text) => HintCore?.Invoke(text);
+}
+
+public sealed partial class DialogHost
+{
+    private const int IconTileWidth = 56;
+
+    /// <summary>Плитки выбора иконки в окне закладки; <paramref name="chosen"/> — что выбрано (иконка или «Авто»).</summary>
+    private void BuildIconPicker(Panel parent, IconPicker picker, Action<byte[]?, bool> chosen)
+    {
+        parent.Children.Add(Label("Иконка"));
+        var tiles = new VariableSizedWrapGrid
+        {
+            Orientation = Orientation.Horizontal, ItemWidth = IconTileWidth + 4, ItemHeight = 66, MaximumRowsOrColumns = 7,
+            Margin = new Thickness(-2, 0, 0, 2),
+        };
+        parent.Children.Add(tiles);
+        var hint = new TextBlock
+        {
+            Text = "Ищу иконки…", FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8),
+            Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont,
+        };
+        parent.Children.Add(hint);
+        var hintText = hint.Text;
+        picker.HintCore = text => hint.Text = hintText = text;
+
+        Border? selected = null;
+        var byHash = new Dictionary<int, Border>();
+
+        void Select(Border tile)
+        {
+            if (selected != null) selected.BorderBrush = new SolidColorBrush(Colors.Transparent);
+            selected = tile;
+            tile.BorderBrush = new SolidColorBrush(Look.Accent);
+        }
+
+        Border Tile(UIElement content, string label, string tip, Action? choose)
+        {
+            var stack = new StackPanel();
+            var box = new Grid { Width = 34, Height = 34, HorizontalAlignment = HorizontalAlignment.Center };
+            box.Children.Add(content);
+            stack.Children.Add(box);
+            stack.Children.Add(new TextBlock
+            {
+                Text = label, FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0),
+                Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont, TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            var tile = new Border
+            {
+                Child = stack, Width = IconTileWidth, Padding = new Thickness(0, 6, 0, 4), CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1.5), BorderBrush = new SolidColorBrush(Colors.Transparent),
+                Background = new SolidColorBrush(Color.FromArgb(255, 0x12, 0x12, 0x12)),
+            };
+            var hand = new HandGrid();
+            hand.Children.Add(tile);
+            // Подсказка плитки — в строке под плитками, пока курсор над ней.
+            hand.PointerEntered += (_, _) => hint.Text = tip;
+            hand.PointerExited += (_, _) => hint.Text = hintText;
+            hand.Tapped += (_, e) =>
+            {
+                e.Handled = true;
+                if (choose == null) return;
+                choose();
+                Select(tile);
+            };
+            return tile;
+        }
+
+        FrameworkElement Glyph(string glyph) => new FontIcon
+        {
+            Glyph = glyph, FontFamily = Look.IconFont, FontSize = 18, Foreground = new SolidColorBrush(Look.Muted),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var auto = Tile(new TextBlock
+        {
+            Text = "Авто", FontSize = 12, Foreground = new SolidColorBrush(Look.Text), FontFamily = Look.UiFont,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        }, "", "Иконка обновляется сама — с открытых вами страниц сайта", () => chosen(null, true));
+        Border? file = null;
+        file = Tile(Glyph("\uE8E5"), "Файл", "Своя картинка с компьютера", null);
+        ((Grid)file.Parent).Tapped += async (_, _) =>
+        {
+            if (picker.PickFile == null) return;
+            try
+            {
+                if (await picker.PickFile() is not { } png) return;
+                Add(png, "Файл", "Своя картинка с компьютера", true);
+            }
+            catch (InvalidDataException) { picker.Hint("Этот файл не удалось прочитать как картинку. Попробуйте PNG."); }
+            catch (Exception ex) { Journal.Log(ex); }
+        };
+        tiles.Children.Add(auto.Parent as UIElement);
+        tiles.Children.Add(file.Parent as UIElement);
+        if (!picker.Pinned) Select(auto);
+
+        void Add(byte[] png, string label, string tip, bool select)
+        {
+            var h = new HashCode();
+            h.AddBytes(png);
+            var hash = h.ToHashCode();
+            if (!byHash.TryGetValue(hash, out var tile))
+            {
+                var image = new Image { Width = 28, Height = 28, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                tile = Tile(image, label, tip, () => chosen(png, false));
+                byHash[hash] = tile;
+                // «Авто» и «Файл» — в конце.
+                tiles.Children.Insert(Math.Max(0, tiles.Children.Count - 2), (UIElement)tile.Parent);
+                _ = DecodeAsync();
+
+                async Task DecodeAsync()
+                {
+                    try { image.Source = await TabIcons.DecodeAsync(png); }
+                    catch
+                    {
+                        tiles.Children.Remove((UIElement)tile.Parent); // не картинка
+                        byHash.Remove(hash);
+                    }
+                }
+            }
+            if (!select) return;
+            chosen(png, false);
+            Select(tile);
+        }
+        picker.AddCore = Add;
+
+        if (picker.FindOnSite != null)
+        {
+            FrameworkElement? find = null;
+            find = ButtonOf("Найти на сайте", false, async () =>
+            {
+                if (find == null || !find.IsHitTestVisible) return;
+                find.IsHitTestVisible = false;
+                find.Opacity = 0.5;
+                LabelOf(find).Text = "Ищу на сайте…";
+                try { await picker.FindOnSite(picker); }
+                catch (Exception ex) { Journal.Log(ex); }
+                find.Visibility = Visibility.Collapsed;
+            });
+            find.HorizontalAlignment = HorizontalAlignment.Left;
+            find.Margin = new Thickness(0, 0, 0, 12);
+            parent.Children.Add(find);
+        }
+        _ = GatherAsync();
+
+        async Task GatherAsync()
+        {
+            try { if (picker.Gather != null) await picker.Gather(picker); }
+            catch (Exception ex)
+            {
+                Journal.Log(ex);
+                picker.Hint("Иконки найти не удалось. Можно выбрать свою картинку.");
+            }
+        }
+    }
+}

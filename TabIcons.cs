@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace MyBrowser.Next;
@@ -22,18 +22,44 @@ public static class Icons
         return icon;
     }
 
-    /// <summary>У сайта появился новый значок — прочитать заново.</summary>
+    private static readonly Dictionary<string, BitmapImage?> BookmarkCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Значок закладки: выбранный для неё вручную (закреплён за адресом — страницы сайта его не меняют), иначе значок сайта,
+    /// иначе накопленный старой версией для этой страницы (bookmark-icons/). Из сети ничего не качается.
+    /// </summary>
+    public static async Task<BitmapImage?> ForBookmarkAsync(string url)
+    {
+        var key = BookmarkStore.Key(url);
+        if (key.Length == 0) return null;
+        if (BookmarkCache.TryGetValue(key, out var cached)) return cached;
+        BitmapImage? icon = null;
+        if (BookmarkIcons.IsPinned(url)) icon = await BookmarkIcons.LoadAsync(BookmarkIcons.FileOf(url));
+        icon ??= await ForUrlAsync(url);
+        icon ??= await BookmarkIcons.LoadAsync(BookmarkIcons.FileOf(url));
+        BookmarkCache[key] = icon;
+        return icon;
+    }
+
+    /// <summary>У сайта появился новый значок (уже записан в файл) — прочитать заново.</summary>
     public static void Forget(string url)
     {
-        Cache.Remove(UrlUtil.HostOf(url));
-        Changed?.Invoke(UrlUtil.HostOf(url));
+        var host = UrlUtil.HostOf(url);
+        Cache.Remove(host);
+        foreach (var key in BookmarkCache.Keys.Where(k => UrlUtil.HostOf(k) == host).ToList()) BookmarkCache.Remove(key);
+        Changed?.Invoke(host);
     }
 
     /// <summary>У сайта (аргумент — его адрес-хост) появился новый значок: панель закладок и списки рисуют его заново.</summary>
     public static event Action<string>? Changed;
 
     /// <summary>Профиль сменился — значки другие.</summary>
-    public static void Reset() => Cache.Clear();
+    public static void Reset()
+    {
+        Cache.Clear();
+        BookmarkCache.Clear();
+        BookmarkIcons.Reset();
+    }
 }
 
 /// <summary>
@@ -50,12 +76,23 @@ public static class TabIcons
             : "tab-icons/" + string.Concat(host.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' ? c : '_')) + ".png";
     }
 
+    /// <summary>Записывает значок сайта; списки и закладки перечитывают его, когда файл уже записан (раньше — до записи, и запоминалось «значка нет»).</summary>
     public static void Save(ProfileFiles? files, string url, byte[] png)
     {
         if (files == null || PathFor(url) is not { } path) return;
-        Icons.Forget(url);
-        Task.Run(() => files.Write(path, png));
+        _ = SaveAsync();
+
+        async Task SaveAsync()
+        {
+            try { await Task.Run(() => files.Write(path, png)); }
+            catch (Exception ex) { Journal.Log(ex); }
+            Icons.Forget(url);
+        }
     }
+
+    /// <summary>Файл значка сайта этого адреса (null — не сохранён). Читать не в потоке интерфейса.</summary>
+    public static byte[]? ReadBytes(ProfileFiles? files, string url) =>
+        files != null && PathFor(url) is { } path ? files.Read(path) : null;
 
     public static async Task<BitmapImage?> LoadAsync(ProfileFiles? files, string url)
     {
@@ -76,7 +113,7 @@ public static class TabIcons
         return image;
     }
 
-    /// <summary>Убирает значки сайтов, которых больше нет среди вкладок.</summary>
+    /// <summary>Убирает значки сайтов, которых больше нет среди вкладок, истории и закладок.</summary>
     public static void Cleanup(ProfileFiles? files, IEnumerable<string> urls)
     {
         if (files == null) return;
@@ -90,5 +127,91 @@ public static class TabIcons
             }
             catch (Exception ex) { Journal.Log(ex); }
         });
+    }
+}
+
+/// <summary>
+/// Иконки, выбранные для закладок вручную (окно «Закладка» → «Иконка»): закреплены за адресом страницы — ни страницы сайта,
+/// ни повторный импорт их не меняют. Хранятся как в WPF-версии: bookmark-icons/p_&lt;sha1 ключа&gt;.png и список bookmark-icons/pinned.txt,
+/// ключ — <see cref="BookmarkStore.Key"/>. Поэтому видны и иконки, выбранные и накопленные старой версией.
+/// </summary>
+public static class BookmarkIcons
+{
+    private const string Dir = "bookmark-icons/";
+    private const string PinnedFile = Dir + "pinned.txt";
+    private static HashSet<string>? _pinned;
+    private static ProfileFiles? _pinnedOf;
+
+    public static string FileOf(string url)
+    {
+        var digest = System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(BookmarkStore.Key(url)));
+        return Dir + "p_" + Convert.ToHexString(digest).ToLowerInvariant() + ".png";
+    }
+
+    private static HashSet<string> Pinned()
+    {
+        var files = Session.Files;
+        if (_pinned != null && _pinnedOf == files) return _pinned;
+        _pinnedOf = files;
+        _pinned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var line in (files?.ReadText(PinnedFile) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                _pinned.Add(line);
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        return _pinned;
+    }
+
+    public static bool IsPinned(string url) => Pinned().Contains(BookmarkStore.Key(url));
+
+    /// <summary>Иконка закладки сейчас: закреплённая, иначе значок сайта, иначе накопленная старой версией. Читать не в потоке интерфейса.</summary>
+    public static byte[]? CurrentBytes(ProfileFiles? files, string url, bool pinned)
+    {
+        if (files == null) return null;
+        if (pinned && files.Read(FileOf(url)) is { } own) return own;
+        return TabIcons.ReadBytes(files, url) ?? files.Read(FileOf(url));
+    }
+
+    /// <summary>Закрепляет иконку за адресом закладки; закладки перерисовываются, когда файл записан.</summary>
+    public static async Task PinAsync(string url, byte[] png)
+    {
+        if (Session.Files is not { } files) return;
+        var path = FileOf(url);
+        await Task.Run(() => files.Write(path, png));
+        if (Pinned().Add(BookmarkStore.Key(url))) await SaveListAsync(files);
+        Icons.Forget(url);
+    }
+
+    /// <summary>«Авто»: иконка снова берётся со страниц сайта.</summary>
+    public static async Task UnpinAsync(string url)
+    {
+        if (Session.Files is not { } files) return;
+        if (Pinned().Remove(BookmarkStore.Key(url))) await SaveListAsync(files);
+        Icons.Forget(url);
+    }
+
+    private static Task SaveListAsync(ProfileFiles files)
+    {
+        var text = string.Join('\n', Pinned());
+        return Task.Run(() => files.WriteText(PinnedFile, text));
+    }
+
+    public static async Task<BitmapImage?> LoadAsync(string path)
+    {
+        if (Session.Files is not { } files) return null;
+        try { return await Task.Run(() => files.Read(path)) is { } bytes ? await TabIcons.DecodeAsync(bytes) : null; }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            return null;
+        }
+    }
+
+    /// <summary>Профиль сменился — список закреплённых другой.</summary>
+    public static void Reset()
+    {
+        _pinned = null;
+        _pinnedOf = null;
     }
 }

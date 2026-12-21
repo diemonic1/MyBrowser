@@ -111,8 +111,9 @@ public sealed partial class MainWindow
             if (state == activeState) active = tab;
             _ = RestoreIconAsync(tab, files);
         }
-        // Значки сайтов нужны и вкладкам, и записям истории.
-        TabIcons.Cleanup(files, saved.Select(t => t.Url).Concat(Session.History.Items.Select(h => h.Url)));
+        // Значки сайтов нужны вкладкам, записям истории и закладкам (иначе иконка закладки пропадала, если сайта нет во вкладках и истории).
+        TabIcons.Cleanup(files, saved.Select(t => t.Url).Concat(Session.History.Items.Select(h => h.Url))
+            .Concat(Session.Bookmarks.AllLinks().Select(n => n.Url ?? "")));
         Activate(active);
     }
 

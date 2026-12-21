@@ -1,4 +1,4 @@
-using System.Net.Http;
+﻿using System.Net.Http;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.RegularExpressions;
 using Windows.Graphics.Imaging;
@@ -81,6 +81,12 @@ public static class IconFetch
         catch { /* страница недоступна — обойдёмся тем, что есть */ }
         return found.OrderByDescending(f => f.Size).Select(f => f.Url).Distinct().Take(6).ToList();
     }
+
+    /// <summary>Одна картинка по адресу (только по явному действию пользователя — «Найти на сайте» в окне закладки).</summary>
+    public static Task<Result?> FetchOneAsync(string url) => TryAsync(url);
+
+    /// <summary>Картинка из файла (своя иконка закладки): самый крупный кадр, не больше 128 px, PNG.</summary>
+    public static Task<Result?> FromBytesAsync(byte[] bytes) => NormalizeAsync(bytes);
 
     private static async Task<Result?> TryAsync(string url)
     {

@@ -284,7 +284,7 @@ public sealed partial class MainWindow
         {
             try
             {
-                if (await Icons.ForUrlAsync(url) is not { } source) return;
+                if (await Icons.ForBookmarkAsync(url) is not { } source) return;
                 image.Source = source;
                 globe.Visibility = Visibility.Collapsed;
             }
@@ -499,7 +499,9 @@ public sealed partial class MainWindow
     {
         try
         {
-            var r = await _dialogs.Bookmark(node.IsFolder ? "Папка" : "Закладка", node.Title, node.Url, node.IsFolder, canDelete: true);
+            var oldUrl = node.Url;
+            var picker = !node.IsFolder && IsWebUrl(node.Url) ? BookmarkIconPicker(node.Url!) : null;
+            var r = await _dialogs.Bookmark(node.IsFolder ? "Папка" : "Закладка", node.Title, node.Url, node.IsFolder, canDelete: true, picker);
             if (r.Delete)
             {
                 if (node.IsFolder) DeleteFolder(node); else Session.Bookmarks.Remove(node);
@@ -509,8 +511,124 @@ public sealed partial class MainWindow
             node.Title = r.Title;
             if (!node.IsFolder) node.Url = UrlUtil.NormalizeAddress(r.Url!, _ui.SearchEngine);
             Session.Bookmarks.Save();
+            if (picker == null || !IsWebUrl(node.Url)) return;
+            // Выбранная иконка закрепляется за адресом закладки (как в WPF-версии); «Авто» снимает закрепление.
+            if (r.Icon is { } png)
+            {
+                if (oldUrl != null && BookmarkStore.Key(oldUrl) != BookmarkStore.Key(node.Url!)) await BookmarkIcons.UnpinAsync(oldUrl);
+                await BookmarkIcons.PinAsync(node.Url!, png);
+            }
+            else if (r.IconAuto)
+            {
+                if (oldUrl != null) await BookmarkIcons.UnpinAsync(oldUrl);
+                await BookmarkIcons.UnpinAsync(node.Url!);
+            }
         }
         catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    // ───────────────────────────── выбор иконки закладки ─────────────────────────────
+
+    /// <summary>Объявленные страницей иконки (адреса из &lt;link rel=icon&gt; и apple-touch-icon).</summary>
+    private const string DeclaredIconsScript = """
+        JSON.stringify(Array.from(document.querySelectorAll('link[rel~="icon"], link[rel="shortcut icon"], link[rel^="apple-touch-icon"], link[rel="mask-icon"]'))
+            .map(l => l.href).filter(h => h && h.startsWith('http')))
+        """;
+
+    /// <summary>
+    /// Варианты иконки для окна «Изменить» (как GatherIconChoicesAsync WPF-версии, но без фоновых запросов). Сразу, без сети:
+    /// нынешняя, иконка приложения этого сайта, значок открытых страниц сайта (вкладки и приложения). По кнопке «Найти на сайте» —
+    /// иконки, объявленные открытыми страницами сайта, и /favicon.ico, /apple-touch-icon.png сайта. Сам адрес закладки не запрашивается.
+    /// </summary>
+    private IconPicker BookmarkIconPicker(string url)
+    {
+        var host = UrlUtil.HostOf(url);
+        var pinned = BookmarkIcons.IsPinned(url);
+
+        List<Microsoft.Web.WebView2.Core.CoreWebView2> OpenPages()
+        {
+            var pages = new List<Microsoft.Web.WebView2.Core.CoreWebView2>();
+            foreach (var w in All)
+                foreach (var t in w._strip.Tabs)
+                    if (!t.Removed && UrlUtil.HostOf(t.Url) == host && t.View.CoreWebView2 is { } cw) pages.Add(cw);
+            foreach (var site in Apps.All)
+                if (site.View?.CoreWebView2 is { } cw && UrlUtil.HostOf(cw.Source) == host) pages.Add(cw);
+            return pages;
+        }
+
+        return new IconPicker
+        {
+            Pinned = pinned,
+            Gather = async p =>
+            {
+                var files = Session.Files;
+                if (await Task.Run(() => BookmarkIcons.CurrentBytes(files, url, pinned)) is { } current)
+                    p.Add(current, pinned ? "Своя" : "Сейчас", "Иконка закладки сейчас", select: pinned);
+                foreach (var site in Apps.All.Where(s => UrlUtil.HostOf(s.StartUrl) == host))
+                {
+                    var builtin = Site.BuiltinIcon(site.StartUrl);
+                    var logo = await Task.Run(() => builtin != null ? File.ReadAllBytes(builtin) : files?.Read(Store.IconFile(site.Id)));
+                    if (logo != null) p.Add(logo, "Прилож.", "Иконка приложения «" + site.Name + "»");
+                }
+                var pages = OpenPages();
+                foreach (var cw in pages)
+                {
+                    try
+                    {
+                        using var stream = await cw.GetFaviconAsync(Microsoft.Web.WebView2.Core.CoreWebView2FaviconImageFormat.Png);
+                        if (stream == null || stream.Size == 0) continue;
+                        using var memory = new MemoryStream();
+                        await stream.AsStreamForRead().CopyToAsync(memory);
+                        if (memory.Length > 0) p.Add(memory.ToArray(), "Вкладка", "Иконка, которую сайт показывает на вкладке");
+                    }
+                    catch { /* страница закрылась */ }
+                }
+                p.Hint(pages.Count > 0
+                    ? "Выбранная иконка закрепится за адресом: страницы сайта её не заменят, повторный импорт тоже."
+                    : "Откройте страницу этого сайта во вкладке — тут появится её иконка. Выбранная иконка закрепится за адресом.");
+            },
+            FindOnSite = async p =>
+            {
+                var declared = new List<string>();
+                foreach (var cw in OpenPages())
+                {
+                    try
+                    {
+                        var raw = await cw.ExecuteScriptAsync(DeclaredIconsScript);
+                        if (System.Text.Json.JsonSerializer.Deserialize<string>(raw) is { Length: > 0 } json)
+                            declared.AddRange(System.Text.Json.JsonSerializer.Deserialize<List<string>>(json) ?? []);
+                    }
+                    catch { /* страница закрылась или не ответила */ }
+                }
+                var root = new Uri(url);
+                var addresses = declared.Distinct().Take(12).Select(u => (Url: u, Page: true))
+                    .Append((new Uri(root, "/favicon.ico").ToString(), false))
+                    .Append((new Uri(root, "/apple-touch-icon.png").ToString(), false))
+                    .DistinctBy(f => f.Item1).ToList();
+                var results = await Task.WhenAll(addresses.Select(a => IconFetch.FetchOneAsync(a.Item1)));
+                var found = 0;
+                for (var i = 0; i < addresses.Count; i++)
+                {
+                    if (results[i] is not { } r) continue;
+                    found++;
+                    var name = Uri.TryCreate(addresses[i].Item1, UriKind.Absolute, out var u) ? Path.GetFileName(u.AbsolutePath) : "";
+                    p.Add(r.Png, r.Width + " px", (addresses[i].Item2 ? "Со страницы: " : "С сайта: ") + (name.Length > 0 ? name : addresses[i].Item1));
+                }
+                p.Hint(found > 0 ? "Выбранная иконка закрепится за адресом: страницы сайта её не заменят, повторный импорт тоже."
+                    : "На сайте иконок не нашлось. Можно выбрать свою картинку.");
+            },
+            PickFile = async () =>
+            {
+                var picker = new Windows.Storage.Pickers.FileOpenPicker();
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
+                foreach (var ext in new[] { ".png", ".jpg", ".jpeg", ".ico", ".bmp", ".gif" }) picker.FileTypeFilter.Add(ext);
+                var file = await picker.PickSingleFileAsync();
+                if (file == null) return null;
+                var bytes = await File.ReadAllBytesAsync(file.Path);
+                // Окно закладки открыто (окна-вопросы — по одному): о негодном файле скажет строка под плитками.
+                return await IconFetch.FromBytesAsync(bytes) is { } r ? r.Png : throw new InvalidDataException();
+            },
+        };
     }
 
     private async void DeleteFolder(BookmarkNode folder)

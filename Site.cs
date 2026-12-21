@@ -117,7 +117,7 @@ public sealed class Site
             Icon = new BitmapImage(new Uri(path)) { DecodePixelType = DecodePixelType.Logical };
     }
 
-    private static string? BuiltinIcon(string url)
+    internal static string? BuiltinIcon(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return null;
         var host = u.Host.StartsWith("www.") ? u.Host[4..] : u.Host;

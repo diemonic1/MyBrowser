@@ -9,7 +9,9 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>Что ввели в окне закладки.</summary>
-public sealed record BookmarkInput(bool Saved, bool Delete, string Title, string? Url);
+/// <param name="Icon">Выбранная иконка — закрепить за адресом; null — не меняли (или выбрали «Авто»).</param>
+/// <param name="IconAuto">Выбрали «Авто»: иконка снова берётся со страниц сайта.</param>
+public sealed record BookmarkInput(bool Saved, bool Delete, string Title, string? Url, byte[]? Icon = null, bool IconAuto = false);
 
 /// <summary>
 /// Свои окна-вопросы (никаких MessageBox): затемнение поверх окна браузера и карточка в оформлении программы —
@@ -175,13 +177,19 @@ public sealed partial class DialogHost : Grid
         return Run(stack, t => tcs = t, () => (object)-1).ContinueWith(t => (int)(t.Result ?? -1));
     }
 
-    /// <summary>Окно «Закладка» / «Папка»: название и адрес. Удалить — кнопкой слева (если можно).</summary>
-    public Task<BookmarkInput> Bookmark(string heading, string title, string? url, bool isFolder, bool canDelete)
+    /// <summary>
+    /// Окно «Закладка» / «Папка»: название и адрес. Удалить — кнопкой слева (если можно).
+    /// <paramref name="icons"/> — выбор иконки (у закладки на сайт, в окне «Изменить»).
+    /// </summary>
+    public Task<BookmarkInput> Bookmark(string heading, string title, string? url, bool isFolder, bool canDelete, IconPicker? icons = null)
     {
         var stack = new StackPanel();
         stack.Children.Add(Heading(heading));
         var titleBox = Field(stack, "Название", title);
         TextBox? urlBox = isFolder ? null : Field(stack, "Адрес", url ?? "");
+        byte[]? icon = null;
+        var iconAuto = false;
+        if (icons != null && !isFolder) BuildIconPicker(stack, icons, (png, auto) => (icon, iconAuto) = (png, auto));
         var buttons = new Grid { Margin = new Thickness(0, 6, 0, 0) };
         buttons.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         buttons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -193,7 +201,7 @@ public sealed partial class DialogHost : Grid
         {
             if (isFolder && titleBox.Text.Trim().Length == 0) { titleBox.Focus(FocusState.Programmatic); return; }
             if (urlBox != null && UrlUtil.NormalizeAddress(urlBox.Text.Trim()) is not { Length: > 0 }) { urlBox.Focus(FocusState.Programmatic); return; }
-            Finish(new BookmarkInput(true, false, titleBox.Text.Trim(), urlBox?.Text.Trim()));
+            Finish(new BookmarkInput(true, false, titleBox.Text.Trim(), urlBox?.Text.Trim(), icon, iconAuto));
         }
         if (canDelete) buttons.Children.Add(ButtonOf("Удалить", false, () => Finish(new BookmarkInput(false, true, "", null))));
         right.Children.Add(ButtonOf("Сохранить", true, Save));
