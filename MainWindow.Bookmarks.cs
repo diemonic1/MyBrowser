@@ -374,6 +374,8 @@ public sealed partial class MainWindow
         var lit = false;
         void Light(bool on)
         {
+            // Над папкой держат закладку — она ещё и залита светлым (как в WPF-версии), а не только в рамке.
+            if (on) frame.Background = new SolidColorBrush(_drag != null && node.IsFolder ? IntoBackground : Colors.Transparent);
             if (on == lit) return;
             lit = on;
             Motion.Fade(frame, on ? 1 : 0, on ? Motion.HoverIn : Motion.HoverOut);
@@ -895,6 +897,7 @@ public sealed partial class MainWindow
             WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
             picker.FileTypeFilter.Add(".html");
             picker.FileTypeFilter.Add(".htm");
+            picker.FileTypeFilter.Add("*"); // «Все файлы»: закладки бывают сохранены и без расширения
             var file = await picker.PickSingleFileAsync();
             if (file == null) return;
             try

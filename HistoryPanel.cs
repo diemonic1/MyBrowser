@@ -427,7 +427,14 @@ public sealed class HistoryPanel : Grid
 
     // ───────────────────────────── очистка ─────────────────────────────
 
-    private void AskClear() => SetConfirm(true);
+    /// <summary>Спросить окном-вопросом программы (с именем профиля), очищать ли историю. Не задан — вопрос строкой в шапке.</summary>
+    public Func<Task<bool>>? ConfirmClear { get; set; }
+
+    private async void AskClear()
+    {
+        if (ConfirmClear == null) { SetConfirm(true); return; }
+        if (await ConfirmClear()) ClearAll();
+    }
 
     private void SetConfirm(bool on)
     {

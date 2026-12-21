@@ -18,6 +18,7 @@ namespace MyBrowser.Next;
 /// </summary>
 public sealed class SiteWindow : Window
 {
+    private Microsoft.UI.Windowing.OverlappedPresenterState _lastState;
     private const double HeaderHeight = 34;
 
     private readonly nint _hwnd;
@@ -82,11 +83,16 @@ public sealed class SiteWindow : Window
         Content = _root;
         MainWindow.AttachProfileHotkey(_root); // Alt+S, когда клавиатура у рамки окна, а не у страницы
 
+        _lastState = _presenter.State;
         _root.SizeChanged += (_, _) => UpdateCaption();
         AppWindow.Changed += (_, e) =>
         {
             if (e.DidSizeChange || e.DidPresenterChange) UpdateMaxButton();
-            if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) Remember(save: e.DidPresenterChange);
+            // «Развернуть» / «оконное» пишется на диск сразу (как в WPF-версии), а не только при закрытии окна.
+            var state = _presenter.State;
+            var stateChanged = state != _lastState;
+            _lastState = state;
+            if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) Remember(save: e.DidPresenterChange || stateChanged);
         };
         // Страница не должна погибнуть вместе с окном: хозяин (EdgeController) забирает её до закрытия.
         AppWindow.Closing += (_, _) =>

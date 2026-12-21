@@ -351,7 +351,9 @@ public sealed class Site
             // Открыли страницу в приложении — в историю профиля (как в WPF-версии: только успешные загрузки).
             cw.NavigationCompleted += (_, e) =>
             {
-                if (e.IsSuccess && View == view) Session.History.Record(cw.Source ?? "", cw.DocumentTitle ?? "", Id);
+                // Стартовая страница, открытая в приложении, в историю не попадает (как во вкладках).
+                if (e.IsSuccess && View == view && !UrlUtil.IsStartPage(cw.Source, Session.Ui.StartUrl))
+                    Session.History.Record(cw.Source ?? "", cw.DocumentTitle ?? "", Id);
             };
             view.CoreWebView2.Navigate(StartUrl);
         }

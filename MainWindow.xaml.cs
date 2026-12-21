@@ -90,7 +90,11 @@ public sealed partial class MainWindow : Window
             // Окно свернули (в том числе Win+↓) или убрали в трей: попап с его боковой панели не висит над пустым местом.
             if ((e.DidPresenterChange || e.DidVisibilityChange) && !Shown && (_sidebarWindow ?? Primary) == this) _edge?.ClosePopupFrom(PopupSource.Sidebar);
         };
-        Activated += (_, e) => { if (e.WindowActivationState != WindowActivationState.Deactivated) _lastActive = this; };
+        Activated += (_, e) =>
+        {
+            if (e.WindowActivationState != WindowActivationState.Deactivated) _lastActive = this;
+            else _linkStatus?.Clear(); // ушли в другую программу — адрес ссылки не висит над страницей
+        };
         if (primary)
         {
             Session.Tabs = CollectAllTabs;
@@ -1080,6 +1084,13 @@ public sealed partial class MainWindow : Window
     private void HideToTray()
     {
         Hint.HideNow();
+        // Видео во весь экран: сначала выйти из полного экрана (как в WPF-версии), иначе окно вернётся из трея без панелей.
+        if (_pageFullScreen && CurrentView is { } view)
+        {
+            SetPageFullScreen(view, false);
+            try { _ = view.CoreWebView2?.ExecuteScriptAsync("document.fullscreenElement && document.exitFullscreen()"); }
+            catch (Exception ex) { Journal.Log(ex); }
+        }
         if (!_isPrimary) _inTray = true; // вернётся по «Открыть» из трея вместе с основным
         AppWindow.Hide();
     }

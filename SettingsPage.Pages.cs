@@ -36,7 +36,9 @@ public sealed partial class SettingsPage
             s.HardwareAcceleration, v => s.HardwareAcceleration = v);
 
         Group("Прокрутка");
-        Switch("Плавная прокрутка колесом", "Страница едет к цели плавно и замедляясь. Выключено — обычная прокрутка движка.",
+        Switch("Плавная прокрутка колесом", "Страница едет к цели плавно и замедляясь. Прокрутка при этом ждёт скрипты " +
+            "страницы, поэтому на тяжёлых сайтах рывков может быть больше. Выключено — обычная " +
+            "прокрутка движка. Тачпад и колёса с плавным шагом прокручиваются как обычно.",
             s.SmoothScroll, v => { s.SmoothScroll = v; Rebuild(); });
         if (s.SmoothScroll)
         {
@@ -59,7 +61,7 @@ public sealed partial class SettingsPage
             s.SidebarLinks, v => s.SidebarLinks = v,
             (LinkTarget.Internal, "В этом браузере"), (LinkTarget.External, "Во внешнем браузере"));
         Chips("Приложение со всплывающей панели", "Где открываются ссылки из приложения, открытого со всплывающей панели. " +
-            "Внешний браузер — тот, что выбран по умолчанию в Windows.",
+            "Внешний браузер — тот, что выбран по умолчанию в Windows. Окна входа в аккаунт всегда открываются здесь.",
             s.EdgeLinks, v => s.EdgeLinks = v,
             (LinkTarget.Internal, "В этом браузере"), (LinkTarget.External, "Во внешнем браузере"));
 

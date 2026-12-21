@@ -143,6 +143,24 @@ public sealed partial class MainWindow
                 }
             }
         }
+        // Ctrl+V с картинкой на стартовой, когда клавиатура не в странице и не в поле ввода (например, на кнопке), —
+        // поиск по картинке, как при вставке в саму страницу (в WPF-версии так же).
+        var paste = new KeyboardAccelerator { Modifiers = VirtualKeyModifiers.Control, Key = VirtualKey.V };
+        paste.Invoked += (sender, e) =>
+        {
+            if (!_ui.PasteImageSearch || _active != null) return;
+            var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot);
+            if (focused is Microsoft.UI.Xaml.Controls.TextBox or Microsoft.UI.Xaml.Controls.RichEditBox or Microsoft.UI.Xaml.Controls.PasswordBox
+                or Microsoft.UI.Xaml.Controls.AutoSuggestBox or Microsoft.UI.Xaml.Controls.WebView2) return;
+            try
+            {
+                if (!Windows.ApplicationModel.DataTransfer.Clipboard.GetContent().Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Bitmap)) return;
+            }
+            catch { return; } // буфер занят другой программой
+            e.Handled = true;
+            _ = SearchImageFromClipboardAsync();
+        };
+        Root.KeyboardAccelerators.Add(paste);
         ApplyProfileHotkey();
     }
 

@@ -184,6 +184,7 @@ public sealed partial class MainWindow
             return;
         }
         CloseOverlays();
+        _notifyPanel.Anchor = _bellButton;
         _notifyPanel.Show();
     }
 

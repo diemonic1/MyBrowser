@@ -133,7 +133,14 @@ public sealed class EdgeController : IDisposable
         };
         _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(30);
-        _timer.Tick += (_, _) => Tick();
+        _timer.Tick += (_, _) =>
+        {
+            _far = false;
+            Tick();
+            // Курсор далеко от края и ничего не открыто — опрос реже (100 мс, как в WPF-версии), у края — 30 мс.
+            var every = TimeSpan.FromMilliseconds(_far ? 100 : 30);
+            if (_timer.Interval != every) _timer.Interval = every;
+        };
         DragTrace.Start();
         _timer.Start();
 
@@ -399,6 +406,7 @@ public sealed class EdgeController : IDisposable
         if (host == null || m?.Handle != host.Handle || (Native.MouseButtonDown() && !dragging) || !InTriggerZone(host, p))
         {
             _hoverSince = null;
+            _far = !dragging && _extraSource == null && host != null && FarFromEdge(host, p);
             return;
         }
 
@@ -408,6 +416,20 @@ public sealed class EdgeController : IDisposable
         if ((_hoverSince ??= now) > now - delay) return;
         _hoverSince = null;
         _panel.Expand();
+    }
+
+    /// <summary>Курсор на 150 px (при 100 %) дальше зоны срабатывания — можно опрашивать реже.</summary>
+    private bool _far;
+    private bool FarFromEdge(Native.Monitor m, Native.POINT p)
+    {
+        var reach = (Math.Clamp(_s.TriggerDistance, 0, 400) + 150) * m.Scale;
+        return _s.EdgeSide switch
+        {
+            EdgeSide.Left => p.X - m.Bounds.Left > reach,
+            EdgeSide.Right => m.Bounds.Right - 1 - p.X > reach,
+            EdgeSide.Top => p.Y - m.Bounds.Top > reach,
+            _ => m.Bounds.Bottom - 1 - p.Y > reach,
+        };
     }
 
     private bool InTriggerZone(Native.Monitor m, Native.POINT p)

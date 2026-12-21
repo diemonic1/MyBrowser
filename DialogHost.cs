@@ -331,6 +331,14 @@ public sealed partial class DialogHost : Grid
         while (Top is { } top) Finish(top.OnCancel(), top.Content);
     }
 
+    /// <summary>Неверное значение в поле — красная рамка (как в WPF-версии); правят текст — рамка обычная.</summary>
+    private static void MarkInvalid(TextBox box, bool bad)
+    {
+        foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })
+            if (box.Resources.TryGetValue("TextControlBorderBrush" + state, out var v) && v is SolidColorBrush brush)
+                brush.Color = bad ? Color.FromArgb(255, 0xE0, 0x55, 0x55) : state == "Focused" ? Look.Muted : Look.Line2;
+    }
+
     private static TextBox Field(Panel parent, string label, string value)
     {
         parent.Children.Add(Label(label));
@@ -348,6 +356,7 @@ public sealed partial class DialogHost : Grid
             box.Resources["TextControlForeground" + state] = new SolidColorBrush(Look.Text);
         }
         box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(1);
+        box.TextChanged += (_, _) => MarkInvalid(box, false);
         box.CornerRadius = new CornerRadius(6);
         var holder = new Border { Margin = new Thickness(0, 0, 0, 12), Child = box };
         parent.Children.Add(holder);

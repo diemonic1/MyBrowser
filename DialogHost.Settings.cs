@@ -52,7 +52,7 @@ public sealed partial class DialogHost
             if (url != null)
             {
                 var fixedUrl = UrlUtil.TryNormalizeSite(url.Text.Trim().Replace("{q}", "QQQ"))?.Replace("QQQ", "{q}");
-                if (fixedUrl == null) { url.Focus(FocusState.Programmatic); return; }
+                if (fixedUrl == null) { url.Focus(FocusState.Programmatic); MarkInvalid(url, true); return; }
                 b.Url = fixedUrl;
             }
             b.Name = name.Text.Trim();

@@ -20,6 +20,7 @@ public sealed partial class MainWindow
     private Border _downloadNotice = null!;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _noticeTimer;
     private int _noticeVersion;
+    private bool _noticeHovered;
 
     /// <summary>Фоновые вкладки, открытые только ради «Скачать снова»: закрываются, когда загрузка началась.</summary>
     private readonly HashSet<BrowserTab> _retryTabs = new();
@@ -83,6 +84,13 @@ public sealed partial class MainWindow
         Grid.SetRow(_downloadNotice, 3);
         Grid.SetColumn(_downloadNotice, 1);
         Root.Children.Add(_downloadNotice);
+        // Под курсором сообщение не исчезает (как в WPF-версии): уйдёт через секунду после того, как курсор ушёл.
+        _downloadNotice.PointerEntered += (_, _) => _noticeHovered = true;
+        _downloadNotice.PointerExited += (_, _) =>
+        {
+            _noticeHovered = false;
+            if (_noticeTimer is { IsRunning: false } t && _downloadNotice.Visibility == Visibility.Visible) { t.Interval = TimeSpan.FromSeconds(1); t.Start(); }
+        };
 
         _downloadsPanel = new DownloadsPanel(this);
         _downloadsPanel.SettingsRequested += () => OpenSettings("Загрузки");
@@ -214,13 +222,14 @@ public sealed partial class MainWindow
         _noticeTimer = DispatcherQueue.CreateTimer();
         _noticeTimer.Interval = TimeSpan.FromSeconds(finished ? 4 : 2.5);
         _noticeTimer.IsRepeating = false;
-        _noticeTimer.Tick += (_, _) => { if (version == _noticeVersion) HideDownloadNotice(); };
+        _noticeTimer.Tick += (_, _) => { if (version == _noticeVersion && !_noticeHovered) HideDownloadNotice(); };
         _noticeTimer.Start();
     }
 
     private void NoticeTapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
     {
         var d = _downloadNotice.Tag as DownloadRecord;
+        _noticeHovered = false;
         HideDownloadNotice();
         if (d == null) return;
         if (d.FileExists) Downloads.Open(d);

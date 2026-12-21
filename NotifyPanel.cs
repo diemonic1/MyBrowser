@@ -96,10 +96,10 @@ public sealed class NotifyPanel : Grid
             Background = new SolidColorBrush(CardBg), BorderBrush = new SolidColorBrush(Look.Line2), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12), Child = root, Width = 380, MaxHeight = 560,
         };
-        var host = new Grid { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 4, 0, 14) };
-        host.Children.Add(shadow);
-        host.Children.Add(_card);
-        Children.Add(host);
+        _host = new Grid { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 4, 0, 14) };
+        _host.Children.Add(shadow);
+        _host.Children.Add(_card);
+        Children.Add(_host);
     }
 
     private static bool IsInside(DependencyObject element, DependencyObject container)
@@ -109,15 +109,38 @@ public sealed class NotifyPanel : Grid
         return false;
     }
 
+    private readonly Grid _host;
+
+    /// <summary>Колокольчик, у которого открывается панель: она встаёт вровень с ним (как в WPF-версии), а не в верхнем углу страницы.</summary>
+    public FrameworkElement? Anchor { get; set; }
+
     public void Show()
     {
         Visibility = Visibility.Visible;
         Refresh();
+        PlaceAtAnchor();
         _notifier.History.CollectionChanged += HistoryChanged;
         Motion.SetOpacity(_card, 0);
         Motion.SetTranslation(_card, new System.Numerics.Vector3(-8, 0, 0));
         Motion.Fade(_card, 1, Motion.Show);
         Motion.Translate(_card, System.Numerics.Vector3.Zero, Motion.Show);
+    }
+
+    private void PlaceAtAnchor()
+    {
+        double top = 4;
+        try
+        {
+            UpdateLayout(); // панель только что стала видимой — размеры ещё не посчитаны
+            if (Anchor is { XamlRoot: not null } a && XamlRoot != null && ActualHeight > 0)
+            {
+                _host.Measure(new Windows.Foundation.Size(ActualWidth, double.PositiveInfinity));
+                var y = a.TransformToVisual(this).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                top = Math.Max(4, Math.Min(y, ActualHeight - _host.DesiredSize.Height));
+            }
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        _host.Margin = new Thickness(6, top, 0, 14);
     }
 
     public void Hide()
