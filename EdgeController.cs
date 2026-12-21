@@ -814,9 +814,7 @@ public sealed class EdgeController : IDisposable
             PopupSlide.FromRight => new Vector3(d, 0, 0),
             PopupSlide.FromTop => new Vector3(0, -d, 0),
             PopupSlide.FromBottom => new Vector3(0, d, 0),
-            // «Авто»: широкий попап «от начала края» выезжает вдоль края от его начала (слева или сверху), как в WPF-версии.
-            _ when (site ?? _popup.Site)?.PlaceFor(anchor.Source)?.Layout == PopupLayout.WideStart => anchor.Side is EdgeSide.Top or EdgeSide.Bottom
-                ? new Vector3(-d, 0, 0) : new Vector3(0, -d, 0),
+            // «Авто»: со стороны панели, с которой открыли (при любой раскладке).
             _ => anchor.Side switch
             {
                 EdgeSide.Left => new Vector3(-d, 0, 0),

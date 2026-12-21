@@ -314,7 +314,7 @@ public sealed partial class SettingsPage
         var s = _settings;
         Switch("Анимация выезда", "Попап выезжает при открытии и уезжает обратно при закрытии. Выключено — появляется и исчезает сразу.",
             s.PopupAnimation, v => s.PopupAnimation = v);
-        Chips("Откуда выезжает попап", "«Авто» — со стороны панели, с которой его открыли; широкий попап «от начала края» — слева.",
+        Chips("Откуда выезжает попап", "«Авто» — со стороны панели, с которой его открыли.",
             s.PopupSlide, v => s.PopupSlide = v,
             (PopupSlide.Auto, "Авто"), (PopupSlide.FromLeft, "Слева"), (PopupSlide.FromTop, "Сверху"),
             (PopupSlide.FromRight, "Справа"), (PopupSlide.FromBottom, "Снизу"));
