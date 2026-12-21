@@ -795,10 +795,38 @@ public sealed partial class SettingsPage : Grid
         ToolTipService.SetToolTip(hex, null);
         Tip(hex, "Свой цвет в виде #RRGGBB");
         var rings = new List<(string Color, Border Ring)>();
+        // Ячейка «свой цвет»: радуга со значком палитры, а когда выбран цвет не из готовых — сам этот цвет в рамке акцента.
+        var customFace = new Border { CornerRadius = new CornerRadius(5), BorderBrush = Look.Brush(Color.FromArgb(0x44, 255, 255, 255)), BorderThickness = new Thickness(1) };
+        var customGlyph = new FontIcon { Glyph = "\uE790", FontFamily = Look.IconFont, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var customInner = new Grid();
+        customInner.Children.Add(customFace);
+        customInner.Children.Add(customGlyph);
+        var customRing = new Border
+        {
+            Width = 26, Height = 26, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(2), Padding = new Thickness(2), Child = customInner,
+        };
         void Mark()
         {
+            var cur = get();
+            var inPresets = false;
             foreach (var (c, ring) in rings)
-                ring.BorderBrush = Look.Brush(string.Equals(c, get(), StringComparison.OrdinalIgnoreCase) ? Look.Accent : Colors.Transparent);
+            {
+                var on = string.Equals(c, cur, StringComparison.OrdinalIgnoreCase);
+                inPresets |= on;
+                ring.BorderBrush = Look.Brush(on ? Look.Accent : Colors.Transparent);
+            }
+            customRing.BorderBrush = Look.Brush(inPresets ? Colors.Transparent : Look.Accent);
+            if (inPresets)
+            {
+                customFace.Background = Rainbow();
+                customGlyph.Foreground = Look.Brush(Colors.White);
+            }
+            else
+            {
+                var c = ColorText.Parse(cur, Colors.Black);
+                customFace.Background = Look.Brush(c);
+                customGlyph.Foreground = Look.Brush(0.299 * c.R + 0.587 * c.G + 0.114 * c.B > 150 ? Colors.Black : Colors.White);
+            }
         }
         foreach (var c in presets)
         {
@@ -821,6 +849,23 @@ public sealed partial class SettingsPage : Grid
             rings.Add((c, ring));
             swatches.Children.Add(cell);
         }
+        var customCell = new HandGrid { Margin = new Thickness(0, 2, 5, 2), Background = Look.Brush(Colors.Transparent) };
+        customCell.Children.Add(customRing);
+        Tip(customCell, "Свой цвет — выбрать на палитре");
+        customCell.Tapped += (_, e) =>
+        {
+            e.Handled = true;
+            Hint.HideNow();
+            ShowPalette(customCell, get(), presets.Any(p => p.Trim().Length == 9) || get().Trim().Length == 9, v =>
+            {
+                if (string.Equals(v, get(), StringComparison.OrdinalIgnoreCase)) return;
+                set(v);
+                hex.Text = v;
+                Mark();
+                Notify(page);
+            });
+        };
+        swatches.Children.Add(customCell);
         Mark();
         hex.TextChanged += (_, _) =>
         {
@@ -835,6 +880,88 @@ public sealed partial class SettingsPage : Grid
         row.Children.Add(swatches);
         row.Children.Add(hex);
         Row(title, hint, row, get()); // поиск находит и по самому цвету (#…)
+    }
+
+    /// <summary>Радуга для ячейки «свой цвет».</summary>
+    private static LinearGradientBrush Rainbow()
+    {
+        var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+        Color[] stops =
+        [
+            Color.FromArgb(255, 0xFF, 0x4D, 0x4D), Color.FromArgb(255, 0xFF, 0xC1, 0x3B), Color.FromArgb(255, 0x5C, 0xD6, 0x5C),
+            Color.FromArgb(255, 0x3B, 0xB8, 0xFF), Color.FromArgb(255, 0x9B, 0x5C, 0xFF), Color.FromArgb(255, 0xFF, 0x4D, 0xC4),
+        ];
+        for (var i = 0; i < stops.Length; i++) b.GradientStops.Add(new GradientStop { Color = stops[i], Offset = i / (double)(stops.Length - 1) });
+        return b;
+    }
+
+    /// <summary>
+    /// Палитра (ColorPicker WinUI: поле оттенка и яркости, ползунок, при <paramref name="alpha"/> — прозрачность) в окошке у ячейки.
+    /// Цвет применяется сразу, пока тянешь, но не чаще раза в 60 мс: каждое изменение перестраивает окно браузера.
+    /// </summary>
+    private void ShowPalette(FrameworkElement target, string current, bool alpha, Action<string> apply)
+    {
+        var picker = new ColorPicker
+        {
+            Color = ColorText.Parse(current, Look.Accent),
+            ColorSpectrumShape = ColorSpectrumShape.Box,
+            IsAlphaEnabled = alpha, IsAlphaSliderVisible = alpha, IsAlphaTextInputVisible = false,
+            IsColorPreviewVisible = true, IsColorSliderVisible = true, IsColorChannelTextInputVisible = false,
+            IsHexInputVisible = false, IsMoreButtonVisible = false,
+            Width = 300,
+        };
+        var body = new StackPanel { Margin = new Thickness(16, 16, 16, 14), Spacing = 12, RequestedTheme = ElementTheme.Dark };
+        body.Children.Add(picker);
+
+        string pending = "";
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(60);
+        timer.IsRepeating = false;
+        void Flush()
+        {
+            timer.Stop();
+            if (pending.Length == 0) return;
+            var v = pending;
+            pending = "";
+            apply(v);
+        }
+        timer.Tick += (_, _) => Flush();
+        picker.ColorChanged += (_, e) =>
+        {
+            var c = e.NewColor;
+            pending = alpha && c.A != 255 ? $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}" : $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+            if (!timer.IsRunning) timer.Start();
+        };
+
+        var flyout = new Flyout
+        {
+            Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight,
+            AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = false, Content = body,
+        };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(DialogHost.ButtonOf("Отмена", false, () =>
+        {
+            timer.Stop();
+            pending = "";
+            apply(current);
+            flyout.Hide();
+        }));
+        buttons.Children.Add(DialogHost.ButtonOf("Готово", true, () => flyout.Hide()));
+        body.Children.Add(buttons);
+
+        var style = new Style(typeof(FlyoutPresenter));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, Look.Brush(Color.FromArgb(255, 0x1A, 0x1A, 0x1A))));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, Look.Brush(Look.Line2)));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+        style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(12)));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
+        style.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 0d));
+        style.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, 1000d));
+        style.Setters.Add(new Setter(FrameworkElement.MaxHeightProperty, 1000d));
+        style.Setters.Add(new Setter(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled));
+        flyout.FlyoutPresenterStyle = style;
+        flyout.Closed += (_, _) => Flush();
+        flyout.ShowAt(target);
     }
 
     /// <summary>Текстовое поле: Enter или уход из поля — применить (если <paramref name="commit"/> принял значение), Esc — отменить.</summary>
