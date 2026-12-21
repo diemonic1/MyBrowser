@@ -105,6 +105,9 @@ public static class Look
         }), true);
         b.AddHandler(UIElement.PointerCaptureLostEvent, up, true);
         b.AddHandler(UIElement.PointerCanceledEvent, up, true);
+        // Щелчок по кнопке — только её: строка под ней (загрузка, уведомление) не срабатывает заодно
+        b.Tapped += (_, e) => e.Handled = true;
+        b.DoubleTapped += (_, e) => e.Handled = true;
         return b;
     }
 

@@ -22,7 +22,7 @@ public sealed partial class MainWindow
     // ───────────────────────────── вкладка «Настройки» ─────────────────────────────
 
     /// <summary>Открывает настройки во вкладке (одна на окно); <paramref name="section"/> — сразу нужный раздел.</summary>
-    public void OpenSettings(string? section = null)
+    public void OpenSettings(string? section = null, bool activate = true)
     {
         if (Session.Profile == null) return;
         if (_settingsPage == null)
@@ -46,6 +46,7 @@ public sealed partial class MainWindow
         if (reopened || section != null || _applied == null) _applied = Session.Ui.Clone();
         page.Load(Session.Ui, keepScroll: !reopened);
         if (section != null) page.ShowPageNamed(section);
+        if (!activate) return; // возвращается после перезапуска: открытой станет вкладка, что была открыта
         Activate(_settingsTab);
         BringToFront();
     }

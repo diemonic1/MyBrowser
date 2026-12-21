@@ -367,7 +367,8 @@ public sealed partial class MainWindow
         foreach (var w in All.OrderBy(w => w._isPrimary ? 0 : 1))
         {
             if (w._closed) continue;
-            foreach (var t in w._strip.Tabs.Where(IsSaved))
+            // Вкладка «Настройки» тоже возвращается после перезапуска (как в WPF-версии) — одна, из основного окна.
+            foreach (var t in w._strip.Tabs.Where(t => IsSaved(t) || (t.IsSettings && w._isPrimary)))
             {
                 if (w._isPrimary && t == w._active) active = states.Count;
                 states.Add(new TabState { Url = t.Url, Title = t.Title });

@@ -292,16 +292,39 @@ public static class Downloads
         };
     }
 
+    /// <summary>
+    /// «Спрашивать, куда сохранить»: окно открывается в папке загрузок из настроек, есть «Все файлы» (как в WPF-версии).
+    /// Выбор пути — новым окном Windows App SDK; если оно само создало пустой файл, файл убирается, иначе движок сохранил бы «файл (1)».
+    /// </summary>
     internal static async Task<string?> PickPathAsync(string suggested)
     {
+        var started = DateTime.Now;
         try
         {
-            var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = System.IO.Path.GetFileNameWithoutExtension(suggested) };
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, Hwnd);
             var ext = System.IO.Path.GetExtension(suggested);
-            picker.FileTypeChoices.Add(ext.Length > 1 ? ext.TrimStart('.').ToUpperInvariant() + "-файл" : "Все файлы", new List<string> { ext.Length > 1 ? ext : "." });
-            var file = await picker.PickSaveFileAsync();
-            return file?.Path;
+            Microsoft.Windows.Storage.Pickers.FileSavePicker Make(bool allFiles)
+            {
+                var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(Hwnd))
+                {
+                    SuggestedFileName = System.IO.Path.GetFileNameWithoutExtension(suggested),
+                };
+                try { if (Directory.Exists(Folder())) picker.SuggestedFolder = Folder(); } catch { /* старая сборка без SuggestedFolder */ }
+                if (ext.Length > 1) picker.FileTypeChoices.Add(ext.TrimStart('.').ToUpperInvariant() + "-файл", new List<string> { ext });
+                if (allFiles || ext.Length <= 1) picker.FileTypeChoices.Add("Все файлы", new List<string> { "*" });
+                return picker;
+            }
+            Microsoft.Windows.Storage.Pickers.PickFileResult? result;
+            try { result = await Make(allFiles: true).PickSaveFileAsync(); }
+            catch (ArgumentException) when (ext.Length > 1) { result = await Make(allFiles: false).PickSaveFileAsync(); } // «*» не принят
+            var path = result?.Path;
+            if (string.IsNullOrEmpty(path)) return null;
+            try
+            {
+                var f = new FileInfo(path);
+                if (f.Exists && f.Length == 0 && f.CreationTime >= started.AddSeconds(-2)) f.Delete();
+            }
+            catch (Exception ex) { Journal.Log(ex); }
+            return path;
         }
         catch (Exception ex)
         {

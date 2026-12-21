@@ -25,6 +25,14 @@ public sealed partial class MainWindow
         BuildExtensionsOverlay();
         BuildNotifyOverlay();
 
+        // Ушли в другую программу (Alt+Tab, щелчок по другому окну) — история и загрузки закрываются, как в WPF-версии.
+        Activated += (_, e) =>
+        {
+            if (e.WindowActivationState != WindowActivationState.Deactivated || _dialogs is { IsOpen: true }) return;
+            _history?.Hide();
+            _downloadsPanel?.Hide();
+        };
+
         // Нажали где-то в окне, но не в открытой панели — она закрывается. Щелчок по странице ловит сама панель (её слой растянут
         // на всю страницу), здесь — всё остальное: строка адреса, боковая панель, вкладки, кнопки других панелей.
         Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>

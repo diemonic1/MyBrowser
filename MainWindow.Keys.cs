@@ -100,7 +100,8 @@ public sealed partial class MainWindow
             if ((e.altKey || e.ctrlKey) && /^(Key[A-Z]|Digit\d|F\d{1,2})$/.test(e.code || ''))
               window.chrome.webview.postMessage('hk|' + (e.ctrlKey ? 1 : 0) + '|' + (e.altKey ? 1 : 0) + '|' + (e.shiftKey ? 1 : 0) + '|' + e.code);
             if (e.code === 'Escape') window.chrome.webview.postMessage('esc');
-            var id = ((e.ctrlKey || e.metaKey) ? 1 : 0) + '|' + (e.shiftKey ? 1 : 0) + '|' + (e.altKey ? 1 : 0) + '|' + (e.code || '');
+            var code = (e.code || '').replace(/^Numpad(\d)$/, 'Digit$1'); // цифры с цифровой клавиатуры — как обычные
+            var id = ((e.ctrlKey || e.metaKey) ? 1 : 0) + '|' + (e.shiftKey ? 1 : 0) + '|' + (e.altKey ? 1 : 0) + '|' + code;
             if (combos[id]) {
               e.preventDefault(); e.stopPropagation();
               window.chrome.webview.postMessage('sc|' + id);
@@ -133,6 +134,13 @@ public sealed partial class MainWindow
                 var a = new KeyboardAccelerator { Modifiers = mods, Key = key };
                 a.Invoked += (_, e) => { e.Handled = true; RunShortcut(action, index); };
                 Root.KeyboardAccelerators.Add(a);
+                // Ctrl+1…9 и с цифровой клавиатуры (как в WPF-версии)
+                if (key is >= VirtualKey.Number0 and <= VirtualKey.Number9)
+                {
+                    var pad = new KeyboardAccelerator { Modifiers = mods, Key = VirtualKey.NumberPad0 + (key - VirtualKey.Number0) };
+                    pad.Invoked += (_, e) => { e.Handled = true; RunShortcut(action, index); };
+                    Root.KeyboardAccelerators.Add(pad);
+                }
             }
         }
         ApplyProfileHotkey();

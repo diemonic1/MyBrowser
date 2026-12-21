@@ -137,7 +137,8 @@ public sealed partial class MainWindow : Window
         _profileButton.HorizontalAlignment = HorizontalAlignment.Center;
         _profileButton.VerticalAlignment = VerticalAlignment.Center;
         _profileButton.Visibility = Visibility.Collapsed;
-        Hint.Attach(_profileButton, () => "Профиль: " + Session.Profile?.Name, this, () => HintSide.Below);
+        Hint.Attach(_profileButton, () => "Профиль: " + Session.Profile?.Name
+            + (Session.Config.Profiles.Count > 1 ? "" : " (профили создаются в настройках)"), this, () => HintSide.Below);
         cornerGrid.Children.Add(_profileButton);
         Root.Children.Add(cornerGrid);
 
@@ -377,6 +378,7 @@ public sealed partial class MainWindow : Window
         _ = StartHomeAsync();
         _ = LoadFrameCacheAsync();
         RestoreTabs();
+        if (_reopenSettings) { _reopenSettings = false; OpenSettings(); }
         _ = StartExtensionsAsync();
         // Автоимпорт закладок — сразу при открытии профиля (раньше первая проверка была через 10 минут и при коротких запусках не случалась).
         if (_isPrimary) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = SyncBookmarksAsync());
@@ -688,8 +690,13 @@ public sealed partial class MainWindow : Window
         else shown.Focus(FocusState.Programmatic);
     }
 
-    private static string TitleOf(BrowserTab tab) =>
-        string.IsNullOrWhiteSpace(tab.Title) ? "MyBrowser" : tab.Title + " — MyBrowser";
+    /// <summary>Заголовок окна (панель задач, Alt+Tab) — заголовок страницы, без него — её сайт (как в WPF-версии).</summary>
+    private static string TitleOf(BrowserTab tab)
+    {
+        if (!string.IsNullOrWhiteSpace(tab.Title)) return tab.Title.Trim();
+        var host = UrlUtil.HostOf(tab.Url);
+        return host.Length > 0 ? host : "MyBrowser";
+    }
 
     private void CloseTab(BrowserTab tab)
     {
@@ -842,21 +849,17 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Коротко, как в Яндекс Браузере: сайт без https:// и www, с коротким путём (vk.ru/feed); параметры после «?» и «#»
-    /// не показываются, длинный путь — тоже (только сайт). Целиком адрес виден, когда курсор в строке.
+    /// Коротко, как в Яндекс Браузере и WPF-версии: только сайт, без https:// и www («youtube.com»).
+    /// Целиком адрес виден, когда курсор в строке.
     /// </summary>
     private static string Short(string url)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return url;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || u.Host.Length == 0) return url;
         string host;
         try { host = new System.Globalization.IdnMapping().GetUnicode(u.Host); } catch { host = u.Host; }
         if (host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) host = host[4..];
-        if (!u.IsDefaultPort) host += ":" + u.Port;
-        var path = Uri.UnescapeDataString(u.AbsolutePath).TrimEnd('/');
-        return path.Length is > 0 and <= ShortPathMax ? host + path : host;
+        return u.IsDefaultPort ? host : host + ":" + u.Port;
     }
-
-    private const int ShortPathMax = 24;
 
     /// <summary>Заголовок страницы по центру строки — если он есть, курсор не в строке и он не повторяет адрес.</summary>
     private void UpdateAddressTitle()

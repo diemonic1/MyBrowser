@@ -241,8 +241,9 @@ public sealed class TabStrip : Grid
     /// <summary>Перерисовать вид вкладки: название, значок, загрузка, открыта ли.</summary>
     public void Refresh(BrowserTab tab)
     {
-        tab.TitleText.Text = string.IsNullOrWhiteSpace(tab.Title) ? (tab.Url.Length > 0 ? tab.Url : "Новая вкладка") : tab.Title;
-        tab.TitleText.Foreground = new SolidColorBrush(tab.IsActive ? Colors.White : TabTextColor);
+        tab.TitleText.Text = TitleOf(tab);
+        // Под курсором название светлеет (как в WPF-версии)
+        tab.TitleText.Foreground = new SolidColorBrush(tab.IsActive ? Colors.White : tab.Pointed ? Look.Text : TabTextColor);
         tab.TitleText.FontSize = Math.Clamp(_s.TabTextSize, 9, 18);
         tab.Icon.Visibility = tab.Loading || tab.IsSettings ? Visibility.Collapsed : Visibility.Visible;
         tab.Gear.Visibility = tab.IsSettings && !tab.Loading ? Visibility.Visible : Visibility.Collapsed;
@@ -253,7 +254,17 @@ public sealed class TabStrip : Grid
         if (tab.Loading) Spin(tab.Spinner); else Motion.VisualOf(tab.Spinner).StopAnimation("RotationAngleInDegrees");
         Motion.Fade(tab.Pill, tab.IsActive ? 1 : 0, Motion.HoverIn);
         Motion.Fade(tab.Close, tab.IsActive || tab.Pointed ? 1 : 0, Motion.HoverIn);
+        Motion.Fade(tab.Speaker, tab.Pointed ? 1 : 0.5f, Motion.HoverIn); // динамик полупрозрачный до наведения
         UpdateDividers();
+    }
+
+    /// <summary>Название вкладки: заголовок страницы, без него — её сайт, пока адреса нет — «Загрузка…» (как в WPF-версии).</summary>
+    private static string TitleOf(BrowserTab tab)
+    {
+        if (!string.IsNullOrWhiteSpace(tab.Title)) return tab.Title;
+        if (tab.Url.Length == 0) return tab.Loading ? "Загрузка…" : "Новая вкладка";
+        var host = UrlUtil.HostOf(tab.Url);
+        return host.Length > 0 ? host : tab.Url;
     }
 
     /// <summary>Перерисовать все вкладки (изменились размер или цвет текста).</summary>
@@ -326,7 +337,7 @@ public sealed class TabStrip : Grid
 
         // Динамик: пока со вкладки идёт звук (и ещё 2 секунды после) или звук выключен.
         tab.Speaker = Look.IconButton("\uE767", 22, 22, 11, "", () => AudioClicked?.Invoke(tab),
-            foreground: Look.Muted, hoverBackground: Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF), hoverForeground: Look.Text);
+            foreground: Look.Text, hoverBackground: Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF), hoverForeground: Look.Text);
         tab.SpeakerGlyph = (FontIcon)tab.Speaker.Children[^1];
         tab.Speaker.VerticalAlignment = VerticalAlignment.Center;
         tab.Speaker.Visibility = Visibility.Collapsed;
@@ -337,7 +348,8 @@ public sealed class TabStrip : Grid
             Hint.HideNow();
             if (!tab.Removed) AudioMenuRequested?.Invoke(tab, tab.Speaker);
         }), true);
-        Hint.Attach(tab.Speaker, () => tab.IsMuted ? "Включить звук вкладки" : "Выключить звук вкладки", _owner, () => HintSide.Below);
+        Hint.Attach(tab.Speaker, () => (tab.IsMuted ? "Включить звук вкладки" : "Выключить звук вкладки") + " (Ctrl+M). Правой кнопкой — отключить насовсем",
+            _owner, () => HintSide.Below);
         SetColumn(tab.Speaker, 2);
         row.Children.Add(tab.Speaker);
 
@@ -430,6 +442,7 @@ public sealed class TabStrip : Grid
 
     private double _dragStartX, _dragGrab, _dragLeft;
     private bool _dragging, _outside;
+    private BrowserTab? _middle; // вкладка, над которой нажали среднюю кнопку
 
     /// <summary>Где за вкладку взялись (от её левого края, в пикселях разметки) — копия у курсора держится так же.</summary>
     public double DragGrab => _dragGrab;
@@ -442,7 +455,9 @@ public sealed class TabStrip : Grid
         e.Handled = true;
         if (props.IsMiddleButtonPressed)
         {
-            CloseRequested?.Invoke(tab);
+            // Закрывается по отпусканию над этой же вкладкой: увёл курсор — передумал
+            _middle = tab;
+            tab.Cell.CapturePointer(e.Pointer);
             return;
         }
         if (!props.IsLeftButtonPressed) return;
@@ -465,6 +480,7 @@ public sealed class TabStrip : Grid
             _dragging = true;
             _dragged = tab;
             Canvas.SetZIndex(tab.Cell, 10);
+            Motion.Fade(tab.Cell, 0.6f, Motion.HoverIn); // перетаскиваемая — полупрозрачная, как в WPF-версии
             Hint.HideNow();
         }
 
@@ -473,7 +489,7 @@ public sealed class TabStrip : Grid
         if (outside != _outside)
         {
             _outside = outside;
-            Motion.Fade(tab.Cell, outside ? 0.35f : 1, Motion.HoverIn);
+            Motion.Fade(tab.Cell, outside ? 0.35f : 0.6f, Motion.HoverIn);
             if (!outside) DraggedBack?.Invoke();
         }
         if (outside)
@@ -508,6 +524,17 @@ public sealed class TabStrip : Grid
             if (!tab.Removed) MenuRequested?.Invoke(tab, point.Position);
             return;
         }
+        if (point.Properties.PointerUpdateKind == Microsoft.UI.Input.PointerUpdateKind.MiddleButtonReleased)
+        {
+            e.Handled = true;
+            var p = point.Position;
+            var inside = p.X >= 0 && p.Y >= 0 && p.X < tab.Cell.ActualWidth && p.Y < tab.Cell.ActualHeight;
+            var pressed = _middle == tab;
+            _middle = null;
+            tab.Cell.ReleasePointerCaptures();
+            if (pressed && inside && !tab.Removed) CloseRequested?.Invoke(tab);
+            return;
+        }
         tab.Cell.ReleasePointerCaptures();
         EndDrag(tab);
     }
@@ -518,10 +545,10 @@ public sealed class TabStrip : Grid
         if (_dragged != tab) return;
         _dragged = null;
         _dragging = false;
+        Motion.Fade(tab.Cell, 1, Motion.HoverIn);
         if (_outside)
         {
             _outside = false;
-            Motion.Fade(tab.Cell, 1, Motion.HoverIn);
             DraggedBack?.Invoke();
             DroppedOutside?.Invoke(tab); // окно решит: новое окно, другое окно или ничего (тогда вкладка доедет на место)
             if (!_tabs.Contains(tab)) return;

@@ -87,16 +87,25 @@ public sealed partial class MainWindow
         if (fromApp) BringToFront(); // искали из приложения (попап, окно) — показываем браузер
     }
 
-    private static void CopyText(string text)
+    /// <summary>Копирует текст; буфер обмена занят другой программой — ещё две попытки через 30 мс (как в WPF-версии).</summary>
+    private static async void CopyText(string text)
     {
-        try
+        for (var attempt = 0; ; attempt++)
         {
-            var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-            data.SetText(text);
-            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-            Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
+            try
+            {
+                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                data.SetText(text);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+                Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
+                return;
+            }
+            catch (Exception ex)
+            {
+                if (attempt >= 2) { Journal.Log(ex); return; }
+            }
+            await Task.Delay(30);
         }
-        catch (Exception ex) { Journal.Log(ex); } // буфер обмена занят другой программой
     }
 
     /// <summary>Главное окно спрятано (трей, свёрнуто) — вывести, чтобы вопрос страницы был виден.</summary>

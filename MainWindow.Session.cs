@@ -101,10 +101,17 @@ public sealed partial class MainWindow
     {
         var files = Session.Files;
         BrowserTab? active = null;
-        var saved = Session.Data.Tabs.Where(t => t.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase)).ToList();
+        var saved = Session.Data.Tabs.Where(t => t.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase) || t.Url == UrlUtil.SettingsUrl).ToList();
         var activeState = Session.Data.Tabs.ElementAtOrDefault(Session.Data.ActiveTab);
         foreach (var state in saved)
         {
+            if (state.Url == UrlUtil.SettingsUrl)
+            {
+                if (_settingsTab != null) continue;
+                OpenSettings(activate: false);
+                if (state == activeState) active = _settingsTab;
+                continue;
+            }
             var tab = new BrowserTab { Url = state.Url, Title = state.Title, PendingUrl = state.Url };
             _pages.Children.Add(tab.View);
             _strip.Add(tab, _strip.Tabs.Count);
@@ -112,7 +119,7 @@ public sealed partial class MainWindow
             _ = RestoreIconAsync(tab, files);
         }
         // Значки сайтов нужны вкладкам, записям истории и закладкам (иначе иконка закладки пропадала, если сайта нет во вкладках и истории).
-        TabIcons.Cleanup(files, saved.Select(t => t.Url).Concat(Session.History.Items.Select(h => h.Url))
+        TabIcons.Cleanup(files, saved.Where(t => t.Url != UrlUtil.SettingsUrl).Select(t => t.Url).Concat(Session.History.Items.Select(h => h.Url))
             .Concat(Session.Bookmarks.AllLinks().Select(n => n.Url ?? "")));
         // «Сколько угодно» стартовых: единственной стартовой страницы на экране нет — открыта вкладка (последняя или новая стартовая).
         if (active == null && _ui.StartMode == StartTabMode.Multiple)
@@ -140,6 +147,9 @@ public sealed partial class MainWindow
         tab.Loaded = LoadTabAsync(tab, url);
     }
 
+    /// <summary>При уходе из профиля была открыта вкладка «Настройки» — в следующем профиле открыть её снова.</summary>
+    private bool _reopenSettings;
+
     /// <summary>Вкладки в порядке, в котором их открывали (последняя — открытая сейчас).</summary>
     private readonly List<BrowserTab> _recent = new();
 
@@ -148,7 +158,7 @@ public sealed partial class MainWindow
 
     private void RememberClosed(BrowserTab tab)
     {
-        if (!IsSaved(tab)) return;
+        if (!IsSaved(tab) && !tab.IsSettings) return; // «Настройки» Ctrl+Shift+T тоже возвращает
         _closedTabs.Add(tab.Url);
         if (_closedTabs.Count > 25) _closedTabs.RemoveAt(0);
     }
@@ -158,7 +168,8 @@ public sealed partial class MainWindow
         if (_closedTabs.Count == 0) return;
         var url = _closedTabs[^1];
         _closedTabs.RemoveAt(_closedTabs.Count - 1);
-        OpenTab(url, activate: true);
+        if (url == UrlUtil.SettingsUrl) OpenSettings();
+        else OpenTab(url, activate: true);
     }
 
     // ───────────────────────────── меню вкладки ─────────────────────────────
@@ -206,9 +217,13 @@ public sealed partial class MainWindow
     private void ShowProfileMenu()
     {
         Hint.HideNow();
-        var items = Session.Config.Profiles.Select(p => new Look.MenuItem(p.Name, p == Session.Profile, () => _ = App.SwitchProfileAsync(p))
+        var sealing = ProfileSealing.PendingIds.ToHashSet();
+        var items = Session.Config.Profiles.Select(p => new Look.MenuItem(
+            sealing.Contains(p.Id) ? p.Name + " — сохраняется…" : p.Name, p == Session.Profile, () => _ = App.SwitchProfileAsync(p))
         {
             Icon = ProfileBadge.Create(p, 16),
+            // Как подсказки значков в WPF-версии: что значат галочка и замок
+            Tip = string.Join(", ", new[] { p == Session.Profile ? "Открыт сейчас" : null, p.HasPassword ? "С паролем" : null }.Where(t => t != null)) is { Length: > 0 } tip ? tip : null,
             Mark = p.HasPassword ? "" : null,
         }).ToList();
         items.Add(Look.MenuItem.Separator);
@@ -219,6 +234,8 @@ public sealed partial class MainWindow
     /// <summary>Уходим из профиля: все его страницы закрываются. Вкладки к этому моменту уже сохранены (Session.Close).</summary>
     public void CloseProfile()
     {
+        // Профиль сменили или задали ему пароль из настроек — в новом профиле они остаются открытыми (как в WPF-версии).
+        _reopenSettings = _active is { IsSettings: true };
         var home = _home;
         _home = null;
         ResetFrame();

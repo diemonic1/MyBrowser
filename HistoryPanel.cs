@@ -160,6 +160,7 @@ public sealed class HistoryPanel : Grid
         _searchClear.HorizontalAlignment = HorizontalAlignment.Right;
         _searchClear.Margin = new Thickness(0, 0, 4, 0);
         _searchClear.Visibility = Visibility.Collapsed;
+        Hint.Attach(_searchClear, "Очистить поиск", owner, HintSide.Below);
         searchGrid.Children.Add(_searchClear);
         searchBox.Child = searchGrid;
         layout.Children.Add(searchBox);
@@ -534,17 +535,21 @@ public sealed class HistoryPanel : Grid
             var has = days.Contains(day);
             var date = day;
             var today = day == DateTime.Today;
-            var cell = new Border
+            // День с записями — под курсором рука (как в WPF-версии), пустой — подсказка, почему не нажимается.
+            var cell = has ? new HandGrid() : new Grid();
+            cell.Height = 30;
+            cell.Margin = new Thickness(2);
+            cell.CornerRadius = new CornerRadius(8);
+            cell.Background = new SolidColorBrush(Colors.Transparent);
+            cell.BorderBrush = today ? new SolidColorBrush(Look.Accent) : null;
+            cell.BorderThickness = new Thickness(today ? 1 : 0);
+            cell.Children.Add(new TextBlock
             {
-                Height = 30, Margin = new Thickness(2), CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Colors.Transparent),
-                BorderBrush = today ? new SolidColorBrush(Look.Accent) : null, BorderThickness = new Thickness(today ? 1 : 0),
-                Child = new TextBlock
-                {
-                    Text = day.Day.ToString(), FontSize = 13, Foreground = has ? text : subtle,
-                    FontWeight = has ? FontWeights.SemiBold : FontWeights.Normal,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                },
-            };
+                Text = day.Day.ToString(), FontSize = 13, Foreground = has ? text : subtle,
+                FontWeight = has ? FontWeights.SemiBold : FontWeights.Normal,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            });
+            if (!has && day <= DateTime.Today) Hint.Attach(cell, "В этот день ничего не открывали", _owner, HintSide.Below);
             Grid.SetRow(cell, row);
             Grid.SetColumn(cell, index % 7);
             if (has)

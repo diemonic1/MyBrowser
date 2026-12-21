@@ -277,6 +277,8 @@ public sealed class DownloadsPanel : Grid
         };
         nameLine.Children.Add(name);
         info.Children.Add(nameLine);
+        Hint.Attach(dot, "Новый файл: ещё не открывали", _owner, HintSide.Below);
+        Hint.Attach(name, () => d.Path, _owner, () => HintSide.Below); // полный путь файла
         var status = new TextBlock { FontSize = 12, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Look.UiFont };
         info.Children.Add(status);
         // Полоска: две доли строки — скачанное и остаток.
@@ -288,6 +290,13 @@ public sealed class DownloadsPanel : Grid
         var fill = new Border { Background = new SolidColorBrush(NewDot), CornerRadius = new CornerRadius(2) };
         bar.Children.Add(fill);
         info.Children.Add(bar);
+        // Размер неизвестен — бегущая полоска: видно, что загрузка идёт, а не стоит.
+        var busy = new ProgressBar
+        {
+            IsIndeterminate = true, Height = 4, MinHeight = 4, Margin = new Thickness(0, 5, 0, 0), Foreground = new SolidColorBrush(NewDot),
+            Background = new SolidColorBrush(Track), Visibility = Visibility.Collapsed,
+        };
+        info.Children.Add(busy);
         Grid.SetColumn(info, 1);
         grid.Children.Add(info);
 
@@ -306,7 +315,9 @@ public sealed class DownloadsPanel : Grid
         void Refresh(bool buttonsToo)
         {
             var active = d.IsActive;
-            bar.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            var unknown = d.State == DownloadState.InProgress && !d.HasTotal;
+            bar.Visibility = active && !unknown ? Visibility.Visible : Visibility.Collapsed;
+            busy.Visibility = unknown ? Visibility.Visible : Visibility.Collapsed;
             var p = d.HasTotal ? d.Progress : 0;
             done.Width = new GridLength(p, GridUnitType.Star);
             rest.Width = new GridLength(1 - p, GridUnitType.Star);
