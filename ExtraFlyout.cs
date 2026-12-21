@@ -26,7 +26,6 @@ public sealed class ExtraFlyout : Window
     private readonly Border _card = new();
     private readonly StackPanel _list = new();
     private readonly List<AppTile> _tiles = new();
-    private volatile bool _shadowReady;
     private Native.RECT _hit;
     private Native.RECT _windowRect;
     private PixelFit _fit = null!;
@@ -105,17 +104,13 @@ public sealed class ExtraFlyout : Window
         _card.Height = cardH;
         _card.Margin = new Thickness(Pad);
         _card.CornerRadius = new CornerRadius(radius);
-        _card.Background = new SolidColorBrush(ColorText.Lighten(look.PanelColor, 6));
+        // Цвет и прозрачность всплывающей панели, без тени — как в WPF-версии (тень сплошного списка при полупрозрачной панели видна насквозь).
+        _card.Background = new SolidColorBrush(look.FlyoutColor);
         _shadowHost.Width = cardW;
         _shadowHost.Height = cardH;
         _shadowHost.Margin = _card.Margin;
         _shadowHost.HorizontalAlignment = HorizontalAlignment.Left;
         _shadowHost.VerticalAlignment = VerticalAlignment.Top;
-        if (!_shadowReady)
-        {
-            _shadowReady = true;
-            PanelShadow.Attach(_shadowHost, radius, ColorText.Lighten(look.PanelColor, 6));
-        }
 
         var totalW = cardW + 2 * Pad;
         var totalH = cardH + 2 * Pad;

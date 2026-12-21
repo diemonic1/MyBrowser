@@ -85,6 +85,7 @@ public sealed partial class MainWindow
         Root.Children.Add(_downloadNotice);
 
         _downloadsPanel = new DownloadsPanel(this);
+        _downloadsPanel.SettingsRequested += () => OpenSettings("Загрузки");
         Grid.SetRow(_downloadsPanel, 3);
         Grid.SetColumn(_downloadsPanel, 1);
         Root.Children.Add(_downloadsPanel);

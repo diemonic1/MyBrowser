@@ -171,10 +171,20 @@ public sealed partial class MainWindow
         }
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0), Spacing = 8 };
-        buttons.Children.Add(FlyoutButton("Отключить", false, true, () =>
+        buttons.Children.Add(FlyoutButton("Настройки", false, true, () =>
         {
             _syncFlyout?.Hide();
-            BookmarkSync.Disable();
+            OpenSettings("Закладки");
+        }));
+        buttons.Children.Add(FlyoutButton("Отключить", false, true, async () =>
+        {
+            _syncFlyout?.Hide();
+            // Отключение всегда спрашивает подтверждение — как в настройках и в WPF-версии.
+            var browser = BookmarkSync.Browser;
+            if (await _dialogs.Choose("Отключить синхронизацию закладок?",
+                    $"Закладки здесь и в «{browser}» останутся как есть, но дальше будут меняться отдельно. " +
+                    "Импорт закладок снова станет доступен. Включить заново можно кнопкой в расширении.", "Отключить") == 0)
+                BookmarkSync.Disable();
         }));
         buttons.Children.Add(FlyoutButton("Синхронизировать сейчас", true, phase is SyncPhase.Synced or SyncPhase.Pending or SyncPhase.Error, BookmarkSync.SyncNow));
         body.Children.Add(buttons);

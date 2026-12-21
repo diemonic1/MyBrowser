@@ -323,9 +323,11 @@ public sealed partial class MainWindow
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var icon = node.IsFolder ? FolderIcon(16) : SiteIcon(node.Url!, 16);
+        // «Размер иконок сайтов» действует и в открытых папках (как в WPF-версии).
+        var size = Math.Clamp(_ui.BookmarkIconPx, 12, 28);
+        var icon = node.IsFolder ? FolderIcon(size) : SiteIcon(node.Url!, size);
         icon.Margin = new Thickness(0, 0, 10, 0);
-        icon.MinWidth = 16;
+        icon.MinWidth = size;
         grid.Children.Add(icon);
         var title = new TextBlock
         {

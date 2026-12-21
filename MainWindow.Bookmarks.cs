@@ -747,64 +747,11 @@ public sealed partial class MainWindow
 
     // ───────────────────────────── импорт и экспорт ─────────────────────────────
 
-    /// <summary>Окно «Импорт и экспорт закладок»: браузеры, из которых можно взять закладки, файл закладок и сохранение в файл.</summary>
-    private void ShowBookmarkTransfer()
-    {
-        var body = new StackPanel { Spacing = 2 };
-        body.Children.Add(new TextBlock
-        {
-            Text = "Повторный импорт заменит закладки, ранее взятые из того же браузера, свежими.", FontSize = 12, TextWrapping = TextWrapping.Wrap,
-            Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont, Margin = new Thickness(0, 0, 0, 8),
-        });
-        List<BookmarkTransfer.Source> sources;
-        try { sources = BookmarkTransfer.FindSources(); }
-        catch (Exception ex)
-        {
-            Journal.Log(ex);
-            sources = new();
-        }
-        foreach (var source in sources)
-            body.Children.Add(DialogRow("", "Из браузера: " + source.Title, () => ImportBookmarks(source)));
-        if (sources.Count == 0)
-            body.Children.Add(new TextBlock
-            {
-                Text = "Браузеры с закладками не найдены.", FontSize = 13, Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont,
-                Margin = new Thickness(0, 0, 0, 6),
-            });
-        body.Children.Add(DialogRow("", "Из файла закладок (HTML)…", ImportBookmarksHtml));
-        body.Children.Add(DialogRow("", "Сохранить закладки в файл…", ExportBookmarks));
-        _ = _dialogs.Custom("Импорт и экспорт закладок", body);
-    }
-
-    /// <summary>Строка окна со значком, подсветкой при наведении; по щелчку окно закрывается и выполняется действие.</summary>
-    private FrameworkElement DialogRow(string glyph, string text, Action click)
-    {
-        var hover = new Border { CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Look.CardHover) };
-        var row = new Grid { Padding = new Thickness(10, 8, 10, 8) };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var icon = new FontIcon { Glyph = glyph, FontFamily = Look.IconFont, FontSize = 14, Foreground = new SolidColorBrush(Look.Muted), Margin = new Thickness(0, 0, 12, 0) };
-        row.Children.Add(icon);
-        var label = new TextBlock
-        {
-            Text = text, FontSize = 13, Foreground = new SolidColorBrush(Look.Text), FontFamily = Look.UiFont, TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        Grid.SetColumn(label, 1);
-        row.Children.Add(label);
-        var cell = new HandGrid { Background = new SolidColorBrush(Colors.Transparent) };
-        cell.Children.Add(hover);
-        cell.Children.Add(row);
-        Motion.AttachHover(cell, hover);
-        Motion.AttachPress(row);
-        cell.Tapped += (_, e) =>
-        {
-            e.Handled = true;
-            _dialogs.Dismiss();
-            click();
-        };
-        return cell;
-    }
+    /// <summary>
+    /// «Импорт и экспорт закладок…» и ссылка на пустой панели закладок — раздел настроек «Закладки» (как в WPF-версии):
+    /// там же автоимпорт и синхронизация с другим браузером.
+    /// </summary>
+    private void ShowBookmarkTransfer() => OpenSettings("Закладки");
 
     private async void ImportBookmarks(BookmarkTransfer.Source source)
     {

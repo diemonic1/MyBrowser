@@ -127,7 +127,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Левый верхний угол (профиль) и боковая панель с приложениями.</summary>
     private void BuildSidebar()
     {
-        var width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) * Math.Clamp(_ui.SidebarScale, 0.5, 2.5) : 44;
+        var width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) * Math.Clamp(_ui.SidebarScale, 0.5, 3) : 44;
 
         // Угол над боковой панелью: аватарка профиля. За угол, как и за шапку, окно перетаскивают.
         var cornerGrid = _corner = new Grid { Width = width, Background = new SolidColorBrush(Colors.Transparent) };
@@ -201,7 +201,7 @@ public sealed partial class MainWindow : Window
         _strip.DraggedOutside += OnTabDraggedOutside;
         _strip.DraggedBack += TabGhost.Hide;
         _strip.DroppedOutside += OnTabDroppedOutside;
-        _strip.NewTabClicked += () => Activate(null, focusAddress: true);
+        _strip.NewTabClicked += () => OpenStart();
         // После перекладки: у новой вкладки размер появится только на следующем проходе разметки.
         _strip.LayoutChanged += Session.SaveSoon; // вкладку открыли, закрыли или переставили
         _strip.LayoutChanged += () => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateCaption);
@@ -390,6 +390,8 @@ public sealed partial class MainWindow : Window
         _ = LoadFrameCacheAsync();
         RestoreTabs();
         _ = StartExtensionsAsync();
+        // Автоимпорт закладок — сразу при открытии профиля (раньше первая проверка была через 10 минут и при коротких запусках не случалась).
+        if (_isPrimary) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = SyncBookmarksAsync());
         // Копия вкладки, которую выносят мышью из полосы, — окно создаётся заранее, когда программа ничем не занята.
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
@@ -596,7 +598,8 @@ public sealed partial class MainWindow : Window
         }
         if (old != tab) ShowLinkStatus(null);
         Title = tab != null ? TitleOf(tab) : "MyBrowser";
-        _strip.NewTabAllowed = tab != null;
+        // «+» — только когда он ведёт в новое место: в режиме «одна» с открытой стартовой он не нужен (этап 4 плана).
+        _strip.NewTabAllowed = tab != null || _ui.StartMode == StartTabMode.Multiple;
         UpdateReloadGlyph();
         QueueTint(); // стартовая — окрашенная рамка, вкладка — сплошной цвет
         ShowAddress(force: true); // другая страница — набранное для прежней не нужно
@@ -624,7 +627,8 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Вкладка уходит из окна (закрыли или перенесли в другое): если она открыта — открыть другую.</summary>
-    private void ActivateInsteadOf(BrowserTab tab)
+    /// <param name="leaving">Вкладку уносят в другое окно: дополнительное окно без вкладок закроется — новую стартовую вкладку в нём не открывать.</param>
+    private void ActivateInsteadOf(BrowserTab tab, bool leaving = false)
     {
         var tabs = _strip.Tabs;
         var index = tabs.ToList().IndexOf(tab);
@@ -632,9 +636,41 @@ public sealed partial class MainWindow : Window
         if (tab != _active || index < 0) return;
         // Что открыть вместо закрытой — по настройке, как в WPF-версии; закрыли последнюю — стартовая страница.
         var others = tabs.Where(x => x != tab).ToList();
-        Activate(others.Count == 0 || _ui.TabCloseTarget == TabCloseTarget.NewTab ? null
-            : _ui.TabCloseTarget == TabCloseTarget.Rightmost ? others[^1]
+        if (others.Count == 0 && leaving && !_isPrimary) { Activate(null); return; }
+        if (others.Count == 0 || _ui.TabCloseTarget == TabCloseTarget.NewTab) { OpenStart(focusAddress: false); return; }
+        Activate(_ui.TabCloseTarget == TabCloseTarget.Rightmost ? others[^1]
             : _recent.LastOrDefault() ?? others[Math.Min(index, others.Count - 1)]);
+    }
+
+    private string StartUrl => UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl;
+
+    /// <summary>
+    /// «+», Ctrl+T, закрыли последнюю вкладку: стартовая. В режиме «одна» — та самая единственная (не вкладка),
+    /// в режиме «сколько угодно» — новая стартовая вкладка, как в Chrome (WPF: OpenStartAsync).
+    /// </summary>
+    private void OpenStart(bool focusAddress = true)
+    {
+        if (_ui.StartMode == StartTabMode.Single) { Activate(null, focusAddress); return; }
+        var tab = OpenTab(StartUrl, activate: false);
+        Activate(tab, focusAddress: true);
+    }
+
+    /// <summary>Сменили «Сколько стартовых вкладок» (WPF: ApplyStartMode).</summary>
+    private void ApplyStartMode()
+    {
+        if (_ui.StartMode == StartTabMode.Multiple)
+        {
+            // Была открыта единственная стартовая — на её месте стартовая вкладка.
+            if (_active == null) OpenStart(focusAddress: false);
+            else _strip.NewTabAllowed = true;
+            return;
+        }
+        // «Одна»: стартовые вкладки закрываются, их место занимает единственная стартовая.
+        var starts = _strip.Tabs.Where(t => !t.IsSettings && UrlUtil.IsStartPage(t.Url, _ui.StartUrl)).ToList();
+        var showHome = _active == null || starts.Contains(_active);
+        if (showHome) Activate(null);
+        foreach (var t in starts) RemoveTab(t);
+        if (!showHome && _active != null) Activate(_active);
     }
 
     private void RemoveTab(BrowserTab tab)

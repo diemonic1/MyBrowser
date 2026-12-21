@@ -35,6 +35,7 @@ public sealed class BrowserTab
     internal Border Hover = null!, Pill = null!;
     internal Rectangle Divider = null!, EndDivider = null!;
     internal Image Icon = null!;
+    internal Grid? IconBox;
     internal FontIcon Spinner = null!;
     internal TextBlock TitleText = null!;
     internal Grid Close = null!;
@@ -229,7 +230,15 @@ public sealed class TabStrip : Grid
     /// <summary>Перерисовать все вкладки (изменились размер или цвет текста).</summary>
     public void RefreshAll()
     {
-        foreach (var t in _tabs) Refresh(t);
+        foreach (var t in _tabs) { SizeIcon(t); Refresh(t); }
+    }
+
+    /// <summary>Значок сайта на вкладке — «Размер иконок сайтов» (общий с закладками, как в WPF-версии), не больше 22 по высоте вкладки.</summary>
+    private void SizeIcon(BrowserTab tab)
+    {
+        var size = Math.Clamp(_s.BookmarkIconPx, 12, 22);
+        if (tab.IconBox != null) tab.IconBox.Width = tab.IconBox.Height = size;
+        tab.Icon.Width = tab.Icon.Height = size;
     }
 
     public void SetIcon(BrowserTab tab, BitmapImage? icon) => tab.Icon.Source = icon;
@@ -259,6 +268,8 @@ public sealed class TabStrip : Grid
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var iconBox = new Grid { Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        tab.IconBox = iconBox;
+        SizeIcon(tab);
         tab.Spinner.FontFamily = Look.IconFont;
         tab.Spinner.Foreground = new SolidColorBrush(Look.Text);
         tab.Spinner.HorizontalAlignment = HorizontalAlignment.Center;

@@ -63,6 +63,15 @@ public static class Session
         SaveQueue.Flush(); // в профиль вернулись сразу: сначала дописать то, что из него ещё пишется
         Data = ProfileStore.LoadData(files);
         Files = files;
+        // Автоимпорт закладок (срок, браузер, время импорта) — свой у каждого профиля, как в WPF-версии: в настройках видны
+        // значения открытого. Основной профиль, у которого своих ещё нет, берёт выбранное в общих настройках (было общим до этапа 13).
+        var own = Data.BookmarkSync != BookmarkSyncInterval.Off || Data.BookmarkSyncFile != null || Data.BookmarkLastImportUtc != null;
+        if (own || !profile.IsDefault)
+        {
+            Ui.BookmarkSync = Data.BookmarkSync;
+            Ui.BookmarkSyncFile = Data.BookmarkSyncFile;
+            Ui.BookmarkLastImportUtc = Data.BookmarkLastImportUtc;
+        }
         Profile = profile;
         History.Reload(files);
         Bookmarks.Reload(files);
@@ -101,6 +110,9 @@ public static class Session
             Data.ActiveTab = t.Active;
         }
         if (Notifications?.Invoke() is { } n) Data.Notifications = n;
+        Data.BookmarkSync = Ui.BookmarkSync;
+        Data.BookmarkSyncFile = Ui.BookmarkSyncFile;
+        Data.BookmarkLastImportUtc = Ui.BookmarkLastImportUtc;
         ProfileStore.SaveDataLater(Files, Data);
     }
 }

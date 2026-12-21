@@ -37,7 +37,7 @@ public sealed class MoreTile
         _backdrop.Fill = new SolidColorBrush(look.ActiveBackdropColor);
         var glyph = new FontIcon
         {
-            Glyph = "", FontFamily = Look.IconFont, FontSize = Math.Clamp(look.Icon * 0.8, 12, 28),
+            Glyph = "", FontFamily = Look.IconFont, FontSize = look.MoreGlyph,
             Foreground = new SolidColorBrush(Color.FromArgb(255, 0xB8, 0xB8, 0xC4)),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         };

@@ -87,10 +87,14 @@ public sealed class DownloadsPanel : Grid
         };
         Grid.SetRow(scroll, 1);
         root.Children.Add(scroll);
-        // Настройки загрузок (папка, «спрашивать куда») — раздел настроек, этап 12.
-        var spacer = new Border { Height = 10 };
-        Grid.SetRow(spacer, 2);
-        root.Children.Add(spacer);
+        // Внизу — вход в раздел настроек «Загрузки» (папка, «спрашивать куда», кнопка), как в WPF-версии.
+        var settings = LinkButton("Настройки загрузок", () => { Hide(); SettingsRequested?.Invoke(); });
+        settings.HorizontalAlignment = HorizontalAlignment.Left;
+        settings.Height = 22;
+        settings.Margin = new Thickness(8, 6, 16, 12);
+        ((TextBlock)((Grid)settings).Children[0]).FontSize = 12.5;
+        Grid.SetRow(settings, 2);
+        root.Children.Add(settings);
 
         var shadow = new Border { IsHitTestVisible = false };
         PanelShadow.Attach(shadow, 12, CardBg);
@@ -99,12 +103,67 @@ public sealed class DownloadsPanel : Grid
             Background = new SolidColorBrush(CardBg), BorderBrush = new SolidColorBrush(Look.Line2), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12), Child = root,
         };
-        var host = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 14, 14) };
-        host.Children.Add(shadow);
-        host.Children.Add(_card);
-        Children.Add(host);
+        _host = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 14, 14) };
+        _host.Children.Add(shadow);
+        _host.Children.Add(_card);
+        Children.Add(_host);
+        AddGrips();
         PreviewKey();
     }
+
+    private readonly Grid _host;
+    private UiSettings? _ui;
+    private const double MinW = 320, MinH = 200;
+
+    /// <summary>Нажали «Настройки загрузок» внизу карточки.</summary>
+    public event Action? SettingsRequested;
+
+    /// <summary>
+    /// Ручки размера: левый и нижний края и левый нижний угол (карточка привязана к кнопке справа сверху, как менеджер расширений).
+    /// Размер запоминается в настройках (DownloadsWidth/Height), как у окна загрузок WPF-версии.
+    /// </summary>
+    private void AddGrips()
+    {
+        (HorizontalAlignment H, VerticalAlignment V, Microsoft.UI.Input.InputSystemCursorShape Cursor, bool X, bool Y)[] grips =
+        [
+            (HorizontalAlignment.Left, VerticalAlignment.Stretch, Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast, true, false),
+            (HorizontalAlignment.Stretch, VerticalAlignment.Bottom, Microsoft.UI.Input.InputSystemCursorShape.SizeNorthSouth, false, true),
+            (HorizontalAlignment.Left, VerticalAlignment.Bottom, Microsoft.UI.Input.InputSystemCursorShape.SizeNortheastSouthwest, true, true),
+        ];
+        foreach (var g in grips)
+        {
+            var grip = new CursorGrid(g.Cursor)
+            {
+                HorizontalAlignment = g.H, VerticalAlignment = g.V,
+                Width = g.H == HorizontalAlignment.Stretch ? double.NaN : (g.Y ? 16 : 8),
+                Height = g.V == VerticalAlignment.Stretch ? double.NaN : (g.X ? 16 : 8),
+                Margin = new Thickness(g.X ? -4 : 0, 0, 0, g.Y ? -4 : 0),
+            };
+            double w0 = 0, h0 = 0;
+            grip.OnDrag(
+                () => { w0 = _card.Width; h0 = _card.ActualHeight; },
+                (dx, dy) =>
+                {
+                    var (maxW, maxH) = Limits();
+                    if (g.X) _card.Width = Math.Clamp(w0 - dx, MinW, Math.Max(MinW, maxW));
+                    if (g.Y) _card.Height = Math.Clamp(h0 + dy, MinH, Math.Max(MinH, maxH));
+                },
+                Remember);
+            _host.Children.Add(grip);
+        }
+    }
+
+    private void Remember()
+    {
+        if (_ui == null) return;
+        _ui.DownloadsWidth = Math.Round(_card.Width);
+        if (!double.IsNaN(_card.Height)) _ui.DownloadsHeight = Math.Round(_card.Height);
+        Session.SaveSoon();
+    }
+
+    /// <summary>Сколько места карточке на странице.</summary>
+    private (double W, double H) Limits() =>
+        (ActualWidth - _host.Margin.Right - 8, ActualHeight - _host.Margin.Top - 12);
 
     private void PreviewKey()
     {
@@ -138,9 +197,12 @@ public sealed class DownloadsPanel : Grid
 
     public void Show(UiSettings ui)
     {
-        _card.Width = Math.Max(320, Math.Min(ui.DownloadsWidth, 720));
-        _card.MaxHeight = Math.Max(200, ui.DownloadsHeight);
+        _ui = ui;
         Visibility = Visibility.Visible;
+        UpdateLayout();
+        var (maxW, maxH) = ActualWidth > 0 ? Limits() : (720, 900);
+        _card.Width = Math.Clamp(ui.DownloadsWidth, MinW, Math.Max(MinW, maxW));
+        _card.Height = Math.Clamp(ui.DownloadsHeight, MinH, Math.Max(MinH, maxH));
         Fill();
         Downloads.Items.CollectionChanged += ItemsChanged;
         Downloads.CheckFiles(); // на месте ли скачанные файлы — в фоне

@@ -114,6 +114,12 @@ public sealed partial class MainWindow
         // Значки сайтов нужны вкладкам, записям истории и закладкам (иначе иконка закладки пропадала, если сайта нет во вкладках и истории).
         TabIcons.Cleanup(files, saved.Select(t => t.Url).Concat(Session.History.Items.Select(h => h.Url))
             .Concat(Session.Bookmarks.AllLinks().Select(n => n.Url ?? "")));
+        // «Сколько угодно» стартовых: единственной стартовой страницы на экране нет — открыта вкладка (последняя или новая стартовая).
+        if (active == null && _ui.StartMode == StartTabMode.Multiple)
+        {
+            if (_strip.Tabs.Count == 0) { OpenStart(); return; }
+            active = _strip.Tabs[^1];
+        }
         Activate(active);
     }
 

@@ -114,6 +114,9 @@ public sealed partial class MainWindow
         if (names.Contains(nameof(UiSettings.HideTrayIcon))) Primary?._tray?.SetVisible(!_ui.HideTrayIcon);
         if (names.Contains(nameof(UiSettings.HardwareAcceleration))) Engine.HardwareAcceleration = _ui.HardwareAcceleration; // со следующего запуска
         if (Any(names, "SmoothScroll")) SmoothScroll.Apply(_ui);
+        if (names.Contains(nameof(UiSettings.ExtGroups))) ExtensionsHub.RaiseChanged(); // менеджер и список в настройках — по новым группам
+        // Автоимпорт закладок включили или сменили браузер — проверить сразу, а не через 10 минут (как в WPF-версии).
+        if (names.Contains(nameof(UiSettings.BookmarkSync)) || names.Contains(nameof(UiSettings.BookmarkSyncFile))) _ = Primary?.SyncBookmarksAsync();
         if (preview || Any(names, "Edge", "Panel", "Popup", "Hover", "Trigger", "ShowHandle", "Glow", "AnimationMs", "Tile", "Icon",
                 "Badge", "Open", "Active", "Loaded", "AccentColor"))
             _edge?.ApplySettings(preview);
@@ -130,10 +133,12 @@ public sealed partial class MainWindow
         if (_closed) return;
         if (names.Contains(nameof(UiSettings.ProfileHotkey))) ApplyProfileHotkey();
         if (names.Contains(nameof(UiSettings.StartUrl))) ReloadStartPage();
+        if (names.Contains(nameof(UiSettings.StartMode))) ApplyStartMode();
+        if (names.Contains(nameof(UiSettings.PasteImageSearch))) ApplyPasteImageSearch();
         if (Any(names, "SidebarTint", "FrameColor")) QueueTint();
         if (Any(names, "ShowSidebar", "SidebarWidth", "SidebarScale", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))
             ApplySidebar();
-        if (Any(names, "TabText")) _strip.RefreshAll();
+        if (Any(names, "TabText", "BookmarkIconPx")) _strip.RefreshAll();
         if (Any(names, "Bookmark"))
         {
             UpdateBookmarksBar();
@@ -152,7 +157,7 @@ public sealed partial class MainWindow
     /// <summary>Ширина, выравнивание и значки боковой панели.</summary>
     private void ApplySidebar()
     {
-        var width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) * Math.Clamp(_ui.SidebarScale, 0.5, 2.5) : 44;
+        var width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) * Math.Clamp(_ui.SidebarScale, 0.5, 3) : 44;
         _corner.Width = width;
         _sidebar.Width = width;
         _sidebarScroll.Visibility = _ui.ShowSidebar ? Visibility.Visible : Visibility.Collapsed;

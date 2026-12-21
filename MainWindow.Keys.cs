@@ -50,6 +50,8 @@ public sealed record BrowserShortcut(string Group, string Title, string Keys, st
 
             new("Закладки и история", "Добавить страницу в закладки или изменить закладку", "Ctrl+D", "bookmark", [C("KeyD")]),
             new("Закладки и история", "История", "Ctrl+H", "history", [C("KeyH")]),
+            new("Закладки и история", "Загрузки", "Ctrl+J", "downloads", [C("KeyJ")],
+                Hint: "Список загрузок — и когда кнопка загрузок у строки адреса скрыта."),
         ];
     }
 
@@ -141,7 +143,7 @@ public sealed partial class MainWindow
         var tabs = _strip.Tabs;
         switch (action)
         {
-            case "newtab": Activate(null, focusAddress: true); break;
+            case "newtab": OpenStart(); break;
             case "window": OpenWindow(from: this); break;
             case "reopen": ReopenClosedTab(); break;
             case "close": if (_active != null) CloseTab(_active); break;
@@ -157,6 +159,7 @@ public sealed partial class MainWindow
             case "hardreload": if (cw != null) _ = cw.CallDevToolsProtocolMethodAsync("Page.reload", "{\"ignoreCache\":true}").AsTask(); break;
             case "bookmark": ToggleBookmark(); break;
             case "history": ToggleHistory(); break;
+            case "downloads": ToggleDownloads(); break;
         }
     }
 

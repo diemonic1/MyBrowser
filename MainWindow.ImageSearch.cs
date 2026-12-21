@@ -47,7 +47,7 @@ public sealed partial class MainWindow
           window.__mbPasteOn = 1;
           document.addEventListener('paste', function (e) {
             var d = e.clipboardData, has = false;
-            if (!d) return;
+            if (!d || window.__mbPasteOff) return; // поиск выключен в настройках — картинка вставляется в страницу как обычно
             if (d.files) for (var i = 0; i < d.files.length; i++) if (/^image\//.test(d.files[i].type)) has = true;
             if (!has) return;
             e.preventDefault();
@@ -61,6 +61,7 @@ public sealed partial class MainWindow
     private void AttachPasteImageSearch(CoreWebView2 cw)
     {
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(PasteScript);
+        cw.DOMContentLoaded += (_, _) => ApplyPasteImageSearch(cw);
         cw.WebMessageReceived += (sender, e) =>
         {
             string? message;
@@ -69,6 +70,15 @@ public sealed partial class MainWindow
             if (message != PasteMessage || !_ui.PasteImageSearch) return;
             DispatcherQueue.TryEnqueue(() => _ = SearchImageFromClipboardAsync());
         };
+    }
+
+    /// <summary>Скрипт вставки знает, включён ли поиск по картинке (иначе он съедал бы вставку и при выключенной настройке).</summary>
+    private void ApplyPasteImageSearch(CoreWebView2? cw = null)
+    {
+        cw ??= _home?.CoreWebView2;
+        if (cw == null) return;
+        try { _ = cw.ExecuteScriptAsync("window.__mbPasteOff = " + (_ui.PasteImageSearch ? "false" : "true") + ";"); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     private async Task SearchImageFromClipboardAsync()

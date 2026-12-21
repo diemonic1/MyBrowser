@@ -283,7 +283,8 @@ public sealed partial class MainWindow
     {
         var holder = new Grid();
         holder.Children.Add(Glyph(""));
-        var image = new Image { Width = 16, Height = 16 };
+        var size = Math.Clamp(_ui.BookmarkIconPx, 12, 28); // «Размер иконок сайтов», как в WPF-версии
+        var image = new Image { Width = size, Height = size };
         holder.Children.Add(image);
         _ = FillIconAsync(image, holder, url);
         return holder;
@@ -304,7 +305,7 @@ public sealed partial class MainWindow
     private void AddSuggestRow(FrameworkElement icon, FrameworkElement body, string fill)
     {
         var content = new Grid { Margin = new Thickness(12, 7, 12, 7) };
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Clamp(_ui.BookmarkIconPx, 16, 28)) });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         icon.Margin = new Thickness(0);
         body.Margin = new Thickness(12, 0, 0, 0);
@@ -406,7 +407,7 @@ public sealed partial class MainWindow
         _suggestVersion++;
         _suggestHost.Visibility = Visibility.Visible;
         _suggestHost.IsHitTestVisible = true;
-        var ms = Math.Clamp(_ui.SuggestAnimationMs, 0, 250);
+        var ms = Math.Clamp(_ui.SuggestAnimationMs, 0, 600); // как ползунок в настройках (WPF: до 600 мс)
         if (ms < 1)
         {
             Motion.SetOpacity(_suggestHost, 1);

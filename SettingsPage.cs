@@ -176,6 +176,7 @@ public sealed partial class SettingsPage : Grid
         right.Children.Add(_scroller);
         SetColumn(right, 1);
         Children.Add(right);
+        InitExtensionDrop();
 
         KeyDown += (_, e) =>
         {
@@ -534,9 +535,24 @@ public sealed partial class SettingsPage : Grid
         Changed?.Invoke(_settings.Clone(), preview);
     }
 
+    /// <summary>
+    /// Всё, что есть на странице, — по умолчанию. То, что программа запоминает сама и на странице не настраивается
+    /// (звук, отключённый у сайтов насовсем, размеры попапов, время импорта, закрытая подсказка закладок), остаётся — как в WPF-версии.
+    /// </summary>
     private void ResetAll()
     {
-        _settings = new UiSettings();
+        var old = _settings;
+        _settings = new UiSettings
+        {
+            MutedSites = new List<string>(old.MutedSites ?? new()),
+            BookmarksHintHidden = old.BookmarksHintHidden,
+            BookmarkLastImportUtc = old.BookmarkLastImportUtc,
+            ExtProWidth = old.ExtProWidth, ExtProHeight = old.ExtProHeight,
+            ExtCompactWidth = old.ExtCompactWidth, ExtCompactHeight = old.ExtCompactHeight,
+            ExtSidePanelWidth = old.ExtSidePanelWidth,
+            DownloadsWidth = old.DownloadsWidth, DownloadsHeight = old.DownloadsHeight,
+            TileSize = old.TileSize,
+        };
         if (Searching) ShowSearch(); else ShowPage(_page);
         Notify();
     }
@@ -730,6 +746,7 @@ public sealed partial class SettingsPage : Grid
         };
         Look.BareTextBox(box);
         SetColumn(box, 1);
+        Tip(box, "Щёлкните, чтобы ввести число");
         var editing = false;
         box.GotFocus += (_, _) =>
         {
@@ -771,6 +788,7 @@ public sealed partial class SettingsPage : Grid
         var hex = Box(get(), 92);
         hex.Padding = new Thickness(6, 4, 6, 4);
         ToolTipService.SetToolTip(hex, null);
+        Tip(hex, "Свой цвет в виде #RRGGBB");
         var rings = new List<(string Color, Border Ring)>();
         void Mark()
         {
@@ -811,7 +829,7 @@ public sealed partial class SettingsPage : Grid
         };
         row.Children.Add(swatches);
         row.Children.Add(hex);
-        Row(title, hint, row);
+        Row(title, hint, row, get()); // поиск находит и по самому цвету (#…)
     }
 
     /// <summary>Текстовое поле: Enter или уход из поля — применить (если <paramref name="commit"/> принял значение), Esc — отменить.</summary>
@@ -842,7 +860,7 @@ public sealed partial class SettingsPage : Grid
             else if (e.Key == VirtualKey.Escape) { box.Text = current; Paint(true); e.Handled = true; }
         };
         box.LostFocus += (_, _) => Apply();
-        Row(title, hint, Line(box, Button("По умолчанию", () => { box.Text = reset; Apply(); })));
+        Row(title, hint, Line(box, Button("По умолчанию", () => { box.Text = reset; Apply(); })), value + " По умолчанию"); // и по введённому значению
     }
 
     /// <summary>Поле «нажмите сочетание»: запоминает сочетание с Ctrl или Alt.</summary>
@@ -851,6 +869,7 @@ public sealed partial class SettingsPage : Grid
         var box = Box(value, 180, readOnly: true);
         var current = value;
         box.GotFocus += (_, _) => box.Text = "Нажмите сочетание…";
+        Tip(box, "Щёлкните и нажмите сочетание");
         box.LostFocus += (_, _) => box.Text = current;
         box.PreviewKeyDown += (_, e) =>
         {
@@ -865,13 +884,23 @@ public sealed partial class SettingsPage : Grid
             if (Down(VirtualKey.Shift)) parts.Add("Shift");
             if (Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows)) parts.Add("Win");
             if (!parts.Contains("Ctrl") && !parts.Contains("Alt")) { box.Text = "Нужен Ctrl или Alt"; return; }
-            var key = e.Key >= VirtualKey.Number0 && e.Key <= VirtualKey.Number9 ? ((int)(e.Key - VirtualKey.Number0)).ToString() : e.Key.ToString();
+            // Только клавиши, которые узнаёт и скрипт страниц (буквы, цифры, F1–F12): знаки вроде «,» записались бы как «Alt+188»
+            // и в странице не сработали бы.
+            string? key = e.Key switch
+            {
+                >= VirtualKey.Number0 and <= VirtualKey.Number9 => ((int)(e.Key - VirtualKey.Number0)).ToString(),
+                >= VirtualKey.NumberPad0 and <= VirtualKey.NumberPad9 => ((int)(e.Key - VirtualKey.NumberPad0)).ToString(),
+                >= VirtualKey.A and <= VirtualKey.Z => e.Key.ToString(),
+                >= VirtualKey.F1 and <= VirtualKey.F12 => e.Key.ToString(),
+                _ => null,
+            };
+            if (key == null) { box.Text = "Буква, цифра или F1–F12"; return; }
             parts.Add(key);
             current = string.Join("+", parts);
             set(current);
             Focus(FocusState.Programmatic);
         };
-        Row(title, hint, Line(box, Button("По умолчанию", () => { current = reset; box.Text = reset; set(reset); })));
+        Row(title, hint, Line(box, Button("По умолчанию", () => { current = reset; box.Text = reset; set(reset); })), value + " По умолчанию");
     }
 
     /// <summary>Небольшая кнопка-значок в строке списка (выше, ниже, ещё…).</summary>
@@ -883,7 +912,9 @@ public sealed partial class SettingsPage : Grid
     }
 
     /// <summary>Строка списка: значок слева, название и описание, кнопки справа. Название — поле для правки по щелчку.</summary>
-    private FrameworkElement ListRow(FrameworkElement icon, string title, string hint, Action<string>? rename, FrameworkElement buttons, string nameForEdit)
+    /// <param name="renameStarter">Получает действие «начать переименование» — для пункта «Переименовать» в меню строки.</param>
+    private FrameworkElement ListRow(FrameworkElement icon, string title, string hint, Action<string>? rename, FrameworkElement buttons, string nameForEdit,
+        Action<Action>? renameStarter = null)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -895,7 +926,16 @@ public sealed partial class SettingsPage : Grid
 
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var name = RowTitle(title);
-        text.Children.Add(name);
+        // Название, которое можно переименовать, — с курсором «I» и подсказкой, как в WPF-версии.
+        FrameworkElement shown = name;
+        if (rename != null)
+        {
+            var holder = new CursorGrid(Microsoft.UI.Input.InputSystemCursorShape.IBeam) { HorizontalAlignment = HorizontalAlignment.Left };
+            holder.Children.Add(name);
+            Tip(holder, "Щёлкните, чтобы переименовать");
+            shown = holder;
+        }
+        text.Children.Add(shown);
         text.Children.Add(new TextBlock
         {
             Text = hint, FontSize = 12.5, Foreground = Look.Brush(Look.Muted), Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis,
@@ -903,8 +943,9 @@ public sealed partial class SettingsPage : Grid
         });
         if (rename != null)
         {
-            name.PointerReleased += (_, _) => StartRename(text, name, nameForEdit, rename);
+            shown.PointerReleased += (_, _) => StartRename(text, shown, name, nameForEdit, rename);
             ToolTipService.SetToolTip(name, null);
+            renameStarter?.Invoke(() => StartRename(text, shown, name, nameForEdit, rename));
         }
         SetColumn(text, 1);
         grid.Children.Add(text);
@@ -915,13 +956,14 @@ public sealed partial class SettingsPage : Grid
     }
 
     /// <summary>Переименование прямо в строке: Enter или уход из поля — сохранить, Esc — отменить.</summary>
-    private void StartRename(StackPanel text, TextBlock title, string value, Action<string> save)
+    private void StartRename(StackPanel text, FrameworkElement shown, TextBlock title, string value, Action<string> save)
     {
         if (text.Children.OfType<TextBox>().Any()) return;
+        Hint.HideNow();
         var box = Box(value, 260);
         box.FontSize = 14;
         box.HorizontalAlignment = HorizontalAlignment.Left;
-        var index = text.Children.IndexOf(title);
+        var index = text.Children.IndexOf(shown);
         text.Children.RemoveAt(index);
         text.Children.Insert(index, box);
         var done = false;
@@ -932,7 +974,7 @@ public sealed partial class SettingsPage : Grid
             var name = box.Text.Trim();
             if (ok && name.Length > 0 && name != value) { save(name); title.Text = name; }
             text.Children.Remove(box);
-            text.Children.Insert(index, title);
+            text.Children.Insert(index, shown);
         }
         box.KeyDown += (_, e) =>
         {
@@ -944,4 +986,10 @@ public sealed partial class SettingsPage : Grid
     }
 
     private static FrameworkElement Spacer() => new Border { Width = 1, Height = 1 };
+
+    /// <summary>Подсказка программы у элемента (как у кнопок окна).</summary>
+    private void Tip(FrameworkElement e, string text)
+    {
+        if (Host?.Owner is { } owner) Hint.Attach(e, text, owner);
+    }
 }

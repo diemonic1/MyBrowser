@@ -13,6 +13,9 @@ public sealed partial class MainWindow
 {
     /// <summary>Все открытые окна браузера; основное — первое.</summary>
     internal static readonly List<MainWindow> All = new();
+
+    /// <summary>Ни одного окна браузера не видно (все в трее): для всплывающей панели «когда браузер в трее».</summary>
+    internal static bool AllHidden => All.All(w => w._closed || !w.AppWindow.IsVisible);
     internal static MainWindow? Primary => All.FirstOrDefault(w => w._isPrimary);
 
     private readonly bool _isPrimary;
@@ -259,7 +262,7 @@ public sealed partial class MainWindow
         var list = urls?.Where(u => !string.IsNullOrWhiteSpace(u)).ToList() ?? [];
         if (list.Count == 0)
         {
-            Activate(null, focusAddress: true);
+            OpenStart();
             return;
         }
         var first = OpenTab(list[0], activate: true);
@@ -387,7 +390,7 @@ public sealed partial class MainWindow
             try { _ = tab.View.CoreWebView2?.ExecuteScriptAsync("document.fullscreenElement && document.exitFullscreen()"); }
             catch { /* страница ещё не подключена */ }
         }
-        ActivateInsteadOf(tab);
+        ActivateInsteadOf(tab, leaving: true);
         _retryTabs.Remove(tab);
         if (tab.EngineWindow > 0) _extTabs.Remove(tab.EngineWindow);
         if (_backgroundTail == tab) _backgroundTail = null;

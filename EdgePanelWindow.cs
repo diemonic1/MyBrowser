@@ -226,6 +226,8 @@ public sealed class EdgePanelWindow : Window
             Badge = Math.Clamp(s.BadgeSize, 10, 28),
             BadgeColor = ColorText.Parse(s.BadgeColor, Color.FromArgb(255, 0xE5, 0x48, 0x4D)),
             PanelColor = panelColor,
+            FlyoutColor = TileLook.FlyoutColorOf(s),
+            MoreGlyph = Math.Clamp(s.OpenButtonSize, 8, 32),
             BadgeCorner = s.BadgeCorner,
             BadgeInset = Math.Max(0, (tile - icon) / 2 - 6),
             LoadedStyle = s.LoadedStyle,

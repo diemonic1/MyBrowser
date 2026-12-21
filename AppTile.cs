@@ -18,6 +18,10 @@ public sealed class TileLook
     public EdgeSide Side;
     public double Tile, CellWidth, CellHeight, Icon, Highlight, Badge, BadgeInset, ActiveBarLength, ActiveBackdropSize;
     public Color HoverColor, BadgeColor, PanelColor, ActiveBarColor, ActiveBackdropColor;
+    /// <summary>Фон списка «⋯» — цвет и непрозрачность всплывающей панели (у обеих панелей, как в WPF-версии).</summary>
+    public Color FlyoutColor = Color.FromArgb(255, 0x1B, 0x1B, 0x1F);
+    /// <summary>Размер значка «⋯» — «Размер кнопок «⋯» и «Открыть браузер»» (OpenButtonSize).</summary>
+    public double MoreGlyph = 16;
     public BadgeCorner BadgeCorner;
     public LoadedStyle LoadedStyle;
     public ActiveStyle ActiveStyle;
@@ -38,11 +42,18 @@ public sealed class TileLook
         return l;
     }
 
+    /// <summary>Цвет панели с её непрозрачностью (не прозрачнее 20 %, как сама панель в настройках).</summary>
+    public static Color FlyoutColorOf(UiSettings s)
+    {
+        var c = ColorText.Parse(s.PanelColor, Color.FromArgb(255, 0x1B, 0x1B, 0x1F));
+        return Color.FromArgb((byte)Math.Round(255 * Math.Clamp(s.PanelOpacity, 0.2, 1)), c.R, c.G, c.B);
+    }
+
     /// <summary>Иконки боковой панели — один в один как на всплывающей (ApplySidebarScale в WPF-версии).</summary>
     public static TileLook ForSidebar(UiSettings s, Window owner, double cellWidth)
     {
         // «Масштаб боковой панели»: иконки, промежутки и счётчик растут вместе с полосой (в WPF — LayoutTransform всей панели).
-        var k = Math.Clamp(s.SidebarScale, 0.5, 2.5);
+        var k = Math.Clamp(s.SidebarScale, 0.5, 3);
         var tile = Math.Clamp(s.TileSize, 24, 96) * k;
         var icon = Math.Clamp(s.IconSize, 12, 64) * k;
         var panel = Color.FromArgb(255, 0x11, 0x11, 0x11);
@@ -61,6 +72,8 @@ public sealed class TileLook
             Badge = Math.Clamp(s.BadgeSize, 10, 28) * k,
             BadgeColor = ColorText.Parse(s.BadgeColor, Color.FromArgb(255, 0xE5, 0x48, 0x4D)),
             PanelColor = panel,
+            FlyoutColor = FlyoutColorOf(s),
+            MoreGlyph = Math.Clamp(s.OpenButtonSize, 8, 32) * k,
             BadgeCorner = s.BadgeCorner,
             BadgeInset = Math.Max(0, (tile - icon) / 2 - 6),
             LoadedStyle = s.LoadedStyle,

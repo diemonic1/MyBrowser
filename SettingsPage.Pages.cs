@@ -18,9 +18,6 @@ public sealed partial class SettingsPage
     private static readonly string[] TabTextColors = { "#DDDDDD", "#FFFFFF", "#BBBBBB", "#A0A0A0", "#888888", "#6E6E6E" };
     private static readonly string[] AccentPresets = { "#FFD6F0", "#C8FF57", "#7C6AFF", "#FF57C8", "#FF9F43", "#57B8FF", "#FF5757", "#57FFD4", "#FFFFFF", "#FFEC57", "#888888" };
 
-    /// <summary>Что в новой версии пока не работает (появится на своём этапе плана): строка про это — в описании настройки.</summary>
-    private static string Later(string hint, string stage) => hint + " В новой версии пока не действует (" + stage + ").";
-
     // ───────────────────────────── Общие ─────────────────────────────
 
     private void BuildGeneral()
@@ -34,7 +31,7 @@ public sealed partial class SettingsPage
         Switch("Не показывать значок в трее", "Свёрнутая в трей программа работает в фоне без значка: приложения, уведомления " +
             "и всплывающая панель продолжают работать. Вернуть окно — кнопкой «Открыть браузер» на всплывающей панели " +
             "или запустив MyBrowser ещё раз.", s.HideTrayIcon, v => s.HideTrayIcon = v);
-        Switch("Аппаратное ускорение", "Интерфейс и страницы рисует видеокарта — всё плавнее и меньше нагружает процессор. " +
+        Switch("Аппаратное ускорение", "Страницы сайтов рисует видеокарта — плавнее и меньше нагружает процессор (окно программы видеокарта рисует всегда). " +
             "Выключайте, только если страницы чернеют или мигают из-за драйвера видеокарты. Действует после перезапуска программы.",
             s.HardwareAcceleration, v => s.HardwareAcceleration = v);
 
@@ -94,7 +91,8 @@ public sealed partial class SettingsPage
                 s.StartUrl = url;
                 return true;
             });
-        Chips("Сколько стартовых вкладок", Later("«Одна» — стартовая страница всегда в памяти и не рисуется как вкладка. «Сколько угодно» — как в Chrome.", "этап 16"),
+        Chips("Сколько стартовых вкладок", "«Одна» — стартовая страница всегда в памяти и не рисуется как вкладка. «Сколько угодно» — как в Chrome: " +
+            "«+» и Ctrl+T открывают новую стартовую вкладку, переход по ссылке идёт в ней же.",
             s.StartMode, v => s.StartMode = v,
             (StartTabMode.Single, "Одна"), (StartTabMode.Multiple, "Сколько угодно"));
         Switch("Поиск по картинке из буфера", "Ctrl+V на стартовой вкладке, когда в буфере обмена картинка (скриншот, " +
@@ -187,6 +185,7 @@ public sealed partial class SettingsPage
         if (p.NotifyInBackground) flags.Add("уведомления в фоне");
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        Action? rename = null;
         if (p != host.CurrentProfile)
         {
             var open = Button("Открыть", () => host.SwitchProfile(p));
@@ -197,6 +196,7 @@ public sealed partial class SettingsPage
         {
             var items = new List<Look.MenuItem>
             {
+                new("Переименовать", false, () => rename?.Invoke()),
                 new("Сменить аватарку…", false, () => host.ChangeProfileAvatar(p)),
             };
             if (System.IO.File.Exists(ProfileStore.AvatarPath(p.Id)))
@@ -216,7 +216,9 @@ public sealed partial class SettingsPage
             Look.Menu(items).ShowAt(more, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight });
         });
         buttons.Children.Add(more);
-        Add(ListRow(avatar, p.Name, flags.Count > 0 ? string.Join(" · ", flags) : "без пароля", name => host.RenameProfile(p, name), buttons, p.Name),
+        Tip(avatar, "Сменить аватарку");
+        Add(ListRow(avatar, p.Name, flags.Count > 0 ? string.Join(" · ", flags) : "без пароля", name => host.RenameProfile(p, name), buttons, p.Name,
+                start => rename = start),
             p.Name + " " + string.Join(" ", flags));
     }
 
@@ -268,6 +270,7 @@ public sealed partial class SettingsPage
         var index = list.ToList().IndexOf(site);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        Action? rename = null;
         buttons.Children.Add(SmallIcon("", "Выше", () => { host.MoveApp(site, -1); Rebuild(); }, index > 0));
         buttons.Children.Add(SmallIcon("", "Ниже", () => { host.MoveApp(site, 1); Rebuild(); }, index < list.Count - 1));
         Grid? more = null;
@@ -275,6 +278,8 @@ public sealed partial class SettingsPage
         {
             var items = new List<Look.MenuItem>
             {
+                new("Переименовать", false, () => rename?.Invoke()),
+                Look.MenuItem.Separator,
                 new("Загружать в память сразу", site.Preload, () => { site.Preload = !site.Preload; host.AppPreloadChanged(site); Rebuild(); }),
                 new("Держать в памяти постоянно", site.KeepAlive, () => { site.KeepAlive = !site.KeepAlive; Rebuild(); }),
                 Look.MenuItem.Separator,
@@ -285,7 +290,7 @@ public sealed partial class SettingsPage
         });
         buttons.Children.Add(more);
         Add(ListRow(icon, site.Name, UrlUtil.HostOf(site.StartUrl) + (flags.Count > 0 ? " · " + string.Join(", ", flags) : ""),
-            name => host.RenameApp(site, name), buttons, site.Name), site.Name + " " + site.StartUrl);
+            name => host.RenameApp(site, name), buttons, site.Name, start => rename = start), site.Name + " " + site.StartUrl);
     }
 
     // ───────────────────────────── Боковая панель, попап, всплывающая панель ─────────────────────────────
@@ -296,7 +301,7 @@ public sealed partial class SettingsPage
         Switch("Показывать боковую панель", "Выключена — в окне браузера слева остаются только кнопки настроек и уведомлений.",
             s.ShowSidebar, v => s.ShowSidebar = v);
         Slider("Масштаб боковой панели", "Размер боковой панели вместе с иконками.",
-            50, 250, 1, s.SidebarScale * 100, v => s.SidebarScale = v / 100, v => $"{v:0}%");
+            50, 300, 1, s.SidebarScale * 100, v => s.SidebarScale = v / 100, v => $"{v:0}%");
         Slider("Ширина боковой панели", "Ширина полосы с приложениями.",
             44, 120, 1, s.SidebarWidth, v => s.SidebarWidth = v, v => $"{v:0}");
         Chips("Иконки на боковой панели", "К какому краю боковой панели прижаты иконки приложений.",
@@ -447,7 +452,15 @@ public sealed partial class SettingsPage
         Row("Проверить", "Показать пробное уведомление с текущими настройками.",
             Line(Button("Показать пример", () => Host?.TestNotification()), Button("Звук", () => Host?.PlayNotificationSound(_settings.NotifyVolume))),
             "Показать пример Звук");
-        ButtonRow("История уведомлений", "Последние 10 уведомлений видны под кнопкой с колокольчиком в левом верхнем углу.", "Очистить", () => Host?.ClearNotifications());
+        var clear = Button("Очистить", () => { });
+        clear.Tapped += (_, _) =>
+        {
+            Host?.ClearNotifications();
+            DialogHost.LabelOf(clear).Text = "Очищено"; // отклик, как в WPF-версии: видно, что сработало
+            clear.IsHitTestVisible = false;
+            clear.Opacity = 0.5;
+        };
+        Row("История уведомлений", "Последние 10 уведомлений видны под кнопкой с колокольчиком в левом верхнем углу.", clear, "Очистить");
     }
 
     // ───────────────────────────── Закладки ─────────────────────────────
@@ -509,8 +522,20 @@ public sealed partial class SettingsPage
             "Сохранить…", () => Host?.ExportBookmarks());
     }
 
+    private Action? _syncWatch;
+
     private void BuildBookmarkSync()
     {
+        // Подключилось расширение, сменилось состояние — страница показывает это сразу, а не после повторного открытия.
+        if (_syncWatch == null)
+        {
+            _syncWatch = () => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (Visibility == Visibility.Visible && !Searching && _pages[_page].Build == BuildBookmarks) Rebuild();
+            });
+            BookmarkSync.StatusChanged += _syncWatch;
+            Unloaded += (_, _) => { if (_syncWatch != null) BookmarkSync.StatusChanged -= _syncWatch; _syncWatch = null; };
+        }
         Group("Синхронизация с браузером");
         if (BookmarkSync.IsEnabled)
         {
@@ -564,7 +589,7 @@ public sealed partial class SettingsPage
     private void BuildDownloads()
     {
         var s = _settings;
-        Chips("Кнопка у строки адреса", "Кнопка со стрелкой справа от расширений открывает менеджер загрузок. Если её скрыть, загрузки видны только по Ctrl+J.",
+        Chips("Кнопка у строки адреса", "Кнопка со стрелкой справа от расширений открывает менеджер загрузок. Если её скрыть, загрузки видны по Ctrl+J и в списке ниже.",
             s.DownloadButton, v => s.DownloadButton = v,
             (DownloadButtonMode.Always, "Всегда"), (DownloadButtonMode.WhenActive, "Пока качается или есть новые файлы"), (DownloadButtonMode.Never, "Не показывать"));
 
@@ -609,8 +634,39 @@ public sealed partial class SettingsPage
         Switch("Спрашивать, куда сохранить", "Перед каждой загрузкой выбирать папку и имя файла.", s.DownloadAsk, v => s.DownloadAsk = v);
 
         Group("Загрузки");
-        Row("Список загрузок", "Щелчок по файлу в списке открывает его. Очистка убирает законченные загрузки из списка (сами файлы остаются).",
-            Line(Button("Открыть папку", () => Downloads.OpenFolder()), Button("Очистить список", () => Downloads.Clear())), "Открыть папку Очистить список");
+        Row("Список загрузок", "Щелчок по файлу в списке открывает его. Очистка убирает законченные загрузки из списка (сами файлы остаются). " +
+            "Тот же список — по кнопке у строки адреса и по Ctrl+J.",
+            Line(Button("Открыть папку", () => Downloads.OpenFolder()), Button("Очистить список", () => Downloads.Clear())), "Открыть папку Очистить список Ctrl+J");
+        if (_downloadsWatch == null)
+        {
+            _downloadsWatch = (_, _) => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (Visibility == Visibility.Visible && !Searching && _pages[_page].Build == BuildDownloads) Rebuild();
+            });
+            Downloads.Items.CollectionChanged += _downloadsWatch;
+            Unloaded += (_, _) => { if (_downloadsWatch != null) Downloads.Items.CollectionChanged -= _downloadsWatch; _downloadsWatch = null; };
+        }
+        if (Downloads.Items.Count == 0) Note("Загрузок пока нет.");
+        foreach (var d in Downloads.Items.Take(50)) DownloadRow(d);
+    }
+
+    private System.Collections.Specialized.NotifyCollectionChangedEventHandler? _downloadsWatch;
+
+    /// <summary>Строка загрузки в настройках (как в WPF-версии): значок, имя, состояние; щелчок по имени открывает файл.</summary>
+    private void DownloadRow(DownloadRecord d)
+    {
+        var icon = new Image { Source = FileIcons.For(d.Path), Width = 26, Height = 26 };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        if (d.FileExists)
+        {
+            buttons.Children.Add(SmallIcon("", "Открыть", () => Downloads.Open(d)));
+            buttons.Children.Add(SmallIcon("", "Показать в папке", () => Downloads.ShowInFolder(d)));
+        }
+        else if (!d.IsActive && d.Url.Length > 0)
+            buttons.Children.Add(SmallIcon("", "Скачать снова", () => Downloads.Again(d)));
+        if (d.IsActive) buttons.Children.Add(SmallIcon("", "Отменить", () => Downloads.Cancel(d)));
+        else buttons.Children.Add(SmallIcon("", "Убрать из списка", () => Downloads.Remove(d)));
+        Add(ListRow(icon, d.FileName, d.StatusText, null, buttons, ""), d.FileName);
     }
 
     /// <summary>Картинка из data-адреса (значок кнопки, кнопка поиска).</summary>
@@ -675,7 +731,8 @@ public sealed partial class SettingsPage
         Group("Установка");
         ButtonRow("Chrome Web Store", "На странице расширения появится кнопка «Установить в MyBrowser».", "Открыть магазин",
             () => ExtensionsHub.OpenUrl("https://chromewebstore.google.com/"));
-        ButtonRow("Загрузить распакованное", "Папка с manifest.json. Расширение помечается dev, правки в его папке подхватываются сами.",
+        ButtonRow("Загрузить распакованное", "Папка с manifest.json. Расширение помечается dev, правки в его папке подхватываются сами. " +
+            "Несколько папок сразу — перетащите их мышью на эту страницу.",
             "Выбрать папку…", () => _ = ExtensionsHub.LoadUnpackedAsync());
         ImportRow();
         Switch("Обновлять автоматически", "Раз в 6 часов проверять обновления расширений из Chrome Web Store.",
@@ -709,6 +766,66 @@ public sealed partial class SettingsPage
              "в другом профиле расширение появится выключенным.");
     }
 
+    // ───────────── папку перетащили на настройки — это распакованное расширение (как в WPF-версии) ─────────────
+
+    private Border? _dropOverlay;
+
+    private void InitExtensionDrop()
+    {
+        AllowDrop = true;
+        _dropOverlay = new Border
+        {
+            Visibility = Visibility.Collapsed, IsHitTestVisible = false,
+            Background = Look.Brush(Color.FromArgb(0xD8, 0x10, 0x10, 0x10)), BorderBrush = Look.Brush(Look.Accent),
+            BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(14), Margin = new Thickness(12),
+        };
+        var text = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new FontIcon { Glyph = "\uEA86", FontFamily = Look.IconFont, FontSize = 44, Foreground = Look.Brush(Look.Accent), Margin = new Thickness(0, 0, 0, 14) });
+        text.Children.Add(new TextBlock
+        {
+            Text = "Отпустите, чтобы добавить распакованное расширение", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = Look.Brush(Look.Text), HorizontalAlignment = HorizontalAlignment.Center, FontFamily = Look.UiFont,
+        });
+        text.Children.Add(new TextBlock
+        {
+            Text = "Оно появится с пометкой dev, правки в его папке будут подхватываться сами", FontSize = 13, Foreground = Look.Brush(Look.Muted),
+            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0), FontFamily = Look.UiFont,
+        });
+        _dropOverlay.Child = text;
+        SetColumnSpan(_dropOverlay, 2);
+        Children.Add(_dropOverlay);
+
+        DragOver += (_, e) =>
+        {
+            var ok = e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems);
+            e.AcceptedOperation = ok ? Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy : Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
+            if (ok) e.DragUIOverride.Caption = "Добавить расширение";
+            _dropOverlay.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
+        };
+        DragLeave += (_, _) => _dropOverlay.Visibility = Visibility.Collapsed;
+        Drop += async (_, e) =>
+        {
+            _dropOverlay.Visibility = Visibility.Collapsed;
+            if (!e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
+            var deferral = e.GetDeferral();
+            List<string> folders;
+            try
+            {
+                var items = await e.DataView.GetStorageItemsAsync();
+                folders = items.OfType<Windows.Storage.StorageFolder>().Select(f => f.Path).Where(ExtensionsHub.LooksLikeExtension).ToList();
+            }
+            catch (Exception ex) { Journal.Log(ex); return; }
+            finally { deferral.Complete(); }
+            if (folders.Count == 0)
+            {
+                if (Host != null) await Host.Dialogs.Info("Это не расширение", "В перенесённых папках нет manifest.json — так выглядит распакованное расширение Chrome.");
+                return;
+            }
+            ShowExtensionsPage();
+            await ExtensionsHub.LoadUnpackedFoldersAsync(folders);
+        };
+    }
+
     private void ExtensionRow(ExtensionEntry e)
     {
         FrameworkElement icon = ExtensionsHub.Icon(e, 32) is { } img
@@ -738,6 +855,15 @@ public sealed partial class SettingsPage
             if (action == "store") ExtensionsHub.OpenUrl(ExtensionLibrary.StoreUrl(e.Id));
             else if (action == "options") ExtensionsHub.OpenOptions(e.Id);
         }));
+        // Как в менеджере расширений: «Параметры» и «Скачать CRX/ZIP» (WPF-версия показывала тот же список).
+        buttons.Children.Add(SmallIcon("\uE713", "Параметры расширения", () => ExtensionsHub.OpenOptions(e.Id), on && ExtensionsHub.HasOptions(e)));
+        Grid? download = null;
+        download = SmallIcon("\uE896", "Скачать (CRX или ZIP)", () => Look.Menu(new List<Look.MenuItem>
+        {
+            new("Скачать CRX", false, () => _ = ExtensionsHub.DownloadPackageAsync(e, true)),
+            new("Скачать ZIP", false, () => _ = ExtensionsHub.DownloadPackageAsync(e, false)),
+        }).ShowAt(download, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight }));
+        buttons.Children.Add(download);
         buttons.Children.Add(SmallIcon("", "Удалить", () => _ = ExtensionsHub.AskRemoveAsync(e)));
         Add(ListRow(icon, ExtensionsHub.DisplayName(e), "Версия " + e.Version + " · " + ExtensionsHub.TypeText(e), null, buttons, ""),
             ExtensionsHub.DisplayName(e));
@@ -830,8 +956,8 @@ public sealed partial class SettingsPage
 
     private void GroupsChanged(bool rebuild = true)
     {
+        // Списки расширений перестраиваются, когда группы уже применены (ApplyUi → ExtensionsHub.RaiseChanged), а не на шаг раньше.
         Notify();
-        ExtensionsHub.RaiseChanged();
         if (rebuild) Rebuild();
     }
 
@@ -850,7 +976,7 @@ public sealed partial class SettingsPage
             }
             Look.Menu(items).ShowAt(b, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight });
         });
-        Row("Импорт из другого браузера", "Расширения из Яндекс Браузера или Google Chrome (их настройки не переносятся).", b, "Выбрать браузер");
+        Row("Импорт из другого браузера", "Расширения из Яндекс Браузера или Google Chrome — вместе с их настройками.", b, "Выбрать браузер");
     }
 
     // ───────────────────────────── Поиск ─────────────────────────────

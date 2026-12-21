@@ -110,7 +110,15 @@ public sealed class Notifier
         Title = "Проверка уведомлений",
         Body = "Так будут выглядеть уведомления сайтов.",
         TimeUtc = DateTime.UtcNow,
-    }, null, () => { });
+    }, AppIcon(), () => { });
+
+    /// <summary>Значок программы для пробного уведомления (как в WPF-версии); нет файла — без значка.</summary>
+    private static Microsoft.UI.Xaml.Media.ImageSource? AppIcon()
+    {
+        var file = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+        try { return File.Exists(file) ? new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(file)) : null; }
+        catch (Exception ex) { Journal.Log(ex); return null; }
+    }
 
     private int NextBottom(Native.Monitor m, ToastWindow except)
     {
