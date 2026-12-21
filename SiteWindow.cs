@@ -30,6 +30,8 @@ public sealed class SiteWindow : Window
     private readonly FontIcon _maxGlyph;
 
     private bool _placing, _closingQuietly;
+    /// <summary>Куда окно ставится при открытии (пока <see cref="_placing"/>): смена масштаба при переезде не меняет его размер.</summary>
+    private Native.RECT? _placingRect;
 
     public Site Site { get; }
 
@@ -58,6 +60,12 @@ public sealed class SiteWindow : Window
         _presenter.PreferredMinimumWidth = (int)(420 * scale);
         _presenter.PreferredMinimumHeight = (int)(360 * scale);
         AppWindow.SetPresenter(_presenter);
+        // Наименьший размер — по масштабу монитора, где окно сейчас; при открытии окно встаёт точно на своё место.
+        DpiGuard.Attach(_hwnd, () => _placing ? _placingRect : null, k => UiThread.Post(() =>
+        {
+            _presenter.PreferredMinimumWidth = (int)(420 * k);
+            _presenter.PreferredMinimumHeight = (int)(360 * k);
+        }));
         Native.DarkFrame(_hwnd, 0x00111111);
         try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); }
         catch (Exception ex) { Journal.Log(ex); }
@@ -172,6 +180,18 @@ public sealed class SiteWindow : Window
 
     // ───────────────────────────── место окна ─────────────────────────────
 
+    /// <summary>
+    /// Ставит окно при открытии точно в этот прямоугольник (пиксели). Если окно при этом переехало на монитор с другим
+    /// масштабом, WinUI пересчитал бы размер пропорцией масштабов — запомненный размер окна сбился бы.
+    /// </summary>
+    private void PlaceAt(RectInt32 r)
+    {
+        var rect = new Native.RECT { Left = r.X, Top = r.Y, Right = r.X + r.Width, Bottom = r.Y + r.Height };
+        _placingRect = rect;
+        AppWindow.MoveAndResize(r);
+        DpiGuard.Recheck(_hwnd, rect);
+    }
+
     /// <summary>Записывает текущее положение в <see cref="Site.Window"/> (свёрнутое не считается).</summary>
     private void Remember(bool save)
     {
@@ -238,23 +258,24 @@ public sealed class SiteWindow : Window
         try
         {
             if (saved is { Maximized: false })
-                AppWindow.MoveAndResize(new RectInt32(saved.Left, saved.Top, saved.Width, saved.Height));
+                PlaceAt(new RectInt32(saved.Left, saved.Top, saved.Width, saved.Height));
             else
             {
                 // Развёрнутое: ставим рамку на нужный монитор, а потом разворачиваем — так оно развернётся именно там.
                 var target = maxMonitor ?? monitor ?? Native.Monitors().FirstOrDefault(m => m.IsPrimary);
                 if (normalOk && OnScreen(saved!.Left + 40, saved.Top + 20)?.Handle == target?.Handle)
-                    AppWindow.MoveAndResize(new RectInt32(saved.Left, saved.Top, saved.Width, saved.Height));
+                    PlaceAt(new RectInt32(saved.Left, saved.Top, saved.Width, saved.Height));
                 else if (target != null)
                 {
                     var w = Math.Min((int)(1200 * target.Scale), target.Work.Width);
                     var h = Math.Min((int)(800 * target.Scale), target.Work.Height);
-                    AppWindow.MoveAndResize(new RectInt32(target.Work.Left + (target.Work.Width - w) / 2, target.Work.Top + (target.Work.Height - h) / 2, w, h));
+                    PlaceAt(new RectInt32(target.Work.Left + (target.Work.Width - w) / 2, target.Work.Top + (target.Work.Height - h) / 2, w, h));
                 }
+                _placingRect = null;
                 _presenter.Maximize();
             }
         }
-        finally { _placing = false; }
+        finally { _placing = false; _placingRect = null; }
 
         Activate();
         Native.SetForegroundWindow(_hwnd);

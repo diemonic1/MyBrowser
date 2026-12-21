@@ -124,6 +124,8 @@ public sealed class ToastWindow : Window
             op.IsAlwaysOnTop = true;
         }
         Native.MakeOverlay(_hwnd, noActivate: true);
+        // Уведомление показали на мониторе с другим масштабом: окно — обратно на посчитанное место.
+        DpiGuard.Attach(_hwnd, () => PlacedRect);
         AppWindow.Show(false);
         Native.Cloak(_hwnd, true);
 
@@ -177,6 +179,11 @@ public sealed class ToastWindow : Window
         Resized?.Invoke();
     }
 
+    /// <summary>Где окно должно стоять (null — ещё не показано).</summary>
+    private Native.RECT? PlacedRect => _placed && _monitor is { } m
+        ? new Native.RECT { Left = _left, Top = _bottom - PixelHeight, Right = _left + (int)Math.Round((CardWidth + Margin * 2) * m.Scale), Bottom = _bottom }
+        : null;
+
     private int Measure(double scale)
     {
         _root.Measure(new Windows.Foundation.Size(CardWidth + Margin * 2, double.PositiveInfinity));
@@ -193,6 +200,7 @@ public sealed class ToastWindow : Window
         _bottom = bottom;
         _placed = true;
         Native.PlaceTopmost(_hwnd, _left, bottom - PixelHeight, w, PixelHeight);
+        if (PlacedRect is { } placed) DpiGuard.Recheck(_hwnd, placed);
         Motion.SetOpacity(_card, 0);
         Motion.SetTranslation(_card, new System.Numerics.Vector3(24, 0, 0));
         Native.Cloak(_hwnd, false);

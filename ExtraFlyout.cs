@@ -28,6 +28,8 @@ public sealed class ExtraFlyout : Window
     private readonly List<AppTile> _tiles = new();
     private volatile bool _shadowReady;
     private Native.RECT _hit;
+    private Native.RECT _windowRect;
+    private PixelFit _fit = null!;
     private int _version;
 
     public bool IsOpen { get; private set; }
@@ -46,6 +48,7 @@ public sealed class ExtraFlyout : Window
         root.Children.Add(_scaled);
         Content = root;
         _hwnd = WindowNative.GetWindowHandle(this);
+        _fit = new PixelFit(_scaled);
         AppWindow.IsShownInSwitchers = false;
         if (AppWindow.Presenter is OverlappedPresenter op)
         {
@@ -57,6 +60,8 @@ public sealed class ExtraFlyout : Window
         }
         Native.MakeOverlay(_hwnd, noActivate: true);
         Native.SetClickThrough(_hwnd, true);
+        // Список открыли на мониторе с другим масштабом: окно — обратно на посчитанное место.
+        DpiGuard.Attach(_hwnd, () => IsOpen ? _windowRect : null);
         AppWindow.Show(false);
         Native.Cloak(_hwnd, true);
         Motion.SetOpacity(_scaled, 0);
@@ -116,7 +121,7 @@ public sealed class ExtraFlyout : Window
         var totalH = cardH + 2 * Pad;
         _scaled.Width = totalW;
         _scaled.Height = totalH;
-        _scaled.RenderTransform = new ScaleTransform { ScaleX = scale, ScaleY = scale };
+        _fit.Set(scale, m.Scale); // единица — scale × масштаб монитора, даже пока WinUI не заметил переезд
 
         // Место: рядом с кнопкой, со стороны экрана, куда смотрит панель; не за краем рабочей области.
         var f = scale * m.Scale;
@@ -135,7 +140,9 @@ public sealed class ExtraFlyout : Window
         cx = Math.Clamp(cx, work.Left, Math.Max(work.Left, work.Right - cw));
         cy = Math.Clamp(cy, work.Top, Math.Max(work.Top, work.Bottom - ch));
         _hit = new Native.RECT { Left = cx, Top = cy, Right = cx + cw, Bottom = cy + ch };
-        Native.PlaceTopmost(_hwnd, cx - pad, cy - pad, cw + 2 * pad, ch + 2 * pad);
+        _windowRect = new Native.RECT { Left = cx - pad, Top = cy - pad, Right = cx + cw + pad, Bottom = cy + ch + pad };
+        Native.PlaceTopmost(_hwnd, _windowRect.Left, _windowRect.Top, _windowRect.Width, _windowRect.Height);
+        DpiGuard.Recheck(_hwnd, _windowRect);
         Native.Cloak(_hwnd, false);
 
         IsOpen = true;

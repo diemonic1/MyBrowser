@@ -56,6 +56,9 @@ public sealed class AppPopupWindow : Window
     private double _pad = 42;
     private double _scale = 1;
     private bool _menuOpen;
+    /// <summary>Куда попап поставила программа и когда: смена масштаба сразу после этого — от переезда, окно возвращается на место.</summary>
+    private Native.RECT _placed;
+    private DateTime _placedAt;
 
     /// <summary>Приложение, которое сейчас показано (null — попап закрыт).</summary>
     public Site? Site { get; private set; }
@@ -138,6 +141,13 @@ public sealed class AppPopupWindow : Window
         }
         // После настроек WinUI: они возвращают окну рамку, а от неё — белые полосы по краям.
         Native.MakeOverlay(_hwnd, noActivate: false);
+        // Попап поставили на монитор с другим масштабом — обратно на посчитанное место. Перетащили мышью на другой
+        // монитор — размер подбирает Windows (попап остаётся того же размера в единицах), пересчитываются поля под тень.
+        DpiGuard.Attach(_hwnd, () => DateTime.UtcNow - _placedAt < TimeSpan.FromSeconds(1.5) ? _placed : null, scale =>
+        {
+            _scale = scale;
+            UpdateHitRect();
+        });
 
         // Тень: скруглённый прямоугольник под попапом в слое с тенью.
         _c = Motion.VisualOf(_shadowHost).Compositor;
@@ -216,7 +226,11 @@ public sealed class AppPopupWindow : Window
     {
         _scale = scale;
         var p = (int)Math.Round(_pad * scale);
-        AppWindow.MoveAndResize(new RectInt32(popup.Left - p, popup.Top - p, popup.Width + 2 * p, popup.Height + 2 * p));
+        _placed = new Native.RECT { Left = popup.Left - p, Top = popup.Top - p, Right = popup.Right + p, Bottom = popup.Bottom + p };
+        _placedAt = DateTime.UtcNow;
+        AppWindow.MoveAndResize(new RectInt32(_placed.Left, _placed.Top, _placed.Width, _placed.Height));
+        DpiGuard.Recheck(_hwnd, _placed);
+        _scale = scale; // переезд мог сменить его в обработчике масштаба — попап посчитан под этот монитор
         UpdateHitRect();
     }
 
@@ -337,6 +351,7 @@ public sealed class AppPopupWindow : Window
         // Нажали на кнопку в шапке — это не перетаскивание.
         if (e.OriginalSource is DependencyObject d && IsInside(d, _layoutButton.Parent as UIElement)) return;
         var before = PopupRect;
+        _placedAt = DateTime.MinValue; // дальше место выбирает пользователь
         Native.DragMove(_hwnd); // возвращается, когда кнопку отпустили
         var after = PopupRect;
         UpdateHitRect();
@@ -410,6 +425,7 @@ public sealed class AppPopupWindow : Window
     private void StartResize(Native.SizeEdge edge)
     {
         var start = Native.Cursor();
+        _placedAt = DateTime.MinValue;
         Native.GetWindowRect(_hwnd, out var r0);
         var minW = (int)Math.Round((MinW + 2 * _pad) * _scale);
         var minH = (int)Math.Round((MinH + 2 * _pad) * _scale);

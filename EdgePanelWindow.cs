@@ -58,6 +58,7 @@ public sealed class EdgePanelWindow : Window
     private Size _size;
     private double _k = 1, _scale = 1;
     private Native.RECT _windowRect;
+    private readonly PixelFit _fit;
 
     /// <summary>Открытый контур в пикселях экрана — его читает поток хука мыши.</summary>
     private volatile Vector2[]? _hitPolygon;
@@ -99,6 +100,7 @@ public sealed class EdgePanelWindow : Window
         Content = root;
 
         _hwnd = WindowNative.GetWindowHandle(this);
+        _fit = new PixelFit(_scaled);
         AppWindow.IsShownInSwitchers = false;
         if (AppWindow.Presenter is OverlappedPresenter op)
         {
@@ -111,6 +113,17 @@ public sealed class EdgePanelWindow : Window
         // После настроек WinUI: они возвращают окну рамку, а от неё — белые полосы по краям.
         Native.MakeOverlay(_hwnd, noActivate: true);
         Native.SetClickThrough(_hwnd, true);
+        // Переехала на монитор с другим масштабом: окно — обратно на посчитанное место. Сменили масштаб самого
+        // монитора — панель встаёт заново, уже по новому масштабу.
+        DpiGuard.Attach(_hwnd, () => IsVisible ? _windowRect : null, scale =>
+        {
+            if (Monitor is not { } m || Math.Abs(scale - _scale) < 0.001) return;
+            UiThread.Post(() =>
+            {
+                if (Monitor?.Handle != m.Handle) return;
+                if (Native.Monitors().FirstOrDefault(x => x.Handle == m.Handle) is { } fresh) Park(fresh);
+            });
+        });
 
         // Композиция: тень и заливка по контуру (слой с тенью), над ними — свет под курсором, обрезанный по контуру.
         _c = Motion.VisualOf(_surfaceHost).Compositor;
@@ -314,7 +327,7 @@ public sealed class EdgePanelWindow : Window
         _scaled.Width = _size.Width;
         _scaled.Height = _size.Height;
         _k = Math.Clamp(s.EdgeScale, 0.5, 3);
-        _scaled.RenderTransform = new ScaleTransform { ScaleX = _k, ScaleY = _k };
+        _fit.Set(_k, _scale);
         _stack.Margin = s.EdgeSide switch
         {
             EdgeSide.Left => new Thickness(pad, 0, 0, 0),
@@ -358,6 +371,8 @@ public sealed class EdgePanelWindow : Window
     {
         Monitor = m;
         _scale = m.Scale;
+        // Единица интерфейса панели — k × масштаб этого монитора, даже пока WinUI ещё не заметил переезд.
+        _fit.Set(_k, m.Scale);
         var f = _k * m.Scale;
         var vertical = _s.EdgeSide is EdgeSide.Left or EdgeSide.Right;
         int w = (int)Math.Ceiling((vertical ? _openDepth : _openLength) * f);
@@ -388,6 +403,8 @@ public sealed class EdgePanelWindow : Window
         };
         _windowRect = win;
         Native.PlaceTopmost(_hwnd, win.Left, win.Top, win.Width, win.Height);
+        DpiGuard.Recheck(_hwnd, win); // при переезде на другой монитор Windows могла подправить размер
+        DpiGuard.RecheckSoon(_hwnd, () => IsVisible && Monitor?.Handle == m.Handle ? _windowRect : null);
         Native.Cloak(_hwnd, false);
 
         // Открытый контур в пикселях экрана — для проверки «курсор над панелью».

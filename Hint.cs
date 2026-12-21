@@ -92,6 +92,8 @@ public static class Hint
         private readonly Border _box;
         private readonly TextBlock _text = new() { FontSize = 12, FontFamily = Look.UiFont, Foreground = Look.Brush(Look.Text) };
         private int _version;
+        private PixelFit _fit = null!;
+        private Native.RECT _placed;
 
         public bool Showing { get; private set; }
 
@@ -123,6 +125,10 @@ public static class Hint
             }
             Native.MakeOverlay(_hwnd, noActivate: true);
             Native.SetClickThrough(_hwnd, true);
+            // Одна подсказка на все окна: переехала на монитор с другим масштабом — обратно на посчитанное место,
+            // а текст — по масштабу этого монитора, даже пока WinUI не заметил переезд.
+            _fit = new PixelFit(_box);
+            DpiGuard.Attach(_hwnd, () => Showing ? _placed : null);
             AppWindow.Show(false);
             Native.Cloak(_hwnd, true);
             Motion.SetOpacity(_box, 0);
@@ -141,8 +147,12 @@ public static class Hint
             var origin = new POINT();
             ClientToScreen(ownerHwnd, ref origin);
             double l = origin.X + b.Left * k, t = origin.Y + b.Top * k, r = origin.X + b.Right * k, bt = origin.Y + b.Bottom * k;
-            int w = (int)Math.Ceiling(size.Width * k), h = (int)Math.Ceiling(size.Height * k);
-            var gap = 6 * k;
+            // Размер подсказки — по масштабу монитора, где элемент (окно подсказки могло стоять на другом).
+            var monitor = Native.MonitorOf(ownerHwnd);
+            var mk = monitor?.Scale ?? k;
+            _fit.Set(1, mk);
+            int w = (int)Math.Ceiling(size.Width * mk), h = (int)Math.Ceiling(size.Height * mk);
+            var gap = 6 * mk;
             double x, y;
             switch (side)
             {
@@ -152,14 +162,16 @@ public static class Hint
                 default: x = (l + r) / 2 - w / 2.0; y = bt + gap; break;
             }
             // Не за краем экрана.
-            if (Native.MonitorOf(ownerHwnd) is { } m)
+            if (monitor is { } m)
             {
                 x = Math.Clamp(x, m.Bounds.Left, Math.Max(m.Bounds.Left, m.Bounds.Right - w));
                 y = Math.Clamp(y, m.Bounds.Top, Math.Max(m.Bounds.Top, m.Bounds.Bottom - h));
             }
-            Native.PlaceTopmost(_hwnd, (int)x, (int)y, w, h);
-            Native.Cloak(_hwnd, false);
+            _placed = new Native.RECT { Left = (int)x, Top = (int)y, Right = (int)x + w, Bottom = (int)y + h };
             Showing = true;
+            Native.PlaceTopmost(_hwnd, (int)x, (int)y, w, h);
+            DpiGuard.Recheck(_hwnd, _placed);
+            Native.Cloak(_hwnd, false);
             Motion.Fade(_box, 1, TimeSpan.FromMilliseconds(90));
         }
 

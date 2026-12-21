@@ -112,6 +112,14 @@ public sealed class EdgeController : IDisposable
         _popup.PlaceChangedByUser += SavePlace;
 
         RefreshMonitors();
+        // Подключили или отключили монитор, сменили разрешение, масштаб или панель задач: мониторы перечитываются сразу
+        // (а не через 2 с) и ещё раз чуть позже — Windows сообщает о смене раньше, чем досчитывает рабочие области.
+        _ = SystemWindow.Handle; // скрытое окно получает эти сообщения Windows — создаём его, если ещё нет
+        SystemWindow.DisplayChanged += () =>
+        {
+            _monitorsAt = DateTime.MinValue;
+            _ = Task.Delay(700).ContinueWith(_ => UiThread.Post(() => _monitorsAt = DateTime.MinValue));
+        };
         _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(30);
         _timer.Tick += (_, _) => Tick();
@@ -213,7 +221,7 @@ public sealed class EdgeController : IDisposable
             if (w.Monitor is not { } cur) continue;
             var fresh = _monitors.FirstOrDefault(x => x.Handle == cur.Handle);
             if (!Enabled || fresh == null || !Eligible(fresh)) w.HideNow();
-            else if (!w.IsOpen) w.Park(fresh);
+            else if (!w.IsOpen || fresh != cur) w.Park(fresh); // у монитора сменились размеры или масштаб — и открытая встаёт заново
         }
         if (!Enabled) return;
         foreach (var m in _monitors.Where(Eligible))
@@ -754,8 +762,19 @@ public sealed class EdgeController : IDisposable
             rect = new Native.RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
         }
         else rect = LayoutRect(m, layout, anchor.Rect, anchor.Side);
-        _popup.Place(rect, m.Scale);
+        _popup.Place(ClampTo(work, rect), m.Scale);
         if (_popup.IsOpen && anchor.Source == PopupSource.Edge) _panel.ExcludeShadow(_popup.PopupRect, AppPopupWindow.Radius);
+    }
+
+    /// <summary>
+    /// Попап целиком в рабочей области монитора: место, запомненное на другом мониторе или утащенное частично
+    /// за край, при открытии возвращается на экран (как в WPF-версии).
+    /// </summary>
+    private static Native.RECT ClampTo(Native.RECT work, Native.RECT r)
+    {
+        int w = Math.Min(r.Width, work.Width), h = Math.Min(r.Height, work.Height);
+        int x = Math.Clamp(r.Left, work.Left, work.Right - w), y = Math.Clamp(r.Top, work.Top, work.Bottom - h);
+        return new Native.RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
     }
 
     /// <summary>Размер и место попапа для раскладки — как в WPF-версии.</summary>

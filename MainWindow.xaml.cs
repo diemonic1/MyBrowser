@@ -64,6 +64,12 @@ public sealed partial class MainWindow : Window
         _presenter.PreferredMinimumWidth = (int)(760 * scale);
         _presenter.PreferredMinimumHeight = (int)(480 * scale);
         AppWindow.SetPresenter(_presenter);
+        // Окно перенесли на монитор с другим масштабом: наименьший размер — по его масштабу (раньше считался один раз).
+        DpiGuard.Attach(_hwnd, () => null, k => UiThread.Post(() =>
+        {
+            _presenter.PreferredMinimumWidth = (int)(760 * k);
+            _presenter.PreferredMinimumHeight = (int)(480 * k);
+        }));
         Native.DarkFrame(_hwnd, 0x00111111);
         try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); }
         catch (Exception ex) { Journal.Log(ex); }
