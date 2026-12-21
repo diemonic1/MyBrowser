@@ -137,7 +137,7 @@ public sealed partial class MainWindow
 
     // ───────────────────────────── меню вкладки ─────────────────────────────
 
-    /// <summary>Правый щелчок по вкладке. Перенос на другой монитор появится на своём этапе плана.</summary>
+    /// <summary>Правый щелчок по вкладке (как ShowTabMenu WPF-версии).</summary>
     private void ShowTabMenu(BrowserTab tab, Windows.Foundation.Point at)
     {
         var items = new List<Look.MenuItem>();
@@ -151,6 +151,8 @@ public sealed partial class MainWindow
         if (!tab.IsSettings)
         {
             items.Add(new("Дублировать вкладку", false, () => OpenTab(tab.Url, activate: true, after: tab)) { Glyph = "\uE8C8" });
+            if (NextMonitor() != null)
+                items.Add(new("Перенести на другой монитор", false, () => MoveTabToOtherMonitor(tab)) { Glyph = "\uE7F4" });
             items.Add(Look.MenuItem.Separator);
         }
         if (_strip.Tabs.Count > 1)

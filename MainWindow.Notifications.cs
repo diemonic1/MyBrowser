@@ -245,7 +245,7 @@ public sealed partial class MainWindow
         if (tab == null) return;
         cw.NavigationStarting += (_, _) => tab.NotifyQuietUntilUtc = DateTime.MaxValue;
         cw.NavigationCompleted += (_, _) => tab.NotifyQuietUntilUtc = DateTime.UtcNow + Notifier.StartupQuiet;
-        cw.NotificationReceived += (_, e) => OnTabNotification(tab, e);
+        cw.NotificationReceived += (_, e) => Host(tab).OnTabNotification(tab, e);
     }
 
     private async void OnTabNotification(BrowserTab tab, CoreWebView2NotificationReceivedEventArgs e)
@@ -269,8 +269,9 @@ public sealed partial class MainWindow
             _notifier.Show(record, tab.Icon.Source, () =>
             {
                 try { n.ReportClicked(); } catch { /* страница закрыта */ }
-                BringToFront();
-                if (_strip.Tabs.Contains(tab)) Activate(tab);
+                var w = Host(tab);
+                w.BringToFront();
+                if (w._strip.Tabs.Contains(tab)) w.Activate(tab);
             });
         }
         catch (Exception ex) { Journal.Log(ex); /* уведомление необязательно */ }

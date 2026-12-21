@@ -198,6 +198,9 @@ public sealed partial class MainWindow : Window
         _strip.Activated += tab => Activate(tab);
         _strip.CloseRequested += CloseTab;
         _strip.MenuRequested += ShowTabMenu;
+        _strip.DraggedOutside += OnTabDraggedOutside;
+        _strip.DraggedBack += TabGhost.Hide;
+        _strip.DroppedOutside += OnTabDroppedOutside;
         _strip.NewTabClicked += () => Activate(null, focusAddress: true);
         // После перекладки: у новой вкладки размер появится только на следующем проходе разметки.
         _strip.LayoutChanged += Session.SaveSoon; // вкладку открыли, закрыли или переставили
@@ -387,6 +390,11 @@ public sealed partial class MainWindow : Window
         _ = LoadFrameCacheAsync();
         RestoreTabs();
         _ = StartExtensionsAsync();
+        // Копия вкладки, которую выносят мышью из полосы, — окно создаётся заранее, когда программа ничем не занята.
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            try { if (!App.IsExiting) TabGhost.Prepare(); } catch (Exception ex) { Journal.Log(ex); }
+        });
         _ = ShowTransferResultAsync();
     }
 
@@ -457,7 +465,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private BrowserTab OpenTab(string? url, bool activate, BrowserTab? after = null)
     {
-        var tab = new BrowserTab { Url = url ?? "", Loading = true };
+        var tab = new BrowserTab { Url = url ?? "", Loading = true, Owner = this };
         _pages.Children.Add(tab.View);
         var anchor = after ?? _active;
         var index = anchor != null ? _strip.Tabs.ToList().IndexOf(anchor) + 1 : _strip.Tabs.Count;
@@ -481,31 +489,35 @@ public sealed partial class MainWindow : Window
             await Engine.AttachAsync(tab.View);
             if (tab.Removed) return;
             var cw = tab.View.CoreWebView2;
+            // Вкладку можно перенести в другое окно — обработчики обращаются к окну, где она сейчас (Host), а не к этому.
             AttachCommon(tab.View, tab);
-            AttachImageMenu(cw, address => OpenTab(address, activate: false, after: tab), fromApp: false);
+            AttachImageMenu(cw, address => Host(tab).OpenTab(address, activate: false, after: tab), fromApp: false, tab);
             WireTabAudio(tab, cw);
-            cw.NavigationStarting += (_, _) => { tab.Loading = true; _strip.Refresh(tab); UpdateReloadGlyph(); };
+            cw.NavigationStarting += (_, _) => { var w = Host(tab); tab.Loading = true; w._strip.Refresh(tab); w.UpdateReloadGlyph(); };
             cw.NavigationCompleted += (_, e) =>
             {
+                var w = Host(tab);
                 tab.Loading = false;
-                _strip.Refresh(tab);
-                UpdateReloadGlyph();
-                if (e.IsSuccess) RecordHistory(tab);
+                w._strip.Refresh(tab);
+                w.UpdateReloadGlyph();
+                if (e.IsSuccess) w.RecordHistory(tab);
             };
             cw.DocumentTitleChanged += (_, _) =>
             {
+                var w = Host(tab);
                 tab.Title = cw.DocumentTitle ?? "";
-                _strip.Refresh(tab);
+                w._strip.Refresh(tab);
                 Session.History.UpdateTitle(tab.Url, tab.Title);
-                if (tab == _active) { UpdateAddressTitle(); Title = TitleOf(tab); }
+                if (tab == w._active) { w.UpdateAddressTitle(); w.Title = TitleOf(tab); }
             };
             cw.SourceChanged += (_, _) =>
             {
+                var w = Host(tab);
                 tab.Url = cw.Source ?? "";
-                _strip.Refresh(tab);
-                if (tab == _active) { ShowAddress(); UpdateStar(); }
+                w._strip.Refresh(tab);
+                if (tab == w._active) { w.ShowAddress(); w.UpdateStar(); }
                 // Одностраничные сайты меняют адрес без новой загрузки — во вкладках это тоже посещение.
-                RecordHistory(tab);
+                w.RecordHistory(tab);
                 Session.SaveSoon();
             };
             cw.FaviconChanged += async (_, _) =>
@@ -513,12 +525,13 @@ public sealed partial class MainWindow : Window
                 try
                 {
                     using var stream = await cw.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
-                    if (stream == null || stream.Size == 0) { _strip.SetIcon(tab, null); return; }
+                    if (stream == null || stream.Size == 0) { Host(tab)._strip.SetIcon(tab, null); return; }
                     var (url, files) = (tab.Url, Session.Files);
                     using var memory = new System.IO.MemoryStream();
                     await stream.AsStreamForRead().CopyToAsync(memory);
                     var png = memory.ToArray();
-                    _strip.SetIcon(tab, await TabIcons.DecodeAsync(png));
+                    var icon = await TabIcons.DecodeAsync(png);
+                    Host(tab)._strip.SetIcon(tab, icon);
                     if (!tab.Removed) TabIcons.Save(files, url, png);
                 }
                 catch (Exception ex) { Journal.Log(ex); }
@@ -527,7 +540,7 @@ public sealed partial class MainWindow : Window
             else
             {
                 tab.Loading = false;
-                _strip.Refresh(tab);
+                Host(tab)._strip.Refresh(tab);
             }
         }
         catch (Exception ex) { Journal.Log(ex); }
@@ -542,16 +555,16 @@ public sealed partial class MainWindow : Window
         WireDownloads(cw, tab);
         WireTabNotifications(cw, tab);
         AttachPageExtras(cw, tab, null);
-        cw.ContainsFullScreenElementChanged += (_, _) => DispatcherQueue.TryEnqueue(() => SetPageFullScreen(view, cw.ContainsFullScreenElement));
-        cw.StatusBarTextChanged += (_, _) => { if (view == CurrentView) ShowLinkStatus(cw.StatusBarText); };
-        cw.HistoryChanged += (_, _) => { if (view == CurrentView) UpdateNavButtons(); };
+        cw.ContainsFullScreenElementChanged += (_, _) => DispatcherQueue.TryEnqueue(() => Host(tab).SetPageFullScreen(view, cw.ContainsFullScreenElement));
+        cw.StatusBarTextChanged += (_, _) => { if (Host(tab) is var w && view == w.CurrentView) w.ShowLinkStatus(cw.StatusBarText); };
+        cw.HistoryChanged += (_, _) => { if (Host(tab) is var w && view == w.CurrentView) w.UpdateNavButtons(); };
         // Ссылки «в новом окне» — новой вкладкой рядом с этой.
         cw.NewWindowRequested += (_, e) =>
         {
             e.Handled = true;
             var target = e.Uri;
             // Средняя кнопка и Ctrl+щелчок — вкладка в фоне, открытая остаётся на месте (скрипт клавиш шлёт «bgopen» заранее).
-            DispatcherQueue.TryEnqueue(() => { if (!TryOpenInBackground(tab, target)) OpenTab(target, activate: true, after: tab); });
+            DispatcherQueue.TryEnqueue(() => { var w = Host(tab); if (!w.TryOpenInBackground(tab, target)) w.OpenTab(target, activate: true, after: tab); });
         };
     }
 
@@ -606,16 +619,22 @@ public sealed partial class MainWindow : Window
         var index = tabs.ToList().IndexOf(tab);
         if (index < 0) return;
         RememberClosed(tab);
-        _recent.Remove(tab);
-        if (tab == _active)
-        {
-            // Что открыть вместо закрытой — по настройке, как в WPF-версии; закрыли последнюю — стартовая страница.
-            var others = tabs.Where(x => x != tab).ToList();
-            Activate(others.Count == 0 || _ui.TabCloseTarget == TabCloseTarget.NewTab ? null
-                : _ui.TabCloseTarget == TabCloseTarget.Rightmost ? others[^1]
-                : _recent.LastOrDefault() ?? others[Math.Min(index, others.Count - 1)]);
-        }
+        ActivateInsteadOf(tab);
         RemoveTab(tab);
+    }
+
+    /// <summary>Вкладка уходит из окна (закрыли или перенесли в другое): если она открыта — открыть другую.</summary>
+    private void ActivateInsteadOf(BrowserTab tab)
+    {
+        var tabs = _strip.Tabs;
+        var index = tabs.ToList().IndexOf(tab);
+        _recent.Remove(tab);
+        if (tab != _active || index < 0) return;
+        // Что открыть вместо закрытой — по настройке, как в WPF-версии; закрыли последнюю — стартовая страница.
+        var others = tabs.Where(x => x != tab).ToList();
+        Activate(others.Count == 0 || _ui.TabCloseTarget == TabCloseTarget.NewTab ? null
+            : _ui.TabCloseTarget == TabCloseTarget.Rightmost ? others[^1]
+            : _recent.LastOrDefault() ?? others[Math.Min(index, others.Count - 1)]);
     }
 
     private void RemoveTab(BrowserTab tab)
@@ -832,22 +851,23 @@ public sealed partial class MainWindow : Window
         {
             var maximized = _presenter.State == OverlappedPresenterState.Maximized;
             Hint.HideNow();
+            // Порядок — как в меню шапки WPF-версии (ShowWindowMenu).
             var items = new List<Look.MenuItem>
             {
-                new(maximized ? "Восстановить" : "Развернуть", false, ToggleMaximize) { Glyph = maximized ? "\uE923" : "\uE922" },
-                new("Свернуть", false, () => _presenter.Minimize()) { Glyph = "\uE921" },
-                Look.MenuItem.Separator,
                 new("Новое окно", false, () => OpenWindow(from: this)) { Glyph = "\uE737", Keys = "Ctrl+N" },
-                new("Новое окно на другом мониторе", false, () => { if (NextMonitor() is { } m) OpenWindow(from: this, monitor: m); }) { Glyph = "\uE7F4" },
-                new("Новая вкладка", false, () => RunShortcut("newtab", 0)) { Glyph = "\uE710", Keys = "Ctrl+T" },
-                new("Настройки", false, () => OpenSettings()) { Glyph = "\uE713" },
-                Look.MenuItem.Separator,
-                new("Закрыть окно", false, RequestClose) { Glyph = "\uE8BB", Keys = "Alt+F4" },
-                new("Выйти из программы", false, () => App.ExitApp()) { Glyph = "\uE7E8" },
             };
-            items.Insert(2, new("Свернуть в трей", false, HideToTray) { Glyph = "\uE73F" });
-            // Мониторов больше одного — «Новое окно на другом мониторе» (как в WPF-версии).
-            if (NextMonitor() == null) items.RemoveAll(i => i.Text == "Новое окно на другом мониторе");
+            // Мониторов больше одного — «Новое окно на другом мониторе».
+            if (NextMonitor() != null)
+                items.Add(new("Новое окно на другом мониторе", false, () => { if (NextMonitor() is { } m) OpenWindow(from: this, monitor: m); }) { Glyph = "\uE7F4" });
+            items.Add(new("Новая вкладка", false, () => RunShortcut("newtab", 0)) { Glyph = "\uE710", Keys = "Ctrl+T" });
+            items.Add(Look.MenuItem.Separator);
+            items.Add(new("Свернуть", false, () => _presenter.Minimize()) { Glyph = "\uE921" });
+            items.Add(new(maximized ? "Сделать оконным" : "Развернуть", false, ToggleMaximize) { Glyph = maximized ? "\uE923" : "\uE922" });
+            items.Add(new("Свернуть в трей", false, HideToTray) { Glyph = "\uE73F" });
+            items.Add(Look.MenuItem.Separator);
+            items.Add(new("Настройки", false, () => OpenSettings()) { Glyph = "\uE713" });
+            items.Add(new("Закрыть окно", false, RequestClose) { Glyph = "\uE8BB", Keys = "Alt+F4" });
+            items.Add(new("Выйти из программы", false, () => App.ExitApp()) { Glyph = "\uE7E8" });
             Look.Menu(items).ShowAt(Root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = new Windows.Foundation.Point(x, y), Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft });
         }
     }

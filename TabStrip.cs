@@ -30,19 +30,13 @@ public sealed class BrowserTab
     /// <summary>Страница подключается к движку (и переходит на адрес); завершилась — можно работать с CoreWebView2.</summary>
     public Task? Loaded;
 
-    // «Таблетка» вкладки (шаблон вкладки старого MainWindow.xaml)
-    internal readonly Grid Cell = new() { Background = new SolidColorBrush(Colors.Transparent) };
-    internal readonly Border Hover = new() { Margin = new Thickness(3, 5, 3, 5), CornerRadius = new CornerRadius(8) };
-    internal readonly Border Pill = new() { Margin = new Thickness(3, 5, 3, 5), CornerRadius = new CornerRadius(8) };
-    internal readonly Rectangle Divider = new() { Width = 1, Height = 16, HorizontalAlignment = HorizontalAlignment.Left };
-    internal readonly Rectangle EndDivider = new() { Width = 1, Height = 16, HorizontalAlignment = HorizontalAlignment.Right };
-    internal readonly Image Icon = new() { Width = 16, Height = 16 };
-    internal readonly FontIcon Spinner = new() { Glyph = "", FontSize = 13 };
-    internal readonly TextBlock TitleText = new()
-    {
-        FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-        TextWrapping = TextWrapping.NoWrap,
-    };
+    // «Таблетка» вкладки (шаблон вкладки старого MainWindow.xaml). Вкладка переехала в другое окно — таблетка там строится заново (NewCell).
+    internal Grid Cell = null!;
+    internal Border Hover = null!, Pill = null!;
+    internal Rectangle Divider = null!, EndDivider = null!;
+    internal Image Icon = null!;
+    internal FontIcon Spinner = null!;
+    internal TextBlock TitleText = null!;
     internal Grid Close = null!;
     internal bool Pointed;
     internal bool Removed;
@@ -64,7 +58,32 @@ public sealed class BrowserTab
     // Автообновление вкладки (MainWindow.AutoReload)
     public int AutoReloadSeconds;
     public DateTime AutoReloadAtUtc;
-    internal readonly FontIcon Gear = new() { Glyph = "\uE713", FontSize = 13, Visibility = Visibility.Collapsed };
+    internal FontIcon Gear = null!;
+
+    /// <summary>Окно браузера, в полосе которого вкладка сейчас (вкладку можно перенести в другое окно).</summary>
+    internal MainWindow? Owner;
+
+    public BrowserTab() => NewCell();
+
+    /// <summary>Новая «таблетка» (у прежней обработчики полосы прежнего окна); значок вкладки сохраняется.</summary>
+    internal void NewCell()
+    {
+        var icon = Icon?.Source;
+        Cell = new() { Background = new SolidColorBrush(Colors.Transparent) };
+        Hover = new() { Margin = new Thickness(3, 5, 3, 5), CornerRadius = new CornerRadius(8) };
+        Pill = new() { Margin = new Thickness(3, 5, 3, 5), CornerRadius = new CornerRadius(8) };
+        Divider = new() { Width = 1, Height = 16, HorizontalAlignment = HorizontalAlignment.Left };
+        EndDivider = new() { Width = 1, Height = 16, HorizontalAlignment = HorizontalAlignment.Right };
+        Icon = new() { Width = 16, Height = 16, Source = icon };
+        Spinner = new() { Glyph = "", FontSize = 13 };
+        TitleText = new()
+        {
+            FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+        };
+        Gear = new() { Glyph = "\uE713", FontSize = 13, Visibility = Visibility.Collapsed };
+        Pointed = false;
+    }
 }
 
 /// <summary>
@@ -92,6 +111,12 @@ public sealed class TabStrip : Grid
     public event Action<BrowserTab, FrameworkElement>? AudioMenuRequested;
     /// <summary>Правая кнопка на вкладке: меню в этой точке вкладки.</summary>
     public event Action<BrowserTab, Windows.Foundation.Point>? MenuRequested;
+    /// <summary>Вкладку тащат за пределами полосы (вниз или в сторону от окна): окну — показать её копию у курсора.</summary>
+    public event Action<BrowserTab>? DraggedOutside;
+    /// <summary>Вкладку вернули в полосу: копия у курсора не нужна.</summary>
+    public event Action? DraggedBack;
+    /// <summary>Вкладку отпустили за пределами полосы: окну — вынести её в новое окно или в окно, над чьей полосой её отпустили.</summary>
+    public event Action<BrowserTab>? DroppedOutside;
     /// <summary>Вкладки встали на новые места: окну надо обновить, где в шапке «заголовок», а где нажимаемое.</summary>
     public event Action? LayoutChanged;
 
@@ -163,6 +188,25 @@ public sealed class TabStrip : Grid
         Motion.Scale(tab.Cell, 0.92f, Motion.Hide);
         Motion.Fade(tab.Cell, 0, Motion.Hide, () => _canvas.Children.Remove(tab.Cell));
         Layout(animate: true);
+    }
+
+    /// <summary>Вкладка уходит в другое окно: убрать сразу, без угасания (страница не закрывается).</summary>
+    public void Detach(BrowserTab tab)
+    {
+        if (!_tabs.Remove(tab)) return;
+        if (_dragged == tab) { _dragged = null; _dragging = false; _outside = false; }
+        Hint.HideNow();
+        _canvas.Children.Remove(tab.Cell);
+        Layout(animate: true);
+    }
+
+    /// <summary>Куда встанет вкладка, брошенная в точку экрана (пиксели) над этой полосой.</summary>
+    public int IndexAt(Native.POINT screen, nint hwnd)
+    {
+        var r = Native.ElementRect(this, hwnd);
+        var k = XamlRoot?.RasterizationScale ?? 1;
+        var x = (screen.X - r.Left) / k;
+        return Math.Clamp((int)Math.Round((x - Left) / Math.Max(1, _tabWidth)), 0, _tabs.Count);
     }
 
     /// <summary>Перерисовать вид вкладки: название, значок, загрузка, открыта ли.</summary>
@@ -338,7 +382,11 @@ public sealed class TabStrip : Grid
     // ───────────────────────────── нажатие и перетаскивание ─────────────────────────────
 
     private double _dragStartX, _dragGrab, _dragLeft;
-    private bool _dragging;
+    private bool _dragging, _outside;
+
+    /// <summary>Где за вкладку взялись (от её левого края, в пикселях разметки) — копия у курсора держится так же.</summary>
+    public double DragGrab => _dragGrab;
+    public double TabWidth => _tabWidth;
 
     private void OnTabPressed(BrowserTab tab, PointerRoutedEventArgs e)
     {
@@ -361,14 +409,29 @@ public sealed class TabStrip : Grid
     private void OnTabMoved(BrowserTab tab, PointerRoutedEventArgs e)
     {
         if (tab.Cell.PointerCaptures is not { Count: > 0 } || tab.Removed) return;
-        var x = e.GetCurrentPoint(_canvas).Position.X;
+        var at = e.GetCurrentPoint(_canvas).Position;
+        var x = at.X;
         if (!_dragging)
         {
-            if (Math.Abs(x - _dragStartX) < 5) return;
+            if (Math.Abs(x - _dragStartX) < 5 && Math.Abs(at.Y - ActualHeight / 2) < 20) return;
             _dragging = true;
             _dragged = tab;
             Canvas.SetZIndex(tab.Cell, 10);
             Hint.HideNow();
+        }
+
+        // Утащили вниз от полосы (или в сторону за окно) — вкладку выносят из окна; её место в полосе бледнеет, за курсором едет копия.
+        var outside = at.Y > ActualHeight + 30 || at.Y < -30 || x < -30 || x > ActualWidth + 30;
+        if (outside != _outside)
+        {
+            _outside = outside;
+            Motion.Fade(tab.Cell, outside ? 0.35f : 1, Motion.HoverIn);
+            if (!outside) DraggedBack?.Invoke();
+        }
+        if (outside)
+        {
+            DraggedOutside?.Invoke(tab);
+            return;
         }
 
         // Вкладка едет за курсором, не выходя за полосу.
@@ -406,6 +469,14 @@ public sealed class TabStrip : Grid
         if (_dragged != tab) return;
         _dragged = null;
         _dragging = false;
+        if (_outside)
+        {
+            _outside = false;
+            Motion.Fade(tab.Cell, 1, Motion.HoverIn);
+            DraggedBack?.Invoke();
+            DroppedOutside?.Invoke(tab); // окно решит: новое окно, другое окно или ничего (тогда вкладка доедет на место)
+            if (!_tabs.Contains(tab)) return;
+        }
         var slot = SlotX(Math.Max(0, _tabs.IndexOf(tab)), _tabWidth);
         Canvas.SetLeft(tab.Cell, slot);
         Motion.SetTranslation(tab.Cell, new Vector3((float)(_dragLeft - slot), 0, 0));

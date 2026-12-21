@@ -164,10 +164,10 @@ public sealed partial class MainWindow
             Downloads.Attach(cw, () => false, () => { });
             return;
         }
-        Downloads.Attach(cw, () => _retryTabs.Contains(tab), () =>
+        Downloads.Attach(cw, () => Host(tab)._retryTabs.Contains(tab), () =>
         {
-            _retryTabs.Remove(tab);
-            DispatcherQueue.TryEnqueue(() => { if (!tab.Removed) CloseTab(tab); });
+            Host(tab)._retryTabs.Remove(tab);
+            DispatcherQueue.TryEnqueue(() => { if (!tab.Removed) Host(tab).CloseTab(tab); });
         });
     }
 

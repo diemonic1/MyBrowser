@@ -1,4 +1,4 @@
-using Microsoft.UI.Windowing;
+﻿using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Windows.Graphics;
 
@@ -61,41 +61,66 @@ public sealed partial class MainWindow
     /// том же мониторе) или на мониторе под курсором. <paramref name="urls"/> — вкладки нового окна; без них — стартовая страница
     /// с курсором в строке адреса.
     /// </summary>
-    /// <param name="monitor">Монитор нового окна («Новое окно на другом мониторе»); null — рядом с <paramref name="from"/>.</param>
-    public static MainWindow? OpenWindow(MainWindow? from = null, IReadOnlyList<string>? urls = null, bool focused = true, Native.Monitor? monitor = null)
+    /// <param name="monitor">Монитор нового окна («Новое окно на другом мониторе», перенос вкладки на монитор); null — рядом с <paramref name="from"/>.</param>
+    /// <param name="adopt">Вкладка, которая переезжает в новое окно (уже убрана из прежнего).</param>
+    /// <param name="at">Точка экрана, где отпустили вынесенную вкладку: окно встаёт так, чтобы вкладка оказалась под курсором.</param>
+    /// <param name="maximized">Развёрнутым или оконным; null — по настройке «Как открываются новые окна».</param>
+    public static MainWindow? OpenWindow(MainWindow? from = null, IReadOnlyList<string>? urls = null, bool focused = true, Native.Monitor? monitor = null,
+        BrowserTab? adopt = null, Native.POINT? at = null, bool? maximized = null)
     {
         if (Primary == null || Session.Profile == null || App.IsExiting || App.IsSwitching) return null;
         var w = new MainWindow(Session.Ui, primary: false);
         try
         {
-            var maximized = w.PlaceNew(from, monitor);
-            if (maximized) w._presenter.Maximize(); // разворачивание само показывает окно
+            var max = w.PlaceNew(from, monitor, at, maximized ?? Session.Ui.NewWindowsMaximized);
+            if (max) w._presenter.Maximize(); // разворачивание само показывает окно
             w.Activate();
             if (focused) Native.SetForegroundWindow(w._hwnd); // открыли из панели задач — окно должно выйти поверх
             else if (from != null) from.BringToFront();
-            w.StartSecondary(urls);
+            w.StartSecondary(urls, adopt);
         }
         catch (Exception ex) { Journal.Log(ex); }
         return w;
     }
 
-    /// <summary>Ставит новое окно; возвращает, разворачивать ли его.</summary>
-    private bool PlaceNew(MainWindow? from, Native.Monitor? target)
+    /// <summary>
+    /// Ставит новое окно; возвращает, разворачивать ли его (как PlaceNew WPF-версии). <paramref name="max"/> — по настройке
+    /// «Как открываются новые окна»: развёрнутое — на мониторе окна <paramref name="from"/> (или под курсором), оконное из оконного —
+    /// того же размера со сдвигом, вынесенная вкладка — окно под курсором.
+    /// </summary>
+    private bool PlaceNew(MainWindow? from, Native.Monitor? target, Native.POINT? at, bool max)
     {
         _placing = true;
         try
         {
+            var source = from is { Shown: true } ? from : Focused is { Shown: true } f ? f : null;
+            var monitors = Native.Monitors();
+            if (at is { } p)
+            {
+                var m = monitors.FirstOrDefault(x => x.Work.Contains(p)) ?? monitors.FirstOrDefault(x => x.IsPrimary);
+                if (max)
+                {
+                    // Развёрнутым — на весь экран того монитора, где вкладку отпустили.
+                    if (m != null) CenterOn(m);
+                    return true;
+                }
+                // Оконным — окно обычного размера (как у прежнего, если оно оконное), вкладка — под курсором.
+                var k = m?.Scale ?? 1;
+                var size = source != null && source._presenter.State != OverlappedPresenterState.Maximized ? source.AppWindow.Size : default;
+                var w = size.Width > 300 ? size.Width : (int)(1100 * k);
+                var h = size.Height > 200 ? size.Height : (int)(760 * k);
+                AppWindow.MoveAndResize(new RectInt32(p.X - (int)(110 * k), p.Y - (int)(16 * k), w, h));
+                return false;
+            }
             if (target != null)
             {
-                // На заданном мониторе — по центру; развёрнутым или оконным — по настройке «Как открываются новые окна».
                 CenterOn(target);
-                return _ui.NewWindowsMaximized;
+                return max;
             }
-            var source = from is { Shown: true } ? from : Focused is { Shown: true } f ? f : null;
             Native.Monitor? monitor = null;
             if (source != null)
             {
-                if (source._presenter.State != OverlappedPresenterState.Maximized)
+                if (!max && source._presenter.State != OverlappedPresenterState.Maximized)
                 {
                     // Оконное из оконного — того же размера, чуть правее и ниже (как в WPF-версии).
                     var (pos, size) = (source.AppWindow.Position, source.AppWindow.Size);
@@ -105,10 +130,9 @@ public sealed partial class MainWindow
                 monitor = Native.MonitorOf(source._hwnd);
             }
             var cursor = Native.Cursor();
-            var monitors = Native.Monitors();
             monitor ??= monitors.FirstOrDefault(m => m.Bounds.Contains(cursor)) ?? monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors.FirstOrDefault();
             if (monitor != null) CenterOn(monitor);
-            return true;
+            return max;
         }
         finally { _placing = false; }
     }
@@ -154,7 +178,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Запуск дополнительного окна: движок, приложения и расширения уже работают у основного.</summary>
-    private void StartSecondary(IReadOnlyList<string>? urls)
+    private void StartSecondary(IReadOnlyList<string>? urls, BrowserTab? adopt = null)
     {
         if (Session.Profile is { } profile) ShowProfileBadge(profile);
         _sites = Apps.All;
@@ -165,6 +189,11 @@ public sealed partial class MainWindow
         RenderExtensionsBar();
         UpdateSyncButton();
         UpdateDownloadsButton();
+        if (adopt != null)
+        {
+            AdoptTab(adopt);
+            return;
+        }
         var list = urls?.Where(u => !string.IsNullOrWhiteSpace(u)).ToList() ?? [];
         if (list.Count == 0)
         {
@@ -241,6 +270,7 @@ public sealed partial class MainWindow
     /// <summary>Выход: страницы всех окон закрываются штатно (движок дописывает данные), окна закрываются.</summary>
     public static void ShutdownAll()
     {
+        TabGhost.Close();
         foreach (var w in All.Where(w => !w._isPrimary).ToList())
         {
             try { w.Close(); } // страницы закрывает OnSecondaryClosed
@@ -273,5 +303,121 @@ public sealed partial class MainWindow
             }
         }
         return (states, active);
+    }
+
+    // ───────────────────────────── перенос вкладок между окнами (этап 10) ─────────────────────────────
+
+    /// <summary>Окно, где вкладка сейчас (её могли перенести из этого окна); null-вкладка (стартовая) — это окно.</summary>
+    private MainWindow Host(BrowserTab? tab) => tab?.Owner is { _closed: false } o ? o : this;
+
+    /// <summary>«Настройки» — не страница движка, их не переносят.</summary>
+    private static bool CanMove(BrowserTab tab) => !tab.IsSettings && !tab.Removed;
+
+    /// <summary>Единственную вкладку дополнительного окна некуда выносить «в новое окно»: окно и так одно с ней.</summary>
+    private bool IsLoneTab(BrowserTab tab) => !_isPrimary && _strip.Tabs.Count == 1 && _strip.Tabs[0] == tab;
+
+    /// <summary>Вкладка уходит из этого окна в другое: страница не закрывается, обработчики переходят к новому окну (<see cref="Host"/>).</summary>
+    private void DetachTab(BrowserTab tab)
+    {
+        if (tab == _active && _pageFullScreen)
+        {
+            SetPageFullScreen(tab.View, false);
+            try { _ = tab.View.CoreWebView2?.ExecuteScriptAsync("document.fullscreenElement && document.exitFullscreen()"); }
+            catch { /* страница ещё не подключена */ }
+        }
+        ActivateInsteadOf(tab);
+        _retryTabs.Remove(tab);
+        if (tab.EngineWindow > 0) _extTabs.Remove(tab.EngineWindow);
+        if (_backgroundTail == tab) _backgroundTail = null;
+        _strip.Detach(tab);
+        _pages.Children.Remove(tab.View);
+        tab.IsActive = false;
+        UpdateAutoReloadLabel();
+    }
+
+    /// <summary>Вкладка переезжает в это окно (из другого) и открывается; <paramref name="index"/> &lt; 0 — в конец полосы.</summary>
+    private void AdoptTab(BrowserTab tab, int index = -1)
+    {
+        tab.Owner = this;
+        tab.IsActive = false;
+        tab.NewCell();
+        tab.View.Visibility = Visibility.Collapsed;
+        _pages.Children.Add(tab.View);
+        _strip.Add(tab, index < 0 ? _strip.Tabs.Count : Math.Min(index, _strip.Tabs.Count));
+        if (tab.EngineWindow > 0) _extTabs[tab.EngineWindow] = tab;
+        if (tab.AutoReloadSeconds > 0)
+        {
+            _autoReloadTimer ??= CreateAutoReloadTimer();
+            if (!_autoReloadTimer.IsRunning) _autoReloadTimer.Start();
+        }
+        Activate(tab);
+        UpdateAudio(tab);
+        ExtensionsHub.Runtime?.StateChanged();
+        Session.SaveSoon();
+    }
+
+    /// <summary>Переносит вкладку в окно <paramref name="to"/> и показывает его.</summary>
+    private void MoveTabTo(BrowserTab tab, MainWindow to, int index = -1)
+    {
+        DetachTab(tab);
+        to.AdoptTab(tab, index);
+        to.BringToFront();
+    }
+
+    /// <summary>Над полосой вкладок какого окна точка экрана (вкладку тащат туда); null — ни одного.</summary>
+    private MainWindow? DropTarget(Native.POINT p)
+    {
+        foreach (var w in All)
+        {
+            if (w == this || !w.Shown || w._inTray || w._strip.XamlRoot == null) continue;
+            var r = Native.ElementRect(w._strip, w._hwnd);
+            if (p.X >= r.Left - 10 && p.X < r.Right + 10 && p.Y >= r.Top - 10 && p.Y < r.Bottom + 10) return w;
+        }
+        return null;
+    }
+
+    /// <summary>Вкладку тащат за пределами полосы: за курсором — её копия с подписью, что будет, если отпустить.</summary>
+    private void OnTabDraggedOutside(BrowserTab tab)
+    {
+        if (!CanMove(tab)) return;
+        var hint = DropTarget(Native.Cursor()) != null ? "Перенести в это окно" : IsLoneTab(tab) ? null : "Открыть в новом окне";
+        TabGhost.Show(tab, _strip.TabWidth, _strip.DragGrab, hint, Math.Clamp(_ui.TabTextSize, 9, 18));
+    }
+
+    /// <summary>
+    /// Вкладку отпустили за пределами полосы (как DropTabOutside WPF-версии): над полосой другого окна — переезжает туда
+    /// (дополнительное окно, оставшееся без вкладок, закрывается), иначе — открывается новым окном там, где её отпустили.
+    /// </summary>
+    private void OnTabDroppedOutside(BrowserTab tab)
+    {
+        TabGhost.Hide();
+        if (!CanMove(tab) || !_strip.Tabs.Contains(tab)) return;
+        var p = Native.Cursor();
+        if (DropTarget(p) is { } target)
+        {
+            MoveTabTo(tab, target, target._strip.IndexAt(p, target._hwnd));
+            if (!_isPrimary && _strip.Tabs.Count == 0) DispatcherQueue.TryEnqueue(() => { if (!_closed && _strip.Tabs.Count == 0) Close(); });
+            return;
+        }
+        if (IsLoneTab(tab)) return;
+        DetachTab(tab);
+        if (OpenWindow(this, adopt: tab, at: p) == null) AdoptTab(tab); // окно не открылось — вкладка остаётся здесь
+    }
+
+    /// <summary>
+    /// «Перенести на другой монитор» в меню вкладки: в окно браузера, которое там уже открыто, или в новое развёрнутое.
+    /// Была единственной — здесь остаётся стартовая, окно не закрывается (как в WPF-версии).
+    /// </summary>
+    private void MoveTabToOtherMonitor(BrowserTab tab)
+    {
+        if (!CanMove(tab) || !_strip.Tabs.Contains(tab) || NextMonitor() is not { } m) return;
+        var there = All.FirstOrDefault(w => w != this && w.Shown && !w._inTray && Native.MonitorOf(w._hwnd)?.Handle == m.Handle);
+        if (there != null)
+        {
+            MoveTabTo(tab, there);
+            return;
+        }
+        DetachTab(tab);
+        if (OpenWindow(this, monitor: m, adopt: tab, maximized: true) == null) AdoptTab(tab);
     }
 }

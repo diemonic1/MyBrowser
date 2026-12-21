@@ -180,7 +180,7 @@ public sealed partial class SettingsPage
             Disarm();
             await action();
         });
-        label = (TextBlock)((Border)((Grid)button).Children[0]).Child;
+        label = DialogHost.LabelOf(button);
         label.FontSize = fontSize;
         return button;
     }

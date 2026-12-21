@@ -24,14 +24,14 @@ public sealed partial class MainWindow
         cw.IsDocumentPlayingAudioChanged += (_, _) =>
         {
             if (!cw.IsDocumentPlayingAudio) tab.AudioStoppedUtc = DateTime.UtcNow;
-            UpdateAudio(tab);
+            Host(tab).UpdateAudio(tab);
         };
         cw.IsMutedChanged += (_, _) =>
         {
             tab.IsMuted = cw.IsMuted;
-            UpdateAudio(tab);
+            Host(tab).UpdateAudio(tab);
         };
-        cw.SourceChanged += (_, _) => ApplySiteMute(tab);
+        cw.SourceChanged += (_, _) => Host(tab).ApplySiteMute(tab);
         ApplySiteMute(tab);
     }
 

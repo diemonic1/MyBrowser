@@ -1,0 +1,150 @@
+﻿using Microsoft.UI;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
+using WinRT.Interop;
+using WinUIEx;
+using Color = Windows.UI.Color;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Копия вкладки, которую вытащили из полосы: едет за курсором и над окном, и за его пределами (как TabGhost WPF-версии).
+/// Подпись под ней говорит, что будет, если отпустить: «Открыть в новом окне» или «Перенести в это окно».
+/// Окно пропускает мышь насквозь и не забирает фокус; одно на программу, между перетаскиваниями прячется.
+/// </summary>
+public static class TabGhost
+{
+    private static GhostWindow? _window;
+    private static bool _shown;
+
+    /// <param name="grab">Где за вкладку взялись, от её левого края (в пикселях разметки).</param>
+    public static void Show(BrowserTab tab, double width, double grab, string? hint, double textSize)
+    {
+        var w = _window ??= new GhostWindow();
+        w.Set(tab, width, hint, textSize);
+        var p = Native.Cursor();
+        var m = Native.Monitors().FirstOrDefault(x => x.Bounds.Contains(p));
+        var scale = m?.Scale ?? 1;
+        var (pw, ph) = w.PixelSize(scale);
+        // Копия стоит так же относительно курсора, как вкладка, за которую взялись (рамка окна — 8 пикселей вокруг).
+        w.MoveTo(p.X - (int)((grab + 8) * scale), p.Y - (int)(27 * scale), pw, ph);
+        if (!_shown)
+        {
+            _shown = true;
+            w.Reveal();
+        }
+    }
+
+    /// <summary>Создаёт окно копии заранее (в простое): создавать окно посреди перетаскивания — заметная заминка.</summary>
+    public static void Prepare() => _window ??= new GhostWindow();
+
+    public static void Hide()
+    {
+        if (!_shown || _window == null) return;
+        _shown = false;
+        _window.Conceal();
+    }
+
+    public static void Close()
+    {
+        try { _window?.Close(); } catch { /* выход */ }
+        _window = null;
+        _shown = false;
+    }
+
+    private sealed class GhostWindow : Window
+    {
+        private readonly nint _hwnd;
+        private readonly StackPanel _stack;
+        private readonly Border _pill, _hintBox;
+        private readonly Image _icon = new() { Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock _title = new()
+        {
+            Foreground = Look.Brush(Colors.White), VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, FontFamily = Look.UiFont,
+        };
+        private readonly TextBlock _hint = new() { FontSize = 11.5, Foreground = Look.Brush(Colors.White), FontFamily = Look.UiFont };
+        private Size _size;
+        private int _version;
+
+        public GhostWindow()
+        {
+            Title = "MyBrowser — вкладка";
+            SystemBackdrop = new TransparentTintBackdrop();
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(_icon);
+            Grid.SetColumn(_title, 1);
+            row.Children.Add(_title);
+            _pill = new Border
+            {
+                Height = 30, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 0, 10, 0), Child = row,
+                Background = Look.Brush(Color.FromArgb(0xF2, 0x3A, 0x3C, 0x46)),
+                BorderBrush = Look.Brush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Left,
+            };
+            _hintBox = new Border
+            {
+                Child = _hint, CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 3, 8, 4), Margin = new Thickness(0, 6, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Left, Background = Look.Brush(Color.FromArgb(0xE6, 0x24, 0x26, 0x30)),
+                Visibility = Visibility.Collapsed,
+            };
+            _stack = new StackPanel { Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+            _stack.Children.Add(_pill);
+            _stack.Children.Add(_hintBox);
+            var root = new Grid { Background = Look.Brush(Colors.Transparent), IsHitTestVisible = false };
+            root.Children.Add(_stack);
+            Content = root;
+            _hwnd = WindowNative.GetWindowHandle(this);
+            AppWindow.IsShownInSwitchers = false;
+            if (AppWindow.Presenter is OverlappedPresenter op)
+            {
+                op.SetBorderAndTitleBar(false, false);
+                op.IsResizable = false;
+                op.IsAlwaysOnTop = true;
+            }
+            Native.MakeOverlay(_hwnd, noActivate: true);
+            Native.SetClickThrough(_hwnd, true);
+            AppWindow.Show(false);
+            Native.Cloak(_hwnd, true);
+            Motion.SetOpacity(_stack, 0);
+        }
+
+        public void Set(BrowserTab tab, double width, string? hint, double textSize)
+        {
+            _icon.Source = tab.Icon.Source;
+            _icon.Visibility = tab.Icon.Source != null ? Visibility.Visible : Visibility.Collapsed;
+            _title.Text = tab.TitleText.Text;
+            _title.FontSize = textSize;
+            _pill.Width = Math.Max(120, width - 6);
+            _hint.Text = hint ?? "";
+            _hintBox.Visibility = hint == null ? Visibility.Collapsed : Visibility.Visible;
+            _stack.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            _size = new Size(_stack.DesiredSize.Width + 16, _stack.DesiredSize.Height + 16);
+        }
+
+        public (int W, int H) PixelSize(double scale) => ((int)Math.Ceiling(_size.Width * scale), (int)Math.Ceiling(_size.Height * scale));
+
+        public void MoveTo(int x, int y, int w, int h) => Native.PlaceTopmost(_hwnd, x, y, w, h);
+
+        public void Reveal()
+        {
+            _version++;
+            Native.Cloak(_hwnd, false);
+            Motion.Fade(_stack, 0.92f, TimeSpan.FromMilliseconds(100));
+        }
+
+        public void Conceal()
+        {
+            var v = ++_version;
+            Motion.Fade(_stack, 0, TimeSpan.FromMilliseconds(70), () =>
+            {
+                if (v == _version) Native.Cloak(_hwnd, true);
+            });
+        }
+    }
+}

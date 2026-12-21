@@ -1,4 +1,4 @@
-using Microsoft.UI;
+﻿using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -69,6 +69,23 @@ public sealed partial class DialogHost : Grid
         Text = text, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 14),
         Foreground = new SolidColorBrush(Look.Text), FontFamily = Look.UiFont, TextWrapping = TextWrapping.Wrap,
     };
+
+    /// <summary>Надпись кнопки <see cref="ButtonOf"/> (чтобы поменять текст): ищется внутри кнопки, а не по её устройству.</summary>
+    public static TextBlock LabelOf(FrameworkElement button)
+    {
+        var stack = new Stack<DependencyObject>();
+        stack.Push(button);
+        while (stack.Count > 0)
+        {
+            switch (stack.Pop())
+            {
+                case TextBlock t: return t;
+                case Panel p: foreach (var c in p.Children) stack.Push(c); break;
+                case Border { Child: { } c }: stack.Push(c); break;
+            }
+        }
+        throw new InvalidOperationException("У кнопки нет надписи");
+    }
 
     /// <summary>Кнопка окна (DialogButton / PrimaryButton WPF-версии): карточка #202020, главная — цвета акцента.</summary>
     internal static FrameworkElement ButtonOf(string text, bool primary, Action click)

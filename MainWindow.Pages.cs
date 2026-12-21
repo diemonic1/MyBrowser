@@ -26,11 +26,11 @@ public sealed partial class MainWindow
     /// </summary>
     private void AttachPageExtras(CoreWebView2 cw, BrowserTab? tab, Site? site)
     {
-        if (tab != null || site == null) ScriptDialogs.Attach(cw, () => _dialogs, RevealForDialog);
+        if (tab != null || site == null) ScriptDialogs.Attach(cw, () => Host(tab)._dialogs, () => Host(tab).RevealForDialog());
         else ScriptDialogs.Attach(cw);
         _ = SmoothScroll.AttachAsync(cw, _ui); // плавная прокрутка колесом (настройка «Прокрутка»)
         AttachKeys(cw, tab, site);
-        _ = SelectionPopup.AttachAsync(cw, text => SearchSelection(text, fromApp: tab == null && site != null), CopyText);
+        _ = SelectionPopup.AttachAsync(cw, text => Host(tab).SearchSelection(text, fromApp: tab == null && site != null), CopyText);
         _ = MediaControls.AttachAsync(new MediaControls.Source(
             cw,
             () => tab?.Url is { Length: > 0 } url ? url : cw.Source ?? "",
@@ -45,7 +45,7 @@ public sealed partial class MainWindow
         {
             string? message = null;
             try { message = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
-            if (message != null) OnPageKeyMessage(message, tab, site);
+            if (message != null) Host(tab).OnPageKeyMessage(message, tab, site);
         };
         _ = AddKeyScriptAsync(cw);
     }

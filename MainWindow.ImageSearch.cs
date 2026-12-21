@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml;
@@ -206,13 +206,14 @@ public sealed partial class MainWindow
     /// вкладке» (из вкладки — в фоне рядом с ней, как в Chrome); <paramref name="fromApp"/> — страница в приложении:
     /// браузер показывается сам, а адрес открывается сразу.
     /// </summary>
-    private void AttachImageMenu(CoreWebView2 cw, Action<string> openUrl, bool fromApp)
+    /// <param name="tab">Вкладка страницы: меню строит окно, где она сейчас (вкладку могли перенести в другое окно).</param>
+    private void AttachImageMenu(CoreWebView2 cw, Action<string> openUrl, bool fromApp, BrowserTab? tab = null)
     {
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(ContextImageScript);
         TrackFrames(cw);
         cw.ContextMenuRequested += (_, e) =>
         {
-            try { AddImageItems(cw, e, openUrl, fromApp); }
+            try { Host(tab).AddImageItems(cw, e, openUrl, fromApp); }
             catch (Exception ex) { Journal.Log(ex); }
         };
     }

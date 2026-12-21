@@ -80,7 +80,7 @@ public sealed partial class SettingsPage
             Chips("Монитор", "Мониторы пронумерованы слева направо. Если выбранный монитор отключён, окно откроется на основном.",
                 s.WindowMonitorNumber, v => s.WindowMonitorNumber = v, options.ToArray());
         }
-        Chips("Как открываются новые окна", Later("Окно вынесенной вкладки и «Новое окно»: развёрнутое или обычного размера.", "этап 16"),
+        Chips("Как открываются новые окна", "Окно вынесенной вкладки и «Новое окно»: развёрнутое или обычного размера.",
             s.NewWindowsMaximized, v => s.NewWindowsMaximized = v,
             (true, "Развёрнутыми"), (false, "Оконными"));
 
@@ -321,7 +321,7 @@ public sealed partial class SettingsPage
 
         Group("Размеры и места");
         var reset = Button("Сбросить", () => { });
-        var label = (TextBlock)((Border)((Grid)reset).Children[0]).Child;
+        var label = DialogHost.LabelOf(reset);
         reset.Tapped += (_, _) =>
         {
             Host?.ResetPopups();
@@ -683,7 +683,7 @@ public sealed partial class SettingsPage
         var check = Button("Проверить сейчас", () => { });
         check.Tapped += async (_, _) =>
         {
-            var text = (TextBlock)((Border)((Grid)check).Children[0]).Child;
+            var text = DialogHost.LabelOf(check);
             check.IsHitTestVisible = false;
             text.Text = "Проверяется…";
             var updated = await ExtensionsHub.CheckUpdatesAsync();

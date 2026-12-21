@@ -415,7 +415,7 @@ public sealed partial class MainWindow
         try
         {
             if (await ExtensionRuntime.WindowIdAsync(cw) is not { } w) return;
-            if (tab != null) { tab.EngineWindow = w; _extTabs[w] = tab; }
+            if (tab != null) { tab.EngineWindow = w; Host(tab)._extTabs[w] = tab; }
             else _homeEngine = w;
             ExtensionsHub.Runtime?.StateChanged();
         }
