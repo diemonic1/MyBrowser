@@ -173,6 +173,39 @@ public static class Look
         public bool Enabled { get; init; } = true;
         /// <summary>Курсор встал на пункт: открыть вложенное меню сразу, без щелчка (в аргументе — строка пункта).</summary>
         public Action<FrameworkElement>? Hover { get; init; }
+        /// <summary>Вложенные пункты: справа стрелка, подменю открывается наведением или щелчком.</summary>
+        public IReadOnlyList<MenuItem>? Sub { get; init; }
+    }
+
+    /// <summary>Пункт и все его вложенные: щелчок сначала закрывает меню выше (<paramref name="close"/>).</summary>
+    private static MenuItem WithClose(MenuItem m, Action close) => m with
+    {
+        Click = () => { close(); m.Click(); },
+        Sub = m.Sub?.Select(s => WithClose(s, close)).ToList(),
+    };
+
+    /// <summary>Открытое подменю этого меню: при наведении на другой пункт оно закрывается.</summary>
+    private sealed class SubState { public Flyout? Open; }
+
+    /// <summary>Подменю пункта: наведение и щелчок открывают его справа от строки, родительское меню остаётся.</summary>
+    private static void WireSub(FrameworkElement cell, MenuItem item, Flyout flyout, SubState state)
+    {
+        void Open()
+        {
+            if (item.Sub == null || state.Open is { IsOpen: true } o && o.Target == cell) return;
+            state.Open?.Hide();
+            var menu = Menu(item.Sub.Select(s => WithClose(s, flyout.Hide)));
+            menu.Placement = FlyoutPlacementMode.RightEdgeAlignedTop;
+            state.Open = menu;
+            menu.ShowAt(cell);
+        }
+        cell.PointerEntered += (_, _) =>
+        {
+            if (item.Sub != null) Open();
+            else { state.Open?.Hide(); state.Open = null; }
+        };
+        flyout.Closed += (_, _) => { state.Open?.Hide(); state.Open = null; };
+        if (item.Sub != null) cell.Tapped += (_, e) => { e.Handled = true; Open(); };
     }
 
     /// <summary>
@@ -200,6 +233,7 @@ public static class Look
         flyout.FlyoutPresenterStyle = style;
 
         var list = new StackPanel();
+        var subs = new SubState();
         foreach (var item in items)
         {
             if (item.Text.Length == 0)
@@ -209,7 +243,7 @@ public static class Look
             }
             if (item.Glyph != null || item.Icon != null)
             {
-                list.Children.Add(IconRow(item, flyout));
+                list.Children.Add(IconRow(item, flyout, subs));
                 continue;
             }
             var hover = new Border { CornerRadius = new CornerRadius(6), Background = Brush(CardHover) };
@@ -219,22 +253,25 @@ public static class Look
             row.Children.Add(new TextBlock { Text = item.Text, FontSize = 13, FontFamily = UiFont, Foreground = Brush(Text), VerticalAlignment = VerticalAlignment.Center });
             var check = new FontIcon
             {
-                Glyph = "",
+                Glyph = item.Sub != null ? "\uE76C" : "",
                 FontFamily = IconFont,
-                FontSize = 12,
-                Foreground = Brush(Accent),
+                FontSize = item.Sub != null ? 10 : 12,
+                Foreground = Brush(item.Sub != null ? Muted : Accent),
                 Margin = new Thickness(16, 0, 0, 0),
-                Visibility = item.Checked ? Visibility.Visible : Visibility.Collapsed,
+                Visibility = item.Checked || item.Sub != null ? Visibility.Visible : Visibility.Collapsed,
             };
             Grid.SetColumn(check, 1);
             row.Children.Add(check);
-            var cell = new HandGrid { Background = Brush(Colors.Transparent) };
+            if (!item.Enabled) row.Opacity = 0.5;
+            var cell = new HandGrid { Background = Brush(Colors.Transparent), IsHitTestVisible = item.Enabled };
             cell.Children.Add(hover);
             cell.Children.Add(row);
             Motion.AttachHover(cell, hover);
-            Motion.AttachPress(row);
-            cell.Tapped += (_, _) =>
+            if (item.Sub == null) Motion.AttachPress(row);
+            WireSub(cell, item, flyout, subs);
+            cell.Tapped += (_, e) =>
             {
+                if (item.Sub != null) return; // открывает подменю (WireSub)
                 flyout.Hide();
                 item.Click();
             };
@@ -253,7 +290,7 @@ public static class Look
     }
 
     /// <summary>Пункт со значком слева (стиль BookmarkMenuItem WPF-версии).</summary>
-    private static FrameworkElement IconRow(MenuItem item, Flyout flyout)
+    private static FrameworkElement IconRow(MenuItem item, Flyout flyout, SubState subs)
     {
         var row = new Grid { MinWidth = 220, MaxWidth = 380, Padding = new Thickness(10, 6, 10, 6), Opacity = item.Enabled ? 1 : 0.5 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -289,6 +326,7 @@ public static class Look
         }
         if (item.Mark != null) Put(Symbol(item.Mark, 12, Muted, 12), 3);
         if (item.Checked) Put(Symbol("\uE73E", 12, Accent, 12), 4);
+        else if (item.Sub != null) Put(Symbol("\uE76C", 10, Muted, 12), 4);
 
         var hover = new Border { CornerRadius = new CornerRadius(6), Background = Brush(CardHover) };
         var cell = new HandGrid { Background = Brush(Colors.Transparent), IsHitTestVisible = item.Enabled };
@@ -301,13 +339,56 @@ public static class Look
             cell.PointerEntered += (_, _) => { if (!shown) { shown = true; item.Hover(cell); } };
             cell.PointerExited += (_, _) => shown = false;
         }
-        if (item.Enabled) Motion.AttachPress(row);
+        if (item.Enabled && item.Sub == null) Motion.AttachPress(row);
+        WireSub(cell, item, flyout, subs);
         cell.Tapped += (_, _) =>
         {
+            if (item.Sub != null) return; // открывает подменю (WireSub)
             flyout.Hide();
             item.Click();
         };
         return cell;
+    }
+}
+
+/// <summary>Область с заданным курсором (ручки изменения размера и т. п.).</summary>
+public partial class CursorGrid : Grid
+{
+    public CursorGrid(Microsoft.UI.Input.InputSystemCursorShape shape)
+    {
+        ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(shape);
+        Background = new SolidColorBrush(Colors.Transparent);
+    }
+
+    /// <summary>
+    /// Перетаскивание за эту область: <paramref name="start"/> при нажатии, <paramref name="move"/> — сдвиг от точки нажатия
+    /// (в координатах окна, поэтому не зависит от того, что элемент сам двигается), <paramref name="end"/> — когда отпустили.
+    /// </summary>
+    public void OnDrag(Action start, Action<double, double> move, Action end)
+    {
+        Windows.Foundation.Point? from = null;
+        PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            from = e.GetCurrentPoint(null).Position;
+            CapturePointer(e.Pointer);
+            start();
+        };
+        PointerMoved += (_, e) =>
+        {
+            if (from is not { } f) return;
+            var p = e.GetCurrentPoint(null).Position;
+            move(p.X - f.X, p.Y - f.Y);
+        };
+        void Stop()
+        {
+            if (from == null) return;
+            from = null;
+            end();
+        }
+        PointerReleased += (_, e) => { e.Handled = true; ReleasePointerCaptures(); Stop(); };
+        PointerCaptureLost += (_, _) => Stop();
     }
 }
 

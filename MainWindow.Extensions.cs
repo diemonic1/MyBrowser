@@ -24,6 +24,9 @@ public sealed partial class MainWindow
     private Grid _extPopupLayer = null!;
     private ExtensionPage? _extPopup;
     private ExtensionPage? _extSide;
+    /// <summary>Окна расширений из chrome.windows.create(type: popup/panel), по своим номерам окна для расширений.</summary>
+    private readonly Dictionary<int, ExtensionWindow> _extWindows = new();
+    private static int _extWindowSeq = 2_000_000;
     private ExtensionBridge? _extBridge;
     private readonly Dictionary<int, BrowserTab> _extTabs = new();
     private int _homeEngine;
@@ -112,7 +115,7 @@ public sealed partial class MainWindow
     {
         if (_extPanel.IsOpen) { _extPanel.Hide(); return; }
         CloseOverlays();
-        _extPanel.Show(_ui);
+        _extPanel.Show(_ui, _extManagerButton);
     }
 
     /// <summary>Закреплённые расширения (до 10) и значок кнопки менеджера. Кнопки, что уже есть, только обновляются: панель не мигает.</summary>
@@ -345,10 +348,11 @@ public sealed partial class MainWindow
         _ = page.StartAsync(url);
     }
 
-    private void TrackPage(ExtensionPage page)
+    /// <summary>Страница расширения для chrome.tabs: её окно движка принадлежит окну <paramref name="owner"/> (по умолчанию — этому).</summary>
+    private void TrackPage(ExtensionPage page, int? owner = null)
     {
         var engine = 0;
-        page.EngineWindow += w => { engine = w; _extPopups[w] = ExtVw; ExtensionsHub.Runtime?.StateChanged(); };
+        page.EngineWindow += w => { engine = w; _extPopups[w] = owner ?? ExtVw; ExtensionsHub.Runtime?.StateChanged(); };
         page.OpenInTab += url => OpenTab(url, activate: true, after: _active);
         page.Closed += () =>
         {
@@ -378,6 +382,8 @@ public sealed partial class MainWindow
         {
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Stretch, Margin = new Thickness(0, 4, 12, 12),
         };
+        page.Width = Math.Clamp(_ui.ExtSidePanelWidth, ExtensionPage.SideMinWidth, Math.Max(ExtensionPage.SideMinWidth, Root.ActualWidth - 120));
+        page.WidthChosen += w => { _ui.ExtSidePanelWidth = w; Session.SaveSoon(); };
         Grid.SetRow(page, 3);
         Grid.SetColumn(page, 1);
         _extSide = page;
@@ -497,6 +503,8 @@ public sealed partial class MainWindow
         _extPanel?.Hide();
         _extPopup?.Close();
         _extSide?.Close();
+        foreach (var win in _extWindows.Values.ToList()) win.Close();
+        _extWindows.Clear();
         ExtensionsHub.Runtime?.Dispose();
         ExtensionsHub.Runtime = null;
         _extBridge?.Shutdown();
@@ -614,8 +622,14 @@ public sealed partial class MainWindow
             var pos = w.AppWindow.Position;
             var size = w.AppWindow.Size;
             st.Windows.Add((ExtVw, w._extActive, "normal", pos.X, pos.Y, size.Width, size.Height));
+            foreach (var (vw, win) in w._extWindows)
+            {
+                var p = win.AppWindow.Position;
+                var s = win.AppWindow.Size;
+                st.Windows.Add((vw, win.IsActive, "popup", p.X, p.Y, s.Width, s.Height));
+            }
             foreach (var (ew, owner) in w._extPopups) st.Popups[ew] = owner;
-            st.Focused = ExtVw;
+            st.Focused = w._extWindows.FirstOrDefault(x => x.Value.IsActive).Key is var active and > 0 ? active : ExtVw;
             return st;
         }
 
@@ -639,18 +653,45 @@ public sealed partial class MainWindow
             if (w._extTabs.TryGetValue(window, out var tab) && w._active != tab) w.Activate(tab);
         }
 
-        // Окон-«попапов» расширений здесь нет: chrome.windows.create открывает адрес вкладкой.
+        /// <summary>
+        /// chrome.windows.create: «popup»/«panel» — отдельное маленькое окно расширения заданного размера без строки адреса;
+        /// обычное окно — пока вкладки в этом окне (несколько окон браузера — этап 9).
+        /// </summary>
         public async Task<int> CreateWindowAsync(IReadOnlyList<string> urls, string type, int? width, int? height, bool focused)
         {
+            if (type is "popup" or "panel")
+            {
+                var url = urls.FirstOrDefault() ?? "about:blank";
+                var ext = url.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) ? url[19..].Split('/')[0] : "";
+                var vw = ++_extWindowSeq;
+                var win = new ExtensionWindow(ext, width, height, w._hwnd);
+                w._extWindows[vw] = win;
+                w.TrackPage(win.Page, vw);
+                win.ActiveChanged += () => ExtensionsHub.Runtime?.StateChanged();
+                win.Closed += (_, _) =>
+                {
+                    w._extWindows.Remove(vw);
+                    ExtensionsHub.Runtime?.StateChanged();
+                };
+                win.Start(url, focused);
+                return vw;
+            }
             var tab = w.OpenTab(urls.FirstOrDefault() ?? w._ui.StartUrl, activate: focused);
             foreach (var u in urls.Skip(1)) w.OpenTab(u, activate: false, after: tab);
             if (tab.Loaded != null) await tab.Loaded;
             return ExtVw;
         }
 
-        public void CloseWindow(int vw) { /* единственное окно браузера расширение не закрывает */ }
+        public void CloseWindow(int vw)
+        {
+            if (w._extWindows.TryGetValue(vw, out var win)) win.Close(); // основное окно браузера расширение не закрывает
+        }
 
-        public void FocusWindow(int? vw) => w.BringToFront();
+        public void FocusWindow(int? vw)
+        {
+            if (vw is { } v && w._extWindows.TryGetValue(v, out var win)) win.Activate();
+            else w.BringToFront();
+        }
 
         public void OpenPopup(string extId, int? callerWindow) => w.OpenExtensionPopup(extId);
 

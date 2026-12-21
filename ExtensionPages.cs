@@ -9,7 +9,8 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-public enum ExtensionPageKind { Popup, SidePanel }
+/// <summary>Popup — попап значка; SidePanel — боковая панель справа; Window — страница отдельного окна (<see cref="ExtensionWindow"/>).</summary>
+public enum ExtensionPageKind { Popup, SidePanel, Window }
 
 /// <summary>
 /// Страница расширения над страницей браузера: попап значка (под кнопкой, размер по содержимому, закрывается щелчком мимо
@@ -65,6 +66,12 @@ public sealed class ExtensionPage : Grid
     public event Action? Closed;
     /// <summary>Размер попапа изменился — слой ставит его на место заново.</summary>
     public event Action? Resized;
+    /// <summary>Заголовок страницы (для окна расширения).</summary>
+    public event Action<string>? TitleChanged;
+    /// <summary>Боковую панель растянули за левый край и отпустили: новая ширина (запомнить).</summary>
+    public event Action<double>? WidthChosen;
+
+    public const double SideMinWidth = 260;
 
     public ExtensionPage(ExtensionPageKind kind, string extId)
     {
@@ -88,9 +95,31 @@ public sealed class ExtensionPage : Grid
             SizeChanged += (_, e) => clip.Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height);
             Loaded += (_, _) => Clip = clip;
         }
+        else if (kind == ExtensionPageKind.Window)
+        {
+            _frame.BorderThickness = new Thickness(0);
+            _frame.CornerRadius = new CornerRadius(0);
+            _frame.Child = _view;
+        }
         else
         {
             Width = 400;
+            // Ширина меняется за левый край; не уже 260 и так, чтобы слева осталось хоть немного страницы.
+            var grip = new CursorGrid(Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast)
+            {
+                Width = 8, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-4, 0, 0, 0),
+            };
+            Canvas.SetZIndex(grip, 1);
+            double w0 = 0;
+            grip.OnDrag(
+                () => w0 = Width,
+                (dx, _) =>
+                {
+                    var max = Parent is FrameworkElement p && p.ActualWidth > 0 ? p.ActualWidth - 120 : 1200;
+                    Width = Math.Clamp(w0 - dx, SideMinWidth, Math.Max(SideMinWidth, max));
+                },
+                () => WidthChosen?.Invoke(Math.Round(Width)));
+            Children.Add(grip);
             var root = new Grid();
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(34) });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -136,7 +165,9 @@ public sealed class ExtensionPage : Grid
             cw.WindowCloseRequested += (_, _) => Close();
             cw.DocumentTitleChanged += (_, _) =>
             {
-                if (_kind != ExtensionPageKind.Popup && cw.DocumentTitle.Length > 0 && !cw.DocumentTitle.StartsWith("chrome-extension")) _title.Text = cw.DocumentTitle;
+                if (_kind == ExtensionPageKind.Popup || cw.DocumentTitle.Length == 0 || cw.DocumentTitle.StartsWith("chrome-extension")) return;
+                _title.Text = cw.DocumentTitle;
+                TitleChanged?.Invoke(cw.DocumentTitle);
             };
             cw.NewWindowRequested += (_, e) =>
             {

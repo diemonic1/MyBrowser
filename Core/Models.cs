@@ -504,6 +504,8 @@ public sealed class UiSettings
     public double ExtProHeight { get; set; } = 600;
     public double ExtCompactWidth { get; set; } = 340;
     public double ExtCompactHeight { get; set; } = 540;
+    /// <summary>Ширина боковой панели расширения (chrome.sidePanel), меняется мышью за левый край.</summary>
+    public double ExtSidePanelWidth { get; set; } = 400;
     /// <summary>Группы в списке расширений: ключевые слова через запятую, по порядку.</summary>
     public List<ExtGroup> ExtGroups { get; set; } = new();
     /// <summary>Сами обновлять расширения из Chrome Web Store.</summary>

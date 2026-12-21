@@ -27,25 +27,29 @@ public static class ExtensionMenus
     // ───────────────────────────── меню значка ─────────────────────────────
 
     /// <summary>
-    /// Пункты расширения для меню его значка (contexts «action»): плоским списком (вложенные — «Родитель › пункт»).
+    /// Пункты расширения для меню его значка (contexts «action»); вложенные — подменю, как в Chrome.
     /// <paramref name="tabWindow"/> и <paramref name="pageUrl"/> — открытая вкладка.
     /// </summary>
     public static List<Look.MenuItem> ActionItems(string ext, int? tabWindow, string? pageUrl)
     {
-        var result = new List<Look.MenuItem>();
-        if (ExtensionsHub.Runtime is not { } rt || !rt.IsEnabled(ext)) return result;
+        if (ExtensionsHub.Runtime is not { } rt || !rt.IsEnabled(ext)) return new List<Look.MenuItem>();
         var all = rt.Action(ext).Menus;
         bool Match(JsonObject x) => Visible(x) && Contexts(x).Any(c => ActionContexts.Contains(c)) && UrlAllowed(x["documentUrlPatterns"], pageUrl);
-        void Fill(JsonObject? parent, int limit, string prefix)
+        List<Look.MenuItem> Fill(JsonObject? parent, int limit)
         {
+            var result = new List<Look.MenuItem>();
             var count = 0;
             foreach (var item in Children(all, parent).Where(Match))
             {
                 if (count++ >= limit) break;
                 if (item["type"]?.ToString() == "separator") { result.Add(Look.MenuItem.Separator); continue; }
-                var title = prefix + (item["title"]?.ToString() ?? "");
-                var kids = Children(all, item).Where(Match).ToList();
-                if (kids.Count > 0) { Fill(item, int.MaxValue, title + " › "); continue; }
+                var title = item["title"]?.ToString() ?? "";
+                var kids = Fill(item, int.MaxValue);
+                if (kids.Count > 0)
+                {
+                    result.Add(new Look.MenuItem(title, false, () => { }) { Sub = kids, Enabled = Enabled(item) });
+                    continue;
+                }
                 var clicked = item;
                 var isChecked = item["type"]?.ToString() is "checkbox" or "radio" && item["checked"]?.GetValueKind() == JsonValueKind.True;
                 result.Add(new Look.MenuItem(title, isChecked, () => rt.MenuClicked(ext, clicked, tabWindow, new JsonObject
@@ -53,9 +57,9 @@ public static class ExtensionMenus
                     ["editable"] = false, ["pageUrl"] = pageUrl ?? "",
                 })) { Enabled = Enabled(item) });
             }
+            return result;
         }
-        Fill(null, 6, ""); // как в Chrome: в меню значка не больше 6 пунктов верхнего уровня
-        return result;
+        return Fill(null, 6); // как в Chrome: в меню значка не больше 6 пунктов верхнего уровня
     }
 
     // ───────────────────────────── меню страницы ─────────────────────────────

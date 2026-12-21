@@ -644,7 +644,8 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Что набрано в строке: адрес сайта или поиск выбранной поисковой системой. (Настройки и страницы расширений — этапы 11–12.)</summary>
-    private string AddressTarget(string text) => UrlUtil.IsSettings(text) ? UrlUtil.NormalizeAddress(text) : UrlUtil.TryNormalizeSite(text) ?? UrlUtil.SearchUrl(_ui.SearchEngine, text);
+    /// <summary>Куда ведёт набранное: настройки, страница расширения (chrome-extension://), сайт или поиск — общее правило UrlUtil.NormalizeAddress.</summary>
+    private string AddressTarget(string text) => UrlUtil.NormalizeAddress(text, _ui.SearchEngine);
 
     /// <summary>Открывает адрес из строки: на открытой вкладке (на стартовой странице — в новой) или в новой вкладке.</summary>
     private void OpenFromAddress(string url, bool newTab)

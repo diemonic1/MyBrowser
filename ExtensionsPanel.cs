@@ -52,7 +52,7 @@ public sealed class ExtensionsPanel : Grid
         Background = B(Colors.Transparent);
         PointerPressed += (_, e) =>
         {
-            if (e.OriginalSource is DependencyObject src && Inside(src, _card)) return;
+            if (e.OriginalSource is DependencyObject src && Inside(src, _host)) return; // карточка и ручки размера
             Hide();
         };
         var esc = new KeyboardAccelerator { Key = VirtualKey.Escape };
@@ -70,11 +70,89 @@ public sealed class ExtensionsPanel : Grid
         {
             Background = B(Bg), BorderBrush = B(Look.Line2), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
         };
-        var host = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 14, 14) };
-        host.Children.Add(shadow);
-        host.Children.Add(_card);
-        Children.Add(host);
+        _host = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 14, 14) };
+        _host.Children.Add(shadow);
+        _host.Children.Add(_card);
+        AddGrips();
+        Children.Add(_host);
         Children.Add(_focusCatcher);
+        SizeChanged += (_, _) => { if (IsOpen) Place(); };
+    }
+
+    private readonly Grid _host;
+    private UiSettings? _ui;
+    private FrameworkElement? _anchor;
+    private const double MinW = 280, MinH = 220;
+
+    /// <summary>
+    /// Ручки размера: левый и нижний края и левый нижний угол (карточка привязана к кнопке справа сверху, как в WPF-версии
+    /// окно менеджера). Размер запоминается отдельно для каждого вида.
+    /// </summary>
+    private void AddGrips()
+    {
+        (HorizontalAlignment H, VerticalAlignment V, Microsoft.UI.Input.InputSystemCursorShape Cursor, bool X, bool Y)[] grips =
+        [
+            (HorizontalAlignment.Left, VerticalAlignment.Stretch, Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast, true, false),
+            (HorizontalAlignment.Stretch, VerticalAlignment.Bottom, Microsoft.UI.Input.InputSystemCursorShape.SizeNorthSouth, false, true),
+            (HorizontalAlignment.Left, VerticalAlignment.Bottom, Microsoft.UI.Input.InputSystemCursorShape.SizeNortheastSouthwest, true, true),
+        ];
+        foreach (var g in grips)
+        {
+            var grip = new CursorGrid(g.Cursor)
+            {
+                HorizontalAlignment = g.H, VerticalAlignment = g.V,
+                Width = g.H == HorizontalAlignment.Stretch ? double.NaN : (g.Y ? 16 : 8),
+                Height = g.V == VerticalAlignment.Stretch ? double.NaN : (g.X ? 16 : 8),
+                Margin = new Thickness(g.X ? -4 : 0, 0, 0, g.Y ? -4 : 0),
+            };
+            double w0 = 0, h0 = 0;
+            grip.OnDrag(
+                () => { w0 = _card.Width; h0 = _card.Height; },
+                (dx, dy) =>
+                {
+                    var (maxW, maxH) = Limits();
+                    if (g.X) _card.Width = Math.Clamp(w0 - dx, MinW, Math.Max(MinW, maxW));
+                    if (g.Y) _card.Height = Math.Clamp(h0 + dy, MinH, Math.Max(MinH, maxH));
+                },
+                Remember);
+            _host.Children.Add(grip);
+        }
+    }
+
+    private void Remember()
+    {
+        if (_ui == null) return;
+        if (_pro) { _ui.ExtProWidth = Math.Round(_card.Width); _ui.ExtProHeight = Math.Round(_card.Height); }
+        else { _ui.ExtCompactWidth = Math.Round(_card.Width); _ui.ExtCompactHeight = Math.Round(_card.Height); }
+        ExtensionsHub.SaveUi();
+    }
+
+    /// <summary>Сколько места карточке на странице при нынешнем месте.</summary>
+    private (double W, double H) Limits() =>
+        (ActualWidth - _host.Margin.Right - 8, ActualHeight - _host.Margin.Top - 12);
+
+    /// <summary>
+    /// Под кнопкой менеджера, по её правому краю; размер — сохранённый, но не больше страницы (в маленьком окне не обрезается).
+    /// </summary>
+    private void Place()
+    {
+        if (_ui == null || ActualWidth <= 0) return;
+        var right = 14.0;
+        var top = 4.0;
+        if (_anchor is { XamlRoot: not null } a)
+        {
+            try
+            {
+                var corner = a.TransformToVisual(this).TransformPoint(new Windows.Foundation.Point(a.ActualWidth, a.ActualHeight));
+                right = Math.Clamp(ActualWidth - corner.X, 4, Math.Max(4, ActualWidth - MinW - 4));
+                top = Math.Max(4, corner.Y + 4);
+            }
+            catch { /* кнопки уже нет — правый верхний угол */ }
+        }
+        _host.Margin = new Thickness(0, top, right, 12);
+        var (maxW, maxH) = Limits();
+        _card.Width = Math.Clamp(_pro ? _ui.ExtProWidth : _ui.ExtCompactWidth, MinW, Math.Max(MinW, maxW));
+        _card.Height = Math.Clamp(_pro ? _ui.ExtProHeight : _ui.ExtCompactHeight, MinH, Math.Max(MinH, maxH));
     }
 
     /// <summary>
@@ -96,15 +174,19 @@ public sealed class ExtensionsPanel : Grid
 
     // ───────────────────────────── показ ─────────────────────────────
 
-    public void Show(UiSettings ui)
+    public void Show(UiSettings ui, FrameworkElement? anchor = null)
     {
+        _ui = ui;
+        _anchor = anchor;
         _pro = ui.ExtPopupMode == ExtPopupMode.Professional;
-        _card.Width = Math.Max(280, Math.Min(_pro ? ui.ExtProWidth : ui.ExtCompactWidth, 1100));
-        _card.MaxHeight = Math.Max(220, Math.Min(_pro ? ui.ExtProHeight : ui.ExtCompactHeight, 1000));
+        _card.Width = Math.Max(MinW, _pro ? ui.ExtProWidth : ui.ExtCompactWidth);
+        _card.Height = Math.Max(MinH, _pro ? ui.ExtProHeight : ui.ExtCompactHeight);
         try
         {
             _card.Child = BuildCard();
             Visibility = Visibility.Visible;
+            UpdateLayout();
+            Place();
             Fill();
         }
         catch (Exception ex)
