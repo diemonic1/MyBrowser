@@ -80,15 +80,18 @@ public sealed partial class DialogHost : Grid
             FontWeight = primary ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
             Margin = new Thickness(18, 0, 18, 0),
         };
-        var face = new Border { CornerRadius = new CornerRadius(9), Background = new SolidColorBrush(primary ? Look.Accent : Color.FromArgb(255, 0x20, 0x20, 0x20)), Child = label };
         var hover = new Border
         {
             CornerRadius = new CornerRadius(9), IsHitTestVisible = false,
             Background = new SolidColorBrush(primary ? Color.FromArgb(0x30, 0, 0, 0) : Look.CardHover),
         };
+        // Подсветка лежит под текстом: иначе непрозрачный CardHover прячет надпись при наведении.
+        var inner = new Grid();
+        inner.Children.Add(hover);
+        inner.Children.Add(label);
+        var face = new Border { CornerRadius = new CornerRadius(9), Background = new SolidColorBrush(primary ? Look.Accent : Color.FromArgb(255, 0x20, 0x20, 0x20)), Child = inner };
         var b = new HandGrid { Height = 34, MinWidth = 90 };
         b.Children.Add(face);
-        b.Children.Add(hover);
         Motion.AttachHover(b, hover);
         Motion.AttachPress(face);
         b.Tapped += (_, e) => { e.Handled = true; click(); };

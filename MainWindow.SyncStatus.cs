@@ -183,25 +183,29 @@ public sealed partial class MainWindow
     /// <summary>Кнопка окна (DialogButton / PrimaryButton WPF-версии).</summary>
     private static FrameworkElement FlyoutButton(string text, bool primary, bool enabled, Action click)
     {
-        var face = new Border
+        var label = new TextBlock
         {
-            CornerRadius = new CornerRadius(9), Padding = new Thickness(14, 0, 14, 0), Height = 34,
-            Background = new SolidColorBrush(primary ? Look.Accent : Color.FromArgb(255, 0x20, 0x20, 0x20)),
-            Child = new TextBlock
-            {
-                Text = text, FontSize = 13, FontFamily = Look.UiFont, VerticalAlignment = VerticalAlignment.Center,
-                Foreground = new SolidColorBrush(primary ? Color.FromArgb(255, 0x1A, 0x10, 0x16) : Look.Text),
-                FontWeight = primary ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-            },
+            Text = text, FontSize = 13, FontFamily = Look.UiFont, VerticalAlignment = VerticalAlignment.Center,
+            Foreground = new SolidColorBrush(primary ? Color.FromArgb(255, 0x1A, 0x10, 0x16) : Look.Text),
+            FontWeight = primary ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
         };
         var hover = new Border
         {
             CornerRadius = new CornerRadius(9), IsHitTestVisible = false,
             Background = new SolidColorBrush(primary ? Color.FromArgb(0x30, 0, 0, 0) : Look.CardHover),
         };
+        // Подсветка лежит под текстом: иначе непрозрачный CardHover прячет надпись при наведении.
+        var inner = new Grid();
+        inner.Children.Add(hover);
+        inner.Children.Add(label);
+        var face = new Border
+        {
+            CornerRadius = new CornerRadius(9), Padding = new Thickness(14, 0, 14, 0), Height = 34,
+            Background = new SolidColorBrush(primary ? Look.Accent : Color.FromArgb(255, 0x20, 0x20, 0x20)),
+            Child = inner,
+        };
         var b = new HandGrid { Opacity = enabled ? 1 : 0.4, IsHitTestVisible = enabled };
         b.Children.Add(face);
-        b.Children.Add(hover);
         Motion.AttachHover(b, hover);
         Motion.AttachPress(face);
         b.Tapped += (_, e) => { e.Handled = true; click(); };

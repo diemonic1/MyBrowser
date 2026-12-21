@@ -235,7 +235,7 @@ public sealed partial class DialogHost
                 try { data = await Task.Run(() => ExtensionImport.StageData(source, ids, profile)); }
                 catch (Exception ex) { Journal.Log(new Exception("Настройки расширений не скопировались: " + ex.Message, ex)); }
             }
-            if (close is Grid g && g.Children.Count > 0 && g.Children[0] is Border { Child: TextBlock caption }) caption.Text = "Готово"; // как в WPF: после импорта «Закрыть» → «Готово»
+            if (close is Grid g && g.Children.Count > 0 && g.Children[0] is Border { Child: Grid { Children: var parts } } && parts.Count > 1 && parts[1] is TextBlock caption) caption.Text = "Готово"; // как в WPF: после импорта «Закрыть» → «Готово»
             progress.Text = $"Готово: {ok}" + (failed > 0 ? $", не получилось: {failed}" : "") + "." +
                 (data > 0 ? $" Настройки {data} расширений применятся при следующем запуске браузера (Выход в трее и запустить снова)." : "");
         }
