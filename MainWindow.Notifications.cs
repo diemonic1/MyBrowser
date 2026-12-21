@@ -113,7 +113,7 @@ public sealed partial class MainWindow
         AppWindow.Closing += (_, e) =>
         {
             if (App.IsExiting) return;
-            var othersOpen = All.Any(w => !w._isPrimary && w.AppWindow.IsVisible);
+            var othersOpen = All.Any(w => !w._isPrimary && (w.AppWindow.IsVisible || w._inTray));
             if (!_ui.CloseToTray && !othersOpen) return;
             e.Cancel = true;
             _closedAway = !_ui.CloseToTray;

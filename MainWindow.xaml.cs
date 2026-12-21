@@ -221,9 +221,8 @@ public sealed partial class MainWindow : Window
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
             Data = (Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Geometry), "M2.75,4.4 L5.5,7.15 L8.25,4.4"),
         });
-        if (_isPrimary) // в трей уходит только основное окно
-            AddWindowButton(buttons, Look.Button(trayIcon, 34, 30, "", HideToTray),
-                "Свернуть в трей (останется всплывающая панель у края экрана)");
+        AddWindowButton(buttons, Look.Button(trayIcon, 34, 30, "", HideToTray),
+            "Свернуть в трей (останется всплывающая панель у края экрана)");
         AddWindowButton(buttons, Look.IconButton("", 34, 30, 10, "", () => _presenter.Minimize(), Look.Muted), "Свернуть");
         _maxButton = Look.IconButton("", 34, 30, 10, "", ToggleMaximize, Look.Muted);
         _maxGlyph = (FontIcon)_maxButton.Children[^1];
@@ -839,14 +838,16 @@ public sealed partial class MainWindow : Window
                 new("Свернуть", false, () => _presenter.Minimize()) { Glyph = "\uE921" },
                 Look.MenuItem.Separator,
                 new("Новое окно", false, () => OpenWindow(from: this)) { Glyph = "\uE737", Keys = "Ctrl+N" },
+                new("Новое окно на другом мониторе", false, () => { if (NextMonitor() is { } m) OpenWindow(from: this, monitor: m); }) { Glyph = "\uE7F4" },
                 new("Новая вкладка", false, () => RunShortcut("newtab", 0)) { Glyph = "\uE710", Keys = "Ctrl+T" },
                 new("Настройки", false, () => OpenSettings()) { Glyph = "\uE713" },
                 Look.MenuItem.Separator,
                 new("Закрыть окно", false, Close) { Glyph = "\uE8BB", Keys = "Alt+F4" },
                 new("Выйти из программы", false, () => App.ExitApp()) { Glyph = "\uE7E8" },
             };
-            // В трей уходит только основное окно (оно держит трей и всплывающую панель), как в WPF-версии.
-            if (_isPrimary) items.Insert(2, new("Свернуть в трей", false, HideToTray) { Glyph = "\uE73F" });
+            items.Insert(2, new("Свернуть в трей", false, HideToTray) { Glyph = "\uE73F" });
+            // Мониторов больше одного — «Новое окно на другом мониторе» (как в WPF-версии).
+            if (NextMonitor() == null) items.RemoveAll(i => i.Text == "Новое окно на другом мониторе");
             Look.Menu(items).ShowAt(Root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = new Windows.Foundation.Point(x, y), Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft });
         }
     }
@@ -926,6 +927,7 @@ public sealed partial class MainWindow : Window
     private void HideToTray()
     {
         Hint.HideNow();
+        if (!_isPrimary) _inTray = true; // вернётся по «Открыть» из трея вместе с основным
         AppWindow.Hide();
     }
 
@@ -941,6 +943,8 @@ public sealed partial class MainWindow : Window
     public void BringToFront()
     {
         _closedAway = false;
+        _inTray = false;
+        if (_isPrimary) ShowTrayWindows(); // сначала они, потом основное — оно окажется сверху
         if (_maximizeOnShow)
         {
             _maximizeOnShow = false;

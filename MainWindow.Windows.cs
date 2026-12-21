@@ -19,6 +19,8 @@ public sealed partial class MainWindow
     private bool _closed;
     /// <summary>Основное окно спрятали крестиком только потому, что были открыты другие окна (а не «закрывать в трей»).</summary>
     private bool _closedAway;
+    /// <summary>Дополнительное окно свернули в трей: «Открыть» из трея (и с панели) возвращает его вместе с основным.</summary>
+    private bool _inTray;
 
     private static MainWindow? _lastActive;
     /// <summary>Окно, с боковой панели которого открыли попап приложения (или список «⋯»).</summary>
@@ -59,16 +61,18 @@ public sealed partial class MainWindow
     /// том же мониторе) или на мониторе под курсором. <paramref name="urls"/> — вкладки нового окна; без них — стартовая страница
     /// с курсором в строке адреса.
     /// </summary>
-    public static MainWindow? OpenWindow(MainWindow? from = null, IReadOnlyList<string>? urls = null, bool focused = true)
+    /// <param name="monitor">Монитор нового окна («Новое окно на другом мониторе»); null — рядом с <paramref name="from"/>.</param>
+    public static MainWindow? OpenWindow(MainWindow? from = null, IReadOnlyList<string>? urls = null, bool focused = true, Native.Monitor? monitor = null)
     {
         if (Primary == null || Session.Profile == null || App.IsExiting || App.IsSwitching) return null;
         var w = new MainWindow(Session.Ui, primary: false);
         try
         {
-            var maximized = w.PlaceNew(from);
+            var maximized = w.PlaceNew(from, monitor);
             if (maximized) w._presenter.Maximize(); // разворачивание само показывает окно
             w.Activate();
-            if (!focused && from != null) from.BringToFront();
+            if (focused) Native.SetForegroundWindow(w._hwnd); // открыли из панели задач — окно должно выйти поверх
+            else if (from != null) from.BringToFront();
             w.StartSecondary(urls);
         }
         catch (Exception ex) { Journal.Log(ex); }
@@ -76,11 +80,17 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Ставит новое окно; возвращает, разворачивать ли его.</summary>
-    private bool PlaceNew(MainWindow? from)
+    private bool PlaceNew(MainWindow? from, Native.Monitor? target)
     {
         _placing = true;
         try
         {
+            if (target != null)
+            {
+                // На заданном мониторе — по центру; развёрнутым или оконным — по настройке «Как открываются новые окна».
+                CenterOn(target);
+                return _ui.NewWindowsMaximized;
+            }
             var source = from is { Shown: true } ? from : Focused is { Shown: true } f ? f : null;
             Native.Monitor? monitor = null;
             if (source != null)
@@ -97,16 +107,50 @@ public sealed partial class MainWindow
             var cursor = Native.Cursor();
             var monitors = Native.Monitors();
             monitor ??= monitors.FirstOrDefault(m => m.Bounds.Contains(cursor)) ?? monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors.FirstOrDefault();
-            if (monitor != null)
-            {
-                // Рамка — по центру монитора: развёрнутое окно разворачивается там, где стоит рамка.
-                var work = monitor.Work;
-                int w = Math.Min((int)(1280 * monitor.Scale), work.Width - 40), h = Math.Min((int)(820 * monitor.Scale), work.Height - 40);
-                AppWindow.MoveAndResize(new RectInt32(work.Left + (work.Width - w) / 2, work.Top + (work.Height - h) / 2, w, h));
-            }
+            if (monitor != null) CenterOn(monitor);
             return true;
         }
         finally { _placing = false; }
+    }
+
+    /// <summary>Рамка окна — по центру монитора: развёрнутое окно разворачивается там, где стоит рамка.</summary>
+    private void CenterOn(Native.Monitor monitor)
+    {
+        var work = monitor.Work;
+        int w = Math.Min((int)(1280 * monitor.Scale), work.Width - 40), h = Math.Min((int)(820 * monitor.Scale), work.Height - 40);
+        AppWindow.MoveAndResize(new RectInt32(work.Left + (work.Width - w) / 2, work.Top + (work.Height - h) / 2, w, h));
+    }
+
+    /// <summary>Следующий по номеру монитор после того, где стоит окно (по кругу; номера — как в настройках); null — монитор один.</summary>
+    private Native.Monitor? NextMonitor()
+    {
+        var list = NumberedMonitors();
+        if (list.Count < 2) return null;
+        var current = Native.MonitorOf(_hwnd)?.Handle;
+        var i = list.FindIndex(m => m.Handle == current);
+        return list[(i + 1) % list.Count]; // окно не нашлось ни на одном (i = -1) — первый
+    }
+
+    /// <summary>
+    /// Пункт «Новое окно» у значка на панели задач (запуск с --new-window). Ни одного окна на экране — достаточно показать браузер,
+    /// иначе — ещё одно окно рядом с тем, с которым работают (как в WPF-версии).
+    /// </summary>
+    public static void NewWindowFromLaunch()
+    {
+        if (Primary is not { } primary) return;
+        if (!All.Any(w => w.Shown)) { primary.BringToFront(); return; }
+        OpenWindow(Focused is { Shown: true } f ? f : All.FirstOrDefault(w => w.Shown));
+    }
+
+    /// <summary>Основное окно показали из трея (или с панели): свёрнутые в трей дополнительные окна возвращаются тоже.</summary>
+    private static void ShowTrayWindows()
+    {
+        foreach (var w in All.Where(w => !w._isPrimary && w._inTray && !w._closed).ToList())
+        {
+            w._inTray = false;
+            try { w.AppWindow.Show(false); }
+            catch (Exception ex) { Journal.Log(ex); }
+        }
     }
 
     /// <summary>Запуск дополнительного окна: движок, приложения и расширения уже работают у основного.</summary>
@@ -149,8 +193,9 @@ public sealed partial class MainWindow
         if (App.IsExiting) return;
         Session.SaveSoon(); // вкладки закрытого окна больше не сохраняются
         ExtensionsHub.Runtime?.StateChanged();
+        // Дополнительные окна в трее тоже считаются открытыми: программа остаётся, их вернёт «Открыть» из трея.
         if (!App.IsSwitching && Primary is { _closedAway: true } p && !p.AppWindow.IsVisible && !_ui.CloseToTray
-            && !All.Any(w => !w._isPrimary && w.AppWindow.IsVisible))
+            && !All.Any(w => !w._isPrimary && (w.AppWindow.IsVisible || w._inTray)))
             App.ExitApp();
     }
 

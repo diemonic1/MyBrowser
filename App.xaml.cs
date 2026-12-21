@@ -22,7 +22,7 @@ public partial class App : Application
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
-        Program.Listen(DispatcherQueue.GetForCurrentThread(), () => _main?.BringToFront(), ExitApp);
+        Program.Listen(DispatcherQueue.GetForCurrentThread(), () => _main?.BringToFront(), ExitApp, MainWindow.NewWindowFromLaunch);
         try
         {
             // Первый запуск после переезда с WPF-версии: резервная копия данных рядом с ними.

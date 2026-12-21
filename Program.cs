@@ -1,4 +1,4 @@
-using Microsoft.UI.Dispatching;
+﻿using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
 namespace MyBrowser.Next;
@@ -13,6 +13,7 @@ public static class Program
     private const string MutexName = @"Local\MyBrowser.SingleInstance";
     private const string ShowEventName = @"Local\MyBrowser.Show";
     private const string ExitEventName = @"Local\MyBrowser.Exit";
+    private const string NewWindowEventName = @"Local\MyBrowser.NewWindow";
 
     [STAThread]
     private static int Main(string[] args)
@@ -30,7 +31,11 @@ public static class Program
         using var single = new Mutex(true, MutexName, out var first);
         if (!first)
         {
-            Signal(exit ? ExitEventName : ShowEventName);
+            // Запущенной копии можно вывести окно на передний план (Windows разрешает это только тому, кого запустил пользователь).
+            Native.AllowSetForegroundWindow(-1 /* ASFW_ANY */);
+            // «--new-window» — пункт «Новое окно» у значка на панели задач: ещё одно окно браузера.
+            var newWindow = args.Any(a => a.Equals("--new-window", StringComparison.OrdinalIgnoreCase));
+            Signal(exit ? ExitEventName : newWindow ? NewWindowEventName : ShowEventName);
             if (exit) WaitForExit();
             return 0;
         }
@@ -100,18 +105,19 @@ public static class Program
         return 0;
     }
 
-    /// <summary>Слушает повторные запуски: «показаться» и «закрыться».</summary>
-    public static void Listen(DispatcherQueue ui, Action show, Action exit)
+    /// <summary>Слушает повторные запуски: «показаться», «закрыться» и «новое окно».</summary>
+    public static void Listen(DispatcherQueue ui, Action show, Action exit, Action newWindow)
     {
         var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
         var exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName);
+        var newWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, NewWindowEventName);
         new Thread(() =>
         {
-            var handles = new WaitHandle[] { showEvent, exitEvent };
+            var handles = new WaitHandle[] { showEvent, exitEvent, newWindowEvent };
             while (true)
             {
                 var which = WaitHandle.WaitAny(handles);
-                ui.TryEnqueue(which == 0 ? () => show() : () => exit());
+                ui.TryEnqueue(which switch { 0 => () => show(), 1 => () => exit(), _ => () => newWindow() });
                 if (which == 1) return;
             }
         }) { IsBackground = true, Name = "single-instance" }.Start();
