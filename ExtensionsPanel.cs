@@ -34,8 +34,10 @@ public sealed class ExtensionsPanel : Grid
 
     private readonly MainWindow _owner;
     private readonly Border _card;
-    private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-    private readonly TextBlock _count = new() { Foreground = B(MutedColor), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont };
+    // Список и счётчик создаются заново при каждом открытии (BuildCard): элемент, оставшийся ребёнком старой карточки,
+    // нельзя добавить в новую (COMException 0x800F1000), и менеджер переставал открываться.
+    private ScrollViewer _scroll = NewScroll();
+    private TextBlock _count = NewCount();
     private TextBox? _search;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _searchTimer;
     private bool _pro;
@@ -54,7 +56,12 @@ public sealed class ExtensionsPanel : Grid
             Hide();
         };
         var esc = new KeyboardAccelerator { Key = VirtualKey.Escape };
-        esc.Invoked += (_, e) => { if (IsOpen) { Hide(); e.Handled = true; } };
+        esc.Invoked += (_, e) =>
+        {
+            if (!IsOpen || ExtensionsHub.Dialogs() is { IsOpen: true }) return; // Esc закрывает окно-вопрос над менеджером, а не сам менеджер
+            Hide();
+            e.Handled = true;
+        };
         KeyboardAccelerators.Add(esc);
 
         var shadow = new Border { IsHitTestVisible = false };
@@ -67,7 +74,18 @@ public sealed class ExtensionsPanel : Grid
         host.Children.Add(shadow);
         host.Children.Add(_card);
         Children.Add(host);
+        Children.Add(_focusCatcher);
     }
+
+    /// <summary>
+    /// Невидимый элемент, который забирает фокус у страницы в компактном виде (там нет поля поиска): пока фокус в странице,
+    /// клавиши уходят движку, и Esc до менеджера не доходит.
+    /// </summary>
+    private readonly ContentControl _focusCatcher = new()
+    {
+        IsTabStop = true, Width = 0, Height = 0, UseSystemFocusVisuals = false,
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+    };
 
     private static bool Inside(DependencyObject element, DependencyObject container)
     {
@@ -83,15 +101,27 @@ public sealed class ExtensionsPanel : Grid
         _pro = ui.ExtPopupMode == ExtPopupMode.Professional;
         _card.Width = Math.Max(280, Math.Min(_pro ? ui.ExtProWidth : ui.ExtCompactWidth, 1100));
         _card.MaxHeight = Math.Max(220, Math.Min(_pro ? ui.ExtProHeight : ui.ExtCompactHeight, 1000));
-        _card.Child = BuildCard();
-        Visibility = Visibility.Visible;
-        Fill();
+        try
+        {
+            _card.Child = BuildCard();
+            Visibility = Visibility.Visible;
+            Fill();
+        }
+        catch (Exception ex)
+        {
+            // Не оставлять менеджер в полуоткрытом состоянии: следующий щелчок по кнопке должен открыть его заново.
+            Journal.Log(ex);
+            _card.Child = null;
+            Visibility = Visibility.Collapsed;
+            return;
+        }
         ExtensionsHub.Changed += OnChanged;
         Motion.SetOpacity(_card, 0);
         Motion.SetTranslation(_card, new System.Numerics.Vector3(0, -8, 0));
         Motion.Fade(_card, 1, Motion.Show);
         Motion.Translate(_card, System.Numerics.Vector3.Zero, Motion.Show);
-        _search?.Focus(FocusState.Programmatic);
+        if (_search != null) _search.Focus(FocusState.Programmatic);
+        else _focusCatcher.Focus(FocusState.Programmatic);
     }
 
     public void Hide()
@@ -100,9 +130,6 @@ public sealed class ExtensionsPanel : Grid
         ExtensionsHub.Changed -= OnChanged;
         _searchTimer?.Stop();
         _card.Child = null;
-        // Список и счётчик живут дольше карточки: если не отцепить, следующее открытие падает (элемент уже чей-то ребёнок).
-        foreach (var e in new FrameworkElement[] { _scroll, _count })
-            if (e.Parent is Panel panel) panel.Children.Remove(e);
         Visibility = Visibility.Collapsed;
     }
 
@@ -115,6 +142,8 @@ public sealed class ExtensionsPanel : Grid
 
     private UIElement BuildCard()
     {
+        _scroll = NewScroll();
+        _count = NewCount();
         var root = new Grid { MinHeight = 160 };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -177,6 +206,10 @@ public sealed class ExtensionsPanel : Grid
         root.Children.Add(foot);
         return root;
     }
+
+    private static ScrollViewer NewScroll() => new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+
+    private static TextBlock NewCount() => new() { Foreground = B(MutedColor), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont };
 
     private static Grid FooterButton(string text, Action click)
     {
@@ -294,7 +327,7 @@ public sealed class ExtensionsPanel : Grid
         };
     }
 
-    private static Grid SmallButton(UIElement glyph, string tip, Action click, bool flat = false)
+    private Grid SmallButton(UIElement glyph, string tip, Action click, bool flat = false)
     {
         var bg = new Border { CornerRadius = new CornerRadius(7), Background = B(flat ? Colors.Transparent : ButtonBg) };
         var hover = new Border { CornerRadius = new CornerRadius(7), Background = B(ButtonHover) };
@@ -305,7 +338,7 @@ public sealed class ExtensionsPanel : Grid
         if (glyph is FrameworkElement fe) { fe.HorizontalAlignment = HorizontalAlignment.Center; fe.VerticalAlignment = VerticalAlignment.Center; }
         cell.Children.Add(glyph);
         Motion.AttachHover(cell, hover);
-        cell.Tag = tip;
+        Hint.Attach(cell, tip, _owner, HintSide.Below);
         cell.Tapped += (_, ev) => { ev.Handled = true; click(); };
         cell.RightTapped += (_, ev) => ev.Handled = true;
         return cell;
@@ -323,7 +356,7 @@ public sealed class ExtensionsPanel : Grid
         return g;
     }
 
-    private static Border Toggle(bool on, Action<bool> set)
+    private Border Toggle(bool on, Action<bool> set)
     {
         var knob = new Border
         {
@@ -344,15 +377,43 @@ public sealed class ExtensionsPanel : Grid
             set(on);
         };
         track.RightTapped += (_, e) => e.Handled = true;
+        Hint.Attach(track, () => on ? "Выключить расширение" : "Включить расширение", _owner, () => HintSide.Below);
         return track;
     }
 
-    private static FrameworkElement DevMark() => new Border
+    private FrameworkElement DevMark()
     {
-        Background = B(DevBadge), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(8, 0, 0, 0),
-        VerticalAlignment = VerticalAlignment.Center,
-        Child = new TextBlock { Text = "dev", Foreground = B(Colors.White), FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = Look.UiFont },
-    };
+        var mark = new Border
+        {
+            Background = B(DevBadge), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = "dev", Foreground = B(Colors.White), FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = Look.UiFont },
+        };
+        Hint.Attach(mark, "Распакованное расширение из папки: правки в ней подхватываются сами", _owner, HintSide.Below);
+        return mark;
+    }
+
+    /// <summary>Строка «имя + метки»: имя сокращается многоточием, метки (dev, «выключено») остаются видны.</summary>
+    private static Grid NameLine(TextBlock name, params FrameworkElement[] marks)
+    {
+        var line = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        foreach (var _ in marks) line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        line.Children.Add(name);
+        for (var i = 0; i < marks.Length; i++)
+        {
+            Grid.SetColumn(marks[i], i + 1);
+            line.Children.Add(marks[i]);
+        }
+        // Колонка Auto сама не сокращает текст: ограничиваем имя тем, что остаётся строке после меток.
+        line.SizeChanged += (_, _) =>
+        {
+            var rest = marks.Sum(m => m.ActualWidth + m.Margin.Left + m.Margin.Right);
+            name.MaxWidth = Math.Max(0, line.ActualWidth - rest);
+        };
+        return line;
+    }
 
     private static Border RowFrame(UIElement child, double height, Thickness padding, Thickness margin)
     {
@@ -386,10 +447,7 @@ public sealed class ExtensionsPanel : Grid
         grid.Children.Add(icon);
 
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Opacity = enabled ? 1 : 0.6 };
-        var nameRow = new StackPanel { Orientation = Orientation.Horizontal };
-        nameRow.Children.Add(Label(ExtensionsHub.DisplayName(e), 13, TextColor));
-        if (e.IsDev) nameRow.Children.Add(DevMark());
-        text.Children.Add(nameRow);
+        text.Children.Add(NameLine(Label(ExtensionsHub.DisplayName(e), 13, TextColor), e.IsDev ? [DevMark()] : []));
         var version = Label("Версия " + e.Version, 11, MutedColor);
         version.Margin = new Thickness(0, 2, 0, 0);
         text.Children.Add(version);
@@ -441,18 +499,19 @@ public sealed class ExtensionsPanel : Grid
         icon.Opacity = enabled ? 1 : 0.45;
         grid.Children.Add(icon);
 
-        var line = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Opacity = enabled ? 1 : 0.55 };
         var name = Label(ExtensionsHub.DisplayName(e), 13, TextColor);
         name.VerticalAlignment = VerticalAlignment.Center;
-        line.Children.Add(name);
-        if (e.IsDev) line.Children.Add(DevMark());
+        var marks = new List<FrameworkElement>();
+        if (e.IsDev) marks.Add(DevMark());
         if (!enabled)
         {
             var off = Label("выключено", 11, MutedColor);
             off.Margin = new Thickness(8, 1, 0, 0);
             off.VerticalAlignment = VerticalAlignment.Center;
-            line.Children.Add(off);
+            marks.Add(off);
         }
+        var line = NameLine(name, [.. marks]);
+        line.Opacity = enabled ? 1 : 0.55;
         Grid.SetColumn(line, 1);
         grid.Children.Add(line);
 

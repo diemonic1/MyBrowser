@@ -34,6 +34,9 @@ public sealed partial class MainWindow
             if (_notifyPanel is { IsOpen: true } n && !IsInside(source, n) && !IsInside(source, _bellButton)) n.Hide();
             if (_downloadsPanel is { IsOpen: true } d && !IsInside(source, d) && !IsInside(source, _downloadsButton)) d.Hide();
             if (_extPanel is { IsOpen: true } x && !IsInside(source, x) && !IsInside(source, _extManagerButton)) x.Hide();
+            // Попап расширения закрывается щелчком в любом месте окна вне него (строка адреса, вкладки, боковая панель).
+            // Значки расширений и кнопку менеджера не трогаем: их щелчок сам закрывает или переключает попап.
+            if (_extPopup is { } pop && !IsInside(source, pop) && !IsInside(source, _pinnedPanel) && !IsInside(source, _extManagerButton)) pop.Close();
         }), true);
 
         // Приложения, открытые у боковой панели или всплывающей, тоже получают пункты «найти по картинке».

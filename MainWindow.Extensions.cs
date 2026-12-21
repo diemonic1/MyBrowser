@@ -89,7 +89,12 @@ public sealed partial class MainWindow
         {
             _extActive = e.WindowActivationState != WindowActivationState.Deactivated;
             if (_extActive) ExtensionsHub.Runtime?.WindowFocused(ExtVw);
-            else _extPopup?.Close();
+            else
+            {
+                _extPopup?.Close();
+                // Ушли в другую программу (Alt+Tab) — менеджер закрывается; окно выбора папки или файла из него — нет.
+                if (!ExtensionsHub.Picking && !_dialogs.IsOpen) _extPanel.Hide();
+            }
         };
         // Окно тащат или растягивают — расширениям новое место уходит, когда оно остановилось, а не на каждый пиксель.
         var moved = DispatcherQueue.CreateTimer();
@@ -146,6 +151,8 @@ public sealed partial class MainWindow
         public Image Icon = null!;
         public Border Badge = null!;
         public TextBlock BadgeText = null!;
+        /// <summary>Подпись значка для открытой вкладки (action.setTitle) или имя расширения.</summary>
+        public string Title = "";
     }
 
     private Grid PinnedButton(ExtensionEntry e)
@@ -169,7 +176,9 @@ public sealed partial class MainWindow
         Grid? b = null;
         b = Look.Button(content, Math.Max(30, size + 14), Math.Max(30, size + 14), "", () =>
         {
-            if (_extDragged) { _extDragged = false; return; }
+            // Отпустили после перетаскивания над самой кнопкой — это не щелчок. Флаг сбрасывает обработчик отпускания ниже
+            // (он срабатывает после этого), иначе после перетаскивания за пределы кнопки следующий щелчок пропадал.
+            if (_extDragged) return;
             ClickExtension(e.Id, b!);
         });
         b.Margin = new Thickness(0, 0, _ui.AddressBarIconSpacing, 0);
@@ -197,11 +206,14 @@ public sealed partial class MainWindow
             if (_extDragId != e.Id) return;
             _extDragId = null;
             if (!_extDragged) return;
+            _extDragged = false;
             var x = ev.GetCurrentPoint(_pinnedPanel).Position.X;
             var index = _pinnedPanel.Children.Cast<Grid>().Where(g => (string?)g.Tag != e.Id)
                 .Count(g => g.TransformToVisual(_pinnedPanel).TransformPoint(new Point(g.ActualWidth / 2, 0)).X < x);
             ExtensionsHub.MovePin(e.Id, index);
         }), true);
+        // Подсказка вешается один раз: текст берётся из состояния, которое обновляет UpdatePinnedButton.
+        Hint.Attach(b, () => state.Title, this, () => HintSide.Below);
         UpdatePinnedButton(b, e);
         return b;
     }
@@ -234,7 +246,7 @@ public sealed partial class MainWindow
         }
         var title = a?.Get(tw, p => p.Title);
         b.Tag = e.Id;
-        Hint.Attach(b, () => string.IsNullOrEmpty(title) ? ExtensionsHub.DisplayName(e) : title, this, () => HintSide.Below);
+        s.Title = string.IsNullOrEmpty(title) ? ExtensionsHub.DisplayName(e) : title;
         b.Opacity = a == null || a.IsEnabled(tw) ? 1 : 0.45;
     }
 
@@ -309,9 +321,14 @@ public sealed partial class MainWindow
         {
             var layerW = _extPopupLayer.ActualWidth;
             var layerH = _extPopupLayer.ActualHeight;
-            var corner = anchor.TransformToVisual(_extPopupLayer).TransformPoint(new Point(anchor.ActualWidth, anchor.ActualHeight));
+            var toLayer = anchor.TransformToVisual(_extPopupLayer);
+            var corner = toLayer.TransformPoint(new Point(anchor.ActualWidth, anchor.ActualHeight));
+            var anchorTop = toLayer.TransformPoint(new Point(0, 0)).Y;
             var left = Math.Max(8, Math.Min(corner.X - page.Width, layerW - page.Width - 8));
-            var top = Math.Max(4, Math.Min(corner.Y + 4, layerH - page.Height - 8));
+            // Под значком; не помещается — над ним (если там есть место); иначе прижат к низу страницы.
+            var top = corner.Y + 4;
+            if (top + page.Height > layerH - 8 && anchorTop - 4 - page.Height >= 4) top = anchorTop - 4 - page.Height;
+            top = Math.Max(4, Math.Min(top, layerH - page.Height - 8));
             page.Margin = new Thickness(left, top, 0, 0);
         }
         page.Resized += Place;

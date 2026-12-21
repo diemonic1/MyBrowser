@@ -43,6 +43,8 @@ public sealed class ExtensionPage : Grid
             try { new MutationObserver(later).observe(document.body, { childList: true, subtree: true }); } catch (e) { }
           });
           window.addEventListener('load', () => { measure(); setTimeout(measure, 150); setTimeout(measure, 600); });
+          // Esc в странице попапа закрывает его, как в Chrome (клавиши страницы до окна не доходят).
+          window.addEventListener('keydown', (e) => { if (e.key === 'Escape') chrome.webview.postMessage('mbclose'); }, true);
         })();
         """;
 
@@ -79,7 +81,7 @@ public sealed class ExtensionPage : Grid
         {
             Width = _w + 2;
             Height = _h + 2;
-            Opacity = 0;
+            Motion.SetOpacity(this, 0); // не Opacity разметки: Motion.Fade меняет прозрачность композиции, они перемножаются
             _frame.Child = _view;
             // Скругление под рамку: страница в углах не торчит.
             var clip = new Microsoft.UI.Xaml.Media.RectangleGeometry();
@@ -130,6 +132,7 @@ public sealed class ExtensionPage : Grid
             if (_closed) return;
             _view.DefaultBackgroundColor = _kind == ExtensionPageKind.Popup ? Colors.White : Color.FromArgb(255, 0x2A, 0x2A, 0x2A);
             var cw = _view.CoreWebView2;
+            ScriptDialogs.Attach(cw); // alert/confirm страницы расширения — окном программы, а не Chromium
             cw.WindowCloseRequested += (_, _) => Close();
             cw.DocumentTitleChanged += (_, _) =>
             {
@@ -186,6 +189,7 @@ public sealed class ExtensionPage : Grid
     {
         string? m;
         try { m = e.TryGetWebMessageAsString(); } catch { return; }
+        if (m == "mbclose") { Close(); return; }
         if (m == null || !m.StartsWith("mbsize|")) return;
         var parts = m.Split('|');
         if (parts.Length < 3 || !double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var w)

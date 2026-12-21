@@ -52,11 +52,33 @@ public sealed partial class DialogHost
                 Margin = new Thickness(0, 0, 0, 12), FontFamily = Look.UiFont,
             });
 
-        void Line(string label, string value)
+        void Line(string label, string value, bool copy = false)
         {
             var row = new Grid { Margin = new Thickness(0, 0, 0, 6) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            if (copy)
+            {
+                // «Копировать»: значок на миг меняется на галочку — видно, что скопировалось.
+                var glyph = new FontIcon { Glyph = "\uE8C8", FontFamily = Look.IconFont, FontSize = 12, Foreground = new SolidColorBrush(Look.Text) };
+                var button = Look.Button(glyph, 28, 22, "", () =>
+                {
+                    var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                    data.SetText(value);
+                    try { Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data); } catch (Exception ex) { Journal.Log(ex); return; }
+                    glyph.Glyph = "\uE73E";
+                    var timer = DispatcherQueue.CreateTimer();
+                    timer.Interval = TimeSpan.FromMilliseconds(1200);
+                    timer.IsRepeating = false;
+                    timer.Tick += (_, _) => glyph.Glyph = "\uE8C8";
+                    timer.Start();
+                });
+                button.VerticalAlignment = VerticalAlignment.Top;
+                button.Margin = new Thickness(6, -3, -6, 0);
+                Grid.SetColumn(button, 2);
+                row.Children.Add(button);
+            }
             row.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = new SolidColorBrush(Muted), FontFamily = Look.UiFont });
             var v = new TextBlock
             {
@@ -68,12 +90,12 @@ public sealed partial class DialogHost
         }
         Line("Тип", ExtensionsHub.TypeText(e));
         Line("Состояние", ExtensionsHub.IsEnabled(e.Id) ? "Включено в этом профиле" : "Выключено в этом профиле");
-        Line("ID", e.Id);
+        Line("ID", e.Id, copy: true);
         Line("Обновлено", e.UpdatedUtc.ToLocalTime().ToString("d MMMM yyyy, HH:mm"));
-        if (e.IsDev && e.SourcePath != null) Line("Папка", e.SourcePath);
+        if (e.IsDev && e.SourcePath != null) Line("Папка", e.SourcePath, copy: true);
         var store = ExtensionLibrary.StoreUrl(e.Id);
         var inStore = e.FromStore || info.UpdateUrl?.Contains("google.com") == true || e.Source == ExtensionSource.Imported;
-        if (inStore) Line("Web Store", store);
+        if (inStore) Line("Web Store", store, copy: true);
         if (info.Permissions.Count > 0) Line("Разрешения", string.Join(", ", info.Permissions));
 
         var wrap = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
@@ -127,6 +149,7 @@ public sealed partial class DialogHost
             var status = new TextBlock
             {
                 FontSize = 11, Foreground = new SolidColorBrush(Muted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), FontFamily = Look.UiFont,
+                MaxWidth = 240, TextWrapping = TextWrapping.Wrap, // длинная причина неудачи переносится, а не вылезает за окно
                 Text = installed ? "уже есть" : item.Enabled ? "" : "выключено",
             };
             Grid.SetColumn(status, 1);
@@ -161,9 +184,9 @@ public sealed partial class DialogHost
         var progress = new TextBlock { FontSize = 12, Foreground = new SolidColorBrush(Muted), Margin = new Thickness(0, 0, 0, 10), TextWrapping = TextWrapping.Wrap, FontFamily = Look.UiFont };
         stack.Children.Add(progress);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
+        var close = ButtonOf("Закрыть", false, () => Finish(null));
         FrameworkElement go = null!;
         go = ButtonOf("Импортировать", true, () => _ = Go());
-        var close = ButtonOf("Закрыть", false, () => Finish(null));
         buttons.Children.Add(go);
         buttons.Children.Add(close);
         stack.Children.Add(buttons);
@@ -212,6 +235,7 @@ public sealed partial class DialogHost
                 try { data = await Task.Run(() => ExtensionImport.StageData(source, ids, profile)); }
                 catch (Exception ex) { Journal.Log(new Exception("Настройки расширений не скопировались: " + ex.Message, ex)); }
             }
+            if (close is Grid g && g.Children.Count > 0 && g.Children[0] is Border { Child: TextBlock caption }) caption.Text = "Готово"; // как в WPF: после импорта «Закрыть» → «Готово»
             progress.Text = $"Готово: {ok}" + (failed > 0 ? $", не получилось: {failed}" : "") + "." +
                 (data > 0 ? $" Настройки {data} расширений применятся при следующем запуске браузера (Выход в трее и запустить снова)." : "");
         }

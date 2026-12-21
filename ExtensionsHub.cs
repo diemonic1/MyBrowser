@@ -298,13 +298,19 @@ public static class ExtensionsHub
         RaiseChanged();
     }
 
+    /// <summary>Открыто окно выбора файла или папки: окно браузера неактивно, но менеджер расширений закрывать не нужно.</summary>
+    public static bool Picking { get; private set; }
+
     /// <summary>«Загрузить распакованное»: папки с manifest.json (dev-расширения).</summary>
     public static async Task LoadUnpackedAsync()
     {
         var picker = new Windows.Storage.Pickers.FolderPicker();
         WinRT.Interop.InitializeWithWindow.Initialize(picker, Hwnd());
         picker.FileTypeFilter.Add("*");
-        var folder = await picker.PickSingleFolderAsync();
+        Windows.Storage.StorageFolder? folder;
+        Picking = true;
+        try { folder = await picker.PickSingleFolderAsync(); }
+        finally { Picking = false; }
         if (folder != null) await LoadUnpackedFoldersAsync([folder.Path]);
     }
 
@@ -383,7 +389,10 @@ public static class ExtensionsHub
         var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = (name.Length > 0 ? name : e.Id) + " " + e.Version };
         WinRT.Interop.InitializeWithWindow.Initialize(picker, Hwnd());
         picker.FileTypeChoices.Add(crx ? "Расширение Chrome" : "Архив zip", [crx ? ".crx" : ".zip"]);
-        var file = await picker.PickSaveFileAsync();
+        Windows.Storage.StorageFile? file;
+        Picking = true;
+        try { file = await picker.PickSaveFileAsync(); }
+        finally { Picking = false; }
         if (file == null) return;
         try { await File.WriteAllBytesAsync(file.Path, await ExtensionLibrary.PackageAsync(e, crx)); }
         catch (Exception ex)

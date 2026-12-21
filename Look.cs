@@ -72,7 +72,7 @@ public static class Look
     public static Grid Button(UIElement content, double width, double height, string tip, Action click, Color? hoverBackground = null)
     {
         var hover = new Border { CornerRadius = new CornerRadius(8), Background = Brush(hoverBackground ?? CardHover) };
-        var press = new Border { CornerRadius = new CornerRadius(8), Background = Brush(ActiveCard), Opacity = 0 };
+        var press = new Border { CornerRadius = new CornerRadius(8), Background = Brush(ActiveCard) }; // прячет Motion.SetOpacity ниже
         var b = new HandGrid { Width = width, Height = height, Background = Brush(Colors.Transparent) };
         b.Children.Add(hover);
         b.Children.Add(press);

@@ -31,8 +31,11 @@ public sealed partial class MainWindow
     /// <summary>Слой рамки на самом дне окна (первым ребёнком Root). Зовётся до остальной разметки.</summary>
     private void BuildFrame()
     {
-        _frameA = new Image { Stretch = Stretch.Fill, Opacity = 0, IsHitTestVisible = false };
-        _frameB = new Image { Stretch = Stretch.Fill, Opacity = 0, IsHitTestVisible = false };
+        // Прозрачность — только через Motion (композиция): Opacity разметки с ней перемножается, и Fade не проявит картинку.
+        _frameA = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
+        _frameB = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
+        Motion.SetOpacity(_frameA, 0);
+        Motion.SetOpacity(_frameB, 0);
         _frameShade = new Border { Background = new SolidColorBrush(Look.Bar), IsHitTestVisible = false };
         _frameSolid = new Border { Background = new SolidColorBrush(Look.Bar), IsHitTestVisible = false };
         _frameBg = new Grid { IsHitTestVisible = false };

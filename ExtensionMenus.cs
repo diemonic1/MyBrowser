@@ -60,6 +60,16 @@ public static class ExtensionMenus
 
     // ───────────────────────────── меню страницы ─────────────────────────────
 
+    /// <summary>
+    /// Свойство цели меню. Движок бросает InvalidOperationException, если значения нет, даже когда Has…Uri = true
+    /// (картинка без адреса и т. п.), — тогда null, а не падение всего меню.
+    /// </summary>
+    internal static string? Safe(Func<string?> get)
+    {
+        try { var v = get(); return string.IsNullOrEmpty(v) ? null : v; }
+        catch { return null; }
+    }
+
     /// <summary>Пункты всех включённых расширений для контекстного меню страницы (перед «Проверить», если он есть).</summary>
     public static void AddPageItems(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, int? tabWindow)
     {
@@ -77,10 +87,12 @@ public static class ExtensionMenus
         }
         if (!t.IsRequestedForMainFrame) kinds.Add("frame");
         if (kinds.Count == 1 || (kinds.Count == 2 && kinds.Contains("frame"))) kinds.Add("page");
-        var pageUrl = t.PageUri ?? "";
-        var frameUrl = t.IsRequestedForMainFrame ? null : t.FrameUri;
-        var targetUrl = t.HasLinkUri ? t.LinkUri : t.HasSourceUri ? t.SourceUri : null;
-        var selection = t.HasSelection ? Regex.Replace(t.SelectionText ?? "", @"\s+", " ").Trim() : "";
+        var pageUrl = Safe(() => t.PageUri) ?? "";
+        var frameUrl = t.IsRequestedForMainFrame ? null : Safe(() => t.FrameUri);
+        var linkUrl = t.HasLinkUri ? Safe(() => t.LinkUri) : null;
+        var srcUrl = t.HasSourceUri ? Safe(() => t.SourceUri) : null;
+        var targetUrl = linkUrl ?? srcUrl;
+        var selection = t.HasSelection ? Regex.Replace(Safe(() => t.SelectionText) ?? "", @"\s+", " ").Trim() : "";
 
         bool Match(JsonObject x) =>
             Visible(x) && Contexts(x).Any(kinds.Contains)
@@ -99,8 +111,8 @@ public static class ExtensionMenus
                 ["editable"] = t.IsEditable, ["pageUrl"] = pageUrl,
             };
             if (frameUrl != null) info["frameUrl"] = frameUrl;
-            if (t.HasLinkUri) info["linkUrl"] = t.LinkUri;
-            if (t.HasSourceUri) info["srcUrl"] = t.SourceUri;
+            if (linkUrl != null) info["linkUrl"] = linkUrl;
+            if (srcUrl != null) info["srcUrl"] = srcUrl;
             if (selection.Length > 0) info["selectionText"] = selection;
             if (kinds.Contains("image")) info["mediaType"] = "image";
             else if (kinds.Contains("video")) info["mediaType"] = "video";

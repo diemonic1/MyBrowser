@@ -228,7 +228,7 @@ public sealed partial class MainWindow
         var target = e.ContextMenuTarget;
         var at = ImageItemsIndex(e.MenuItems);
         if (target.Kind != CoreWebView2ContextMenuTargetKind.Image && at < 0) return;
-        var src = target.HasSourceUri ? target.SourceUri : "";
+        var src = target.HasSourceUri ? ExtensionMenus.Safe(() => target.SourceUri) ?? "" : "";
         if (UsableImageSrc(src))
         {
             InsertImageItems(cw, e, src, openUrl, fromApp);
@@ -245,7 +245,7 @@ public sealed partial class MainWindow
             {
                 var found = await ContextImageSrcAsync(cw);
                 if (UsableImageSrc(found)) InsertImageItems(cw, e, found, openUrl, fromApp);
-                else Journal.Log(new Exception($"Меню картинки без адреса: вид {target.Kind}, страница {target.PageUri}"));
+                else Journal.Log(new Exception($"Меню картинки без адреса: вид {target.Kind}, страница {ExtensionMenus.Safe(() => target.PageUri)}"));
             }
             catch (Exception ex) { Journal.Log(ex); }
             finally { deferral.Complete(); }
@@ -350,7 +350,7 @@ public sealed partial class MainWindow
         var at = ImageItemsIndex(items);
         var web = !src.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
         if (at < 0) at = 0;
-        var page = target.PageUri;
+        var page = ExtensionMenus.Safe(() => target.PageUri) ?? "";
 
         if (web)
         {
