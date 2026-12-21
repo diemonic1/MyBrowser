@@ -201,6 +201,14 @@ public sealed partial class SettingsPage
             };
             if (System.IO.File.Exists(ProfileStore.AvatarPath(p.Id)))
                 items.Add(new("Убрать аватарку", false, () => host.RemoveProfileAvatar(p)));
+            if (!p.HasPassword)
+            {
+                items.Add(Look.MenuItem.Separator);
+                items.Add(new("Уведомления, когда открыт другой профиль", p.NotifyInBackground, () => host.SetProfileBackgroundNotify(p, !p.NotifyInBackground))
+                {
+                    Tip = "Приложения этого профиля, которые загружаются сразу или держатся в памяти, работают в фоне и присылают уведомления.",
+                });
+            }
             if (!p.IsDefault)
             {
                 items.Add(Look.MenuItem.Separator);

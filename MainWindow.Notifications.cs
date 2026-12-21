@@ -73,6 +73,7 @@ public sealed partial class MainWindow
             Session.Notifications = () => _notifier.History.ToList();
             Site.MuteAudio = () => IsDnd;
             Site.NotificationPosted += OnAppNotification;
+            BackgroundProfiles.Notified += OnBackgroundNotification;
         }
         else _notifier = Primary!._notifier; // уведомления и их история — одни на программу, колокольчик — в каждом окне
 
@@ -103,6 +104,7 @@ public sealed partial class MainWindow
         Closed += (_, _) =>
         {
             Site.NotificationPosted -= OnAppNotification;
+            BackgroundProfiles.Notified -= OnBackgroundNotification;
             _dndTimer?.Stop();
             _notifier.CloseAll();
             _tray.Dispose();
@@ -235,6 +237,31 @@ public sealed partial class MainWindow
                 _notifier.Show(record, site.Icon, () => OpenFromNotification(site, id));
             }
             catch (Exception ex) { Journal.Log(ex); /* испорченное сообщение страницы */ }
+        });
+    }
+
+    /// <summary>
+    /// Уведомление профиля, который сейчас не открыт: окно с именем профиля (в историю ТОГО профиля оно уже записано);
+    /// щелчок — переключиться на профиль и открыть приложение.
+    /// </summary>
+    private void OnBackgroundNotification(ProfileInfo p, NotificationRecord record, ImageSource? icon, string siteId)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            var shown = new NotificationRecord
+            {
+                SiteId = record.SiteId, App = p.Name + " · " + record.App, Title = record.Title, Body = record.Body,
+                Avatar = record.Avatar, TimeUtc = record.TimeUtc,
+            };
+            _notifier.ShowToast(shown, icon, async () =>
+            {
+                try
+                {
+                    await App.SwitchProfileAsync(p);
+                    if (Session.Profile == p && FindSite(siteId) is { } site) OpenFromNotification(site, null);
+                }
+                catch (Exception ex) { Journal.Log(ex); }
+            });
         });
     }
 

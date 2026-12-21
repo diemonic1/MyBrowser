@@ -64,12 +64,17 @@ public static class Engine
         // Настройки расширений, перенесённые из другого браузера, — пока движок этого профиля не запущен.
         try { ExtensionImport.ApplyPendingData(profile.Id, System.IO.Path.Combine(folder, "EBWebView", "WV2Profile_main")); }
         catch (Exception ex) { Journal.Log(ex); }
-        var args = BaseArgs + (HardwareAcceleration
-            ? " --enable-prefer-compositing-to-lcd-text --enable-features=CompositeBackgroundAttachmentFixed"
-            : " --disable-gpu --disable-gpu-compositing --disable-gpu-rasterization");
         return await CoreWebView2Environment.CreateWithOptionsAsync("", folder,
-            new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = args, AreBrowserExtensionsEnabled = true });
+            new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = Args, AreBrowserExtensionsEnabled = true });
     }
+
+    /// <summary>Аргументы движка (общие для открытого профиля и фоновых — <see cref="BackgroundProfiles"/>).</summary>
+    internal static string Args => BaseArgs + (HardwareAcceleration
+        ? " --enable-prefer-compositing-to-lcd-text --enable-features=CompositeBackgroundAttachmentFixed"
+        : " --disable-gpu --disable-gpu-compositing --disable-gpu-rasterization");
+
+    /// <summary>Движок этой папки ещё завершается — дождаться (фоновый профиль отпускает папку перед открытием).</summary>
+    internal static void MarkClosing(string folder, int pid) { if (pid != 0) Closing[folder] = pid; }
 
     private static async Task WaitForExitAsync(int pid, int seconds)
     {

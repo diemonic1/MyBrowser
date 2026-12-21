@@ -18,6 +18,9 @@ public sealed partial class MainWindow
     internal static bool AllHidden => All.All(w => w._closed || !w.AppWindow.IsVisible);
     internal static MainWindow? Primary => All.FirstOrDefault(w => w._isPrimary);
 
+    /// <summary>Окно Windows этого окна браузера (в основном живут невидимые страницы фоновых профилей).</summary>
+    internal nint WindowHandle => _hwnd;
+
     private readonly bool _isPrimary;
     private bool _closed;
     /// <summary>Основное окно спрятали крестиком только потому, что были открыты другие окна (а не «закрывать в трей»).</summary>

@@ -322,6 +322,13 @@ public sealed partial class MainWindow
             catch (Exception ex) { Journal.Log(ex); }
         }
 
+        public void SetProfileBackgroundNotify(ProfileInfo p, bool on)
+        {
+            p.NotifyInBackground = on && !p.HasPassword;
+            Changed();
+            BackgroundProfiles.Refresh();
+        }
+
         public void RenameProfile(ProfileInfo p, string name)
         {
             p.Name = name;
@@ -380,6 +387,7 @@ public sealed partial class MainWindow
                     await App.SwitchProfileAsync(main);
                 if (p == Session.Profile) return;
                 await ProfileSealing.WaitAsync(p.Id);
+                await BackgroundProfiles.StopAsync(p.Id, waitEngine: true); // его фоновый движок отпускает папку до удаления
                 Session.Config.Profiles.Remove(p);
                 if (Session.Config.LastPlainProfileId == p.Id) Session.Config.LastPlainProfileId = Session.Profile?.Id ?? ProfileStore.DefaultId;
                 Session.SaveSoon();

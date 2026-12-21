@@ -44,6 +44,8 @@ public interface ISettingsHost
     UiSettings CurrentUi { get; }
     void AddProfile();
     void RenameProfile(ProfileInfo p, string name);
+    /// <summary>«Уведомления, когда открыт другой профиль» (только у профиля без пароля).</summary>
+    void SetProfileBackgroundNotify(ProfileInfo p, bool on);
     void ChangeProfileAvatar(ProfileInfo p);
     void RemoveProfileAvatar(ProfileInfo p);
     void DeleteProfile(ProfileInfo p);

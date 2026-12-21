@@ -42,6 +42,9 @@ public partial class App : Application
             Apps.Edge = _edge;
             MainWindow.SetEdge(_edge);
             if (Session.StartProfile() is { } profile) OpenProfile(profile);
+            // Уведомления других профилей — чуть позже, чтобы не замедлять запуск открытого.
+            BackgroundProfiles.ParentWindow = () => MainWindow.Primary?.WindowHandle ?? 0;
+            _ = Task.Delay(TimeSpan.FromSeconds(5)).ContinueWith(_ => UiThread.Post(BackgroundProfiles.Refresh));
             MainWindow.ApplyLaunchArgsAfterStart(); // «--window-per-monitor»: окна на остальных мониторах
             // Пункт «Новое окно» у значка на панели задач (ставится и после запуска движка — он ставит свой список).
             AppIdentity.SetJumpList();
@@ -161,6 +164,8 @@ public partial class App : Application
             _main.ShowProfileBadge(target); // отклик сразу, пока закрываются страницы
             if (Session.Profile != null) await CloseCurrentAsync();
             if (_exiting) return;
+            // Профиль работал в фоне — его страницы закрываются, история уведомлений записана; движок открытия его дождётся.
+            await BackgroundProfiles.StopAsync(target.Id);
             if (!await OpenAnyAsync(target, key))
             {
                 await Dialogs.Info("Профиль не открылся", ProfileSealing.SealFailed(target.Id)
@@ -178,6 +183,7 @@ public partial class App : Application
             if (key != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
             _switching = false;
         }
+        BackgroundProfiles.Refresh(); // прежний профиль (если у него включено) продолжает присылать уведомления в фоне
     }
 
     /// <summary>
@@ -207,6 +213,7 @@ public partial class App : Application
         try
         {
             try { BookmarkSync.Stop(); } catch (Exception ex) { Journal.Log(ex); }
+            try { BackgroundProfiles.CloseAll(); } catch (Exception ex) { Journal.Log(ex); }
             MainWindow.HideAll();
             await CloseCurrentAsync();
             foreach (var id in ProfileSealing.PendingIds) await ProfileSealing.WaitAsync(id);
@@ -223,6 +230,8 @@ public partial class App : Application
     private static void ExitNow()
     {
         try { BookmarkSync.Stop(); }
+        catch (Exception ex) { Journal.Log(ex); }
+        try { BackgroundProfiles.CloseAll(); }
         catch (Exception ex) { Journal.Log(ex); }
         Session.Close();
         Hint.Close();

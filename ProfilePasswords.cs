@@ -27,6 +27,8 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
         try
         {
             if (current) await App.CloseProfileForEditAsync();
+            // Профиль работал в фоне (уведомления) — его движок должен отпустить папку до шифрования.
+            else await BackgroundProfiles.StopAsync(p.Id, waitEngine: true);
             // Сеанс прошлого пароля, так и не записавшийся, не должен потом затереть новый data.vault.
             VaultFiles.DiscardPending(p.Id);
             var (crypto, priv) = await Task.Run(() => ProfileVault.Create(password));
@@ -115,6 +117,7 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
         {
             if (key != null) CryptographicOperations.ZeroMemory(key);
             App.SetSwitching(false);
+            BackgroundProfiles.Refresh(); // пароль не задался — фоновые уведомления профиля снова работают
             changed();
         }
     }
