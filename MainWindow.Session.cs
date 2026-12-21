@@ -18,6 +18,9 @@ public sealed partial class MainWindow
         Native.Monitors().OrderBy(m => m.Bounds.Left).ThenBy(m => m.Bounds.Top).ToList();
 
     /// <summary>Куда поставить окно при запуске — настройка «Где открывать окно браузера»; обычно — развёрнутым на основном мониторе.</summary>
+    /// <summary>Запуск в трей: окно ещё не показывали, а развернуть его нужно — при первом показе (<see cref="BringToFront"/>).</summary>
+    private bool _maximizeOnShow;
+
     private void PlaceAtStartup()
     {
         var monitors = NumberedMonitors();
@@ -46,7 +49,9 @@ public sealed partial class MainWindow
                 int w = Math.Min((int)(1280 * target.Scale), work.Width - 40), h = Math.Min((int)(820 * target.Scale), work.Height - 40);
                 AppWindow.MoveAndResize(new RectInt32(work.Left + (work.Width - w) / 2, work.Top + (work.Height - h) / 2, w, h));
             }
-            _presenter.Maximize();
+            // Разворачивание само показывает окно: при запуске в трей на экране мелькало пустое чёрное окно. Тогда развернём при первом показе.
+            if (_ui.StartInTray) _maximizeOnShow = true;
+            else _presenter.Maximize();
         }
         finally { _placing = false; }
     }

@@ -914,7 +914,12 @@ public sealed partial class MainWindow : Window
 
     public void BringToFront()
     {
-        if (!AppWindow.IsVisible) AppWindow.Show();
+        if (_maximizeOnShow)
+        {
+            _maximizeOnShow = false;
+            _presenter.Maximize(); // показывает окно сразу развёрнутым
+        }
+        else if (!AppWindow.IsVisible) AppWindow.Show();
         if (_presenter.State == OverlappedPresenterState.Minimized) _presenter.Restore();
         Activate();
         Native.SetForegroundWindow(_hwnd);
