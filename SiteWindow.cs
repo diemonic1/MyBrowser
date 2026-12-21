@@ -146,8 +146,12 @@ public sealed class SiteWindow : Window
         if (IsClosed || _closingQuietly) return;
         try
         {
-            Site.MoveTo(_host);
-            Site.View?.Focus(FocusState.Programmatic);
+            // Страница приходит спрятанной: новая создаётся свёрнутой (EnsureView), а из попапа — свёрнутой после его закрытия
+            // или прозрачной посреди проявления. Попап показывает её сам (Show), окно — здесь.
+            var view = Site.MoveTo(_host);
+            view.Visibility = Visibility.Visible;
+            Motion.SetOpacity(view, 1);
+            view.Focus(FocusState.Programmatic);
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
