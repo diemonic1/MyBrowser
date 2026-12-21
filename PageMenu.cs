@@ -1,0 +1,206 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.Web.WebView2.Core;
+using Windows.Storage.Streams;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Меню правой кнопки на странице. Пункты — те же, что даёт движок (вместе с нашими: поиск, картинка, расширения), но
+/// рисует меню программа: в открытое меню движка ничего не добавить, а QR-коды ищутся, пока меню уже на экране.
+/// Нашлись — в самом низу появляется пункт «Найдены QR-коды», внутри по пункту на код: наведение обводит код на странице
+/// (<see cref="QrHighlight"/>), нажатие открывает ссылку, а остальные данные копирует.
+/// Выбранный пункт движка выполняет сам движок (SelectedCommandId), поэтому всё работает как в его собственном меню.
+/// </summary>
+public static class PageMenu
+{
+    /// <summary>Меню открыто: щелчок по нему не «мимо» попапа приложения.</summary>
+    public static bool IsOpen { get; private set; }
+
+    /// <param name="ready">Пункты, которые дописываются не сразу (адрес картинки): меню ждёт их.</param>
+    public static async Task ShowAsync(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, FrameworkElement? view,
+        Task ready, Action<string> openUrl, Action<string> copy)
+    {
+        var deferral = e.GetDeferral();
+        var shown = false;
+        try
+        {
+            // Снимок — сразу: на играющем видео код может исчезнуть через мгновение.
+            var scan = ScanAsync(cw);
+            await ready;
+            await Task.Yield(); // остальные обработчики события (расширения) дописывают свои пункты
+            // Страницу негде показать — пусть меню рисует движок (Handled не ставим).
+            if (view?.XamlRoot == null || e.MenuItems.Count == 0) return;
+
+            var flyout = new MenuFlyout { AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = false, MenuFlyoutPresenterStyle = PresenterStyle() };
+            var command = -1;
+            Action? action = null;
+            Fill(flyout.Items, e.MenuItems, id => command = id);
+            var highlight = new QrHighlight(view);
+            var open = true;
+            flyout.Closed += (_, _) =>
+            {
+                open = false;
+                IsOpen = false;
+                highlight.Clear();
+                // Щелчок по пункту и закрытие приходят в одном действии — выполняем после обоих.
+                if (!view.DispatcherQueue.TryEnqueue(Finish)) Finish();
+            };
+
+            void Finish()
+            {
+                try
+                {
+                    if (view.XamlRoot != null) view.Focus(FocusState.Programmatic); // «Вставить», эмодзи — туда, где был курсор
+                    if (command >= 0) e.SelectedCommandId = command;
+                }
+                catch (Exception ex) { Journal.Log(ex); }
+                Complete(deferral);
+                try { action?.Invoke(); }
+                catch (Exception ex) { Journal.Log(ex); }
+            }
+
+            Hint.HideNow();
+            flyout.ShowAt(view, new FlyoutShowOptions { Position = Place(e, view), Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
+            e.Handled = true;
+            shown = true;
+            IsOpen = true;
+
+            var codes = await scan;
+            if (open && codes.Count > 0) AddCodes(flyout, codes, highlight, code => action = code.Url is { } url ? () => openUrl(url) : () => copy(code.Text));
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        finally { if (!shown) Complete(deferral); }
+    }
+
+    private static void Complete(Windows.Foundation.Deferral deferral)
+    {
+        try { deferral.Complete(); }
+        catch (Exception ex) { Journal.Log(ex); } // страницу закрыли, пока меню было открыто
+    }
+
+    // ───────────────────────────── QR-коды ─────────────────────────────
+
+    private static async Task<List<QrCode>> ScanAsync(CoreWebView2 cw)
+    {
+        try
+        {
+            using var shot = new InMemoryRandomAccessStream();
+            await cw.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, shot);
+            if (shot.Size == 0) return [];
+            shot.Seek(0);
+            return await QrReader.ReadAsync(shot);
+        }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            return [];
+        }
+    }
+
+    private static void AddCodes(MenuFlyout flyout, List<QrCode> codes, QrHighlight highlight, Action<QrCode> choose)
+    {
+        var sub = new MenuFlyoutSubItem
+        {
+            Text = codes.Count == 1 ? "Найден QR-код" : $"Найдены QR-коды: {codes.Count}",
+            Icon = Glyph("\uED14"),
+        };
+        foreach (var code in codes)
+        {
+            var item = new MenuFlyoutItem { Text = code.Label, Icon = Glyph(code.Url != null ? "\uE774" : "\uE8C8") };
+            item.Click += (_, _) => choose(code);
+            item.PointerEntered += (_, _) => highlight.Show(code);
+            item.PointerExited += (_, _) => highlight.Clear(code);
+            item.GotFocus += (_, _) => highlight.Show(code); // стрелками с клавиатуры
+            item.LostFocus += (_, _) => highlight.Clear(code);
+            sub.Items.Add(item);
+        }
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        flyout.Items.Add(sub);
+    }
+
+    // ───────────────────────────── пункты движка ─────────────────────────────
+
+    private static void Fill(IList<MenuFlyoutItemBase> to, IEnumerable<CoreWebView2ContextMenuItem> from, Action<int> choose)
+    {
+        foreach (var x in from)
+        {
+            if (x.Kind == CoreWebView2ContextMenuItemKind.Separator)
+            {
+                if (to.Count > 0 && to[^1] is not MenuFlyoutSeparator) to.Add(new MenuFlyoutSeparator());
+                continue;
+            }
+            var text = Label(x.Label);
+            if (x.Kind == CoreWebView2ContextMenuItemKind.Submenu)
+            {
+                var sub = new MenuFlyoutSubItem { Text = text, IsEnabled = x.IsEnabled, Icon = IconOf(x.Name) };
+                Fill(sub.Items, x.Children, choose);
+                to.Add(sub);
+                continue;
+            }
+            var item = x.Kind is CoreWebView2ContextMenuItemKind.CheckBox or CoreWebView2ContextMenuItemKind.Radio
+                ? new ToggleMenuFlyoutItem { IsChecked = x.IsChecked }
+                : new MenuFlyoutItem();
+            item.Text = text;
+            item.IsEnabled = x.IsEnabled;
+            item.Icon = IconOf(x.Name);
+            if (!string.IsNullOrEmpty(x.ShortcutKeyDescription)) item.KeyboardAcceleratorTextOverride = x.ShortcutKeyDescription;
+            var id = x.CommandId;
+            item.Click += (_, _) => choose(id);
+            to.Add(item);
+        }
+        if (to.Count > 0 && to[^1] is MenuFlyoutSeparator) to.RemoveAt(to.Count - 1);
+    }
+
+    /// <summary>Подпись движка: «&amp;» перед буквой — её быстрая клавиша, «&amp;&amp;» — сам знак.</summary>
+    private static string Label(string label) => label.Replace("&&", "\u0001").Replace("&", "").Replace('\u0001', '&');
+
+    private static FontIcon Glyph(string glyph) => new() { Glyph = glyph, FontFamily = Look.IconFont };
+
+    private static FontIcon? IconOf(string name) => name switch
+    {
+        "back" => Glyph("\uE72B"),
+        "forward" => Glyph("\uE72A"),
+        "reload" => Glyph("\uE72C"),
+        "saveAs" or "saveImageAs" or "saveLinkAs" or "saveMediaAs" => Glyph("\uE74E"),
+        "print" => Glyph("\uE749"),
+        "cut" => Glyph("\uE8C6"),
+        "copy" or "copyImage" => Glyph("\uE8C8"),
+        "paste" => Glyph("\uE77F"),
+        "undo" => Glyph("\uE7A7"),
+        "redo" => Glyph("\uE7A6"),
+        "emoji" => Glyph("\uE76E"),
+        "copyLinkLocation" or "copyImageLocation" or "copyVideoLocation" => Glyph("\uE71B"),
+        "openLinkInNewWindow" => Glyph("\uE8A7"),
+        "inspectElement" => Glyph("\uE943"),
+        _ => null,
+    };
+
+    private static Style PresenterStyle()
+    {
+        var style = new Style(typeof(MenuFlyoutPresenter));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, Look.Brush(Look.MenuBg)));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, Look.Brush(Look.MenuBorder)));
+        style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(10)));
+        style.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, 620d)); // ссылка из QR-кода видна целиком или почти
+        return style;
+    }
+
+    /// <summary>
+    /// Точка меню на странице. Движок отдаёт её в пикселях экрана от угла страницы; если меню вызвали мышью, точнее сам
+    /// курсор (меню с клавиатуры открывается у выделения — там курсор далеко).
+    /// </summary>
+    private static Windows.Foundation.Point Place(CoreWebView2ContextMenuRequestedEventArgs e, FrameworkElement view)
+    {
+        var k = view.XamlRoot.RasterizationScale;
+        var at = new Windows.Foundation.Point(e.Location.X / k, e.Location.Y / k);
+        var hwnd = Microsoft.UI.Win32Interop.GetWindowFromWindowId(view.XamlRoot.ContentIslandEnvironment.AppWindowId);
+        var r = Native.ElementRect(view, hwnd);
+        var c = Native.Cursor();
+        double x = c.X - r.Left, y = c.Y - r.Top;
+        bool Near(double px, double py) => Math.Abs(px - x) < 40 * k && Math.Abs(py - y) < 40 * k;
+        return Near(e.Location.X, e.Location.Y) || Near(e.Location.X * k, e.Location.Y * k)
+            ? new Windows.Foundation.Point(x / k, y / k) : at;
+    }
+}

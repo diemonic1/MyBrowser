@@ -217,16 +217,19 @@ public sealed partial class MainWindow
     /// браузер показывается сам, а адрес открывается сразу.
     /// </summary>
     /// <param name="tab">Вкладка страницы: меню строит окно, где она сейчас (вкладку могли перенести в другое окно).</param>
-    private void AttachImageMenu(CoreWebView2 cw, Action<string> openUrl, bool fromApp, BrowserTab? tab = null)
+    /// <param name="view">Элемент страницы: у него открывается меню программы (<see cref="PageMenu"/>).</param>
+    private void AttachImageMenu(CoreWebView2 cw, Func<FrameworkElement?> view, Action<string> openUrl, bool fromApp, BrowserTab? tab = null)
     {
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(ContextImageScript);
         TrackFrames(cw);
-        cw.ContextMenuRequested += (_, e) =>
+        cw.ContextMenuRequested += (sender, e) =>
         {
             try { AddSearchItem(cw, e, openUrl); }
             catch (Exception ex) { Journal.Log(ex); }
-            try { Host(tab).AddImageItems(cw, e, openUrl, fromApp); }
+            var images = Task.CompletedTask;
+            try { images = Host(tab).AddImageItemsAsync(cw, e, openUrl, fromApp); }
             catch (Exception ex) { Journal.Log(ex); }
+            _ = PageMenu.ShowAsync(cw, e, view(), images, openUrl, CopyText);
         };
     }
 
@@ -252,7 +255,7 @@ public sealed partial class MainWindow
     /// сайта) вид цели бывает не «картинка». Поиск по картинке есть всегда, даже если поиск из буфера на стартовой выключен;
     /// сайт — тот же, что выбран для него в настройках (Яндекс Картинки или Google).
     /// </summary>
-    private void AddImageItems(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, Action<string> openUrl, bool fromApp)
+    private async Task AddImageItemsAsync(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, Action<string> openUrl, bool fromApp)
     {
         var target = e.ContextMenuTarget;
         var at = ImageItemsIndex(e.MenuItems);
@@ -264,21 +267,14 @@ public sealed partial class MainWindow
             return;
         }
         // Движок часто отдаёт картинку без адреса (VK, russianfood): адрес берём у самой страницы — скрипт
-        // ContextImageScript запомнил, по какой картинке щёлкнули. Меню ждёт ответа (deferral), это миллисекунды.
-        var deferral = e.GetDeferral();
-        _ = Fill();
-
-        async Task Fill()
+        // ContextImageScript запомнил, по какой картинке щёлкнули. Меню (PageMenu) ждёт ответа, это миллисекунды.
+        try
         {
-            try
-            {
-                var found = await ContextImageSrcAsync(cw);
-                if (UsableImageSrc(found)) InsertImageItems(cw, e, found, openUrl, fromApp);
-                else Journal.Log(new Exception($"Меню картинки без адреса: вид {target.Kind}, страница {ExtensionMenus.Safe(() => target.PageUri)}"));
-            }
-            catch (Exception ex) { Journal.Log(ex); }
-            finally { deferral.Complete(); }
+            var found = await ContextImageSrcAsync(cw);
+            if (UsableImageSrc(found)) InsertImageItems(cw, e, found, openUrl, fromApp);
+            else Journal.Log(new Exception($"Меню картинки без адреса: вид {target.Kind}, страница {ExtensionMenus.Safe(() => target.PageUri)}"));
         }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     private static int ImageItemsIndex(IList<CoreWebView2ContextMenuItem> items)

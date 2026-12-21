@@ -433,7 +433,7 @@ public sealed partial class MainWindow : Window
             if (_home != home) return; // профиль уже сменили
             var cw = home.CoreWebView2;
             AttachCommon(home, null);
-            AttachImageMenu(cw, address => OpenTab(address, activate: true), fromApp: false);
+            AttachImageMenu(cw, () => home, address => OpenTab(address, activate: true), fromApp: false);
             AttachPasteImageSearch(cw);
             var ownNavigation = true; // самый первый переход — загрузка самой стартовой; дальше любой чужой адрес — ссылка
             cw.NavigationStarting += (_, e) =>
@@ -595,7 +595,7 @@ public sealed partial class MainWindow : Window
             var cw = tab.View.CoreWebView2;
             // Вкладку можно перенести в другое окно — обработчики обращаются к окну, где она сейчас (Host), а не к этому.
             AttachCommon(tab.View, tab);
-            AttachImageMenu(cw, address => Host(tab).OpenTab(address, activate: true, after: tab), fromApp: false, tab);
+            AttachImageMenu(cw, () => tab.View, address => Host(tab).OpenTab(address, activate: true, after: tab), fromApp: false, tab);
             WireTabAudio(tab, cw);
             WireTranslation(tab, cw);
             cw.NavigationStarting += (_, _) => { var w = Host(tab); tab.Loading = true; w._strip.Refresh(tab); w.UpdateReloadGlyph(); };

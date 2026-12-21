@@ -1019,7 +1019,7 @@ public sealed class EdgeController : IDisposable
     private void OnGlobalClick(Native.POINT p)
     {
         // Меню приложения (правой кнопкой по иконке на любой панели) — его пункт не закрывает открытый попап.
-        if (!_popup.IsOpen || _popup.MenuOpen || AppMenu.IsOpen) return;
+        if (!_popup.IsOpen || _popup.MenuOpen || AppMenu.IsOpen || PageMenu.IsOpen) return;
         if (_popup.HitTest(p)) return;
         if (_panel.IsVisible && _panel.ScreenRect.Contains(p)) return;
         if (_extra.HitTest(p)) return;
