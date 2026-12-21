@@ -41,6 +41,9 @@ public partial class App : Application
             Apps.Edge = _edge;
             MainWindow.SetEdge(_edge);
             if (Session.StartProfile() is { } profile) OpenProfile(profile);
+            // Пункт «Новое окно» у значка на панели задач (ставится и после запуска движка — он ставит свой список).
+            AppIdentity.SetJumpList();
+            AppIdentity.ReapplyJumpListLater(DispatcherQueue.GetForCurrentThread());
         }
         catch (Exception ex) { Journal.Log(ex); }
     }

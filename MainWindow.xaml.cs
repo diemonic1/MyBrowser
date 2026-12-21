@@ -229,7 +229,7 @@ public sealed partial class MainWindow : Window
         Hint.Attach(_maxButton, () => _presenter.State == OverlappedPresenterState.Maximized ? "Сделать оконным" : "Развернуть",
             this, () => HintSide.Below);
         buttons.Children.Add(_maxButton);
-        AddWindowButton(buttons, Look.IconButton("", 34, 30, 10, "", () => Close(), Look.Muted,
+        AddWindowButton(buttons, Look.IconButton("", 34, 30, 10, "", RequestClose, Look.Muted,
             hoverBackground: Color.FromArgb(0x4D, 0xFF, 0x57, 0x57), hoverForeground: Color.FromArgb(255, 0xFF, 0x8A, 0x8A)), "Закрыть");
         bar.Children.Add(buttons);
         Root.Children.Add(bar);
@@ -842,7 +842,7 @@ public sealed partial class MainWindow : Window
                 new("Новая вкладка", false, () => RunShortcut("newtab", 0)) { Glyph = "\uE710", Keys = "Ctrl+T" },
                 new("Настройки", false, () => OpenSettings()) { Glyph = "\uE713" },
                 Look.MenuItem.Separator,
-                new("Закрыть окно", false, Close) { Glyph = "\uE8BB", Keys = "Alt+F4" },
+                new("Закрыть окно", false, RequestClose) { Glyph = "\uE8BB", Keys = "Alt+F4" },
                 new("Выйти из программы", false, () => App.ExitApp()) { Glyph = "\uE7E8" },
             };
             items.Insert(2, new("Свернуть в трей", false, HideToTray) { Glyph = "\uE73F" });

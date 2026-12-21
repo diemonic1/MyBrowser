@@ -110,15 +110,34 @@ public sealed partial class MainWindow
 
         // «Закрывать в трей»: крестик прячет окно, программа остаётся работать. Открыты другие окна браузера — основное (оно держит
         // приложения и трей) тоже только прячется; закроют последнее из них — программа закроется (OnSecondaryClosed).
+        // Alt+F4 и закрытие с панели задач приходят сюда; крестик и «Закрыть окно» — в RequestClose (закрытие из кода
+        // Windows App SDK этим событием не сообщает — так программа выходила, хотя выбрано «закрывать в трей»).
         AppWindow.Closing += (_, e) =>
         {
-            if (App.IsExiting) return;
-            var othersOpen = All.Any(w => !w._isPrimary && (w.AppWindow.IsVisible || w._inTray));
-            if (!_ui.CloseToTray && !othersOpen) return;
+            if (!HideInsteadOfClose()) return;
             e.Cancel = true;
-            _closedAway = !_ui.CloseToTray;
-            HideToTray();
         };
+    }
+
+    /// <summary>
+    /// Основное окно по крестику прячется, а не закрывается: по настройке «закрывать в трей» или потому что открыты другие окна.
+    /// Возвращает true, если окно спрятано.
+    /// </summary>
+    private bool HideInsteadOfClose()
+    {
+        if (!_isPrimary || App.IsExiting) return false;
+        var othersOpen = All.Any(w => !w._isPrimary && (w.AppWindow.IsVisible || w._inTray));
+        if (!_ui.CloseToTray && !othersOpen) return false;
+        _closedAway = !_ui.CloseToTray;
+        HideToTray();
+        return true;
+    }
+
+    /// <summary>Крестик окна и пункт «Закрыть окно»: основное — по настройке в трей, дополнительное закрывается.</summary>
+    private void RequestClose()
+    {
+        if (HideInsteadOfClose()) return;
+        Close();
     }
 
     private static object? DecodeDataUrl(string? url)

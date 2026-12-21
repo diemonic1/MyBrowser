@@ -92,6 +92,63 @@ public static class AppIdentity
         }
     }
 
+    // ───────────────────────────── список у значка на панели задач ─────────────────────────────
+
+    /// <summary>
+    /// Правый щелчок по значку программы на панели задач: пункт «Новое окно» (запуск с --new-window, его ловит запущенная копия).
+    /// Без своего списка там оказывается список браузерного движка WebView2 (его «Новое окно» запускает сам движок, и ничего не происходит),
+    /// поэтому список ставится при запуске и ещё раз, когда движок поработал (<see cref="ReapplyJumpListLater"/>). Только из потока интерфейса.
+    /// </summary>
+    public static void SetJumpList()
+    {
+        ICustomDestinationList? list = null;
+        IShellLinkW? link = null;
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(exe)) return;
+            list = (ICustomDestinationList)new DestinationList();
+            var removedIid = typeof(IObjectArray).GUID;
+            list.BeginList(out _, ref removedIid, out var removed);
+            if (removed != null) Marshal.ReleaseComObject(removed);
+
+            link = (IShellLinkW)new ShellLink();
+            link.SetPath(exe);
+            link.SetArguments("--new-window");
+            link.SetWorkingDirectory(Path.GetDirectoryName(exe)!);
+            link.SetIconLocation(exe, 0);
+            link.SetDescription("Открыть ещё одно окно браузера");
+            var store = (IPropertyStore)link;
+            var key = new PropertyKey(new Guid("F29F85E0-4FF9-1068-AB91-08002B27B3D9"), 2); // PKEY_Title
+            var value = PropVariant.FromString("Новое окно");
+            try
+            {
+                store.SetValue(ref key, ref value);
+                store.Commit();
+            }
+            finally { value.Free(); }
+
+            var tasks = (IObjectCollection)new EnumerableObjectCollection();
+            tasks.AddObject(link);
+            list.AddUserTasks((IObjectArray)tasks);
+            list.CommitList();
+            Marshal.ReleaseComObject(tasks);
+        }
+        catch (Exception ex) { Journal.Log(new Exception("Список у значка на панели задач не записался: " + ex.Message, ex)); }
+        finally
+        {
+            if (link != null) Marshal.FinalReleaseComObject(link);
+            if (list != null) Marshal.FinalReleaseComObject(list);
+        }
+    }
+
+    /// <summary>Движок WebView2 при запуске ставит свой список поверх — ставим свой ещё раз, когда он поработал.</summary>
+    public static void ReapplyJumpListLater(Microsoft.UI.Dispatching.DispatcherQueue ui)
+    {
+        foreach (var seconds in new[] { 5, 20, 60 })
+            _ = Task.Delay(TimeSpan.FromSeconds(seconds)).ContinueWith(_ => ui.TryEnqueue(SetJumpList));
+    }
+
     // ───────────────────────────── ярлык ─────────────────────────────
 
     private static string? LinkTarget(string link)
@@ -176,6 +233,44 @@ public static class AppIdentity
 
     [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
     private class ShellLink;
+
+    [ComImport, Guid("77F10CF0-3DB5-4966-B520-B7C54FD35ED6")]
+    private class DestinationList;
+
+    [ComImport, Guid("2D3468C1-36A7-43B6-AC24-D3F02FD9607A")]
+    private class EnumerableObjectCollection;
+
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("6332DEBF-87B5-4670-90C0-5E57B408A49E")]
+    private interface ICustomDestinationList
+    {
+        void SetAppID([MarshalAs(UnmanagedType.LPWStr)] string id);
+        void BeginList(out uint minSlots, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object? removed);
+        void AppendCategory([MarshalAs(UnmanagedType.LPWStr)] string category, IObjectArray items);
+        void AppendKnownCategory(int category);
+        void AddUserTasks(IObjectArray items);
+        void CommitList();
+        void GetRemovedDestinations(ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object removed);
+        void DeleteList([MarshalAs(UnmanagedType.LPWStr)] string? id);
+        void AbortList();
+    }
+
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("92CA9DCD-5622-4BBA-A805-5E9F541BD8C9")]
+    private interface IObjectArray
+    {
+        void GetCount(out uint count);
+        void GetAt(uint index, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object item);
+    }
+
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("5632B1A4-E38A-400A-928A-D4CD63230295")]
+    private interface IObjectCollection
+    {
+        void GetCount(out uint count);
+        void GetAt(uint index, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object item);
+        void AddObject([MarshalAs(UnmanagedType.Interface)] object item);
+        void AddFromArray(IObjectArray items);
+        void RemoveObjectAt(uint index);
+        void Clear();
+    }
 
     [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
     private interface IShellLinkW
