@@ -422,6 +422,33 @@ public sealed partial class MainWindow
         catch { /* страницу уже закрыли */ }
     }
 
+    /// <summary>
+    /// Страницы приложений (попап, отдельное окно) — тоже «вкладки» для расширений (WPF: RegisterExtHostAsync у PinnedSite):
+    /// пункты расширений в меню приложения («Перевести», «Сохранить») приходят с вкладкой, и расширение может с ней работать.
+    /// Окно браузера для chrome.windows у них — основное, открытыми они не считаются. Приложение → окно движка его страницы.
+    /// </summary>
+    private static readonly Dictionary<Site, int> ExtApps = new();
+
+    private static int ExtAppWindow(Site site) => ExtApps.TryGetValue(site, out var w) ? w : 0;
+
+    private async Task RegisterExtAppAsync(Site site, CoreWebView2 cw)
+    {
+        try
+        {
+            if (await ExtensionRuntime.WindowIdAsync(cw) is not { } w || site.View?.CoreWebView2 != cw) return;
+            ExtApps[site] = w;
+            ExtensionsHub.Runtime?.StateChanged();
+        }
+        catch { /* страницу уже закрыли */ }
+    }
+
+    private static void UnregisterExtApp(Site site)
+    {
+        if (!ExtApps.Remove(site, out var w)) return;
+        ExtensionsHub.TabClosed(w);
+        ExtensionsHub.Runtime?.StateChanged();
+    }
+
     private void UnregisterExtTab(BrowserTab tab)
     {
         if (tab.EngineWindow == 0) return;
@@ -521,6 +548,7 @@ public sealed partial class MainWindow
         _extBridge = null;
         _extTabs.Clear();
         _extPopups.Clear();
+        if (_isPrimary) ExtApps.Clear();
         _homeEngine = 0;
         ExtensionsHub.RaiseChanged();
     }
@@ -644,6 +672,13 @@ public sealed partial class MainWindow
                     if (t.EngineWindow > 0 && t.EngineWindow != bridgeWindow) st.Tabs[t.EngineWindow] = (win._vw, t == win._active, i);
                 }
                 if (win._homeEngine > 0 && win._homeEngine != bridgeWindow) st.Tabs[win._homeEngine] = (win._vw, win._active == null, hosts.Count);
+                // Страницы приложений — за вкладками основного окна.
+                if (win._isPrimary)
+                {
+                    var n = hosts.Count + 1;
+                    foreach (var aw in ExtApps.Values)
+                        if (aw > 0 && aw != bridgeWindow) st.Tabs.TryAdd(aw, (win._vw, false, n++));
+                }
                 var pos = win.AppWindow.Position;
                 var size = win.AppWindow.Size;
                 st.Windows.Add((win._vw, win._extActive, "normal", pos.X, pos.Y, size.Width, size.Height));
@@ -663,6 +698,7 @@ public sealed partial class MainWindow
         public async Task<int> CreateTabAsync(string url, bool active, int? vw)
         {
             var win = Target(vw, w);
+            if (IsSettingsLink(url)) { win.OpenSettingsLink(url); return 0; } // адрес настроек — наши настройки, а не страница движка
             var tab = win.OpenTab(url, active, after: win._active);
             if (tab.Loaded != null) await tab.Loaded;
             if (tab.EngineWindow == 0 && tab.View.CoreWebView2 is { } cw) await win.RegisterExtHostAsync(cw, tab);
@@ -749,17 +785,18 @@ public sealed partial class MainWindow
             return "data:image/" + (png ? "png" : "jpeg") + ";base64," + Convert.ToBase64String(bytes);
         }
 
-        // «Сохранить как…» без окна выбора: файл ложится в папку загрузок расширений (ответ ждут сразу, окно выбора асинхронно).
-        public string? ChooseDownloadPath(string suggestedName, bool saveAs)
+        // «Сохранить как…»: окно выбора места, как у загрузок страниц (WPF: SaveFileDialog). Окно — в потоке интерфейса.
+        public Task<string?> ChooseSavePathAsync(string suggestedName)
         {
             var name = string.Concat((suggestedName.Length > 0 ? suggestedName : "download").Split(System.IO.Path.GetInvalidFileNameChars()));
-            var folder = ExtensionRuntime.DownloadsFolder();
-            System.IO.Directory.CreateDirectory(folder);
-            var path = System.IO.Path.Combine(folder, System.IO.Path.GetFileName(name));
-            var stem = System.IO.Path.GetFileNameWithoutExtension(path);
-            var ext = System.IO.Path.GetExtension(path);
-            for (var i = 1; System.IO.File.Exists(path); i++) path = System.IO.Path.Combine(folder, $"{stem} ({i}){ext}");
-            return path;
+            var done = new TaskCompletionSource<string?>();
+            if (!w.DispatcherQueue.TryEnqueue(async () =>
+                {
+                    try { done.TrySetResult(await Downloads.PickPathAsync(name)); }
+                    catch (Exception ex) { Journal.Log(ex); done.TrySetResult(null); }
+                }))
+                done.TrySetResult(null);
+            return done.Task;
         }
 
         /// <summary>Файл, скачанный расширением, — в менеджер загрузок (как любой другой).</summary>

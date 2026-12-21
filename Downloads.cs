@@ -292,7 +292,7 @@ public static class Downloads
         };
     }
 
-    private static async Task<string?> PickPathAsync(string suggested)
+    internal static async Task<string?> PickPathAsync(string suggested)
     {
         try
         {

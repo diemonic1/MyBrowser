@@ -88,6 +88,18 @@ public static class Engine
         catch (Exception ex) { Journal.Log(ex); }
     }
 
+    /// <summary>
+    /// Браузер представляется сайтам без «Edg/» (WPF: WireAsync): иначе Google на главной предлагает «Выбирайте Chrome»,
+    /// а часть сайтов ведёт себя как в Edge. Для вкладок, приложений и фоновых профилей.
+    /// </summary>
+    internal static void FixUserAgent(CoreWebView2 cw)
+    {
+        try { cw.Settings.UserAgent = EdgeToken.Replace(cw.Settings.UserAgent ?? "", ""); }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    private static readonly Regex EdgeToken = new(@"\s+Edg/[\d.]+", RegexOptions.Compiled);
+
     /// <summary>Подключает страницу к движку в профиле «main». Страница уже должна стоять в окне.</summary>
     public static async Task AttachAsync(WebView2 view)
     {
@@ -98,6 +110,7 @@ public static class Engine
         await view.EnsureCoreWebView2Async(env, options);
         if (view is PageView page) page.TraceAfterAttach();
         if (_env == opening) _browserPid = (int)view.CoreWebView2.BrowserProcessId;
+        FixUserAgent(view.CoreWebView2);
         view.DefaultBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 0x16, 0x16, 0x16);
     }
 }

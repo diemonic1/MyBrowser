@@ -26,6 +26,19 @@ public sealed partial class MainWindow
     /// </summary>
     private void AttachPageExtras(CoreWebView2 cw, BrowserTab? tab, Site? site)
     {
+        // Ссылка на chrome://settings… (и edge://settings…) в странице открывает наши настройки, а не страницу движка (WPF: OnNavigationStarting).
+        cw.NavigationStarting += (_, e) =>
+        {
+            if (!IsSettingsLink(e.Uri)) return;
+            e.Cancel = true;
+            var target = e.Uri;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                var w = tab != null ? Host(tab) : site != null ? Focused ?? this : this;
+                w.OpenSettingsLink(target);
+                if (site != null) { _edge?.ClosePopup(); w.BringToFront(); } // из приложения — показать браузер
+            });
+        };
         if (tab != null || site == null) ScriptDialogs.Attach(cw, () => Host(tab)._dialogs, () => Host(tab).RevealForDialog());
         else ScriptDialogs.Attach(cw);
         _ = SmoothScroll.AttachAsync(cw, _ui); // плавная прокрутка колесом (настройка «Прокрутка»)
@@ -36,6 +49,17 @@ public sealed partial class MainWindow
             () => tab?.Url is { Length: > 0 } url ? url : cw.Source ?? "",
             () => tab?.Title is { Length: > 0 } title ? title : cw.DocumentTitle ?? "",
             () => site?.Name ?? UrlUtil.HostOf(cw.Source)));
+    }
+
+    /// <summary>Адрес наших настроек: chrome://settings…, edge://settings…, browser://settings (и «Данные сайтов»).</summary>
+    internal static bool IsSettingsLink(string? url) => url != null && (UrlUtil.IsSettings(url)
+        || url.StartsWith("chrome://settings", StringComparison.OrdinalIgnoreCase) || url.StartsWith("edge://settings", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Открывает настройки по адресу из страницы или расширения (данные сайтов — сразу на своём разделе).</summary>
+    internal void OpenSettingsLink(string url)
+    {
+        var lower = url.ToLowerInvariant();
+        OpenSettings(UrlUtil.IsSiteData(url) || lower.Contains("sitedata") || lower.Contains("content/all") ? "Данные сайтов" : null);
     }
 
     /// <summary>Клавиши внутри страницы: фокус в WebView2 — XAML-акселераторы не срабатывают, поэтому сочетания ловит скрипт.</summary>

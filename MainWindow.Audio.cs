@@ -186,5 +186,9 @@ public sealed partial class MainWindow
         };
     }
 
-    private static void OnSitePageClosing(Site site, CoreWebView2 cw) => MediaControls.Detach(cw);
+    private static void OnSitePageClosing(Site site, CoreWebView2 cw)
+    {
+        MediaControls.Detach(cw);
+        UnregisterExtApp(site); // расширения больше не видят страницу приложения как вкладку
+    }
 }

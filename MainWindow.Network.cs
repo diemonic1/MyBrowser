@@ -236,11 +236,10 @@ public sealed partial class MainWindow
     /// </summary>
     private void OnAppNewWindow(Site app, CoreWebView2NewWindowRequestedEventArgs e)
     {
-        e.Handled = true;
         var url = e.Uri;
-        var user = e.IsUserInitiated;
         if (OpensExternally(app, e))
         {
+            e.Handled = true;
             DispatcherQueue.TryEnqueue(() =>
             {
                 _edge?.ClosePopup();
@@ -248,16 +247,14 @@ public sealed partial class MainWindow
             });
             return;
         }
-        DispatcherQueue.TryEnqueue(() =>
+        // Новой вкладкой — в окне браузера, с которым работают (их может быть несколько). Вкладка получает настоящее новое окно
+        // движка: вход через всплывающее окно (Google, Microsoft) возвращается в приложение (WPF: OnNewWindow, e.NewWindow).
+        var w = Focused ?? this;
+        if (e.IsUserInitiated)
         {
-            // Новой вкладкой — в окне браузера, с которым работают (их может быть несколько).
-            var w = Focused ?? this;
-            if (user)
-            {
-                _edge?.ClosePopup();
-                w.BringToFront();
-            }
-            w.OpenTab(url, activate: user, after: w._active);
-        });
+            _edge?.ClosePopup();
+            w.BringToFront();
+        }
+        _ = w.OpenLinkedTabAsync(e, after: w._active);
     }
 }

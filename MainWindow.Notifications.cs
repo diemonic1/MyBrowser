@@ -305,6 +305,40 @@ public sealed partial class MainWindow
         finally { deferral.Complete(); }
     }
 
+    /// <summary>
+    /// Системное уведомление движка у страницы приложения — то, что обошло подменённый Notification API (уведомления из фреймов,
+    /// service worker): своим окном и в историю, как уведомление приложения, а не системным от «неизвестного приложения» (WPF: все страницы подписаны).
+    /// </summary>
+    private async void OnAppEngineNotification(Site site, CoreWebView2NotificationReceivedEventArgs e)
+    {
+        e.Handled = true;
+        if (DateTime.UtcNow < site.NotifyQuietUntilUtc) return; // старые сообщения сразу после загрузки страницы
+        var deferral = e.GetDeferral();
+        try
+        {
+            var n = e.Notification;
+            var avatar = await LoadAvatarAsync(n.IconUri);
+            var record = new NotificationRecord
+            {
+                SiteId = site.Id,
+                App = site.Name,
+                Title = n.Title ?? "",
+                Body = n.Body ?? "",
+                Avatar = avatar,
+                TimeUtc = DateTime.UtcNow,
+            };
+            n.ReportShown();
+            _lastSiteNotice[site.Id] = DateTime.UtcNow;
+            _notifier.Show(record, site.Icon, () =>
+            {
+                try { n.ReportClicked(); } catch { /* страница закрыта */ }
+                OpenFromNotification(site, null);
+            });
+        }
+        catch (Exception ex) { Journal.Log(ex); /* уведомление необязательно */ }
+        finally { deferral.Complete(); }
+    }
+
     private static async Task<string?> LoadAvatarAsync(string? uri)
     {
         if (string.IsNullOrEmpty(uri)) return null;

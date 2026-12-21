@@ -431,13 +431,14 @@ public sealed partial class MainWindow
     private BrowserTab? _backgroundFrom;
 
     /// <summary>Средняя кнопка по закладке: новая вкладка в фоне, открытая сейчас остаётся на месте (как в Chrome).</summary>
-    private void OpenBookmarkInBackground(string url)
+    private void OpenBookmarkInBackground(string url, string? title = null)
     {
         if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false); return; } // настройки — не страница, в фон их не отправить
         if (!IsBookmarkable(url)) return;
         DebugLog.Write($"OPEN background {url} panels={_panels.Count}");
         var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } ? _backgroundTail : _active;
-        var tab = OpenTab(url, activate: false, after: after);
+        // Страница расширения — сразу (её адрес понимает только движок); сайт — вкладкой, которая загрузится, когда её откроют.
+        var tab = IsWebUrl(url) ? OpenPendingTab(url, title, after) : OpenTab(url, activate: false, after: after);
         _backgroundTail = tab;
         _backgroundFrom = _active;
     }
@@ -446,7 +447,7 @@ public sealed partial class MainWindow
     private void OpenFolderInBackground(BookmarkNode folder)
     {
         foreach (var link in (folder.Children ?? new()).Where(n => !n.IsFolder && !string.IsNullOrEmpty(n.Url)))
-            OpenBookmarkInBackground(link.Url!);
+            OpenBookmarkInBackground(link.Url!, link.Title);
     }
 
     // ───────────────────────────── меню и окна правки ─────────────────────────────

@@ -81,8 +81,8 @@ public interface IExtensionUi
     void OpenOptions(string extId);
     void OpenSidePanel(string extId, string url);
     Task<string> CaptureAsync(string format, int? quality);
-    /// <summary>Куда сохранить загрузку: путь (с учётом «Сохранить как…») или null — отменено.</summary>
-    string? ChooseDownloadPath(string suggestedName, bool saveAs);
+    /// <summary>«Сохранить как…» (downloads.download с saveAs): путь, выбранный в окне сохранения, или null — отменено.</summary>
+    Task<string?> ChooseSavePathAsync(string suggestedName);
     void DownloadFinished(string extId, string path);
     void ShowNotification(string extId, string id, string title, string message, string? iconDataUrl, IReadOnlyList<string> buttons,
         Action click, Action<int> button, Action closed);
@@ -622,7 +622,7 @@ public sealed class ExtensionRuntime
         ["mime"] = "", ["paused"] = false, ["canResume"] = false, ["danger"] = "safe", ["incognito"] = false,
     };
 
-    private string? Target(string? filename, string fallback, bool saveAs, string conflict)
+    private async Task<string?> TargetAsync(string? filename, string fallback, bool saveAs, string conflict)
     {
         var name = string.IsNullOrWhiteSpace(filename) ? fallback : filename.Replace('/', Path.DirectorySeparatorChar);
         var parts = name.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries)
@@ -631,7 +631,7 @@ public sealed class ExtensionRuntime
             .ToArray();
         if (parts.Length == 0) parts = ["download"];
         var rel = Path.Combine(parts);
-        if (saveAs) return _ui.ChooseDownloadPath(Path.GetFileName(rel), true);
+        if (saveAs) return await _ui.ChooseSavePathAsync(Path.GetFileName(rel));
         var path = Path.Combine(DownloadsFolder(), rel);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (File.Exists(path) && conflict != "overwrite")
@@ -674,7 +674,7 @@ public sealed class ExtensionRuntime
                        ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"')
                        ?? Uri.UnescapeDataString(Path.GetFileName(new Uri(url).LocalPath));
         if (string.IsNullOrWhiteSpace(fallback)) fallback = "download";
-        var path = Target(a["filename"]?.ToString(), fallback, a["saveAs"]?.GetValue<bool>() == true, a["conflictAction"]?.ToString() ?? "uniquify")
+        var path = await TargetAsync(a["filename"]?.ToString(), fallback, a["saveAs"]?.GetValue<bool>() == true, a["conflictAction"]?.ToString() ?? "uniquify")
                    ?? throw new OperationCanceledException("Загрузка отменена");
         await using (var fs = File.Create(path)) await response.Content.CopyToAsync(fs);
         return Finish(ext, url, path);
@@ -696,7 +696,7 @@ public sealed class ExtensionRuntime
         _partial.Remove(key);
         var mime = a["mime"]?.ToString() ?? "";
         var fallback = "download" + (mime.Contains("zip") ? ".zip" : mime.Contains("json") ? ".json" : mime.Contains("text") ? ".txt" : mime.Contains("png") ? ".png" : "");
-        var path = Target(a["filename"]?.ToString(), fallback, a["saveAs"]?.GetValue<bool>() == true, a["conflictAction"]?.ToString() ?? "uniquify");
+        var path = await TargetAsync(a["filename"]?.ToString(), fallback, a["saveAs"]?.GetValue<bool>() == true, a["conflictAction"]?.ToString() ?? "uniquify");
         if (path == null) { File.Delete(temp); throw new OperationCanceledException("Загрузка отменена"); }
         File.Move(temp, path, true);
         return Finish(ext, a["url"]?.ToString() ?? "", path);

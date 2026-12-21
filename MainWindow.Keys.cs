@@ -228,7 +228,7 @@ public sealed partial class MainWindow
         _backgroundHost = null;
         // Несколько ссылок подряд встают друг за другом (общие _backgroundTail/_backgroundFrom — как у закладок).
         var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } tail ? tail : source ?? _active;
-        _backgroundTail = OpenTab(url, activate: false, after: after);
+        _backgroundTail = IsWebUrl(url) ? OpenPendingTab(url, null, after) : OpenTab(url, activate: false, after: after);
         _backgroundFrom = _active;
         return true;
     }

@@ -499,7 +499,7 @@ public sealed partial class MainWindow
             {
                 e.Handled = true;
                 if (node.IsFolder) OpenFolderInBackground(node);
-                else OpenBookmarkInBackground(node.Url!);
+                else OpenBookmarkInBackground(node.Url!, node.Title);
             }
             else if (kind == PointerUpdateKind.LeftButtonReleased && (_press != null || _drag != null))
             {

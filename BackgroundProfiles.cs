@@ -139,6 +139,7 @@ public static class BackgroundProfiles
                     var cw = controller.CoreWebView2;
                     try { _browserPid = (int)cw.BrowserProcessId; } catch { /* не важно */ }
                     cw.IsMuted = Site.MuteAudio();
+                    Engine.FixUserAgent(cw);
                     cw.NewWindowRequested += (_, e) => e.Handled = true; // ссылки из фона никуда не открываются
                     var siteId = sc.Id;
                     cw.WebMessageReceived += (_, e) => OnMessage(siteId, e);

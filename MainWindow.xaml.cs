@@ -431,6 +431,7 @@ public sealed partial class MainWindow : Window
             cw.NavigationStarting += (_, e) =>
             {
                 if (ownNavigation) { ownNavigation = false; return; }
+                if (e.Cancel) return; // уже обработано (ссылка на настройки — AttachPageExtras)
                 if (e.IsRedirected || UrlUtil.IsStartPage(e.Uri, _ui.StartUrl)) return;
                 e.Cancel = true;
                 var target = e.Uri;
@@ -465,6 +466,37 @@ public sealed partial class MainWindow : Window
         return tab;
     }
 
+    /// <summary>
+    /// Вкладка в фоне (средняя кнопка по ссылке или закладке, «Открыть все»): страница не создаётся и не грузится, пока вкладку
+    /// не откроют (<see cref="LoadPending"/>) — фоновая вкладка молчит, видео не идёт, сайт не получает запросов. Название — из закладки
+    /// (или сайт), значок — сохранённый для этого адреса (WPF: CreatePendingTab).
+    /// </summary>
+    private BrowserTab OpenPendingTab(string url, string? title, BrowserTab? after)
+    {
+        var tab = new BrowserTab
+        {
+            Url = url, PendingUrl = url, Owner = this,
+            Title = string.IsNullOrWhiteSpace(title) ? UrlUtil.HostOf(url) : title.Trim(),
+        };
+        _pages.Children.Add(tab.View);
+        var anchor = after ?? _active;
+        var index = anchor != null ? _strip.Tabs.ToList().IndexOf(anchor) + 1 : _strip.Tabs.Count;
+        _strip.Add(tab, index);
+        _ = PendingIconAsync(tab);
+        Session.SaveSoon();
+        return tab;
+    }
+
+    private async Task PendingIconAsync(BrowserTab tab)
+    {
+        try
+        {
+            var icon = await Icons.ForBookmarkAsync(tab.Url);
+            if (icon != null && !tab.Removed && tab.Icon.Source == null) Host(tab)._strip.SetIcon(tab, icon);
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
     /// <summary>Запись в историю профиля: вкладка открыла страницу (стартовая и пустые не записываются).</summary>
     private void RecordHistory(BrowserTab tab)
     {
@@ -491,6 +523,7 @@ public sealed partial class MainWindow : Window
                 w._strip.Refresh(tab);
                 w.UpdateReloadGlyph();
                 if (e.IsSuccess) w.RecordHistory(tab);
+                DomainIcon.Run(cw, e); // сайт без своего значка — значок основного домена или логотип со страницы
             };
             cw.DocumentTitleChanged += (_, _) =>
             {
@@ -533,7 +566,19 @@ public sealed partial class MainWindow : Window
                 Host(tab)._strip.Refresh(tab);
             }
         }
-        catch (Exception ex) { Journal.Log(ex); }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            // Страница не создалась — так и сказать на вкладке, а не крутить загрузку вечно (WPF: «Ошибка: …»).
+            if (!tab.Removed)
+            {
+                var w = Host(tab);
+                tab.Loading = false;
+                tab.Title = "Ошибка: " + ex.Message;
+                w._strip.Refresh(tab);
+                if (tab == w._active) { w.UpdateReloadGlyph(); w.Title = TitleOf(tab); }
+            }
+        }
     }
 
     /// <summary>Общее у стартовой страницы и вкладок: адрес ссылки, новые окна, кнопки «назад» и «вперёд».</summary>
@@ -549,13 +594,51 @@ public sealed partial class MainWindow : Window
         cw.StatusBarTextChanged += (_, _) => { if (Host(tab) is var w && view == w.CurrentView) w.ShowLinkStatus(cw.StatusBarText); };
         cw.HistoryChanged += (_, _) => { if (Host(tab) is var w && view == w.CurrentView) w.UpdateNavButtons(); };
         // Ссылки «в новом окне» — новой вкладкой рядом с этой.
-        cw.NewWindowRequested += (_, e) =>
+        cw.NewWindowRequested += (sender, e) =>
+        {
+            var w = Host(tab);
+            // Средняя кнопка и Ctrl+щелчок — вкладка в фоне, открытая остаётся на месте (скрипт клавиш шлёт «bgopen» заранее).
+            // Это обычный переход по адресу: связь с открывшей страницей ему не нужна.
+            if (w.TryOpenInBackground(tab, e.Uri)) { e.Handled = true; return; }
+            _ = w.OpenLinkedTabAsync(e, after: tab);
+        };
+    }
+
+    /// <summary>
+    /// Окно, которое открыла страница (ссылка target=_blank, window.open, окно входа Google или Microsoft): новая вкладка получает
+    /// настоящее новое окно движка (<c>e.NewWindow</c>), а не просто адрес — у неё остаётся связь с открывшей страницей
+    /// (window.opener, postMessage), и вход через всплывающее окно возвращается в сайт (WPF: OnNewWindow). Окно, которое страница
+    /// открыла сама, без щелчка, экран не забирает: вкладка появляется в фоне.
+    /// </summary>
+    internal async Task OpenLinkedTabAsync(CoreWebView2NewWindowRequestedEventArgs e, BrowserTab? after)
+    {
+        if (IsSettingsLink(e.Uri))
         {
             e.Handled = true;
-            var target = e.Uri;
-            // Средняя кнопка и Ctrl+щелчок — вкладка в фоне, открытая остаётся на месте (скрипт клавиш шлёт «bgopen» заранее).
-            DispatcherQueue.TryEnqueue(() => { var w = Host(tab); if (!w.TryOpenInBackground(tab, target)) w.OpenTab(target, activate: true, after: tab); });
-        };
+            OpenSettingsLink(e.Uri);
+            return;
+        }
+        var deferral = e.GetDeferral();
+        try
+        {
+            var url = e.Uri;
+            var tab = OpenTab(null, activate: e.IsUserInitiated, after: after ?? _active);
+            if (!string.IsNullOrEmpty(url) && url != "about:blank") { tab.Url = url; tab.Loading = true; _strip.Refresh(tab); }
+            if (tab.Loaded != null) await tab.Loaded;
+            if (!tab.Removed && TryCore(tab.View) is { } created) e.NewWindow = created;
+            else e.Handled = true; // страница не создалась (название вкладки — «Ошибка: …») или вкладку уже закрыли
+        }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            e.Handled = true;
+        }
+        finally { deferral.Complete(); }
+    }
+
+    private static CoreWebView2? TryCore(WebView2 view)
+    {
+        try { return view.CoreWebView2; } catch { return null; }
     }
 
     /// <summary>Открывает вкладку (null — стартовую страницу): её страница видна, остальные спрятаны.</summary>
