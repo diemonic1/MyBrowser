@@ -555,7 +555,10 @@ public sealed partial class MainWindow : Window
                     var png = memory.ToArray();
                     var icon = await TabIcons.DecodeAsync(png);
                     Host(tab)._strip.SetIcon(tab, icon);
-                    if (!tab.Removed) TabIcons.Save(files, url, png);
+                    if (tab.Removed) return;
+                    TabIcons.Save(files, url, png);
+                    // Страница-закладка — значок и за её адресом: у страниц одного сайта он бывает свой.
+                    if (Session.Bookmarks.FindByUrl(url) != null) BookmarkIcons.SavePage(files, url, png);
                 }
                 catch (Exception ex) { Journal.Log(ex); }
             };

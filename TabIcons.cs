@@ -25,18 +25,16 @@ public static class Icons
     private static readonly Dictionary<string, BitmapImage?> BookmarkCache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Значок закладки: выбранный для неё вручную (закреплён за адресом — страницы сайта его не меняют), иначе значок сайта,
-    /// иначе накопленный старой версией для этой страницы (bookmark-icons/). Из сети ничего не качается.
+    /// Значок закладки: выбранный для неё вручную (закреплён за адресом — страницы сайта его не меняют), иначе значок самой
+    /// этой страницы (bookmark-icons/: у страниц одного сайта бывают разные значки, например на github.io), и только если его нет —
+    /// значок сайта. Из сети ничего не качается.
     /// </summary>
     public static async Task<BitmapImage?> ForBookmarkAsync(string url)
     {
         var key = BookmarkStore.Key(url);
         if (key.Length == 0) return null;
         if (BookmarkCache.TryGetValue(key, out var cached)) return cached;
-        BitmapImage? icon = null;
-        if (BookmarkIcons.IsPinned(url)) icon = await BookmarkIcons.LoadAsync(BookmarkIcons.FileOf(url));
-        icon ??= await ForUrlAsync(url);
-        icon ??= await BookmarkIcons.LoadAsync(BookmarkIcons.FileOf(url));
+        var icon = await BookmarkIcons.LoadAsync(BookmarkIcons.FileOf(url)) ?? await ForUrlAsync(url);
         BookmarkCache[key] = icon;
         return icon;
     }
@@ -165,12 +163,37 @@ public static class BookmarkIcons
 
     public static bool IsPinned(string url) => Pinned().Contains(BookmarkStore.Key(url));
 
-    /// <summary>Иконка закладки сейчас: закреплённая, иначе значок сайта, иначе накопленная старой версией. Читать не в потоке интерфейса.</summary>
+    /// <summary>Иконка закладки сейчас: закреплённая или значок самой страницы, иначе значок сайта. Читать не в потоке интерфейса.</summary>
     public static byte[]? CurrentBytes(ProfileFiles? files, string url, bool pinned)
     {
         if (files == null) return null;
-        if (pinned && files.Read(FileOf(url)) is { } own) return own;
-        return TabIcons.ReadBytes(files, url) ?? files.Read(FileOf(url));
+        return files.Read(FileOf(url)) ?? TabIcons.ReadBytes(files, url);
+    }
+
+    /// <summary>
+    /// Значок, который отдала открытая страница-закладка, — за её адресом (тот же файл, что у выбранной вручную; выбранную не трогает).
+    /// Так у закладок на разные страницы одного сайта остаются свои значки.
+    /// </summary>
+    public static void SavePage(ProfileFiles? files, string url, byte[] png)
+    {
+        if (files == null || BookmarkStore.Key(url).Length == 0 || IsPinned(url)) return;
+        var path = FileOf(url);
+        _ = SaveAsync();
+
+        async Task SaveAsync()
+        {
+            try
+            {
+                var same = await Task.Run(() =>
+                {
+                    if (files.Read(path) is { } old && old.AsSpan().SequenceEqual(png)) return true;
+                    files.Write(path, png);
+                    return false;
+                });
+                if (!same) Icons.Forget(url);
+            }
+            catch (Exception ex) { Journal.Log(ex); }
+        }
     }
 
     /// <summary>Закрепляет иконку за адресом закладки; закладки перерисовываются, когда файл записан.</summary>

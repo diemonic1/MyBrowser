@@ -277,6 +277,13 @@ public sealed partial class MainWindow
     /// </summary>
     private static FrameworkElement SiteIcon(string url, double size)
     {
+        // Настройки (mybrowser://, chrome://, browser://settings…) — шестерёнка, как у вкладки настроек.
+        if (UrlUtil.IsSettings(url))
+            return new FontIcon
+            {
+                Glyph = "\uE713", FontFamily = Look.IconFont, FontSize = 13 * size / 16, Foreground = new SolidColorBrush(Look.Muted),
+                Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center,
+            };
         var cell = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
         var image = new Image { Width = size, Height = size, Stretch = Stretch.Uniform };
         var globe = new FontIcon
@@ -290,6 +297,21 @@ public sealed partial class MainWindow
         cell.Tag = tag;
         _ = tag.LoadAsync();
         return cell;
+    }
+
+    /// <summary>Новая закладка на открытую страницу: её значок сразу запоминается за адресом страницы, а не только за сайтом.</summary>
+    private static async Task SavePageIconAsync(BrowserTab? tab, string url)
+    {
+        try
+        {
+            if (tab?.View.CoreWebView2 is not { } cw || !IsWebUrl(url)) return;
+            using var stream = await cw.GetFaviconAsync(Microsoft.Web.WebView2.Core.CoreWebView2FaviconImageFormat.Png);
+            if (stream == null || stream.Size == 0) return;
+            using var memory = new MemoryStream();
+            await stream.AsStreamForRead().CopyToAsync(memory);
+            BookmarkIcons.SavePage(Session.Files, url, memory.ToArray());
+        }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Значок закладки на месте: у сайта появился новый значок — меняется картинка, кнопка и строка остаются те же.</summary>
@@ -407,6 +429,7 @@ public sealed partial class MainWindow
         var title = _active.View.CoreWebView2?.DocumentTitle ?? _active.Title;
         Session.Bookmarks.Bar.Add(BookmarkNode.Link(string.IsNullOrWhiteSpace(title) ? UrlUtil.HostOf(url) : title.Trim(), url));
         Session.Bookmarks.Save();
+        _ = SavePageIconAsync(_active, url);
         // Звёздочка загорается сразу (Changed), а на самой панели закладка появляется, если панель видна; иначе — короткий отклик.
         Motion.Scale(_starGlyph, 1.35f, Motion.PressIn, () => Motion.Scale(_starGlyph, 1f, Motion.PressOut));
     }
