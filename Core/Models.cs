@@ -524,6 +524,10 @@ public sealed class UiSettings
     /// <summary>Вкладки: размер названия и его цвет у неоткрытой вкладки (у открытой — белый).</summary>
     public double TabTextSize { get; set; } = 13;
     public string TabTextColor { get; set; } = "#DDDDDD";
+    /// <summary>Ширина вкладки, пока они помещаются в полосу (при переполнении вкладки сжимаются).</summary>
+    public double TabWidth { get; set; } = 220;
+    /// <summary>Закругление углов вкладки (подсветки открытой и под курсором).</summary>
+    public double TabRadius { get; set; } = 8;
     /// <summary>Когда видна кнопка менеджера загрузок у строки адреса.</summary>
     public DownloadButtonMode DownloadButton { get; set; } = DownloadButtonMode.Always;
     /// <summary>Куда скачиваются файлы (null — папка «Загрузки» Windows).</summary>

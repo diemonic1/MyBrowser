@@ -131,7 +131,7 @@ public sealed partial class SettingsPage : Grid
     private readonly TextBlock _title = new() { FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Look.Brush(Look.Text), FontFamily = Look.UiFont };
     private readonly TextBlock _hint = new() { FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Foreground = Look.Brush(Look.Muted), Margin = new Thickness(0, 4, 60, 0), FontFamily = Look.UiFont };
     private readonly TextBox _searchBox = new();
-    private readonly TextBlock _searchPlaceholder = new() { Text = "Поиск настроек", FontSize = 13.5, Foreground = Look.Brush(Look.Muted), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont };
+    private const string SearchPlaceholder = "Поиск настроек";
     private Grid _searchClear = null!;
     private List<Item> _cur = new();
 
@@ -216,13 +216,18 @@ public sealed partial class SettingsPage : Grid
             Glyph = "", FontFamily = Look.IconFont, FontSize = 13, Foreground = Look.Brush(Look.Muted),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), IsHitTestVisible = false,
         });
-        _searchPlaceholder.Margin = new Thickness(34, 0, 0, 0);
-        box.Children.Add(_searchPlaceholder);
+        // Подсказка — собственная у поля (PlaceholderText): отдельная надпись поверх не совпадала с местом курсора.
+        // Текст начинается с Margin + рамка 1 + Padding = 34, как раньше подсказка.
         _searchBox.FontSize = 13.5;
-        _searchBox.Margin = new Thickness(32, 0, 28, 0);
+        _searchBox.FontFamily = Look.UiFont;
+        _searchBox.Margin = new Thickness(33, 0, 28, 0);
+        _searchBox.Padding = new Thickness(0, 5, 6, 6);
         _searchBox.VerticalAlignment = VerticalAlignment.Center;
         _searchBox.IsSpellCheckEnabled = false;
+        _searchBox.PlaceholderText = SearchPlaceholder;
         Look.BareTextBox(_searchBox);
+        foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })
+            _searchBox.Resources["TextControlPlaceholderForeground" + state] = Look.Brush(Look.Muted);
         _searchBox.TextChanged += (_, _) => OnSearchTyped();
         _searchBox.KeyDown += (_, e) =>
         {
@@ -409,7 +414,6 @@ public sealed partial class SettingsPage : Grid
 
     private void OnSearchTyped()
     {
-        _searchPlaceholder.Visibility = _searchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         _searchClear.Visibility = _searchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (_settingQuery) return;
         _searchTimer?.Stop();
@@ -443,7 +447,6 @@ public sealed partial class SettingsPage : Grid
         _searchBox.Text = "";
         _settingQuery = false;
         _query = "";
-        _searchPlaceholder.Visibility = Visibility.Visible;
         _searchClear.Visibility = Visibility.Collapsed;
     }
 

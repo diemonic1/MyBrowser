@@ -93,7 +93,7 @@ public sealed class BrowserTab
 /// </summary>
 public sealed class TabStrip : Grid
 {
-    private const double MaxTabWidth = 220, MinTabWidth = 44, Left = 2;
+    private const double MinTabWidth = 44, Left = 2;
     private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(160);
 
     private readonly Window _owner;
@@ -101,7 +101,7 @@ public sealed class TabStrip : Grid
     private readonly Canvas _canvas = new();
     private readonly Grid _newTab;
     private readonly List<BrowserTab> _tabs = new();
-    private double _tabWidth = MaxTabWidth;
+    private double _tabWidth = 220;
 
     public event Action<BrowserTab>? Activated;
     public event Action<BrowserTab>? CloseRequested;
@@ -247,6 +247,7 @@ public sealed class TabStrip : Grid
         tab.Icon.Visibility = tab.Loading || tab.IsSettings ? Visibility.Collapsed : Visibility.Visible;
         tab.Gear.Visibility = tab.IsSettings && !tab.Loading ? Visibility.Visible : Visibility.Collapsed;
         tab.Spinner.Visibility = tab.Loading ? Visibility.Visible : Visibility.Collapsed;
+        tab.Pill.CornerRadius = tab.Hover.CornerRadius = TabCorner;
         tab.SpeakerGlyph.Glyph = tab.IsMuted ? "\uE74F" : "\uE767";
         tab.Speaker.Visibility = tab.AudioVisible || tab.IsMuted ? Visibility.Visible : Visibility.Collapsed;
         if (tab.Loading) Spin(tab.Spinner); else Motion.VisualOf(tab.Spinner).StopAnimation("RotationAngleInDegrees");
@@ -259,7 +260,14 @@ public sealed class TabStrip : Grid
     public void RefreshAll()
     {
         foreach (var t in _tabs) { SizeIcon(t); Refresh(t); }
+        Layout(animate: false); // могла смениться «Ширина вкладок»
     }
+
+    /// <summary>«Ширина вкладок» из настроек — пока вкладки помещаются в полосу.</summary>
+    private double MaxTabWidth => Math.Clamp(_s.TabWidth, 100, 400);
+
+    /// <summary>«Закругление углов» вкладки — у подсветки открытой и под курсором.</summary>
+    internal CornerRadius TabCorner => new(Math.Clamp(_s.TabRadius, 0, 14));
 
     /// <summary>Значок сайта на вкладке — «Размер иконок сайтов» (общий с закладками, как в WPF-версии), не больше 22 по высоте вкладки.</summary>
     private void SizeIcon(BrowserTab tab)

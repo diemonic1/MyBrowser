@@ -138,7 +138,7 @@ public sealed partial class MainWindow
         if (Any(names, "SidebarTint", "FrameColor")) QueueTint();
         if (Any(names, "ShowSidebar", "SidebarWidth", "SidebarScale", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))
             ApplySidebar();
-        if (Any(names, "TabText", "BookmarkIconPx")) _strip.RefreshAll();
+        if (Any(names, "TabText", "TabWidth", "TabRadius", "BookmarkIconPx")) _strip.RefreshAll();
         if (Any(names, "Bookmark"))
         {
             UpdateBookmarksBar();
