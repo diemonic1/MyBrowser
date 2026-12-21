@@ -25,6 +25,10 @@ public sealed partial class MainWindow
     private bool? _lastLightReading;
     private byte[]? _framePixels;
     private DateTime? _startLoadedAt;
+    // Когда стартовая стала видна (переключились на неё) и когда показали окно (из трея, из свёрнутого): спрятанная страница
+    // не рисуется, и первые снимки после показа — пустые или старые. Считать страницу «дорисованной» можно только от позднего из трёх.
+    private DateTime _homeShownAt, _windowShownAt;
+    private bool _tintErrorLogged;
     private int _tintGeneration;
     private double? _shadeTarget, _solidTarget;
 
@@ -43,6 +47,29 @@ public sealed partial class MainWindow
         Grid.SetColumnSpan(_frameBg, 2);
         foreach (var e in new UIElement[] { _frameA, _frameB, _frameShade, _frameSolid }) _frameBg.Children.Add(e);
         Root.Children.Insert(0, _frameBg);
+
+        // Окно показали (запуск в трее, из свёрнутого): пока оно было скрыто, замеры пропускались — начать серию заново.
+        AppWindow.Changed += (_, e) =>
+        {
+            if (!e.DidVisibilityChange && !e.DidPresenterChange) return;
+            if (!WindowShowing()) return;
+            _windowShownAt = DateTime.UtcNow;
+            if (_active == null) QueueTint();
+        };
+    }
+
+    private bool WindowShowing()
+    {
+        try { return AppWindow is { IsVisible: true } && _presenter?.State != Microsoft.UI.Windowing.OverlappedPresenterState.Minimized; }
+        catch { return false; } // окно уже закрыто
+    }
+
+    /// <summary>Прозрачность слоя рамки: в видимом окне — плавно, в скрытом — сразу (анимация там может не дойти до конца).</summary>
+    private void FrameFade(UIElement e, float to, int ms, Action? done = null)
+    {
+        if (WindowShowing()) { Motion.Fade(e, to, TimeSpan.FromMilliseconds(ms), done); return; }
+        Motion.SetOpacity(e, to);
+        done?.Invoke();
     }
 
     /// <summary>
@@ -56,12 +83,11 @@ public sealed partial class MainWindow
         var visible = _frameImage != null && !_frameLight && k > 0.001;
         var show = visible ? Math.Clamp(0.12 + k * 1.05, 0, 1) : 0;
         var onStart = _active == null;
-        var time = TimeSpan.FromMilliseconds(220);
         var shade = 1 - show;
         if (_shadeTarget is not { } st || Math.Abs(st - shade) > 0.001)
         {
             _shadeTarget = shade;
-            Motion.Fade(_frameShade, (float)shade, time);
+            FrameFade(_frameShade, (float)shade, 220);
         }
         var color = ColorText.Parse(_ui.FrameColor, Look.Bar);
         if (_frameSolid.Background is SolidColorBrush b && b.Color != color) b.Color = color;
@@ -69,7 +95,7 @@ public sealed partial class MainWindow
         if (_solidTarget != solid)
         {
             _solidTarget = solid;
-            Motion.Fade(_frameSolid, (float)solid, time);
+            FrameFade(_frameSolid, (float)solid, 220);
         }
     }
 
@@ -83,38 +109,51 @@ public sealed partial class MainWindow
         back.Source = image;
         Motion.SetOpacity(front, 1);
         Motion.SetOpacity(back, 0);
-        Motion.Fade(back, 1, TimeSpan.FromMilliseconds(280), () => { if (back.Source == image) Motion.SetOpacity(front, 0); });
+        FrameFade(back, 1, 280, () => { if (back.Source == image) Motion.SetOpacity(front, 0); });
         _frameFrontA = !_frameFrontA;
     }
 
     /// <summary>
-    /// Окрашивание после переключения или загрузки стартовой: несколько замеров подряд, потому что страница дорисовывается
-    /// не сразу. Новый вызов отменяет старую серию.
+    /// Окрашивание после переключения или загрузки стартовой, показа окна: замеры, пока снимок не зафиксирован — сначала часто
+    /// (страница дорисовывается не сразу), потом раз в 1,5 с, как таймер WPF-версии. Раньше серия была одна, на 4 с: если окно
+    /// в это время было скрыто (запуск в трее) или стартовая ещё грузила обои, рамка так и оставалась неокрашенной.
+    /// Новый вызов отменяет старую серию; серия кончается, когда снимок зафиксирован или открыта вкладка.
     /// </summary>
     private void QueueTint()
     {
         var generation = ++_tintGeneration;
+        if (_active == null) _homeShownAt = _homeShownAt == default || _wasOnTab ? DateTime.UtcNow : _homeShownAt;
+        _wasOnTab = _active != null;
         ApplyTint();
-        if (_ui.SidebarTint <= 0.001 || _frameLocked) return;
+        if (_ui.SidebarTint <= 0.001 || _frameLocked || _active != null) return;
         DispatcherQueue.TryEnqueue(async () =>
         {
-            foreach (var delay in new[] { 60, 350, 900, 2000, 1000 })
+            var started = DateTime.UtcNow;
+            foreach (var delay in new[] { 60, 350, 900 }.Concat(Enumerable.Repeat(1500, int.MaxValue)))
             {
                 await Task.Delay(delay);
-                if (generation != _tintGeneration) return;
+                if (generation != _tintGeneration || _frameLocked || _active != null || _ui.SidebarTint <= 0.001) return;
+                // Окно скрыто долго — ждём его показа (AppWindow.Changed начнёт серию заново), а не крутимся впустую.
+                if (!WindowShowing() && DateTime.UtcNow - started > TimeSpan.FromSeconds(10)) return;
                 await SampleTintAsync();
             }
         });
     }
 
+    private bool _wasOnTab = true;
+
     private async Task SampleTintAsync()
     {
-        // Фон рамки берётся только со стартовой страницы и один раз: когда она загрузилась и дорисовалась, снимок фиксируется.
-        // Последний снимок хранится в frame.png в файлах профиля — с ним рамка окрашена сразу при запуске.
-        if (_frameLocked || _ui.SidebarTint <= 0.001 || _sampling || !AppWindow.IsVisible
-            || _presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized) return;
-        if (_active != null || _startLoadedAt == null || _home?.CoreWebView2 is not { } cw) return;
-        var settled = DateTime.UtcNow - _startLoadedAt.Value > TimeSpan.FromSeconds(2.5);
+        // Фон рамки берётся только со стартовой страницы и один раз: когда она загрузилась, дорисовалась и перестала меняться,
+        // снимок фиксируется. Последний снимок хранится в frame.png в файлах профиля — с ним рамка окрашена сразу при запуске.
+        if (_frameLocked || _ui.SidebarTint <= 0.001 || _sampling || !WindowShowing()) return;
+        if (_active != null || _startLoadedAt is not { } loaded || _home is not { } home || home.CoreWebView2 is not { } cw) return;
+        var now = DateTime.UtcNow;
+        // От позднего из трёх: загрузилась, стала видна, показали окно. До этого страница могла не рисоваться.
+        var since = new[] { loaded, _homeShownAt, _windowShownAt }.Max();
+        var settled = now - since > TimeSpan.FromSeconds(2.5);
+        // Страница всё ещё меняется (часы, догружаются обои) — дольше этого не ждём: фиксируем, что есть.
+        var final = now - since > TimeSpan.FromSeconds(12);
         _sampling = true;
         try
         {
@@ -128,18 +167,22 @@ public sealed partial class MainWindow
                 await stream.ReadAsync(jpeg.AsBuffer(), (uint)jpeg.Length, InputStreamOptions.None);
             }
             var shot = await DecodeFrameAsync(jpeg);
-            if (shot is not { } frame || _frameLocked || _active != null) return;
+            if (shot is not { } frame || _frameLocked || _active != null || _home != home) return;
             var (px, w, h, light) = frame;
 
             // Светлая страница или нет — меняем, только когда страница дорисовалась или два замера подряд сказали одно и то же:
             // иначе пока страница грузится (сначала белая, потом с обоями) рамка то пропадает, то появляется — мигает.
             if (settled || light == _lastLightReading) _frameLight = light;
             _lastLightReading = light;
-            if (settled) _frameLocked = true;
-            // Страница не изменилась (снимки отличаются только шумом сжатия) — картинку не трогаем.
-            if (_framePixels != null && _framePixels.Length == px.Length && Difference(_framePixels, px) < 10)
+            // Страница не изменилась с прошлого замера (снимки отличаются только шумом сжатия).
+            var same = _framePixels != null && _framePixels.Length == px.Length && Difference(_framePixels, px) < 10;
+            // Фиксируем, только когда страница перестала меняться: раньше снимок фиксировался через 2,5 с после загрузки,
+            // даже если обои стартовой ещё не пришли — и рамка до следующего запуска оставалась неокрашенной.
+            if (settled && (same || final)) _frameLocked = true;
+            if (same)
             {
                 ApplyTint();
+                if (_frameLocked) await SaveFrameCacheAsync(px, w, h);
                 return;
             }
             _framePixels = px;
@@ -149,9 +192,13 @@ public sealed partial class MainWindow
             _frameImage = bitmap;
             ShowFrameImage(bitmap);
             ApplyTint();
-            if (settled) await SaveFrameCacheAsync(px, w, h);
+            if (_frameLocked) await SaveFrameCacheAsync(px, w, h);
         }
-        catch { /* страница ещё не готова — попробуем позже */ }
+        catch (Exception ex)
+        {
+            // Страница ещё не готова — попробуем при следующем замере. В журнал — только первый сбой за сеанс профиля.
+            if (!_tintErrorLogged) { _tintErrorLogged = true; Journal.Log(ex); }
+        }
         finally { _sampling = false; }
     }
 
@@ -268,6 +315,7 @@ public sealed partial class MainWindow
         _frameLight = false;
         _lastLightReading = null;
         _startLoadedAt = null;
+        _tintErrorLogged = false;
         _tintGeneration++;
         if (_frameBg == null) return;
         _frameA.Source = null;
@@ -275,5 +323,17 @@ public sealed partial class MainWindow
         Motion.SetOpacity(_frameA, 0);
         Motion.SetOpacity(_frameB, 0);
         ApplyTint();
+    }
+
+    /// <summary>Сменили адрес стартовой: открыть новую и снять с неё рамку заново.</summary>
+    private void ReloadStartPage()
+    {
+        _frameLocked = false;
+        _framePixels = null;
+        _lastLightReading = null;
+        _startLoadedAt = null;
+        _homeReady = false;
+        try { _home?.CoreWebView2?.Navigate(UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 }
