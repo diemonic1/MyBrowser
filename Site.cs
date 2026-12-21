@@ -90,10 +90,8 @@ public static class Engine
         var env = await opening;
         var options = env.CreateCoreWebView2ControllerOptions();
         options.ProfileName = "main";
-        // Файлы, перетащенные из Проводника, XAML отдаёт элементу, только если он принимает перетаскивание;
-        // WebView2 сам передаёт их в страницу (поле загрузки, область «перетащите сюда»).
-        view.AllowDrop = true;
         await view.EnsureCoreWebView2Async(env, options);
+        if (view is PageView page) page.TraceAfterAttach();
         if (_env == opening) _browserPid = (int)view.CoreWebView2.BrowserProcessId;
         view.DefaultBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 0x16, 0x16, 0x16);
     }
@@ -249,7 +247,7 @@ public sealed class Site
     public WebView2 EnsureView(Panel host)
     {
         if (View != null) return View;
-        var view = new WebView2 { Visibility = Visibility.Collapsed };
+        var view = new PageView { Visibility = Visibility.Collapsed };
         View = view;
         host.Children.Add(view);
         Changed?.Invoke();

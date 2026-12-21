@@ -124,6 +124,7 @@ public sealed class EdgeController : IDisposable
         _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(30);
         _timer.Tick += (_, _) => Tick();
+        DragTrace.Start();
         _timer.Start();
 
         // Окна сквозные для мыши везде, кроме самой панели и попапа: тень и прозрачные поля не мешают щёлкать по тому, что под ними.
@@ -319,7 +320,12 @@ public sealed class EdgeController : IDisposable
         // курсор — обычный «бросить нельзя», по которому перетаскивание уже не узнать.
         var dragging = Native.DragInProgress() || (_dragActive && Native.MouseButtonDown());
         _dragActive = dragging;
-        if (dragging) DragTick(now, Native.Cursor());
+        if (dragging)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            DragTick(now, Native.Cursor());
+            DragTrace.Tick(sw.ElapsedMilliseconds);
+        }
         else if (_dragTarget != null) EndDrag();
         FlyoutTick(now, Native.Cursor(), dragging);
         if (!Shown)

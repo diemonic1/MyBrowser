@@ -427,7 +427,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task StartHomeAsync()
     {
-        var home = new WebView2();
+        var home = new PageView();
         _home = home;
         _homeReady = false;
         _pages.Children.Insert(0, home);
@@ -736,7 +736,13 @@ public sealed partial class MainWindow : Window
         }
         if (_active == null || _active.IsSettings || newTab) // вкладка «Настройки» — не страница: адрес открывается новой вкладкой
         {
-            OpenTab(url, activate: true, after: _active);
+            var opened = OpenTab(url, activate: true, after: _active);
+            // Пока страница подключается к движку, фокус ей не отдать — он оставался в строке, и там висел полный адрес
+            // без названия страницы. Подключилась — фокус в страницу, строка сокращается до сайта.
+            _ = opened.Loaded?.ContinueWith(_ => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_active == opened && AddressFocused && !AddressTyped) opened.View.Focus(FocusState.Programmatic);
+            }));
             return;
         }
         var tab = _active;
@@ -761,13 +767,22 @@ public sealed partial class MainWindow : Window
         UpdateAddressTitle();
     }
 
+    /// <summary>
+    /// Коротко, как в Яндекс Браузере: сайт без https:// и www, с коротким путём (vk.ru/feed); параметры после «?» и «#»
+    /// не показываются, длинный путь — тоже (только сайт). Целиком адрес виден, когда курсор в строке.
+    /// </summary>
     private static string Short(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return url;
-        var s = url[(u.Scheme.Length + 3)..];
-        if (s.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) s = s[4..];
-        return s.EndsWith('/') && s.IndexOf('/') == s.Length - 1 ? s[..^1] : s;
+        string host;
+        try { host = new System.Globalization.IdnMapping().GetUnicode(u.Host); } catch { host = u.Host; }
+        if (host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) host = host[4..];
+        if (!u.IsDefaultPort) host += ":" + u.Port;
+        var path = Uri.UnescapeDataString(u.AbsolutePath).TrimEnd('/');
+        return path.Length is > 0 and <= ShortPathMax ? host + path : host;
     }
+
+    private const int ShortPathMax = 24;
 
     /// <summary>Заголовок страницы по центру строки — если он есть, курсор не в строке и он не повторяет адрес.</summary>
     private void UpdateAddressTitle()

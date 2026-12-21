@@ -50,7 +50,7 @@ public sealed class ExtensionPage : Grid
         """;
 
     private readonly ExtensionPageKind _kind;
-    private readonly WebView2 _view = new();
+    private readonly WebView2 _view = new PageView();
     private readonly Border _frame = new();
     private readonly TextBlock _title = new();
     private bool _sized, _closed, _revealQueued;
