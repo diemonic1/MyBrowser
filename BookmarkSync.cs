@@ -573,9 +573,10 @@ public static class BookmarkSync
             try
             {
                 var client = _clients.FirstOrDefault(x => x.InstallId == installId);
-                if (client == null || _files == null || _config.Enabled || _dialogs() is not { } dialogs) { return; }
+                if (client == null || _files == null || _config.Enabled || _dialogs() is null) { return; }
                 var profile = _profileName();
-                var yes = await dialogs.Choose($"Синхронизировать закладки с «{client.Browser}»?",
+                // Браузер в трее — вопрос отдельным окном поверх всех: расширение не висит в «спрашиваю», пока окно не откроют.
+                var yes = await Notice.Choose($"Синхронизировать закладки с «{client.Browser}»?",
                     $"В «{client.Browser}» установлено расширение MyBrowser Sync. Если включить, закладки " +
                     (string.IsNullOrEmpty(profile) ? "этого профиля" : $"профиля «{profile}»") +
                     " и этого браузера объединятся (одинаковые не удвоятся) и дальше будут меняться вместе: " +

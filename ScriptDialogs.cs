@@ -28,6 +28,36 @@ public static class ScriptDialogs
         };
     }
 
+    /// <summary>
+    /// Страница приложения: окно-вопрос — в попапе или отдельном окне, где она сейчас (как в WPF-версии, над ними), и браузер
+    /// из трея не достаётся. Страница в спрятанном попапе (держится в памяти) — в главном окне, оно выводится.
+    /// </summary>
+    public static void AttachApp(CoreWebView2 cw, Func<Microsoft.UI.Xaml.Controls.WebView2?> view)
+    {
+        cw.Settings.AreDefaultScriptDialogsEnabled = false;
+        cw.ScriptDialogOpening += async (_, e) =>
+        {
+            var deferral = e.GetDeferral();
+            try
+            {
+                var own = view() is { } v ? HostFor(v) : null;
+                await AnswerAsync(e, own ?? Host(), own != null ? () => { } : Reveal);
+            }
+            catch (Exception ex) { Journal.Log(ex); }
+            finally { deferral.Complete(); }
+        };
+    }
+
+    /// <summary>Окно-вопрос попапа или отдельного окна, где сейчас страница, если оно на экране; иначе null.</summary>
+    private static DialogHost? HostFor(Microsoft.UI.Xaml.Controls.WebView2 view)
+    {
+        if (view.Visibility != Microsoft.UI.Xaml.Visibility.Visible) return null;
+        for (Microsoft.UI.Xaml.DependencyObject? x = view; x != null; x = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(x) ?? (x as Microsoft.UI.Xaml.FrameworkElement)?.Parent)
+            if (x is Microsoft.UI.Xaml.Controls.Panel p && p.Children.OfType<DialogHost>().FirstOrDefault() is { } d)
+                return d.XamlRoot?.IsHostVisible == true ? d : null;
+        return null;
+    }
+
     private static async Task AnswerAsync(CoreWebView2ScriptDialogOpeningEventArgs e, DialogHost? dialogs, Action reveal)
     {
         if (dialogs == null) return;

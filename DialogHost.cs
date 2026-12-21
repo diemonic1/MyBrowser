@@ -1,4 +1,4 @@
-﻿using Microsoft.UI;
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -22,17 +22,38 @@ public sealed partial class DialogHost : Grid
     private readonly Border _card;
     private readonly Grid _cardHost;
     private double _nextWidth = 460;
-    private TaskCompletionSource<object?>? _open;
     private Action? _cancel;
-    private FrameworkElement? _focusBack;
+
+    private readonly Border _shadow;
 
     public bool IsOpen => Visibility == Visibility.Visible;
+
+    /// <summary>Карточка изменила размер (отдельное окно-вопрос подгоняется под неё).</summary>
+    public event Action<Windows.Foundation.Size>? CardResized;
+
+    /// <summary>
+    /// Карточка — всё окно (<see cref="DialogWindow"/>): без затемнения, тени, рамки и скругления (их даёт само окно).
+    /// Щелчок мимо в таком окне не закрывает его.
+    /// </summary>
+    public bool Plain
+    {
+        get => _plain;
+        set
+        {
+            _plain = value;
+            _shadow.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            _card.BorderThickness = new Thickness(value ? 0 : 1);
+            _card.CornerRadius = new CornerRadius(value ? 0 : 12);
+        }
+    }
+    private bool _plain;
 
     public DialogHost()
     {
         Visibility = Visibility.Collapsed;
         Background = new SolidColorBrush(Color.FromArgb(0x66, 0, 0, 0));
         var shadow = new Border { IsHitTestVisible = false };
+        _shadow = shadow;
         PanelShadow.Attach(shadow, 12, Look.MenuBg);
         _card = new Border
         {
@@ -43,6 +64,7 @@ public sealed partial class DialogHost : Grid
         _cardHost.Children.Add(shadow);
         _cardHost.Children.Add(_card);
         Children.Add(_cardHost);
+        _card.SizeChanged += (_, e) => CardResized?.Invoke(e.NewSize);
         KeyDown += (_, e) =>
         {
             if (e.Key != VirtualKey.Escape || _cancel == null) return;
@@ -50,11 +72,11 @@ public sealed partial class DialogHost : Grid
             _cancel();
         };
         // Нажатия мимо карточки ничего не должны доставать из-под окна.
-        // Щелчок на затемнённый фон позади карточки — то же, что «Отмена» / Esc.
+        // Щелчок на затемнённый фон позади сообщения — то же, что «Понятно»; вопросы, ввод и пароль так не закрываются (набранное не теряется).
         PointerPressed += (_, e) =>
         {
             e.Handled = true;
-            if (_cancel == null || e.OriginalSource is not DependencyObject source) return;
+            if (_cancel == null || _plain || Top is not { DismissOnClick: true } || e.OriginalSource is not DependencyObject source) return;
             for (var x = source; x != null; x = VisualTreeHelper.GetParent(x))
                 if (x == _card) return;
             _cancel();
@@ -117,36 +139,92 @@ public sealed partial class DialogHost : Grid
         return b;
     }
 
-    private Task<T> Run<T>(UIElement content, Action<TaskCompletionSource<object?>> start, Func<T> onCancel, UIElement? focus = null, bool select = false)
+    /// <summary>Открытое окно-вопрос. Окна лежат стопкой: новое встаёт поверх, закрылось — снова видно прежнее, с тем, что в нём набрано.</summary>
+    private sealed class Frame
     {
-        if (_open != null) Finish(null);
-        var tcs = new TaskCompletionSource<object?>();
-        _open = tcs;
-        _focusBack = FocusManager.GetFocusedElement(XamlRoot) as FrameworkElement;
-        _card.Child = content;
-        _card.Width = _nextWidth;
-        _nextWidth = 460;
-        _cancel = () => Finish(onCancel());
-        start(tcs);
-        Visibility = Visibility.Visible;
-        Motion.SetOpacity(this, 0);
-        Motion.Fade(this, 1, Motion.Show);
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (focus is Control c) c.Focus(FocusState.Programmatic);
-            if (select && focus is TextBox t) t.SelectAll();
-        });
-        return tcs.Task.ContinueWith(t => (T)t.Result!, TaskScheduler.FromCurrentSynchronizationContext());
+        public required TaskCompletionSource<object?> Tcs;
+        public required UIElement Content;
+        public required Func<object?> OnCancel;
+        public FrameworkElement? FocusBack;
+        public UIElement? Focus;
+        public double Width;
+        public bool DismissOnClick;
+        /// <summary>Можно ли сейчас закрыть Esc / «Отмена» (окно пароля — нельзя, пока идёт проверка).</summary>
+        public Func<bool>? CanCancel;
     }
 
-    private void Finish(object? result)
+    private readonly List<Frame> _frames = new();
+    private Frame? Top => _frames.Count > 0 ? _frames[^1] : null;
+
+    /// <summary>
+    /// Показывает окно поверх открытых (раньше новое молча закрывало открытое: alert страницы стирал набранный пароль, вытесненный
+    /// вопрос синхронизации становился отказом). <paramref name="dismissOnClick"/> — щелчок по затемнению закрывает (только сообщения;
+    /// вопросы, ввод и пароль — кнопкой или Esc, как в WPF-версии).
+    /// </summary>
+    private Task<T> Run<T>(UIElement content, Action<TaskCompletionSource<object?>> start, Func<T> onCancel, UIElement? focus = null, bool select = false,
+        bool dismissOnClick = false, Func<bool>? canCancel = null)
     {
-        var tcs = _open;
-        _open = null;
-        _cancel = null;
-        Motion.Fade(this, 0, Motion.Hide, () => { if (_open == null) { Visibility = Visibility.Collapsed; _card.Child = null; } });
-        try { _focusBack?.Focus(FocusState.Programmatic); } catch { /* элемента уже нет */ }
-        tcs?.TrySetResult(result);
+        var frame = new Frame
+        {
+            Tcs = new TaskCompletionSource<object?>(), Content = content, OnCancel = () => onCancel(), Focus = focus, Width = _nextWidth,
+            DismissOnClick = dismissOnClick, CanCancel = canCancel, FocusBack = FocusManager.GetFocusedElement(XamlRoot) as FrameworkElement,
+        };
+        _nextWidth = 460;
+        var wasOpen = _frames.Count > 0;
+        _frames.Add(frame);
+        start(frame.Tcs);
+        Show(frame, fade: !wasOpen);
+        if (select && focus is TextBox t) DispatcherQueue.TryEnqueue(() => t.SelectAll());
+        return frame.Tcs.Task.ContinueWith(t => (T)t.Result!, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    private void Show(Frame frame, bool fade)
+    {
+        _card.Child = frame.Content;
+        _card.Width = frame.Width;
+        // В узком попапе приложения карточка не шире него.
+        var room = Parent is FrameworkElement { ActualWidth: > 0 } parent ? parent.ActualWidth : 0;
+        _cardHost.MaxWidth = room > 0 && !_plain ? Math.Max(240, room - 24) : double.PositiveInfinity;
+        _card.MaxWidth = _cardHost.MaxWidth;
+        _cancel = () => { if (frame.CanCancel?.Invoke() != false) Finish(frame.OnCancel(), frame.Content); };
+        Visibility = Visibility.Visible;
+        if (fade)
+        {
+            Motion.SetOpacity(this, 0);
+            Motion.Fade(this, 1, Motion.Show);
+        }
+        DispatcherQueue.TryEnqueue(() => { if (Top == frame && frame.Focus is Control c) c.Focus(FocusState.Programmatic); });
+    }
+
+    /// <summary>
+    /// Закрывает окно с ответом <paramref name="result"/>: верхнее или то, чьё содержимое <paramref name="content"/> (окно пароля
+    /// закрывается после проверки в фоне — поверх него за это время мог встать alert страницы).
+    /// </summary>
+    private void Finish(object? result, UIElement? content = null)
+    {
+        var frame = content == null ? Top : _frames.LastOrDefault(f => f.Content == content);
+        if (frame == null) return;
+        var wasTop = frame == Top;
+        _frames.Remove(frame);
+        if (wasTop)
+        {
+            if (Top is { } under) Show(under, fade: false);
+            else
+            {
+                _cancel = null;
+                Motion.Fade(this, 0, Motion.Hide, () => { if (_frames.Count == 0) { Visibility = Visibility.Collapsed; _card.Child = null; } });
+            }
+            try { frame.FocusBack?.Focus(FocusState.Programmatic); } catch { /* элемента уже нет */ }
+        }
+        // Окно под верхним закрылось само: то, что вернуло бы ему фокус, передаётся окну над ним.
+        else if (_frames.FirstOrDefault(f => f.FocusBack != null && IsInside(f.FocusBack, frame.Content)) is { } above) above.FocusBack = frame.FocusBack;
+        frame.Tcs.TrySetResult(result);
+    }
+
+    private static bool IsInside(DependencyObject element, UIElement container)
+    {
+        for (var x = element; x != null; x = VisualTreeHelper.GetParent(x)) if (x == container) return true;
+        return false;
     }
 
     /// <summary>Сообщение с одной кнопкой «Понятно».</summary>
@@ -174,7 +252,7 @@ public sealed partial class DialogHost : Grid
             row.Children.Add(ButtonOf(texts[i], i == 0, () => Finish(cancelButton ? -1 : index)));
         }
         stack.Children.Add(row);
-        return Run(stack, t => tcs = t, () => (object)-1).ContinueWith(t => (int)(t.Result ?? -1));
+        return Run(stack, t => tcs = t, () => (object)-1, dismissOnClick: info).ContinueWith(t => (int)(t.Result ?? -1));
     }
 
     /// <summary>
@@ -228,11 +306,30 @@ public sealed partial class DialogHost : Grid
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.Margin = new Thickness(0, 14, 0, 0);
         stack.Children.Add(close);
-        return Run(stack, _ => { }, () => (object?)null).ContinueWith(_ => { });
+        return Run(stack, _ => { }, () => (object?)null, dismissOnClick: true).ContinueWith(_ => { });
     }
 
-    /// <summary>Закрыть, что бы ни было открыто (например, закрывается профиль).</summary>
-    public void Dismiss() => _cancel?.Invoke();
+    /// <summary>Окно хода работы без кнопок (экспорт и импорт данных): текст меняет вызывающий, закрывает — <c>close</c>.</summary>
+    public (TextBlock Status, Action Close) Progress(string heading, string text)
+    {
+        var stack = new StackPanel();
+        stack.Children.Add(Heading(heading));
+        var status = new TextBlock
+        {
+            Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont,
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        stack.Children.Add(status);
+        _nextWidth = 420;
+        _ = Run(stack, _ => { }, () => (object?)null, canCancel: () => false);
+        return (status, () => Finish(null, stack));
+    }
+
+    /// <summary>Закрыть всё, что открыто (например, закрывается профиль): каждое окно — как «Отмена».</summary>
+    public void Dismiss()
+    {
+        while (Top is { } top) Finish(top.OnCancel(), top.Content);
+    }
 
     private static TextBox Field(Panel parent, string label, string value)
     {

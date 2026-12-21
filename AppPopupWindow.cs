@@ -32,6 +32,7 @@ public sealed class AppPopupWindow : Window
     private readonly Grid _shadowHost = new() { IsHitTestVisible = false };
     private readonly Grid _frame = new();
     private readonly Grid _host = new() { Background = Look.Brush(Look.ContentBg) };
+    public DialogHost Dialogs { get; } = new();
     private readonly Image _icon = new() { Width = 16, Height = 16, Margin = new Thickness(11, 0, 8, 0) };
     private readonly Border _letter = new() { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), Margin = new Thickness(11, 0, 8, 0) };
     private readonly TextBlock _letterText = new() { FontSize = 9, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -113,6 +114,9 @@ public sealed class AppPopupWindow : Window
         _frame.Children.Add(header);
         Grid.SetRow(_host, 1);
         _frame.Children.Add(_host);
+        // Окна-вопросы страницы приложения (alert, confirm) — над ней, в самом попапе (ScriptDialogs.HostFor).
+        Grid.SetRow(Dialogs, 1);
+        _frame.Children.Add(Dialogs);
         // Скругление и тонкая рамка — как у скруглённого окна Windows в WPF-версии; страница обрезается по углам.
         var frameBorder = new Border
         {

@@ -117,7 +117,7 @@ public sealed partial class DialogHost
         stack.Children.Add(wrap);
 
         _nextWidth = 520;
-        return Run<object?>(stack, _ => { }, () => null)
+        return Run<object?>(stack, _ => { }, () => null, dismissOnClick: true)
             .ContinueWith(t => t.Result as string, TaskScheduler.FromCurrentSynchronizationContext());
     }
 

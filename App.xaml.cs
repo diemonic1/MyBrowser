@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Dispatching;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
 namespace MyBrowser.Next;
@@ -18,11 +18,87 @@ public partial class App : Application
             Journal.Log(e.Exception);
             e.Handled = true;
         };
+        // Ошибки фоновых потоков и забытых задач — тоже в журнал (иначе программа может пропасть без записи).
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Journal.Log(e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject?.ToString()));
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            Journal.Log(e.Exception);
+            e.SetObserved();
+        };
+    }
+
+    /// <summary>Окно браузера не создалось — сказать об этом своим окном и выйти (WPF: FailStart), а не пропасть молча.</summary>
+    private static async Task FailStartAsync(string heading, string text)
+    {
+        try { await DialogWindow.RunAsync(d => d.Info(heading, text)); }
+        catch (Exception ex) { Journal.Log(ex); }
+        _exiting = true;
+        try { Session.Close(); } catch { /* данных могло не быть */ }
+        Current.Exit();
+    }
+
+    /// <summary>
+    /// «--export / --import»: окно хода работы с мегабайтами и процентами (как в WPF-версии), сам перенос — в фоне; потом программа
+    /// запускается заново и показывает итог (<see cref="Program.RunTransfer"/>).
+    /// </summary>
+    private static async Task RunTransferAsync(string command, string path)
+    {
+        var export = command == "--export";
+        var title = export ? "Сохраняю все данные в архив" : "Загружаю данные из архива";
+        var done = false;
+        try
+        {
+            var window = await DialogWindow.OpenAsync();
+            var (status, _) = window.Dialogs.Progress(title, "Жду, пока программа закроется…");
+            var ui = DispatcherQueue.GetForCurrentThread();
+            var lastPercent = -1;
+            await Task.Run(() => Program.RunTransfer(command, path,
+                text => ui.TryEnqueue(() => status.Text = text),
+                (bytes, total) =>
+                {
+                    var percent = total > 0 ? (int)(bytes * 100 / total) : 100;
+                    if (percent == lastPercent) return;
+                    lastPercent = percent;
+                    ui.TryEnqueue(() => status.Text = $"{bytes / (1024 * 1024):N0} из {total / (1024 * 1024):N0} МБ ({percent} %)");
+                }));
+            done = true;
+            window.Close();
+        }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            // Окно не открылось — перенос всё равно делается.
+            if (!done) await Task.Run(() => Program.RunTransfer(command, path));
+        }
+        Current.Exit();
+    }
+
+    /// <summary>Установлен ли браузерный движок WebView2 Runtime.</summary>
+    private static bool HasWebView2()
+    {
+        try { return !string.IsNullOrEmpty(Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString()); }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            return false;
+        }
     }
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
+        if (Program.Transfer is { } transfer)
+        {
+            await RunTransferAsync(transfer.Command, transfer.Path);
+            return;
+        }
         Program.Listen(DispatcherQueue.GetForCurrentThread(), () => _main?.BringToFront(), ExitApp, MainWindow.NewWindowFromLaunch, MainWindow.HandleLaunch);
+        if (!HasWebView2())
+        {
+            await FailStartAsync("Не удалось запустить WebView2",
+                "Нужен Microsoft Edge WebView2 Runtime — браузерный движок, на котором работают страницы. Установите его с сайта Microsoft " +
+                "(«WebView2 Runtime», Evergreen) и запустите MyBrowser снова.\n\nПодробности — в errors.log.");
+            return;
+        }
         try
         {
             // Первый запуск после переезда с WPF-версии: резервная копия данных рядом с ними.
@@ -34,7 +110,13 @@ public partial class App : Application
             Engine.HardwareAcceleration = Session.Ui.HardwareAcceleration;
 
             UiThread.Init();
-            _main = new MainWindow(Session.Ui);
+            try { _main = new MainWindow(Session.Ui); }
+            catch (Exception ex)
+            {
+                Journal.Log(ex);
+                await FailStartAsync("MyBrowser не смог запуститься", ex.Message + "\n\nПодробности — в errors.log в папке данных.");
+                return;
+            }
             // «Запускаться свёрнутым в трей»: окно строится (страницам нужен хозяин), но на экран не выходит.
             // «--monitor N» и «--window-per-monitor» показывают окно всё равно.
             if (MainWindow.StartsInTray) _main.ActivateHidden(); else _main.Activate();
@@ -42,6 +124,8 @@ public partial class App : Application
             Apps.Edge = _edge;
             MainWindow.SetEdge(_edge);
             if (Session.StartProfile() is { } profile) OpenProfile(profile);
+            // Первый запуск: у готовых приложений — логотипы с их сайтов (как при добавлении из каталога).
+            if (Session.FirstRun) foreach (var site in Apps.All.ToList()) _ = Apps.FetchIconAsync(site);
             // Уведомления других профилей — чуть позже, чтобы не замедлять запуск открытого.
             BackgroundProfiles.ParentWindow = () => MainWindow.Primary?.WindowHandle ?? 0;
             _ = Task.Delay(TimeSpan.FromSeconds(5)).ContinueWith(_ => UiThread.Post(BackgroundProfiles.Refresh));
@@ -49,6 +133,13 @@ public partial class App : Application
             // Пункт «Новое окно» у значка на панели задач (ставится и после запуска движка — он ставит свой список).
             AppIdentity.SetJumpList();
             AppIdentity.ReapplyJumpListLater(DispatcherQueue.GetForCurrentThread());
+            // Файл настроек был испорчен и восстановлен — сказать, чтобы пропажа чего-то не была загадкой.
+            if (Store.LoadProblem is { } problem)
+                DispatcherQueue.GetForCurrentThread().TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = Notice.Info("Настройки восстановлены", problem));
+            if (Session.ReadOnly)
+                DispatcherQueue.GetForCurrentThread().TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = Notice.Info("Настройки не прочитались",
+                    "Файл настроек занят другой программой (антивирус, синхронизация облака) или недоступен. Чтобы не затереть его, " +
+                    "изменения за этот запуск не сохранятся. Выйдите из MyBrowser через трей и запустите снова.\n\nПодробности — в errors.log."));
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
@@ -203,7 +294,9 @@ public partial class App : Application
     {
         if (_exiting) return;
         _exiting = true;
-        if (Session.Profile is { HasPassword: true }) _ = ExitSealedAsync();
+        // Только что ушли из профиля с паролем — его папка ещё шифруется: выход ждёт этого (иначе «закрылся с ошибкой» и потеря недописанного).
+        if (Session.Profile is { HasPassword: true } || ProfileSealing.PendingIds.Any())
+            _ = ExitSealedAsync();
         else ExitNow();
     }
 

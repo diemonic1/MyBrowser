@@ -15,6 +15,9 @@ public static class Session
     /// <summary>Настройки прочитать не дали (файл занят): работаем со стандартными, но поверх настоящих их не пишем.</summary>
     private static bool _readOnly;
 
+    /// <summary>Файл настроек не прочитался (занят другой программой): изменения этого запуска не сохраняются, чтобы не затереть его.</summary>
+    public static bool ReadOnly => _readOnly;
+
     public static AppConfig Config { get; private set; } = new();
     public static UiSettings Ui => Config.Ui;
 
@@ -34,14 +37,26 @@ public static class Session
 
     static Session() => Timer.Tick += (_, _) => Save();
 
+    /// <summary>Самый первый запуск: данных программы ещё нет совсем (ни настроек, ни профилей) — на панели готовые приложения.</summary>
+    public static bool FirstRun { get; private set; }
+
+    /// <summary>Готовые приложения первого запуска (как DefaultConfig WPF-версии).</summary>
+    private static readonly string[] DefaultApps = ["ChatGPT", "Telegram", "VK", "Discord", "Gmail"];
+
     public static void Load()
     {
+        FirstRun = !Store.Exists && !Directory.Exists(Path.Combine(Store.Dir, "profiles"));
         try { Config = Store.Load(); }
         catch (StoreUnreadableException ex)
         {
             _readOnly = true;
             Journal.Log(ex);
         }
+        // Перенос в профиль «Основной» берёт приложения из Config.Sites — туда и кладутся готовые.
+        if (FirstRun && !_readOnly && Config.Profiles.Count == 0 && Config.Sites is not { Count: > 0 })
+            Config.Sites = DefaultApps.Select(name => Catalog.All.FirstOrDefault(e => e.Name == name)).OfType<CatalogEntry>()
+                .Select(e => new SiteConfig { Id = Guid.NewGuid().ToString("N"), Url = e.Url, Name = e.Name, IconUrl = e.IconUrl }).ToList();
+        else FirstRun = false;
         if (!_readOnly && ProfileStore.Migrate(Config)) Store.SaveLater(Config);
     }
 

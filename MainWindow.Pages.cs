@@ -40,7 +40,7 @@ public sealed partial class MainWindow
             });
         };
         if (tab != null || site == null) ScriptDialogs.Attach(cw, () => Host(tab)._dialogs, () => Host(tab).RevealForDialog());
-        else ScriptDialogs.Attach(cw);
+        else ScriptDialogs.AttachApp(cw, () => site.View);
         _ = SmoothScroll.AttachAsync(cw, _ui); // плавная прокрутка колесом (настройка «Прокрутка»)
         AttachKeys(cw, tab, site);
         _ = SelectionPopup.AttachAsync(cw, text => Host(tab).SearchSelection(text, fromApp: tab == null && site != null), CopyText);

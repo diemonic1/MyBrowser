@@ -116,8 +116,14 @@ public sealed partial class MainWindow
         // Windows App SDK этим событием не сообщает — так программа выходила, хотя выбрано «закрывать в трей»).
         AppWindow.Closing += (_, e) =>
         {
-            if (!HideInsteadOfClose()) return;
-            e.Cancel = true;
+            if (HideInsteadOfClose()) { e.Cancel = true; return; }
+            // Основное окно закрывают (крестик без «в трей», Alt+F4) — это выход: окно остаётся, пока профиль с паролем
+            // дописывается и шифруется, а закрывает его сам выход (как OnClosing → ExitApp в WPF-версии).
+            if (_isPrimary && !App.IsExiting)
+            {
+                e.Cancel = true;
+                App.ExitApp();
+            }
         };
     }
 
@@ -139,7 +145,8 @@ public sealed partial class MainWindow
     private void RequestClose()
     {
         if (HideInsteadOfClose()) return;
-        Close();
+        if (_isPrimary) App.ExitApp(); // выход сам дождётся шифрования профиля с паролем и закроет окна
+        else Close();
     }
 
     private static object? DecodeDataUrl(string? url)

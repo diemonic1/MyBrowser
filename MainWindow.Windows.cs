@@ -42,6 +42,9 @@ public sealed partial class MainWindow
     internal static MainWindow? Focused =>
         _lastActive is { _closed: false } w && w.AppWindow.IsVisible ? w : Primary;
 
+    /// <summary>Окно на экране: не спрятано в трей, не свёрнуто, не закрыто.</summary>
+    internal bool IsOnScreen => !_closed && AppWindow.IsVisible && _presenter.State != Microsoft.UI.Windowing.OverlappedPresenterState.Minimized;
+
     private static MainWindow? SidebarWindow =>
         _sidebarWindow is { _closed: false } w && w.Shown ? w : Primary;
 

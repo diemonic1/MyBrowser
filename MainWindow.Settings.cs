@@ -196,7 +196,8 @@ public sealed partial class MainWindow
             if (!File.Exists(file)) return;
             var lines = File.ReadAllText(file).Split('\n', 2);
             File.Delete(file);
-            await _dialogs.Info(lines[0].Trim(), lines.Length > 1 ? lines[1].Trim() : "");
+            // Запуск «свёрнутым в трей» — итог отдельным окном поверх всех, браузер не вытаскивается (как в WPF-версии).
+            await Notice.Info(lines[0].Trim(), lines.Length > 1 ? lines[1].Trim() : "");
         }
         catch (Exception ex) { Journal.Log(ex); }
     }

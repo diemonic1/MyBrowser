@@ -51,6 +51,7 @@ public sealed partial class DialogHost
         stack.Children.Add(error);
 
         var busy = false;
+        FrameworkElement submit = null!, cancel = null!;
         async void Submit()
         {
             if (busy) return;
@@ -65,11 +66,18 @@ public sealed partial class DialogHost
             if (problem == null && check != null)
             {
                 // Проверка долгая (сотни тысяч повторов) — в фоне; окно не закрывается, пока она идёт.
+                // Кнопки гаснут, окно не закрывается ни Esc, ни «Отменой» (как PasswordDialog WPF-версии).
                 busy = true;
                 first.IsEnabled = false;
+                foreach (var b in new[] { submit, cancel }) { b.IsHitTestVisible = false; b.Opacity = 0.4; }
                 try { problem = await Task.Run(() => check(text)); }
                 catch (Exception ex) { Journal.Log(ex); problem = "Не удалось проверить пароль: " + ex.Message; }
-                finally { first.IsEnabled = true; busy = false; }
+                finally
+                {
+                    first.IsEnabled = true;
+                    busy = false;
+                    foreach (var b in new[] { submit, cancel }) { b.IsHitTestVisible = true; b.Opacity = 1; }
+                }
             }
             if (problem != null)
             {
@@ -79,11 +87,13 @@ public sealed partial class DialogHost
                 first.Focus(FocusState.Programmatic);
                 return;
             }
-            Finish(text);
+            Finish(text, stack); // своё окно: за время проверки поверх могло встать другое
         }
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        buttons.Children.Add(ButtonOf(isNew ? "Сохранить" : "Войти", true, Submit));
-        buttons.Children.Add(ButtonOf("Отмена", false, () => { if (!busy) Finish(null); }));
+        submit = ButtonOf(isNew ? "Сохранить" : "Войти", true, Submit);
+        cancel = ButtonOf("Отмена", false, () => { if (!busy) Finish(null, stack); });
+        buttons.Children.Add(submit);
+        buttons.Children.Add(cancel);
         stack.Children.Add(buttons);
         foreach (var box in new[] { first, second }.OfType<PasswordBox>())
             box.KeyDown += (_, e) =>
@@ -93,7 +103,7 @@ public sealed partial class DialogHost
                 Submit();
             };
         _nextWidth = 420;
-        return Run(stack, _ => { }, () => (object?)null, first)
+        return Run(stack, _ => { }, () => (object?)null, first, canCancel: () => !busy)
             .ContinueWith(t => t.Result as string, TaskScheduler.FromCurrentSynchronizationContext());
     }
 }

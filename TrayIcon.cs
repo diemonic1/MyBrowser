@@ -72,6 +72,9 @@ public sealed class TrayIcon : IDisposable
     [DllImport("uxtheme.dll", EntryPoint = "#135")] private static extern int SetPreferredAppMode(int mode);
     [DllImport("uxtheme.dll", EntryPoint = "#136")] private static extern void FlushMenuThemes();
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string name);
+    private static readonly uint TaskbarCreated = RegisterWindowMessage("TaskbarCreated");
+
     private static readonly WndProc Proc = WindowProc; // держим делегат живым, пока работает окно
     private static TrayIcon? _instance;
     private readonly nint _window;
@@ -88,7 +91,9 @@ public sealed class TrayIcon : IDisposable
         _instance = this;
         var cls = new WNDCLASS { lpfnWndProc = Proc, hInstance = GetModuleHandle(null), lpszClassName = "MyBrowserTray" };
         RegisterClass(ref cls);
-        _window = CreateWindowEx(0, "MyBrowserTray", "MyBrowser — значок в трее", 0, 0, 0, 0, 0, -3 /* HWND_MESSAGE */, 0, cls.hInstance, 0);
+        // Невидимое окно верхнего уровня, а не «только для сообщений»: сообщение TaskbarCreated (Проводник перезапустился)
+        // рассылается только окнам верхнего уровня — по нему значок ставится заново (WinForms NotifyIcon WPF-версии делал это сам).
+        _window = CreateWindowEx(0x80 /* WS_EX_TOOLWINDOW */, "MyBrowserTray", "MyBrowser — значок в трее", 0, 0, 0, 0, 0, 0, 0, cls.hInstance, 0);
         var size = Math.Max(16, GetSystemMetrics(49 /* SM_CXSMICON */));
         _plain = Draw(size, false);
         _unread = Draw(size, true);
@@ -101,6 +106,12 @@ public sealed class TrayIcon : IDisposable
             var e = (uint)lParam & 0xFFFF;
             if (e == WM_LBUTTONUP) t.OpenRequested?.Invoke();
             else if (e == WM_RBUTTONUP || e == WM_CONTEXTMENU) t.ShowMenu();
+            return 0;
+        }
+        if (msg == TaskbarCreated && msg != 0 && _instance is { _visible: true, _disposed: false } shown)
+        {
+            var d = shown.Data(0);
+            Shell_NotifyIcon(NIM_ADD, ref d);
             return 0;
         }
         return DefWindowProc(hwnd, msg, wParam, lParam);

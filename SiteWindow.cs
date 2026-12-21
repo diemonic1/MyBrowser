@@ -45,6 +45,7 @@ public sealed class SiteWindow : Window
 
     public nint Hwnd => _hwnd;
     public Panel Host => _host;
+    public DialogHost Dialogs { get; } = new();
     public bool IsOpen => AppWindow.IsVisible;
 
     public SiteWindow(Site site)
@@ -76,6 +77,8 @@ public sealed class SiteWindow : Window
         _root.Children.Add(_header);
         Grid.SetRow(_host, 1);
         _root.Children.Add(_host);
+        Grid.SetRow(Dialogs, 1); // окна-вопросы страницы приложения — над ней, в этом окне (ScriptDialogs.HostFor)
+        _root.Children.Add(Dialogs);
         Content = _root;
         MainWindow.AttachProfileHotkey(_root); // Alt+S, когда клавиатура у рамки окна, а не у страницы
 

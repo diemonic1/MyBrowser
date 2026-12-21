@@ -26,7 +26,18 @@ public static class Program
             if (int.TryParse(args[1], out var pid)) ProfileRecovery.RunGuard(pid, args[2]);
             return 0;
         }
-        if (args.Length >= 2 && (args[0] is "--export" or "--import")) return RunTransfer(args[0], args[1]);
+        if (args.Length >= 2 && (args[0] is "--export" or "--import"))
+        {
+            // Перенос данных — своим запуском с окном хода работы (App.RunTransferAsync), без мьютекса программы: его держит прежняя копия, пока закрывается.
+            Transfer = (args[0], args[1]);
+            Application.Start(_p =>
+            {
+                SynchronizationContext.SetSynchronizationContext(
+                    new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+                _ = new App();
+            });
+            return 0;
+        }
 
         using var single = new Mutex(true, MutexName, out var first);
         if (!first)
@@ -65,11 +76,15 @@ public static class Program
     /// <summary>Файл с итогом экспорта или импорта: новый запуск показывает его окном и удаляет.</summary>
     public static string TransferResultFile => Path.Combine(Store.Dir, "transfer-result.txt");
 
+    /// <summary>Запуск «--export / --import архив»: что и куда (null — обычный запуск).</summary>
+    public static (string Command, string Path)? Transfer { get; private set; }
+
     /// <summary>
     /// «--export / --import архив»: ждём, пока прежняя копия закроется и её движок отпустит папки, сохраняем или
     /// загружаем данные (пока ничего не открыто) и запускаем программу заново; итог она покажет окном.
+    /// Вызывается не в потоке интерфейса (мьютекс берётся и отпускается в одном потоке); <paramref name="progress"/> — байты: сделано, всего.
     /// </summary>
-    private static int RunTransfer(string command, string path)
+    public static void RunTransfer(string command, string path, Action<string>? stage = null, Action<long, long>? progress = null)
     {
         var export = command == "--export";
         string message;
@@ -77,17 +92,21 @@ public static class Program
         var owned = false;
         try
         {
+            stage?.Invoke("Жду, пока программа закроется…");
             try { owned = single.WaitOne(TimeSpan.FromSeconds(60)); }
             catch (AbandonedMutexException) { owned = true; }
+            if (owned) stage?.Invoke("Жду, пока браузерный движок допишет данные…");
             if (!owned) message = "Прежняя копия MyBrowser не закрылась. Закройте её через «Выход» в трее и повторите.";
             else if (!DataTransfer.WaitForBrowserExit(TimeSpan.FromSeconds(30))) message = "Браузерный движок ещё работает. Подождите немного и повторите.";
             else if (export)
             {
-                DataTransfer.Export(path);
+                stage?.Invoke("Сохраняю…");
+                DataTransfer.Export(path, progress);
                 message = "Данные сохранены.\nВсе данные сохранены в архив:\n" + path;
             }
             else
             {
+                stage?.Invoke("Загружаю…");
                 var backup = DataTransfer.Import(path);
                 message = "Данные загружены.\nПрежние данные сохранены в папке:\n" + backup;
             }
@@ -108,7 +127,6 @@ public static class Program
             if (Environment.ProcessPath is { } exe) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
         }
         catch (Exception ex) { Journal.Log(ex); }
-        return 0;
     }
 
     /// <summary>Канал, по которому повторный запуск передаёт аргументы окна (свой у пользователя и сеанса Windows).</summary>
