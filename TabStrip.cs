@@ -27,6 +27,12 @@ public sealed class BrowserTab
     public DateTime NotifyQuietUntilUtc;
     /// <summary>Вкладка восстановлена с прошлого раза, страница ещё не загружена — загрузится, когда вкладку откроют.</summary>
     public string? PendingUrl;
+    /// <summary>
+    /// Вкладка открыта в фоне и ещё не показывалась: страница грузится сразу, но видео, аудио и звук страницы ждут
+    /// первого показа (<see cref="MainWindow.HoldMediaScript"/>, снимается в Activate).
+    /// </summary>
+    public bool Held;
+    public string? HoldScriptId;
     /// <summary>Страница подключается к движку (и переходит на адрес); завершилась — можно работать с CoreWebView2.</summary>
     public Task? Loaded;
 

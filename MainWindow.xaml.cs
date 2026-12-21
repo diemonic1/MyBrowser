@@ -460,9 +460,9 @@ public sealed partial class MainWindow : Window
     /// Открывает вкладку. <paramref name="url"/> — null: страница подключается к движку, но никуда не переходит
     /// (дальше с ней работает вызвавший — например, отправляет картинку в поиск); ждать — <see cref="BrowserTab.Loaded"/>.
     /// </summary>
-    private BrowserTab OpenTab(string? url, bool activate, BrowserTab? after = null)
+    private BrowserTab OpenTab(string? url, bool activate, BrowserTab? after = null, bool hold = false)
     {
-        var tab = new BrowserTab { Url = url ?? "", Loading = true, Owner = this };
+        var tab = new BrowserTab { Url = url ?? "", Loading = true, Owner = this, Held = hold && !activate };
         _pages.Children.Add(tab.View);
         var anchor = after ?? _active;
         var index = anchor != null ? _strip.Tabs.ToList().IndexOf(anchor) + 1 : _strip.Tabs.Count;
@@ -473,24 +473,98 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Вкладка в фоне (средняя кнопка по ссылке или закладке, «Открыть все»): страница не создаётся и не грузится, пока вкладку
-    /// не откроют (<see cref="LoadPending"/>) — фоновая вкладка молчит, видео не идёт, сайт не получает запросов. Название — из закладки
-    /// (или сайт), значок — сохранённый для этого адреса (WPF: CreatePendingTab).
+    /// Вкладка в фоне (средняя кнопка по ссылке или закладке, «Открыть все»): страница грузится сразу — к открытию она готова,
+    /// но видео, аудио и звук страницы не запускаются, пока вкладку не покажут (<see cref="BrowserTab.Held"/>, WPF: PreloadTabAsync).
+    /// Название до загрузки — из закладки (или сайт), значок — сохранённый для этого адреса.
     /// </summary>
-    private BrowserTab OpenPendingTab(string url, string? title, BrowserTab? after)
+    private BrowserTab OpenBackgroundTab(string url, string? title, BrowserTab? after)
     {
-        var tab = new BrowserTab
-        {
-            Url = url, PendingUrl = url, Owner = this,
-            Title = string.IsNullOrWhiteSpace(title) ? UrlUtil.HostOf(url) : title.Trim(),
-        };
-        _pages.Children.Add(tab.View);
-        var anchor = after ?? _active;
-        var index = anchor != null ? _strip.Tabs.ToList().IndexOf(anchor) + 1 : _strip.Tabs.Count;
-        _strip.Add(tab, index);
+        var tab = OpenTab(url, activate: false, after: after, hold: true);
+        tab.Title = string.IsNullOrWhiteSpace(title) ? UrlUtil.HostOf(url) : title.Trim();
+        _strip.Refresh(tab);
         _ = PendingIconAsync(tab);
         Session.SaveSoon();
         return tab;
+    }
+
+    /// <summary>
+    /// Пока фоновую вкладку не показывали (страница скрыта), её видео и аудио не запускаются: play() ждёт, то, что
+    /// запустилось само (autoplay), ставится на паузу, звук Web Audio (AudioContext) приостановлен. При первом показе
+    /// (visibilitychange → visible, или вызов __mbReleaseHold из Activate) всё отложенное запускается. Скрипт работает и в рамках
+    /// (встроенные плееры). Если страница вдруг не скрыта — ничего не держит.
+    /// </summary>
+    internal const string HoldMediaScript = """
+        (function () {
+          if (document.visibilityState !== 'hidden' || window.__mbReleaseHold) return;
+          var P = HTMLMediaElement.prototype, play = P.play, held = true, waiting = [], contexts = [];
+          P.play = function () {
+            if (!held) return play.apply(this, arguments);
+            var el = this;
+            return new Promise(function (res, rej) { waiting.push([el, res, rej]); });
+          };
+          function stop(e) {
+            var el = e.target;
+            if (!held || !(el instanceof HTMLMediaElement)) return;
+            el.pause();
+            waiting.push([el, null, null]);
+          }
+          window.addEventListener('play', stop, true);
+          var AC = window.AudioContext, resume = AC && AC.prototype.resume;
+          if (AC) {
+            AC.prototype.resume = function () {
+              if (!held) return resume.apply(this, arguments);
+              var c = this;
+              return new Promise(function (res, rej) { contexts.push([c, res, rej]); });
+            };
+            var Held = new Proxy(AC, {
+              construct: function (t, a, nt) {
+                var c = Reflect.construct(t, a, nt);
+                if (held) { try { c.suspend(); } catch (e) {} contexts.push([c, null, null]); }
+                return c;
+              }
+            });
+            if (window.webkitAudioContext === AC) window.webkitAudioContext = Held;
+            window.AudioContext = Held;
+          }
+          function release() {
+            if (!held) return;
+            held = false;
+            document.removeEventListener('visibilitychange', onVisible);
+            window.removeEventListener('play', stop, true);
+            var list = waiting, seen = [];
+            waiting = [];
+            list.forEach(function (w) {
+              var p = seen.indexOf(w[0]) >= 0 && !w[0].paused ? Promise.resolve() : play.call(w[0]);
+              seen.push(w[0]);
+              if (w[1]) p.then(w[1], w[2]); else p.catch(function () {});
+            });
+            var cs = contexts;
+            contexts = [];
+            cs.forEach(function (w) {
+              var p = w[0].state === 'closed' ? Promise.resolve() : resume.call(w[0]);
+              if (w[1]) p.then(w[1], w[2]); else p.catch(function () {});
+            });
+          }
+          function onVisible() { if (document.visibilityState === 'visible') release(); }
+          document.addEventListener('visibilitychange', onVisible);
+          window.__mbReleaseHold = release;
+        })();
+        """;
+
+    /// <summary>Фоновую вкладку показали впервые: отложенное видео и звук запускаются, новым страницам скрипт придержки не нужен.</summary>
+    private static void ReleaseHold(BrowserTab tab)
+    {
+        if (!tab.Held) return;
+        tab.Held = false;
+        if (TryCore(tab.View) is not { } cw) return; // страница ещё создаётся — LoadTabAsync увидит, что держать уже не нужно
+        try
+        {
+            if (tab.HoldScriptId is { } id) cw.RemoveScriptToExecuteOnDocumentCreated(id);
+            tab.HoldScriptId = null;
+            // Обычно страница сама отпускает всё при показе (visibilitychange); вызов — на случай, если событие не пришло.
+            _ = cw.ExecuteScriptAsync("window.__mbReleaseHold && window.__mbReleaseHold()");
+        }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     private async Task PendingIconAsync(BrowserTab tab)
@@ -568,6 +642,18 @@ public sealed partial class MainWindow : Window
                 }
                 catch (Exception ex) { Journal.Log(ex); }
             };
+            if (tab.Held)
+            {
+                try
+                {
+                    var id = await cw.AddScriptToExecuteOnDocumentCreatedAsync(HoldMediaScript);
+                    // Пока скрипт добавлялся, вкладку уже открыли — новым страницам он не нужен.
+                    if (tab.Held) tab.HoldScriptId = id;
+                    else cw.RemoveScriptToExecuteOnDocumentCreated(id);
+                }
+                catch (Exception ex) { Journal.Log(ex); }
+                if (tab.Removed) return;
+            }
             if (url != null) cw.Navigate(url);
             else
             {
@@ -631,7 +717,8 @@ public sealed partial class MainWindow : Window
         try
         {
             var url = e.Uri;
-            var tab = OpenTab(null, activate: e.IsUserInitiated, after: after ?? _active);
+            // Окно, открытое страницей без щелчка, встаёт в фоне — и, как любая фоновая вкладка, молчит до показа.
+            var tab = OpenTab(null, activate: e.IsUserInitiated, after: after ?? _active, hold: true);
             if (!string.IsNullOrEmpty(url) && url != "about:blank") { tab.Url = url; tab.Loading = true; _strip.Refresh(tab); }
             if (tab.Loaded != null) await tab.Loaded;
             if (!tab.Removed && TryCore(tab.View) is { } created) e.NewWindow = created;
@@ -662,6 +749,7 @@ public sealed partial class MainWindow : Window
             _recent.Remove(tab);
             _recent.Add(tab);
             LoadPending(tab);
+            ReleaseHold(tab);
         }
         if (old != tab) Session.SaveSoon();
         if (CurrentView is not { } view) return; // профиль закрывается — показывать нечего

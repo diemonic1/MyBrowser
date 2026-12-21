@@ -462,8 +462,8 @@ public sealed partial class MainWindow
         if (!IsBookmarkable(url)) return;
         DebugLog.Write($"OPEN background {url} panels={_panels.Count}");
         var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } ? _backgroundTail : _active;
-        // Страница расширения — сразу (её адрес понимает только движок); сайт — вкладкой, которая загрузится, когда её откроют.
-        var tab = IsWebUrl(url) ? OpenPendingTab(url, title, after) : OpenTab(url, activate: false, after: after);
+        // Страница расширения — обычной вкладкой (её адрес понимает только движок); сайт — грузится сразу, видео и звук ждут показа.
+        var tab = IsWebUrl(url) ? OpenBackgroundTab(url, title, after) : OpenTab(url, activate: false, after: after);
         _backgroundTail = tab;
         _backgroundFrom = _active;
     }
