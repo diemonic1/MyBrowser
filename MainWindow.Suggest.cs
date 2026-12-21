@@ -52,7 +52,7 @@ public sealed partial class MainWindow
     private bool _suggestShown;
     private int _suggestVersion;
     /// <summary>Текст, который в строку поставила сама программа (адрес страницы, выбор стрелками): это не набор.</summary>
-    private string? _programmaticText;
+    private string? _programmaticText = "";
 
     /// <summary>Таймер, кнопки поиска справа в строке и клавиши. Список подсказок строится в <see cref="BuildOverlays"/>.</summary>
     private void InitSuggest(Grid inner)

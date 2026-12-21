@@ -55,7 +55,7 @@ public sealed partial class MainWindow
     /// <summary>Колокольчик на боковой панели; зовётся из BuildSidebar.</summary>
     private Grid BuildBellButton()
     {
-        _bellButton = Look.IconButton("", 38, 34, 15, "", ToggleNotifyPanel);
+        _bellButton = Look.IconButton("", 38, 34, 15, "", ToggleNotifyPanel);
         _bellGlyph = (FontIcon)_bellButton.Children[^1];
         _bellButton.HorizontalAlignment = HorizontalAlignment.Center;
         Hint.Attach(_bellButton, () => "Уведомления. " + DndStatus(), this, () => HintSide.Right);
@@ -165,7 +165,7 @@ public sealed partial class MainWindow
 
     private void UpdateBell()
     {
-        _bellGlyph.Glyph = IsDnd ? "" : "";
+        _bellGlyph.Glyph = IsDnd ? "" : "";
         _bellGlyph.Foreground = new SolidColorBrush(IsDnd ? Look.Muted : Look.Text);
     }
 

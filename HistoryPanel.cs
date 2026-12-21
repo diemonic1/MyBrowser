@@ -148,7 +148,7 @@ public sealed class HistoryPanel : Grid
         _search.VerticalAlignment = VerticalAlignment.Center;
         _search.IsSpellCheckEnabled = false;
         _search.IsTextPredictionEnabled = false;
-        _search.SelectionHighlightColor = new SolidColorBrush(Color.FromArgb(0x59, 0xFF, 0xFF, 0xFF));
+        Look.SetSelection(_search);
         Look.BareTextBox(_search);
         _search.TextChanged += (_, _) =>
         {

@@ -9,6 +9,9 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
+            <!-- Выделенный текст во всех полях — непрозрачный серый (полупрозрачный белый рисуется белым и не виден). -->
+            <Color x:Key="TextControlSelectionHighlightColor">#5A5F6B</Color>
+
             <!-- Палитра WPF-версии (App.xaml): вид должен совпадать с ней, а не со стандартным WinUI.
                  Кнопки и вкладки строятся в коде (Look, TabStrip) — с быстрыми анимациями наведения и нажатия. -->
             <SolidColorBrush x:Key="ContentBgBrush" Color="#161616" />

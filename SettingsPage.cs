@@ -157,6 +157,7 @@ public sealed partial class SettingsPage : Grid
             new("", "Расширения", "Расширения Chrome: менеджер у строки адреса, установка из Chrome Web Store, распакованные (dev) и импорт из других браузеров.", false, BuildExtensions),
             new("", "Поиск", "Чем ищет строка адреса и кнопки поиска справа в ней — как на стартовой странице.", false, BuildSearch),
             new("", "Сочетания клавиш", "Сочетания клавиш браузера — как в Chrome, Edge и Яндексе.", false, BuildShortcuts),
+            new("\uEDA2", "Данные сайтов", "Cookie и хранилища сайтов текущего профиля: сколько и чего сохранено. Удаление сайта выходит из его аккаунтов.", false, BuildSiteData),
         ];
 
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(260) });
@@ -616,7 +617,8 @@ public sealed partial class SettingsPage : Grid
         {
             Text = text, FontSize = 13, Padding = new Thickness(8, 6, 8, 6), IsSpellCheckEnabled = false, IsTextPredictionEnabled = false,
             VerticalAlignment = VerticalAlignment.Center, IsReadOnly = readOnly, CornerRadius = new CornerRadius(6), FontFamily = Look.UiFont,
-            SelectionHighlightColor = Look.Brush(Color.FromArgb(0x59, 0xFF, 0xFF, 0xFF)),
+            SelectionHighlightColor = Look.Brush(Look.SelectionColor),
+            SelectionHighlightColorWhenNotFocused = Look.Brush(Look.SelectionColor),
         };
         if (!double.IsNaN(width)) box.Width = width;
         var fill = Look.Brush(Color.FromArgb(255, 0x11, 0x11, 0x11));

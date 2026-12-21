@@ -212,7 +212,8 @@ public sealed partial class DialogHost : Grid
         var box = new TextBox
         {
             Text = value, FontSize = 13, Padding = new Thickness(8, 6, 8, 6), IsSpellCheckEnabled = false, IsTextPredictionEnabled = false,
-            SelectionHighlightColor = new SolidColorBrush(Color.FromArgb(0x59, 0xFF, 0xFF, 0xFF)),
+            SelectionHighlightColor = Look.Brush(Look.SelectionColor),
+            SelectionHighlightColorWhenNotFocused = Look.Brush(Look.SelectionColor),
         };
         var fill = new SolidColorBrush(Color.FromArgb(255, 0x12, 0x12, 0x12));
         foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })

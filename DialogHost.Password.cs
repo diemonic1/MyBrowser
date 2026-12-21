@@ -18,7 +18,7 @@ public sealed partial class DialogHost
     private static PasswordBox PasswordField(Panel parent, string label)
     {
         parent.Children.Add(Label(label));
-        var box = new PasswordBox { FontSize = 13, Padding = new Thickness(8, 6, 8, 6), CornerRadius = new CornerRadius(6) };
+        var box = new PasswordBox { FontSize = 13, Padding = new Thickness(8, 6, 8, 6), CornerRadius = new CornerRadius(6), SelectionHighlightColor = Look.Brush(Look.SelectionColor) };
         var fill = new SolidColorBrush(Color.FromArgb(255, 0x12, 0x12, 0x12));
         foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })
         {

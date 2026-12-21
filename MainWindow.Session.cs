@@ -141,11 +141,19 @@ public sealed partial class MainWindow
     /// <summary>Правый щелчок по вкладке. Перенос на другой монитор появится на своём этапе плана.</summary>
     private void ShowTabMenu(BrowserTab tab, Windows.Foundation.Point at)
     {
-        var items = new List<Look.MenuItem>
+        var items = new List<Look.MenuItem>();
+        // Как в WPF-версии: звук и автообновление — только у настоящих страниц; у «Настроек» ни звука, ни копии.
+        if (!tab.IsSettings && tab.View.CoreWebView2 != null)
         {
-            new("Дублировать вкладку", false, () => OpenTab(tab.Url, activate: true, after: tab)) { Glyph = "" },
-            Look.MenuItem.Separator,
-        };
+            items.Add(new(tab.IsMuted ? "Включить звук" : "Выключить звук", false, () => ToggleTabMute(tab)) { Glyph = tab.IsMuted ? "\uE767" : "\uE74F" });
+            items.Add(AutoReloadMenuItem(tab, tab.Cell, at));
+        }
+        if (items.Count > 0) items.Add(Look.MenuItem.Separator);
+        if (!tab.IsSettings)
+        {
+            items.Add(new("Дублировать вкладку", false, () => OpenTab(tab.Url, activate: true, after: tab)) { Glyph = "\uE8C8" });
+            items.Add(Look.MenuItem.Separator);
+        }
         if (_strip.Tabs.Count > 1)
             items.Add(new("Закрыть все вкладки, кроме этой", false, () => CloseTabs(keep: tab)) { Glyph = "" });
         items.Add(new("Закрыть все вкладки", false, () => CloseTabs(keep: null)) { Glyph = "" });
@@ -175,7 +183,9 @@ public sealed partial class MainWindow
         {
             Icon = ProfileBadge.Create(p, 16),
             Mark = p.HasPassword ? "" : null,
-        });
+        }).ToList();
+        items.Add(Look.MenuItem.Separator);
+        items.Add(new("Управление профилями…", false, () => { OpenSettings(); _settingsPage?.ShowProfilesPage(); }) { Glyph = "\uE713" });
         Look.Menu(items).ShowAt(_profileButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
     }
 

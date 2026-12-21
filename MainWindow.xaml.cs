@@ -238,7 +238,7 @@ public sealed partial class MainWindow : Window
 
         _back = NavButton("", "Назад (Alt+←)", () => CurrentView?.CoreWebView2?.GoBack(), 0);
         _forward = NavButton("", "Вперёд (Alt+→)", () => CurrentView?.CoreWebView2?.GoForward(), 1);
-        _reload = NavButton("", "Обновить (F5)", () => CurrentView?.CoreWebView2?.Reload(), 2);
+        _reload = NavButton("", "Обновить (F5)", ReloadOrStop, 2, () => IsLoading ? "Остановить" : "Обновить (F5)");
         bar.Children.Add(_back);
         bar.Children.Add(_forward);
         bar.Children.Add(_reload);
@@ -261,7 +261,8 @@ public sealed partial class MainWindow : Window
             PlaceholderText = "Введите запрос или адрес",
             FontSize = 14, BorderThickness = new Thickness(0), MinHeight = 0, Padding = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center, IsSpellCheckEnabled = false, IsTextPredictionEnabled = false,
-            SelectionHighlightColor = new SolidColorBrush(Color.FromArgb(0x59, 0xFF, 0xFF, 0xFF)),
+            SelectionHighlightColor = Look.Brush(Look.SelectionColor),
+            SelectionHighlightColorWhenNotFocused = Look.Brush(Look.SelectionColor),
         };
         Look.BareTextBox(_address);
         _address.KeyDown += Address_KeyDown;
@@ -274,7 +275,9 @@ public sealed partial class MainWindow : Window
         _address.LostFocus += (_, _) =>
         {
             HideSuggestions();
-            ShowAddress();
+            // Набранное руками остаётся до Enter/Esc; нетронутый адрес снова сокращается до сайта.
+            if (!AddressTyped) ShowAddress();
+            else UpdateAddressTitle();
             UpdateSearchButtonsVisibility();
         };
         _address.TextChanged += (_, _) =>
@@ -301,12 +304,13 @@ public sealed partial class MainWindow : Window
         Root.Children.Add(bar);
     }
 
-    private Grid NavButton(string glyph, string tip, Action click, int column)
+    private Grid NavButton(string glyph, string tip, Action click, int column, Func<string>? tipNow = null)
     {
         var b = Look.IconButton(glyph, 32, 30, 13, tip, click);
         b.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(b, column);
-        Hint.Attach(b, tip, this, HintSide.Below);
+        if (tipNow != null) Hint.Attach(b, tipNow, this, () => HintSide.Below);
+        else Hint.Attach(b, tip, this, HintSide.Below);
         return b;
     }
 
@@ -555,9 +559,10 @@ public sealed partial class MainWindow : Window
         }
         if (old != tab) ShowLinkStatus(null);
         Title = tab != null ? TitleOf(tab) : "MyBrowser";
+        _strip.NewTabAllowed = tab != null;
         UpdateReloadGlyph();
         QueueTint(); // стартовая — окрашенная рамка, вкладка — сплошной цвет
-        ShowAddress();
+        ShowAddress(force: true); // другая страница — набранное для прежней не нужно
         UpdateNavButtons();
         UpdateAutoReloadLabel();
         UpdateStar();
@@ -625,17 +630,19 @@ public sealed partial class MainWindow : Window
             HideSuggestions();
             var text = _address.Text.Trim();
             if (text.Length == 0) return;
+            _programmaticText = _address.Text; // набранное отправлено: дальше строка снова следует за страницей
             OpenFromAddress(AddressTarget(text), newTab: false);
         }
         else if (e.Key == VirtualKey.Escape)
         {
             e.Handled = true;
+            ShowAddress(force: true);
             CurrentView?.Focus(FocusState.Programmatic);
         }
     }
 
     /// <summary>Что набрано в строке: адрес сайта или поиск выбранной поисковой системой. (Настройки и страницы расширений — этапы 11–12.)</summary>
-    private string AddressTarget(string text) => UrlUtil.IsSettings(text) ? UrlUtil.SettingsUrl : UrlUtil.TryNormalizeSite(text) ?? UrlUtil.SearchUrl(_ui.SearchEngine, text);
+    private string AddressTarget(string text) => UrlUtil.IsSettings(text) ? UrlUtil.NormalizeAddress(text) : UrlUtil.TryNormalizeSite(text) ?? UrlUtil.SearchUrl(_ui.SearchEngine, text);
 
     /// <summary>Открывает адрес из строки: на открытой вкладке (на стартовой странице — в новой) или в новой вкладке.</summary>
     private void OpenFromAddress(string url, bool newTab)
@@ -646,7 +653,7 @@ public sealed partial class MainWindow : Window
             OpenSettings(UrlUtil.IsSiteData(url) ? "Данные сайтов" : null);
             return;
         }
-        if (_active == null || newTab)
+        if (_active == null || _active.IsSettings || newTab) // вкладка «Настройки» — не страница: адрес открывается новой вкладкой
         {
             OpenTab(url, activate: true, after: _active);
             return;
@@ -660,9 +667,14 @@ public sealed partial class MainWindow : Window
 
     private bool AddressFocused => _address.FocusState != FocusState.Unfocused;
 
+    /// <summary>В строке текст, набранный руками (отличается от того, что туда поставила программа).</summary>
+    private bool AddressTyped => _address.Text != _programmaticText;
+
     /// <summary>Адрес открытой страницы: в строке — полностью, пока в ней курсор, иначе коротко (без https:// и www).</summary>
-    private void ShowAddress()
+    private void ShowAddress(bool force = false)
     {
+        // Страница сменила свой адрес, пока человек набирает свой, — набранное не стираем.
+        if (!force && AddressTyped) { UpdateAddressTitle(); return; }
         var url = _active?.Url ?? "";
         SetAddressText(AddressFocused ? url : Short(url));
         UpdateAddressTitle();
@@ -784,6 +796,13 @@ public sealed partial class MainWindow : Window
     // ───────────────────────────── полноэкранное видео ─────────────────────────────
 
     private bool IsLoading => _active is BrowserTab { Loading: true };
+
+    /// <summary>Пока страница грузится, кнопка останавливает загрузку, иначе обновляет.</summary>
+    private void ReloadOrStop()
+    {
+        if (CurrentView?.CoreWebView2 is not { } cw) return;
+        if (IsLoading) cw.Stop(); else cw.Reload();
+    }
 
     /// <summary>Пока страница грузится, «Обновить» становится «Остановить» (крестик).</summary>
     private void UpdateReloadGlyph()

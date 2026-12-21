@@ -96,7 +96,23 @@ public sealed class TabStrip : Grid
     public event Action? LayoutChanged;
 
     /// <summary>Нажимаемое в полосе (вкладки и «+»): остальное место полосы — заголовок окна, за него окно тянут.</summary>
-    public IEnumerable<FrameworkElement> Interactive => _tabs.Select(t => (FrameworkElement)t.Cell).Append(_newTab);
+    public IEnumerable<FrameworkElement> Interactive =>
+        NewTabAllowed ? _tabs.Select(t => (FrameworkElement)t.Cell).Append(_newTab) : _tabs.Select(t => (FrameworkElement)t.Cell);
+
+    private bool _newTabAllowed;
+
+    /// <summary>«+» нужен, только когда открыта обычная вкладка: на стартовой он вёл бы туда же, где мы уже есть.</summary>
+    public bool NewTabAllowed
+    {
+        get => _newTabAllowed;
+        set
+        {
+            if (_newTabAllowed == value) return;
+            _newTabAllowed = value;
+            _newTab.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            LayoutChanged?.Invoke(); // «+» — нажимаемое: шапке надо пересчитать, где тянуть окно
+        }
+    }
 
     public IReadOnlyList<BrowserTab> Tabs => _tabs;
 
@@ -112,6 +128,7 @@ public sealed class TabStrip : Grid
         Hint.Attach(_newTab, "Новая вкладка (Ctrl+T)", owner, HintSide.Below);
         _canvas.Children.Add(_newTab);
         Motion.SetOpacity(_newTab, 0);
+        _newTab.Visibility = Visibility.Collapsed; // пока открыта стартовая
 
         PointerEntered += (_, _) => Motion.Fade(_newTab, 1, Motion.HoverIn);
         PointerExited += (_, _) => Motion.Fade(_newTab, 0, Motion.HoverOut);

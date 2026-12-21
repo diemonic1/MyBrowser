@@ -23,6 +23,14 @@ public static class Look
     public static Color Accent => ColorText.Parse(Session.Ui.AccentColor, C(0xFF, 0xD6, 0xF0));
     public static readonly Color Muted = C(0x88, 0x88, 0x88);
     public static readonly Color Line = C(0x2A, 0x2A, 0x2A);
+    /// <summary>Фон выделенного текста во всех полях: непрозрачный серый (полупрозрачный белый WinUI рисует белым — текст не виден).</summary>
+    public static readonly Color SelectionColor = C(0x5A, 0x5F, 0x6B);
+    /// <summary>Ставит выделению текста серый цвет, и когда поле не в фокусе.</summary>
+    public static void SetSelection(TextBox box)
+    {
+        box.SelectionHighlightColor = Brush(SelectionColor);
+        box.SelectionHighlightColorWhenNotFocused = Brush(SelectionColor);
+    }
     public static readonly Color Line2 = C(0x33, 0x33, 0x33);
     public static readonly Color MenuBg = C(0x1E, 0x1E, 0x1E);
     public static readonly Color MenuBorder = C(0x33, 0x33, 0x33);
@@ -106,6 +114,7 @@ public static class Look
     /// </summary>
     public static void BareTextBox(TextBox box)
     {
+        SetSelection(box);
         var clear = Brush(Colors.Transparent);
         var text = Brush(Text);
         var hint = Brush(Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
