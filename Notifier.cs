@@ -89,7 +89,6 @@ public sealed class Notifier
             : new ToastWindow(record.App, appIcon, record.Title, record.Body, record.AvatarImage as ImageSource, life);
         toast.Clicked += onClick;
         toast.DndChosen += until => _setDnd(until);
-        toast.Resized += Restack;
         toast.Gone += t =>
         {
             _toasts.Remove(t);

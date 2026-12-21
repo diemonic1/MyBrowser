@@ -12,8 +12,9 @@ namespace MyBrowser.Next;
 
 /// <summary>
 /// Окно одного уведомления у правого нижнего угла экрана (как ToastWindow WPF-версии). Не забирает фокус, само уходит через
-/// заданное время (пока курсор над ним — ждёт). Щелчок — открыть приложение, крестик — закрыть. Шестерёнка раскрывает
-/// строку «Не беспокоить» прямо на уведомлении.
+/// заданное время (пока курсор над ним — ждёт). Щелчок — открыть приложение, крестик — закрыть. Шестерёнка открывает
+/// меню «Не беспокоить» (те же пункты и то же значение, что в настройках уведомлений браузера): пока меню открыто,
+/// уведомление не уходит, а щелчок мимо уведомления и меню убирает его сразу.
 /// </summary>
 public sealed class ToastWindow : Window
 {
@@ -24,7 +25,13 @@ public sealed class ToastWindow : Window
     private readonly nint _hwnd;
     private readonly Grid _root;
     private readonly Border _card;
-    private readonly StackPanel _extra = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 10, 0, 0) };
+    private readonly Grid _gear;
+    /// <summary>Меню шестерёнки открыто — уведомление не уходит по времени.</summary>
+    private bool _menuOpen;
+    /// <summary>Пока открыто меню — следит за щелчками мимо уведомления.</summary>
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _outside;
+    private bool _wasDown;
+    private Flyout? _menu;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _life;
     private bool _closing, _hover, _placed;
     private Native.Monitor? _monitor;
@@ -33,10 +40,8 @@ public sealed class ToastWindow : Window
     public event Action? Clicked;
     /// <summary>Уведомление ушло с экрана (по времени, крестиком или щелчком).</summary>
     public event Action<ToastWindow>? Gone;
-    /// <summary>В строке шестерёнки выбрали, до какого времени не беспокоить.</summary>
+    /// <summary>В меню шестерёнки выбрали, до какого времени не беспокоить (null — «Выкл.»).</summary>
     public event Action<DateTime?>? DndChosen;
-    /// <summary>Высота изменилась (раскрыли строку шестерёнки) — стопка переставляется.</summary>
-    public event Action? Resized;
 
     public bool IsClosing => _closing;
     /// <summary>Высота окна в пикселях экрана (после показа).</summary>
@@ -57,7 +62,7 @@ public sealed class ToastWindow : Window
         head.Children.Add(name);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         Grid.SetColumn(buttons, 1);
-        var gear = Look.IconButton("", 24, 24, 11, "", ToggleExtra);
+        var gear = _gear = Look.IconButton("", 24, 24, 11, "", ShowDndMenu);
         var close = Look.IconButton("", 24, 24, 9, "", () => Dismiss());
         close.Margin = new Thickness(2, 0, 0, 0);
         buttons.Children.Add(gear);
@@ -95,7 +100,6 @@ public sealed class ToastWindow : Window
         var column = new StackPanel();
         column.Children.Add(head);
         column.Children.Add(lower);
-        column.Children.Add(_extra);
         inner.Children.Add(column);
         inner.Tapped += (_, e) => { if (!e.Handled) { Clicked?.Invoke(); Dismiss(); } };
         inner.PointerEntered += (_, _) => _hover = true;
@@ -132,7 +136,7 @@ public sealed class ToastWindow : Window
         _life = DispatcherQueue.CreateTimer();
         _life.IsRepeating = false;
         _life.Interval = life;
-        _life.Tick += (_, _) => { if (!_hover && _extra.Visibility != Visibility.Visible) Dismiss(); else Restart(TimeSpan.FromSeconds(1.5)); };
+        _life.Tick += (_, _) => { if (!_hover && !_menuOpen) Dismiss(); else Restart(TimeSpan.FromSeconds(1.5)); };
     }
 
     private void Restart(TimeSpan after)
@@ -143,40 +147,59 @@ public sealed class ToastWindow : Window
         _life.Start();
     }
 
-    private void ToggleExtra()
+    /// <summary>Меню «Не беспокоить» под шестерёнкой; выбранный пункт меняет общую настройку уведомлений и убирает уведомление.</summary>
+    private void ShowDndMenu()
     {
-        if (_extra.Visibility == Visibility.Visible)
+        if (_closing || _menuOpen) return;
+        Hint.HideNow();
+        var dnd = Session.Config.DndUntilUtc is { } u && u > DateTime.UtcNow;
+        var items = MainWindow.DndOptions().Select(o => new Look.MenuItem(o.Text, o.Text == "Выкл." && !dnd, () =>
         {
-            _extra.Visibility = Visibility.Collapsed;
-            Relayout();
-            return;
-        }
-        if (_extra.Children.Count == 0)
+            DndChosen?.Invoke(o.Until());
+            Dismiss();
+        })).ToList();
+        items.Insert(0, new Look.MenuItem("Не беспокоить", false, () => { }) { Enabled = false });
+        items.Insert(1, Look.MenuItem.Separator);
+        var menu = Look.Menu(items, () =>
         {
-            _extra.Children.Add(new TextBlock { Text = "Не беспокоить:", Foreground = new SolidColorBrush(Soft), FontSize = 12, FontFamily = Look.UiFont, Margin = new Thickness(0, 0, 0, 6) });
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            foreach (var (text, until) in MainWindow.DndOptions())
-            {
-                if (until() == null) continue; // «Выкл.»: раз уведомление видно, режим и так выключен
-                var label = new TextBlock { Text = text, FontSize = 12.5, Foreground = new SolidColorBrush(Look.Text), FontFamily = Look.UiFont, VerticalAlignment = VerticalAlignment.Center };
-                var chip = Look.Button(label, 10 + text.Length * 7.2, 26, "", () => { DndChosen?.Invoke(until()); Dismiss(); });
-                chip.Margin = new Thickness(0, 0, 4, 0);
-                row.Children.Add(chip);
-            }
-            _extra.Children.Add(row);
-        }
-        _extra.Visibility = Visibility.Visible;
-        Relayout();
+            _menuOpen = false;
+            StopOutsideWatch();
+            Restart(TimeSpan.FromSeconds(1.5));
+        });
+        _menuOpen = true;
+        _menu = menu;
+        menu.ShowAt(_gear);
+        StartOutsideWatch();
     }
 
-    /// <summary>Содержимое изменилось: окно пересчитывает высоту, нижний край остаётся на месте.</summary>
-    private void Relayout()
+    /// <summary>
+    /// Пока открыто меню, щелчок мимо уведомления и меню (в другой программе, на рабочем столе, в браузере) убирает
+    /// уведомление сразу. Окно уведомления не активное, поэтому само меню о таких щелчках не узнаёт — следим за кнопкой мыши.
+    /// </summary>
+    private void StartOutsideWatch()
     {
-        if (!_placed || _monitor == null) return;
-        var h = Measure(_monitor.Scale);
-        PixelHeight = h;
-        Native.PlaceTopmost(_hwnd, _left, _bottom - h, (int)Math.Round((CardWidth + Margin * 2) * _monitor.Scale), h);
-        Resized?.Invoke();
+        _wasDown = Native.MouseButtonDown() || Native.RightButtonDown();
+        _outside ??= DispatcherQueue.CreateTimer();
+        _outside.Interval = TimeSpan.FromMilliseconds(30);
+        _outside.Tick -= OnOutsideTick;
+        _outside.Tick += OnOutsideTick;
+        _outside.Start();
+    }
+
+    private void StopOutsideWatch() => _outside?.Stop();
+
+    private void OnOutsideTick(Microsoft.UI.Dispatching.DispatcherQueueTimer t, object o)
+    {
+        var down = Native.MouseButtonDown() || Native.RightButtonDown();
+        var pressed = down && !_wasDown;
+        _wasDown = down;
+        if (!pressed || _closing) return;
+        var p = Native.Cursor();
+        // Своё окно и окна меню (их хозяин — окно уведомления) — не «мимо».
+        if (Native.BelongsTo(Native.RootWindowAt(p), _hwnd)) return;
+        StopOutsideWatch();
+        _menuOpen = false;
+        Dismiss();
     }
 
     /// <summary>Где окно должно стоять (null — ещё не показано).</summary>
@@ -222,6 +245,8 @@ public sealed class ToastWindow : Window
         if (_closing) return;
         _closing = true;
         _life.Stop();
+        StopOutsideWatch();
+        _menu?.Hide(); // меню уходит вместе с уведомлением, а не висит, пока оно уезжает
         Motion.Fade(_card, 0, TimeSpan.FromMilliseconds(180));
         Motion.Translate(_card, new System.Numerics.Vector3(24, 0, 0), TimeSpan.FromMilliseconds(180), () =>
         {
@@ -234,6 +259,7 @@ public sealed class ToastWindow : Window
     {
         _closing = true;
         _life.Stop();
+        StopOutsideWatch();
         try { Close(); } catch { /* уже */ }
     }
 }
