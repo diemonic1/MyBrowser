@@ -171,6 +171,8 @@ public static class Look
         /// <summary>Серый значок справа (замок у профиля с паролем).</summary>
         public string? Mark { get; init; }
         public bool Enabled { get; init; } = true;
+        /// <summary>Курсор встал на пункт: открыть вложенное меню сразу, без щелчка (в аргументе — строка пункта).</summary>
+        public Action<FrameworkElement>? Hover { get; init; }
     }
 
     /// <summary>
@@ -293,6 +295,12 @@ public static class Look
         cell.Children.Add(hover);
         cell.Children.Add(row);
         Motion.AttachHover(cell, hover);
+        if (item.Hover != null)
+        {
+            var shown = false; // один показ на один заход курсора
+            cell.PointerEntered += (_, _) => { if (!shown) { shown = true; item.Hover(cell); } };
+            cell.PointerExited += (_, _) => shown = false;
+        }
         if (item.Enabled) Motion.AttachPress(row);
         cell.Tapped += (_, _) =>
         {

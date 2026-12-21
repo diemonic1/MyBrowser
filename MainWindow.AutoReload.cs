@@ -47,13 +47,21 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Пункт «Обновлять автоматически» в меню вкладки: открывает второе меню с промежутками.</summary>
-    private Look.MenuItem AutoReloadMenuItem(BrowserTab tab, UIElement anchor, Windows.Foundation.Point at) =>
-        new("Обновлять автоматически", false, () => DispatcherQueue.TryEnqueue(() =>
+    private Look.MenuItem AutoReloadMenuItem(BrowserTab tab, UIElement anchor, Windows.Foundation.Point at)
+    {
+        // Подменю — выбор промежутка; открывается, как только курсор встал на пункт (и по щелчку тоже).
+        void ShowChoices(UIElement target, FlyoutPlacementMode placement, Windows.Foundation.Point? position)
         {
             var choices = AutoReloadChoices.Select(c =>
                 new Look.MenuItem(c.Text, tab.AutoReloadSeconds == c.Seconds, () => SetAutoReload(tab, tab.AutoReloadSeconds == c.Seconds ? 0 : c.Seconds)));
-            Look.Menu(choices).ShowAt(anchor, new FlyoutShowOptions { Position = at, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
-        })) { Glyph = "", Mark = "" };
+            Look.Menu(choices).ShowAt(target, new FlyoutShowOptions { Position = position, Placement = placement });
+        }
+        return new("Обновлять автоматически", false, () => DispatcherQueue.TryEnqueue(() => ShowChoices(anchor, FlyoutPlacementMode.BottomEdgeAlignedLeft, at)))
+        {
+            Glyph = "", Mark = "",
+            Hover = row => DispatcherQueue.TryEnqueue(() => ShowChoices(row, FlyoutPlacementMode.RightEdgeAlignedTop, null)),
+        };
+    }
 
     /// <summary>Включает автообновление вкладки с заданным промежутком (0 — выключает).</summary>
     private void SetAutoReload(BrowserTab tab, int seconds)

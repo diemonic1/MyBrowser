@@ -385,7 +385,8 @@ public sealed partial class MainWindow
 
     private void OpenBookmark(string url, bool newTab)
     {
-        if (!IsWebUrl(url)) return; // страницы настроек — на этапе 12
+        if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false); return; } // закладка на настройки
+        if (!IsWebUrl(url)) return;
         if (!newTab && _active is { } tab && tab.View.CoreWebView2 is { } cw)
         {
             cw.Navigate(url);
@@ -401,6 +402,7 @@ public sealed partial class MainWindow
     /// <summary>Средняя кнопка по закладке: новая вкладка в фоне, открытая сейчас остаётся на месте (как в Chrome).</summary>
     private void OpenBookmarkInBackground(string url)
     {
+        if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false); return; } // настройки — не страница, в фон их не отправить
         if (!IsWebUrl(url)) return;
         var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } ? _backgroundTail : _active;
         var tab = OpenTab(url, activate: false, after: after);
