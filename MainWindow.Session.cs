@@ -171,7 +171,7 @@ public sealed partial class MainWindow
         if (!tab.IsSettings && tab.View.CoreWebView2 != null)
         {
             items.Add(new(tab.IsMuted ? "Включить звук" : "Выключить звук", false, () => ToggleTabMute(tab)) { Glyph = tab.IsMuted ? "\uE767" : "\uE74F" });
-            items.Add(AutoReloadMenuItem(tab, tab.Cell, at));
+            items.Add(AutoReloadMenuItem(tab));
         }
         if (items.Count > 0) items.Add(Look.MenuItem.Separator);
         if (!tab.IsSettings)

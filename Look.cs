@@ -171,8 +171,6 @@ public static class Look
         /// <summary>Серый значок справа (замок у профиля с паролем).</summary>
         public string? Mark { get; init; }
         public bool Enabled { get; init; } = true;
-        /// <summary>Курсор встал на пункт: открыть вложенное меню сразу, без щелчка (в аргументе — строка пункта).</summary>
-        public Action<FrameworkElement>? Hover { get; init; }
         /// <summary>Вложенные пункты: справа стрелка, подменю открывается наведением или щелчком.</summary>
         public IReadOnlyList<MenuItem>? Sub { get; init; }
     }
@@ -195,9 +193,11 @@ public static class Look
             if (item.Sub == null || state.Open is { IsOpen: true } o && o.Target == cell) return;
             state.Open?.Hide();
             var menu = Menu(item.Sub.Select(s => WithClose(s, flyout.Hide)));
-            menu.Placement = FlyoutPlacementMode.RightEdgeAlignedTop;
+            // Подменю не забирает фокус и не перекрывает родительское меню слоем «щелчок мимо — закрыть»:
+            // иначе пункты родителя перестают подсвечиваться под курсором, пока не щёлкнешь.
+            if (flyout.Content is UIElement parent) menu.OverlayInputPassThroughElement = parent;
             state.Open = menu;
-            menu.ShowAt(cell);
+            menu.ShowAt(cell, new FlyoutShowOptions { ShowMode = FlyoutShowMode.Transient, Placement = FlyoutPlacementMode.RightEdgeAlignedTop });
         }
         cell.PointerEntered += (_, _) =>
         {
@@ -333,12 +333,6 @@ public static class Look
         cell.Children.Add(hover);
         cell.Children.Add(row);
         Motion.AttachHover(cell, hover);
-        if (item.Hover != null)
-        {
-            var shown = false; // один показ на один заход курсора
-            cell.PointerEntered += (_, _) => { if (!shown) { shown = true; item.Hover(cell); } };
-            cell.PointerExited += (_, _) => shown = false;
-        }
         if (item.Enabled && item.Sub == null) Motion.AttachPress(row);
         WireSub(cell, item, flyout, subs);
         cell.Tapped += (_, _) =>
