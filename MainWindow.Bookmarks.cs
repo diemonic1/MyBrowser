@@ -155,6 +155,7 @@ public sealed partial class MainWindow
     /// <summary>У сайта появился значок открытой страницы — закладки этого сайта рисуются заново.</summary>
     private void OnIconChanged(string host)
     {
+        DebugLog.Write($"ICON changed host={host} panels={_panels.Count}");
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_drag != null || _bookmarksBar == null) return;
@@ -168,6 +169,7 @@ public sealed partial class MainWindow
     private void RenderBookmarks(bool force = false)
     {
         var bar = Session.Bookmarks.Bar;
+        DebugLog.Write($"BAR render force={force} panels={_panels.Count} by {DebugLog.Stack(5)}");
         _bookmarksBar.Height = BookmarkItemHeight + 4;
         var style = $"{_ui.BookmarkTextSize}|{_ui.BookmarkIconPx}";
         if (force || style != _barStyle)
@@ -194,19 +196,8 @@ public sealed partial class MainWindow
             _barButtons.Remove(gone);
         }
         SyncChildren(_bookmarkItems.Children, target);
-        // Кнопку открытой папки пересоздали (у сайта появился значок — например, у вкладки, открытой из этой папки средней кнопкой):
-        // окно папки остаётся открытым и цепляется за новую кнопку.
-        if (_panels.Count > 0 && _panels[0].Anchor != _bookmarksMore && _panels[0].Folder is { } openFolder
-            && _barButtons.TryGetValue(openFolder, out var fresh) && fresh.Button != _panels[0].Anchor)
-        {
-            _panels[0].Anchor = fresh.Button;
-            HighlightFolder(fresh.Button);
-        }
         _bookmarksEmpty.Visibility = bar.Count == 0 && !_ui.BookmarksHintHidden ? Visibility.Visible : Visibility.Collapsed;
         LayoutBookmarks();
-        // Окна папок встают под свои кнопки — кнопки (в том числе только что пересозданные) должны уже стоять на местах,
-        // иначе новая кнопка считается в углу окна и папка «уезжает» влево.
-        if (_panels.Count > 0) Root.UpdateLayout();
         RefreshPanels(force);
     }
 
@@ -422,6 +413,7 @@ public sealed partial class MainWindow
     {
         if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false); return; } // настройки — не страница, в фон их не отправить
         if (!IsWebUrl(url)) return;
+        DebugLog.Write($"OPEN background {url} panels={_panels.Count}");
         var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } ? _backgroundTail : _active;
         var tab = OpenTab(url, activate: false, after: after);
         _backgroundTail = tab;

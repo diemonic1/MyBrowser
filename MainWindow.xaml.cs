@@ -574,6 +574,7 @@ public sealed partial class MainWindow : Window
     private void Activate(BrowserTab? tab, bool focusAddress = false)
     {
         var old = _active;
+        DebugLog.Write($"ACTIVATE tab '{tab?.Title}' (was '{old?.Title}') by {DebugLog.Stack(5)}");
         _active = tab;
         CloseOverlays(); // перешли на другую страницу — панели над страницей больше не нужны
         if (tab != null)
@@ -831,9 +832,6 @@ public sealed partial class MainWindow : Window
             e.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, e.ActualWidth, e.ActualHeight));
         try
         {
-            // Вкладки только что переставили (закрыли, открыли): без свежей раскладки место, куда съехала соседняя вкладка,
-            // осталось бы «заголовком», и нажатие туда (средней кнопкой — закрыть) до вкладки не доходило бы.
-            Root.UpdateLayout();
             // Заголовок — только промежутки между нажимаемым (исключения Passthrough у окна без заголовка
             // Windows не учитывала: кнопки и вкладки тоже становились заголовком).
             var busy = _strip.Interactive.Append(_profileButton).Where(e => e.ActualWidth > 0).Append(_windowButtons)
@@ -848,6 +846,7 @@ public sealed partial class MainWindow : Window
             if (Root.ActualWidth > x + 1) caption.Add(R(new Windows.Foundation.Rect(x, 0, Root.ActualWidth - x, 38)));
             var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
             source.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption, caption.ToArray());
+            DebugLog.Write($"CAPTION busy(dip)={string.Join(",", busy.Select(b => $"[{b.L:0}-{b.R:0}]"))} caption(px)={string.Join(",", caption.Select(c => $"[{c.X}+{c.Width}]"))} scale={k}");
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
@@ -863,9 +862,14 @@ public sealed partial class MainWindow : Window
         {
             var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
             var rightDown = false;
-            source.PointerPressed += (_, e) => rightDown = Native.RightButtonDown();
+            source.PointerPressed += (_, e) =>
+            {
+                rightDown = Native.RightButtonDown();
+                DebugLog.Write($"NONCLIENT pressed region={e.RegionKind} at(px)={e.Point} inRegion={e.IsPointInRegion}");
+            };
             source.PointerReleased += (_, e) =>
             {
+                DebugLog.Write($"NONCLIENT released region={e.RegionKind} at(px)={e.Point}");
                 if (!rightDown) return;
                 rightDown = false;
                 var scale = Root.XamlRoot?.RasterizationScale ?? 1;

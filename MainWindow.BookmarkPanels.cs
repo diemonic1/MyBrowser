@@ -91,6 +91,7 @@ public sealed partial class MainWindow
         Grid.SetColumn(_folderLayer, 1);
         _folderLayer.PointerPressed += (_, e) =>
         {
+            DebugLog.Write($"FOLDERLAYER pressed kind={e.GetCurrentPoint(_folderLayer).Properties.PointerUpdateKind} src={e.OriginalSource?.GetType().Name}");
             if (e.OriginalSource is DependencyObject src && _panels.Any(p => IsInside(src, p.Host))) return;
             CloseBookmarkPanels();
         };
@@ -122,20 +123,23 @@ public sealed partial class MainWindow
         Root.KeyboardAccelerators.Add(esc);
 
         // Ушли в другую программу или сдвинули окно — папки закрываются.
-        // Своё окно впереди (фокус ушёл в страницу, движок создаёт страницу вкладки, открытой средней кнопкой из папки) — не повод.
         Activated += (_, e) =>
         {
-            if (e.WindowActivationState != WindowActivationState.Deactivated || _panels.Count == 0) return;
-            var check = DispatcherQueue.CreateTimer();
-            check.Interval = TimeSpan.FromMilliseconds(150);
-            check.IsRepeating = false;
-            check.Tick += (_, _) => { if (_drag == null && !Native.ForegroundIsOurs(_hwnd)) CloseBookmarkPanels(); };
-            check.Start();
+            DebugLog.Write($"WINDOW activated={e.WindowActivationState} panels={_panels.Count} fg={Native.GetForegroundWindow():X} me={_hwnd:X}");
+            if (e.WindowActivationState == WindowActivationState.Deactivated && _drag == null) CloseBookmarkPanels();
         };
-        Root.SizeChanged += (_, _) => { if (_drag == null) CloseBookmarkPanels(); };
+        Root.SizeChanged += (_, e) =>
+        {
+            DebugLog.Write($"ROOT size {e.PreviousSize} -> {e.NewSize} panels={_panels.Count}");
+            if (_drag == null) CloseBookmarkPanels();
+        };
         AppWindow.Changed += (_, e) =>
         {
-            if (e.DidPositionChange) DispatcherQueue.TryEnqueue(() => { if (_drag == null) CloseBookmarkPanels(); });
+            if (e.DidPositionChange)
+            {
+                DebugLog.Write($"WINDOW moved panels={_panels.Count}");
+                DispatcherQueue.TryEnqueue(() => { if (_drag == null) CloseBookmarkPanels(); });
+            }
         };
     }
 
@@ -237,6 +241,7 @@ public sealed partial class MainWindow
         }
         x = Math.Max(0, Math.Min(x, layerW - size.Width));
         y = Math.Max(0, Math.Min(y, Math.Max(0, layerH - size.Height)));
+        DebugLog.Write($"PANEL place level={panel.Level} folder='{panel.Folder?.Title}' anchor={a} inBar={_bookmarkItems.Children.Contains(panel.Anchor)} -> ({x:0},{y:0})");
         Canvas.SetLeft(panel.Host, x);
         Canvas.SetTop(panel.Host, y);
     }
@@ -244,6 +249,7 @@ public sealed partial class MainWindow
     /// <summary>Закрывает окна папок с этого уровня и глубже.</summary>
     private void ClosePanelsFrom(int level)
     {
+        if (_panels.Count > level) DebugLog.Write($"PANELS close from level {level} (open {_panels.Count}) by {DebugLog.Stack()}");
         for (var i = _panels.Count - 1; i >= level && i >= 0; i--)
         {
             var p = _panels[i];
@@ -265,6 +271,7 @@ public sealed partial class MainWindow
     private void CloseBookmarkPanels()
     {
         if (_hoverTimer == null) return;
+        if (_panels.Count > 0) DebugLog.Write($"PANELS CloseBookmarkPanels by {DebugLog.Stack()}");
         _hoverTimer.Stop();
         _hoverAction = null;
         if (_panels.Count > 0) ClosePanelsFrom(0);
@@ -278,6 +285,7 @@ public sealed partial class MainWindow
         {
             var p = _panels[i];
             var anchorGone = i == 0 && p.Anchor != _bookmarksMore && !_bookmarkItems.Children.Contains(p.Anchor);
+            DebugLog.Write($"PANELS refresh level={i} folder='{p.Folder?.Title}' force={force} anchorGone={anchorGone} folderGone={p.Folder != null && !all.Contains(p.Folder)}");
             if (p.Folder != null && !all.Contains(p.Folder) || anchorGone)
             {
                 ClosePanelsFrom(i);
@@ -454,6 +462,7 @@ public sealed partial class MainWindow
         el.PointerReleased += (_, e) =>
         {
             var kind = e.GetCurrentPoint(el).Properties.PointerUpdateKind;
+            DebugLog.Write($"BOOKMARK released '{node.Title}' kind={kind} inPanel={panel != null} panels={_panels.Count}");
             if (kind == PointerUpdateKind.MiddleButtonReleased)
             {
                 e.Handled = true;
