@@ -122,7 +122,22 @@ public sealed partial class MainWindow
         Root.KeyboardAccelerators.Add(esc);
 
         // Ушли в другую программу или сдвинули окно — папки закрываются.
-        Activated += (_, e) => { if (e.WindowActivationState == WindowActivationState.Deactivated && _drag == null) CloseBookmarkPanels(); };
+        // Своё окно впереди (фокус ушёл в страницу, движок создаёт страницу вкладки, открытой средней кнопкой из папки) — не повод.
+        Activated += (_, e) =>
+        {
+            if (e.WindowActivationState != WindowActivationState.Deactivated || _panels.Count == 0) return;
+            var check = DispatcherQueue.CreateTimer();
+            check.Interval = TimeSpan.FromMilliseconds(150);
+            check.IsRepeating = false;
+            check.Tick += (_, _) =>
+            {
+                if (_drag != null || Native.ForegroundIsOurs(_hwnd)) return;
+                // Только что открыли вкладку в фоне — движок мог ненадолго увести фокус: посмотреть ещё раз чуть позже.
+                if (DateTime.UtcNow < _keepPanelsUntil) { check.Start(); return; }
+                CloseBookmarkPanels();
+            };
+            check.Start();
+        };
         Root.SizeChanged += (_, _) => { if (_drag == null) CloseBookmarkPanels(); };
         AppWindow.Changed += (_, e) =>
         {
@@ -420,6 +435,8 @@ public sealed partial class MainWindow
 
     private PressInfo? _press;
     private DragState? _drag;
+    /// <summary>До этого времени кратковременная потеря активности окна не закрывает папки (только что открыли вкладку в фоне).</summary>
+    private DateTime _keepPanelsUntil;
 
     /// <summary>Общий ввод кнопки панели и строки папки: щелчок, средняя кнопка, правая кнопка, перетаскивание.</summary>
     private void AttachNodeInput(FrameworkElement el, BookmarkNode node, FolderPanel? panel)
@@ -448,6 +465,8 @@ public sealed partial class MainWindow
             if (kind == PointerUpdateKind.MiddleButtonReleased)
             {
                 e.Handled = true;
+                // Папка остаётся открытой: из неё можно открыть ещё закладки.
+                _keepPanelsUntil = DateTime.UtcNow.AddSeconds(1.5);
                 if (node.IsFolder) OpenFolderInBackground(node);
                 else OpenBookmarkInBackground(node.Url!);
             }

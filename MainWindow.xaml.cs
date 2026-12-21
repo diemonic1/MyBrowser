@@ -831,6 +831,9 @@ public sealed partial class MainWindow : Window
             e.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, e.ActualWidth, e.ActualHeight));
         try
         {
+            // Вкладки только что переставили (закрыли, открыли): без свежей раскладки место, куда съехала соседняя вкладка,
+            // осталось бы «заголовком», и нажатие туда (средней кнопкой — закрыть) до вкладки не доходило бы.
+            Root.UpdateLayout();
             // Заголовок — только промежутки между нажимаемым (исключения Passthrough у окна без заголовка
             // Windows не учитывала: кнопки и вкладки тоже становились заголовком).
             var busy = _strip.Interactive.Append(_profileButton).Where(e => e.ActualWidth > 0).Append(_windowButtons)

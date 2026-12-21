@@ -230,6 +230,16 @@ public static partial class Native
     public static bool BelongsTo(nint hwnd, nint owner) =>
         hwnd != 0 && (hwnd == owner || GetAncestor(hwnd, 3 /* GA_ROOTOWNER */) == owner);
 
+    /// <summary>
+    /// Впереди всё ещё это окно: само <paramref name="owner"/> или его дочернее (страница WebView2).
+    /// Окно получает «потерю активности» и тогда, когда фокус уходит в страницу или движок создаёт страницу новой вкладки.
+    /// </summary>
+    public static bool ForegroundIsOurs(nint owner)
+    {
+        var fg = GetForegroundWindow();
+        return fg != 0 && (fg == owner || GetAncestor(fg, 2 /* GA_ROOT */) == owner || GetAncestor(fg, 3 /* GA_ROOTOWNER */) == owner);
+    }
+
     public static string ProcessName(nint hwnd)
     {
         try
