@@ -57,6 +57,9 @@ public sealed partial class DialogHost
 
         Border? selected = null;
         var byHash = new Dictionary<int, Border>();
+        // Ячейка плитки (HandGrid вокруг рамки): Parent в WinUI здесь не заполняется — окно падало на нём (2.0.23).
+        var cells = new Dictionary<Border, HandGrid>();
+        UIElement CellOf(Border t) => cells[t];
 
         void Select(Border tile)
         {
@@ -84,6 +87,7 @@ public sealed partial class DialogHost
             };
             var hand = new HandGrid();
             hand.Children.Add(tile);
+            cells[tile] = hand;
             // Подсказка плитки — в строке под плитками, пока курсор над ней.
             hand.PointerEntered += (_, _) => hint.Text = tip;
             hand.PointerExited += (_, _) => hint.Text = hintText;
@@ -110,7 +114,7 @@ public sealed partial class DialogHost
         }, "", "Иконка обновляется сама — с открытых вами страниц сайта", () => chosen(null, true));
         Border? file = null;
         file = Tile(Glyph("\uE8E5"), "Файл", "Своя картинка с компьютера", null);
-        ((Grid)file.Parent).Tapped += async (_, _) =>
+        ((Grid)CellOf(file)).Tapped += async (_, _) =>
         {
             if (picker.PickFile == null) return;
             try
@@ -121,8 +125,8 @@ public sealed partial class DialogHost
             catch (InvalidDataException) { picker.Hint("Этот файл не удалось прочитать как картинку. Попробуйте PNG."); }
             catch (Exception ex) { Journal.Log(ex); }
         };
-        tiles.Children.Add(auto.Parent as UIElement);
-        tiles.Children.Add(file.Parent as UIElement);
+        tiles.Children.Add(CellOf(auto));
+        tiles.Children.Add(CellOf(file));
         if (!picker.Pinned) Select(auto);
 
         void Add(byte[] png, string label, string tip, bool select)
@@ -136,7 +140,7 @@ public sealed partial class DialogHost
                 tile = Tile(image, label, tip, () => chosen(png, false));
                 byHash[hash] = tile;
                 // «Авто» и «Файл» — в конце.
-                tiles.Children.Insert(Math.Max(0, tiles.Children.Count - 2), (UIElement)tile.Parent);
+                tiles.Children.Insert(Math.Max(0, tiles.Children.Count - 2), CellOf(tile));
                 _ = DecodeAsync();
 
                 async Task DecodeAsync()
@@ -144,7 +148,7 @@ public sealed partial class DialogHost
                     try { image.Source = await TabIcons.DecodeAsync(png); }
                     catch
                     {
-                        tiles.Children.Remove((UIElement)tile.Parent); // не картинка
+                        tiles.Children.Remove(CellOf(tile)); // не картинка
                         byHash.Remove(hash);
                     }
                 }
