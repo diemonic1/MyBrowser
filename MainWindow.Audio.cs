@@ -1,4 +1,4 @@
-using Microsoft.UI.Dispatching;
+﻿using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -173,6 +173,8 @@ public sealed partial class MainWindow
     {
         _strip.AudioClicked += ToggleTabMute;
         _strip.AudioMenuRequested += ShowAudioMenu;
+        Closed += (_, _) => _audioTimer?.Stop();
+        if (!_isPrimary) return; // медиапанель Windows и звуковые сеансы — одни на программу
         AppIdentity.Register();
         MediaControls.Init();
         AudioSessions.Start();

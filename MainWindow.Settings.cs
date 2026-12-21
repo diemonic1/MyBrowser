@@ -30,7 +30,7 @@ public sealed partial class MainWindow
             _settingsPage = new SettingsPage { Host = new SettingsHost(this), Visibility = Visibility.Collapsed };
             _settingsPage.Changed += OnSettingsChanged;
             _settingsPage.CloseRequested += () => { if (_settingsTab != null) CloseTab(_settingsTab); };
-            if (_edge != null) _edge.PlacementChanged += (side, offset) => _settingsPage?.EdgePlacementChanged(side, offset);
+            if (_edge != null) _edge.PlacementChanged += (side, offset) => { if (!_closed) _settingsPage?.EdgePlacementChanged(side, offset); };
         }
         var page = _settingsPage;
         var reopened = false;
@@ -110,18 +110,29 @@ public sealed partial class MainWindow
     /// <summary>Что перестроить после изменения этих настроек (по названиям свойств UiSettings).</summary>
     private void ApplyUi(HashSet<string> names, bool preview)
     {
-        if (names.Contains(nameof(UiSettings.HideTrayIcon))) _tray.SetVisible(!_ui.HideTrayIcon);
+        // Общее для программы — один раз; вид окна — в каждом открытом окне браузера.
+        if (names.Contains(nameof(UiSettings.HideTrayIcon))) Primary?._tray?.SetVisible(!_ui.HideTrayIcon);
         if (names.Contains(nameof(UiSettings.HardwareAcceleration))) Engine.HardwareAcceleration = _ui.HardwareAcceleration; // со следующего запуска
-        if (names.Contains(nameof(UiSettings.ProfileHotkey))) ApplyProfileHotkey();
-        if (names.Contains(nameof(UiSettings.StartUrl))) ReloadStartPage();
-        if (Any(names, "SidebarTint", "FrameColor")) QueueTint();
         if (Any(names, "SmoothScroll")) SmoothScroll.Apply(_ui);
-
-        if (Any(names, "ShowSidebar", "SidebarWidth", "SidebarScale", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))
-            ApplySidebar();
         if (preview || Any(names, "Edge", "Panel", "Popup", "Hover", "Trigger", "ShowHandle", "Glow", "AnimationMs", "Tile", "Icon",
                 "Badge", "Open", "Active", "Loaded", "AccentColor"))
             _edge?.ApplySettings(preview);
+        foreach (var w in All.ToList())
+        {
+            try { w.ApplyUiToWindow(names); }
+            catch (Exception ex) { Journal.Log(ex); }
+        }
+    }
+
+    /// <summary>Что перестроить в этом окне после изменения настроек.</summary>
+    private void ApplyUiToWindow(HashSet<string> names)
+    {
+        if (_closed) return;
+        if (names.Contains(nameof(UiSettings.ProfileHotkey))) ApplyProfileHotkey();
+        if (names.Contains(nameof(UiSettings.StartUrl))) ReloadStartPage();
+        if (Any(names, "SidebarTint", "FrameColor")) QueueTint();
+        if (Any(names, "ShowSidebar", "SidebarWidth", "SidebarScale", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))
+            ApplySidebar();
         if (Any(names, "TabText")) _strip.RefreshAll();
         if (Any(names, "Bookmark"))
         {

@@ -1,4 +1,4 @@
-using Microsoft.UI;
+﻿using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -132,6 +132,13 @@ public sealed partial class MainWindow
             Icons.Changed -= OnIconChanged;
         };
 
+        // Автоимпорт и синхронизация с другим браузером — одни на программу (основное окно); значок синхронизации — в каждом.
+        if (!_isPrimary)
+        {
+            BookmarkSync.PhaseChanged += UpdateSyncButton;
+            Closed += (_, _) => BookmarkSync.PhaseChanged -= UpdateSyncButton;
+            return;
+        }
         _bookmarkSyncTimer = DispatcherQueue.CreateTimer();
         _bookmarkSyncTimer.Interval = TimeSpan.FromMinutes(10);
         _bookmarkSyncTimer.Tick += async (_, _) => await SyncBookmarksAsync();

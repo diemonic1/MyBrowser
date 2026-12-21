@@ -1,4 +1,4 @@
-using Microsoft.UI.Dispatching;
+﻿using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
 namespace MyBrowser.Next;
@@ -37,13 +37,16 @@ public partial class App : Application
             _main = new MainWindow(Session.Ui);
             // «Запускаться свёрнутым в трей»: окно строится (страницам нужен хозяин), но на экран не выходит.
             if (Session.Ui.StartInTray) _main.ActivateHidden(); else _main.Activate();
-            _edge = new EdgeController(Session.Ui, url => _main.OpenUrl(url), () => _main.BringToFront());
+            _edge = new EdgeController(Session.Ui, url => (MainWindow.Focused ?? _main).OpenUrl(url), () => (MainWindow.Focused ?? _main).BringToFront());
             Apps.Edge = _edge;
-            _main.SetEdge(_edge);
+            MainWindow.SetEdge(_edge);
             if (Session.StartProfile() is { } profile) OpenProfile(profile);
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
+
+    /// <summary>Окна-вопросы — в окне браузера, с которым сейчас работают.</summary>
+    private static DialogHost Dialogs => (MainWindow.Focused ?? _main!).Dialogs;
 
     /// <summary>Рабочая папка движка открытого профиля с паролем.</summary>
     private static string? _workFolder;
@@ -87,7 +90,7 @@ public partial class App : Application
                 throw;
             }
             if (recovered)
-                _ = _main!.Dialogs.Info("Профиль «" + p.Name + "»", "В прошлый раз браузер закрылся с ошибкой, когда был открыт этот профиль. Данные того сеанса восстановлены.");
+                _ = Dialogs.Info("Профиль «" + p.Name + "»", "В прошлый раз браузер закрылся с ошибкой, когда был открыт этот профиль. Данные того сеанса восстановлены.");
             return true;
         }
         catch (Exception ex)
@@ -105,7 +108,8 @@ public partial class App : Application
     {
         var old = Session.Profile;
         var files = Session.Files;
-        Session.Close();
+        Session.Close(); // вкладки всех окон сохранены — дополнительные окна закрываются (как в WPF-версии)
+        MainWindow.CloseSecondaries();
         _edge!.SetSites([]);
         _main!.CloseProfile();
         if (old is not { HasPassword: true } && !waitEngine)
@@ -128,7 +132,7 @@ public partial class App : Application
     {
         if (_main == null) return null;
         byte[]? key = null;
-        var password = await _main.Dialogs.AskPassword(heading, hint,
+        var password = await Dialogs.AskPassword(heading, hint,
             pw => (key = ProfileVault.Unlock(p.Crypto!, pw)) == null ? "Неверный пароль." : null);
         return password == null ? null : key;
     }
@@ -154,7 +158,7 @@ public partial class App : Application
             if (_exiting) return;
             if (!await OpenAnyAsync(target, key))
             {
-                await _main.Dialogs.Info("Профиль не открылся", ProfileSealing.SealFailed(target.Id)
+                await Dialogs.Info("Профиль не открылся", ProfileSealing.SealFailed(target.Id)
                     ? "Данные прошлого сеанса профиля «" + target.Name + "» ещё заняты браузерным движком и не зашифровались. " +
                       "Они не потеряны: перезапустите программу — она зашифрует их сама, и профиль откроется. Пока открываю основной."
                     : "Не удалось открыть профиль «" + target.Name + "». Открываю основной.\n\nПодробности — в errors.log.");
@@ -198,7 +202,7 @@ public partial class App : Application
         try
         {
             try { BookmarkSync.Stop(); } catch (Exception ex) { Journal.Log(ex); }
-            _main?.AppWindow.Hide();
+            MainWindow.HideAll();
             await CloseCurrentAsync();
             foreach (var id in ProfileSealing.PendingIds) await ProfileSealing.WaitAsync(id);
             await Task.Run(() =>
@@ -219,7 +223,7 @@ public partial class App : Application
         Hint.Close();
         try { _edge?.Dispose(); }
         catch (Exception ex) { Journal.Log(ex); }
-        try { _main?.Shutdown(); }
+        try { MainWindow.ShutdownAll(); }
         catch (Exception ex) { Journal.Log(ex); }
         SaveQueue.Flush();
         Current.Exit();

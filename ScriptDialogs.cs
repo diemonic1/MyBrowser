@@ -1,4 +1,4 @@
-using Microsoft.Web.WebView2.Core;
+﻿using Microsoft.Web.WebView2.Core;
 
 namespace MyBrowser.Next;
 
@@ -14,23 +14,24 @@ public static class ScriptDialogs
     /// <summary>Главное окно спрятано (трей, свёрнуто) — вывести его, чтобы вопрос был виден.</summary>
     public static Action Reveal { get; set; } = () => { };
 
-    public static void Attach(CoreWebView2 cw)
+    /// <param name="host">Окно вопросов для этой страницы (вкладка — окна, где она открыта); null — главного окна.</param>
+    public static void Attach(CoreWebView2 cw, Func<DialogHost?>? host = null, Action? reveal = null)
     {
         cw.Settings.AreDefaultScriptDialogsEnabled = false;
         cw.ScriptDialogOpening += async (_, e) =>
         {
             // Страница ждёт ответа, пока не завершена отсрочка.
             var deferral = e.GetDeferral();
-            try { await AnswerAsync(e); }
+            try { await AnswerAsync(e, (host ?? Host)(), reveal ?? Reveal); }
             catch (Exception ex) { Journal.Log(ex); /* окно не показалось — страница получит «отмену» */ }
             finally { deferral.Complete(); }
         };
     }
 
-    private static async Task AnswerAsync(CoreWebView2ScriptDialogOpeningEventArgs e)
+    private static async Task AnswerAsync(CoreWebView2ScriptDialogOpeningEventArgs e, DialogHost? dialogs, Action reveal)
     {
-        if (Host() is not { } dialogs) return;
-        Reveal();
+        if (dialogs == null) return;
+        reveal();
         var site = Site(e.Uri);
         switch (e.Kind)
         {

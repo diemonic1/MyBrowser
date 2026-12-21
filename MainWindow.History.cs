@@ -40,9 +40,9 @@ public sealed partial class MainWindow
         }), true);
 
         // Приложения, открытые у боковой панели или всплывающей, тоже получают пункты «найти по картинке».
-        Site.PageReady += (_, cw) =>
+        if (_isPrimary) Site.PageReady += (_, cw) =>
         {
-            AttachImageMenu(cw, address => OpenUrl(address), fromApp: true);
+            AttachImageMenu(cw, address => (Focused ?? this).OpenUrl(address), fromApp: true);
             AttachExtensionMenu(cw, () => 0);
             WireDownloads(cw, null);
         };

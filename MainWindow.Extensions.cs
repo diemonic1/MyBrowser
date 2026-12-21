@@ -1,4 +1,4 @@
-using Microsoft.UI;
+﻿using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -79,19 +79,29 @@ public sealed partial class MainWindow
         _extPopupLayer.KeyboardAccelerators.Add(esc);
         Root.Children.Add(_extPopupLayer);
 
-        ExtensionsHub.Dialogs = () => _dialogs;
-        ExtensionsHub.Hwnd = () => _hwnd;
-        ExtensionsHub.Save = Session.SaveSoon;
-        ExtensionsHub.SaveUi = Session.SaveSoon;
-        ExtensionsHub.OpenUrl = url => OpenUrl(url);
-        ExtensionsHub.OpenExtensionPopup = (id, _) => OpenExtensionPopup(id);
-        ExtensionsHub.OpenOptions = OpenExtensionOptions;
+        if (_isPrimary)
+        {
+            // Список расширений один на программу; окна вопросов, вкладки и попапы — у того окна, с которым сейчас работают.
+            ExtensionsHub.Dialogs = () => (Focused ?? this)._dialogs;
+            ExtensionsHub.Hwnd = () => (Focused ?? this)._hwnd;
+            ExtensionsHub.Save = Session.SaveSoon;
+            ExtensionsHub.SaveUi = Session.SaveSoon;
+            ExtensionsHub.OpenUrl = url => (Focused ?? this).OpenUrl(url);
+            ExtensionsHub.OpenExtensionPopup = (id, _) => (Focused ?? this).OpenExtensionPopup(id);
+            ExtensionsHub.OpenOptions = id => (Focused ?? this).OpenExtensionOptions(id);
+        }
+        Action<string> actionChanged = id => DispatcherQueue.TryEnqueue(() => UpdatePinnedButton(id));
         ExtensionsHub.Changed += RenderExtensionsBar;
-        ExtensionsHub.ActionChanged += id => DispatcherQueue.TryEnqueue(() => UpdatePinnedButton(id));
+        ExtensionsHub.ActionChanged += actionChanged;
+        Closed += (_, _) =>
+        {
+            ExtensionsHub.Changed -= RenderExtensionsBar;
+            ExtensionsHub.ActionChanged -= actionChanged;
+        };
         Activated += (_, e) =>
         {
             _extActive = e.WindowActivationState != WindowActivationState.Deactivated;
-            if (_extActive) ExtensionsHub.Runtime?.WindowFocused(ExtVw);
+            if (_extActive) ExtensionsHub.Runtime?.WindowFocused(_vw);
             else
             {
                 _extPopup?.Close();
@@ -352,7 +362,7 @@ public sealed partial class MainWindow
     private void TrackPage(ExtensionPage page, int? owner = null)
     {
         var engine = 0;
-        page.EngineWindow += w => { engine = w; _extPopups[w] = owner ?? ExtVw; ExtensionsHub.Runtime?.StateChanged(); };
+        page.EngineWindow += w => { engine = w; _extPopups[w] = owner ?? _vw; ExtensionsHub.Runtime?.StateChanged(); };
         page.OpenInTab += url => OpenTab(url, activate: true, after: _active);
         page.Closed += () =>
         {
@@ -609,53 +619,71 @@ public sealed partial class MainWindow
 
     private sealed class ExtUi(MainWindow w) : IExtensionUi
     {
+        /// <summary>Окно браузера, к которому обращается расширение: по номеру окна, иначе то, с которым работают.</summary>
+        private static MainWindow Target(int? vw, MainWindow fallback) => WindowByVw(vw) ?? Focused ?? fallback;
+
+        /// <summary>Окно, в котором вкладка с этим окном движка.</summary>
+        private static (MainWindow Window, BrowserTab Tab)? FindTab(int engineWindow)
+        {
+            foreach (var win in All)
+                if (win._extTabs.TryGetValue(engineWindow, out var tab) && !tab.Removed) return (win, tab);
+            return null;
+        }
+
         public ExtensionTabsState BuildState(int bridgeWindow)
         {
             var st = new ExtensionTabsState();
-            var hosts = w._strip.Tabs.ToList();
-            for (var i = 0; i < hosts.Count; i++)
+            // Все окна браузера: у каждого свой номер для chrome.windows, вкладки нумеруются внутри окна.
+            foreach (var win in All)
             {
-                var t = hosts[i];
-                if (t.EngineWindow > 0 && t.EngineWindow != bridgeWindow) st.Tabs[t.EngineWindow] = (ExtVw, t == w._active, i);
+                if (win._closed) continue;
+                var hosts = win._strip.Tabs.ToList();
+                for (var i = 0; i < hosts.Count; i++)
+                {
+                    var t = hosts[i];
+                    if (t.EngineWindow > 0 && t.EngineWindow != bridgeWindow) st.Tabs[t.EngineWindow] = (win._vw, t == win._active, i);
+                }
+                if (win._homeEngine > 0 && win._homeEngine != bridgeWindow) st.Tabs[win._homeEngine] = (win._vw, win._active == null, hosts.Count);
+                var pos = win.AppWindow.Position;
+                var size = win.AppWindow.Size;
+                st.Windows.Add((win._vw, win._extActive, "normal", pos.X, pos.Y, size.Width, size.Height));
+                foreach (var (ew, owner) in win._extPopups) st.Popups[ew] = owner;
             }
-            if (w._homeEngine > 0 && w._homeEngine != bridgeWindow) st.Tabs[w._homeEngine] = (ExtVw, w._active == null, hosts.Count);
-            var pos = w.AppWindow.Position;
-            var size = w.AppWindow.Size;
-            st.Windows.Add((ExtVw, w._extActive, "normal", pos.X, pos.Y, size.Width, size.Height));
             foreach (var (vw, win) in w._extWindows)
             {
                 var p = win.AppWindow.Position;
                 var s = win.AppWindow.Size;
                 st.Windows.Add((vw, win.IsActive, "popup", p.X, p.Y, s.Width, s.Height));
             }
-            foreach (var (ew, owner) in w._extPopups) st.Popups[ew] = owner;
-            st.Focused = w._extWindows.FirstOrDefault(x => x.Value.IsActive).Key is var active and > 0 ? active : ExtVw;
+            st.Focused = w._extWindows.FirstOrDefault(x => x.Value.IsActive).Key is var active and > 0 ? active
+                : All.FirstOrDefault(x => x._extActive)?._vw ?? Focused?._vw ?? ExtVw;
             return st;
         }
 
         public async Task<int> CreateTabAsync(string url, bool active, int? vw)
         {
-            var tab = w.OpenTab(url, active, after: w._active);
+            var win = Target(vw, w);
+            var tab = win.OpenTab(url, active, after: win._active);
             if (tab.Loaded != null) await tab.Loaded;
-            if (tab.EngineWindow == 0 && tab.View.CoreWebView2 is { } cw) await w.RegisterExtHostAsync(cw, tab);
+            if (tab.EngineWindow == 0 && tab.View.CoreWebView2 is { } cw) await win.RegisterExtHostAsync(cw, tab);
             return tab.EngineWindow;
         }
 
         public void CloseTabs(IReadOnlyList<int> windows)
         {
             foreach (var id in windows)
-                if (w._extTabs.TryGetValue(id, out var tab) && !tab.Removed) w.CloseTab(tab);
+                if (FindTab(id) is { } found) found.Window.CloseTab(found.Tab);
             ExtensionsHub.Runtime?.StateChanged();
         }
 
         public void ActivateTab(int window)
         {
-            if (w._extTabs.TryGetValue(window, out var tab) && w._active != tab) w.Activate(tab);
+            if (FindTab(window) is { } found && found.Window._active != found.Tab) found.Window.Activate(found.Tab);
         }
 
         /// <summary>
         /// chrome.windows.create: «popup»/«panel» — отдельное маленькое окно расширения заданного размера без строки адреса;
-        /// обычное окно — пока вкладки в этом окне (несколько окон браузера — этап 9).
+        /// обычное — новое окно браузера с этими вкладками.
         /// </summary>
         public async Task<int> CreateWindowAsync(IReadOnlyList<string> urls, string type, int? width, int? height, bool focused)
         {
@@ -676,32 +704,40 @@ public sealed partial class MainWindow
                 win.Start(url, focused);
                 return vw;
             }
-            var tab = w.OpenTab(urls.FirstOrDefault() ?? w._ui.StartUrl, activate: focused);
-            foreach (var u in urls.Skip(1)) w.OpenTab(u, activate: false, after: tab);
+            if (OpenWindow(Focused, urls, focused) is { } opened)
+            {
+                if (opened._strip.Tabs.FirstOrDefault()?.Loaded is { } loading) await loading;
+                return opened._vw;
+            }
+            // Новое окно открыть нельзя (профиль меняется) — вкладки в окне, с которым работают.
+            var target = Focused ?? w;
+            var tab = target.OpenTab(urls.FirstOrDefault() ?? target._ui.StartUrl, activate: focused);
+            foreach (var u in urls.Skip(1)) target.OpenTab(u, activate: false, after: tab);
             if (tab.Loaded != null) await tab.Loaded;
-            return ExtVw;
+            return target._vw;
         }
 
         public void CloseWindow(int vw)
         {
-            if (w._extWindows.TryGetValue(vw, out var win)) win.Close(); // основное окно браузера расширение не закрывает
+            if (w._extWindows.TryGetValue(vw, out var win)) win.Close();
+            else if (WindowByVw(vw) is { _isPrimary: false } browser) browser.Close(); // основное окно расширение не закрывает
         }
 
         public void FocusWindow(int? vw)
         {
             if (vw is { } v && w._extWindows.TryGetValue(v, out var win)) win.Activate();
-            else w.BringToFront();
+            else Target(vw, w).BringToFront();
         }
 
-        public void OpenPopup(string extId, int? callerWindow) => w.OpenExtensionPopup(extId);
+        public void OpenPopup(string extId, int? callerWindow) => Target(callerWindow, w).OpenExtensionPopup(extId);
 
-        public void OpenOptions(string extId) => w.OpenExtensionOptions(extId);
+        public void OpenOptions(string extId) => (Focused ?? w).OpenExtensionOptions(extId);
 
-        public void OpenSidePanel(string extId, string url) => w.OpenExtensionSidePanel(extId, url);
+        public void OpenSidePanel(string extId, string url) => (Focused ?? w).OpenExtensionSidePanel(extId, url);
 
         public async Task<string> CaptureAsync(string format, int? quality)
         {
-            var cw = w.CurrentView?.CoreWebView2 ?? throw new InvalidOperationException("Нет открытой страницы.");
+            var cw = (Focused ?? w).CurrentView?.CoreWebView2 ?? throw new InvalidOperationException("Нет открытой страницы.");
             using var ms = new Windows.Storage.Streams.InMemoryRandomAccessStream();
             var png = format == "png";
             await cw.CapturePreviewAsync(png ? CoreWebView2CapturePreviewImageFormat.Png : CoreWebView2CapturePreviewImageFormat.Jpeg, ms);

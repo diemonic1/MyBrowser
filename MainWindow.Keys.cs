@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
 
@@ -8,7 +8,7 @@ namespace MyBrowser.Next;
 /// Сочетание клавиш браузера. <see cref="Combos"/> — нажатия в виде кода клавиши из JS (e.code): KeyT, Digit1, Tab, PageUp, F4…
 /// Native — сочетание, которое страница выполняет сама (обновить, назад…): пока фокус в странице, его не перехватываем,
 /// а вне страницы (строка адреса, вкладки) выполняем сами. Без Combos — только для списка в настройках (это делает движок).
-/// Та же таблица, что у WPF-версии, но без «Нового окна» (Ctrl+N): окно в новой версии одно.
+/// Та же таблица, что у WPF-версии.
 /// </summary>
 public sealed record BrowserShortcut(string Group, string Title, string Keys, string? Action,
     (bool Ctrl, bool Shift, bool Alt, string Code)[] Combos, bool Native = false, string Hint = "")
@@ -36,6 +36,7 @@ public sealed record BrowserShortcut(string Group, string Title, string Keys, st
             new("Вкладки", "Вкладка по номеру", "Ctrl+1 … Ctrl+8", "tabN", digits),
             new("Вкладки", "Последняя вкладка", "Ctrl+9", "last", [C("Digit9")]),
             new("Вкладки", "Выключить или включить звук вкладки", "Ctrl+M", "mute", [C("KeyM")]),
+            new("Вкладки", "Новое окно", "Ctrl+N", "window", [C("KeyN")]),
 
             new("Страница", "Строка адреса", "Ctrl+L  ·  Alt+D  ·  F6", "address", [C("KeyL"), A("KeyD"), K("F6")]),
             new("Страница", "Назад", "Alt+←", "back", [A("ArrowLeft")], Native: true),
@@ -141,6 +142,7 @@ public sealed partial class MainWindow
         switch (action)
         {
             case "newtab": Activate(null, focusAddress: true); break;
+            case "window": OpenWindow(from: this); break;
             case "reopen": ReopenClosedTab(); break;
             case "close": if (_active != null) CloseTab(_active); break;
             case "next": CycleTab(1); break;

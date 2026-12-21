@@ -39,7 +39,8 @@ public sealed partial class MainWindow : Window
     private Grid _profileButton = null!;
     private readonly Grid _profileBadge = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly List<AppTile> _tiles = new();
-    private EdgeController? _edge;
+    /// <summary>Всплывающая панель и попап приложений — одни на все окна.</summary>
+    private static EdgeController? _edge;
 
     private StackPanel _windowButtons = null!;
     private Grid _back = null!, _forward = null!, _reload = null!, _maxButton = null!, _historyButton = null!;
@@ -51,10 +52,14 @@ public sealed partial class MainWindow : Window
     private Border _linkStatus = null!;
     private TextBlock _linkStatusText = null!;
 
-    public MainWindow(UiSettings ui)
+    /// <param name="primary">Основное окно (его создаёт App; держит приложения, трей, уведомления, расширения) или дополнительное (Ctrl+N).</param>
+    public MainWindow(UiSettings ui, bool primary = true)
     {
         InitializeComponent();
         _ui = ui;
+        _isPrimary = primary;
+        _vw = primary ? ExtVw : ++_vwSeq;
+        All.Add(this);
         _hwnd = WindowNative.GetWindowHandle(this);
 
         // Своя шапка, как WindowChrome у WPF-версии: заголовка Windows нет, рамка изменения размера есть.
@@ -74,7 +79,7 @@ public sealed partial class MainWindow : Window
         try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); }
         catch (Exception ex) { Journal.Log(ex); }
 
-        PlaceAtStartup();
+        if (primary) PlaceAtStartup();
 
         _strip = new TabStrip(this, ui);
         Build();
@@ -84,8 +89,13 @@ public sealed partial class MainWindow : Window
             if (e.DidSizeChange || e.DidPresenterChange) UpdateMaxButton();
             if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) RememberPlace();
         };
-        Session.Tabs = CollectTabs;
-        Closed += (_, _) => App.ExitApp();
+        Activated += (_, e) => { if (e.WindowActivationState != WindowActivationState.Deactivated) _lastActive = this; };
+        if (primary)
+        {
+            Session.Tabs = CollectAllTabs;
+            Closed += (_, _) => App.ExitApp();
+        }
+        else Closed += (_, _) => OnSecondaryClosed();
     }
 
     // ───────────────────────────── разметка ─────────────────────────────
@@ -211,8 +221,9 @@ public sealed partial class MainWindow : Window
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
             Data = (Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Geometry), "M2.75,4.4 L5.5,7.15 L8.25,4.4"),
         });
-        AddWindowButton(buttons, Look.Button(trayIcon, 34, 30, "", HideToTray),
-            "Свернуть в трей (останется всплывающая панель у края экрана)");
+        if (_isPrimary) // в трей уходит только основное окно
+            AddWindowButton(buttons, Look.Button(trayIcon, 34, 30, "", HideToTray),
+                "Свернуть в трей (останется всплывающая панель у края экрана)");
         AddWindowButton(buttons, Look.IconButton("", 34, 30, 10, "", () => _presenter.Minimize(), Look.Muted), "Свернуть");
         _maxButton = Look.IconButton("", 34, 30, 10, "", ToggleMaximize, Look.Muted);
         _maxGlyph = (FontIcon)_maxButton.Children[^1];
@@ -351,12 +362,18 @@ public sealed partial class MainWindow : Window
 
     // ───────────────────────────── профиль и приложения ─────────────────────────────
 
-    public void SetEdge(EdgeController edge)
+    public static void SetEdge(EdgeController edge)
     {
         _edge = edge;
-        edge.SidebarAnchor = SidebarAnchor;
-        edge.SidebarMore = SidebarMoreAnchor;
-        edge.SidebarDragTarget = SidebarDragTarget;
+        // Попап с боковой панели открывается у того окна, с чьей панели его открыли (по умолчанию — основного).
+        edge.SidebarAnchor = () => SidebarWindow?.SidebarAnchor();
+        edge.SidebarMore = AnySidebarMore;
+        edge.SidebarDragTarget = p =>
+        {
+            foreach (var w in All)
+                if (w.SidebarDragTarget(p) is { } t) { _sidebarWindow = w; return t; }
+            return null;
+        };
     }
 
     /// <summary>
@@ -816,18 +833,21 @@ public sealed partial class MainWindow : Window
         {
             var maximized = _presenter.State == OverlappedPresenterState.Maximized;
             Hint.HideNow();
-            Look.Menu(new List<Look.MenuItem>
+            var items = new List<Look.MenuItem>
             {
                 new(maximized ? "Восстановить" : "Развернуть", false, ToggleMaximize) { Glyph = maximized ? "\uE923" : "\uE922" },
                 new("Свернуть", false, () => _presenter.Minimize()) { Glyph = "\uE921" },
-                new("Свернуть в трей", false, HideToTray) { Glyph = "\uE73F" },
                 Look.MenuItem.Separator,
+                new("Новое окно", false, () => OpenWindow(from: this)) { Glyph = "\uE737", Keys = "Ctrl+N" },
                 new("Новая вкладка", false, () => RunShortcut("newtab", 0)) { Glyph = "\uE710", Keys = "Ctrl+T" },
                 new("Настройки", false, () => OpenSettings()) { Glyph = "\uE713" },
                 Look.MenuItem.Separator,
                 new("Закрыть окно", false, Close) { Glyph = "\uE8BB", Keys = "Alt+F4" },
                 new("Выйти из программы", false, () => App.ExitApp()) { Glyph = "\uE7E8" },
-            }).ShowAt(Root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = new Windows.Foundation.Point(x, y), Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft });
+            };
+            // В трей уходит только основное окно (оно держит трей и всплывающую панель), как в WPF-версии.
+            if (_isPrimary) items.Insert(2, new("Свернуть в трей", false, HideToTray) { Glyph = "\uE73F" });
+            Look.Menu(items).ShowAt(Root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = new Windows.Foundation.Point(x, y), Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft });
         }
     }
 
@@ -920,6 +940,7 @@ public sealed partial class MainWindow : Window
 
     public void BringToFront()
     {
+        _closedAway = false;
         if (_maximizeOnShow)
         {
             _maximizeOnShow = false;

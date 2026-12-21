@@ -1,4 +1,4 @@
-using Microsoft.UI;
+﻿using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -44,7 +44,7 @@ public sealed partial class MainWindow
     private void StartBookmarkSync()
     {
         BookmarkSync.PhaseChanged += UpdateSyncButton;
-        BookmarkSync.Start(Session.Bookmarks, DispatcherQueue, () => _dialogs, () => Session.Profile?.Name);
+        BookmarkSync.Start(Session.Bookmarks, DispatcherQueue, () => (Focused ?? this)._dialogs, () => Session.Profile?.Name);
         UpdateSyncButton();
     }
 

@@ -1,4 +1,4 @@
-using Microsoft.UI.Windowing;
+﻿using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 
@@ -18,14 +18,17 @@ public sealed partial class MainWindow
         if (!_appsWired)
         {
             _appsWired = true;
-            Apps.Changed += () => { _sites = Apps.All; RebuildSidebar(); };
+            Action changed = () => { _sites = Apps.All; RebuildSidebar(); };
+            Apps.Changed += changed;
+            Closed += (_, _) => Apps.Changed -= changed;
             _sidebar.RightTapped += (_, e) =>
             {
                 e.Handled = true;
                 ShowSidebarMenu();
             };
         }
-        foreach (var site in _sites.Where(s => _wired.Add(s))) site.Changed += () => OnSiteChanged(site);
+        // Значок в трее и уведомление по счётчику — одни на программу: их ведёт основное окно.
+        if (_isPrimary) foreach (var site in _sites.Where(s => _wired.Add(s))) site.Changed += () => OnSiteChanged(site);
         foreach (var t in _tiles) t.Detach();
         _tiles.Clear();
         _more?.Detach();
@@ -35,7 +38,11 @@ public sealed partial class MainWindow
         foreach (var site in _sites.Where(s => !s.IsExtra))
         {
             var tile = new AppTile(site, look);
-            tile.Clicked += () => _edge?.OpenFromSidebar(site);
+            tile.Clicked += () =>
+            {
+                _sidebarWindow = this;
+                _edge?.OpenFromSidebar(site);
+            };
             tile.ContextRequested += AppMenu.Show;
             _tiles.Add(tile);
             _sitesPanel.Children.Add(tile.Cell);

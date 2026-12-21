@@ -10,10 +10,14 @@ public sealed partial class MainWindow
     /// <summary>Окна страниц, звук, медиапанель, сеть. Зовётся один раз при построении окна (когда окно вопросов уже есть или будет).</summary>
     private void BuildPageExtras()
     {
-        ScriptDialogs.Host = () => _dialogs;
-        ScriptDialogs.Reveal = RevealForDialog;
+        if (_isPrimary)
+        {
+            // Окна-вопросы страниц приложений — в основном окне; у вкладок — в окне вкладки (AttachPageExtras).
+            ScriptDialogs.Host = () => _dialogs;
+            ScriptDialogs.Reveal = RevealForDialog;
+        }
         InitAudio();
-        WatchNetwork();
+        if (_isPrimary) WatchNetwork(); // сеть и ссылки приложений — одни на программу
     }
 
     /// <summary>
@@ -22,7 +26,8 @@ public sealed partial class MainWindow
     /// </summary>
     private void AttachPageExtras(CoreWebView2 cw, BrowserTab? tab, Site? site)
     {
-        ScriptDialogs.Attach(cw);
+        if (tab != null || site == null) ScriptDialogs.Attach(cw, () => _dialogs, RevealForDialog);
+        else ScriptDialogs.Attach(cw);
         _ = SmoothScroll.AttachAsync(cw, _ui); // плавная прокрутка колесом (настройка «Прокрутка»)
         AttachKeys(cw, tab, site);
         _ = SelectionPopup.AttachAsync(cw, text => SearchSelection(text, fromApp: tab == null && site != null), CopyText);

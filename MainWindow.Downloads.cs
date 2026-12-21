@@ -1,4 +1,4 @@
-using Microsoft.UI;
+﻿using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -58,10 +58,13 @@ public sealed partial class MainWindow
     /// <summary>Слои над страницей: список загрузок и короткое сообщение. Зовётся из BuildOverlays.</summary>
     private void BuildDownloadsOverlay()
     {
-        Downloads.Init(DispatcherQueue);
-        Downloads.Hwnd = _hwnd;
-        Downloads.Ui = () => _ui;
-        Downloads.Retry = RetryDownload;
+        if (_isPrimary) // менеджер загрузок один на программу
+        {
+            Downloads.Init(DispatcherQueue);
+            Downloads.Hwnd = _hwnd;
+            Downloads.Ui = () => _ui;
+            Downloads.Retry = url => (Focused ?? this).RetryDownload(url);
+        }
         Downloads.Notice += ShowDownloadNotice;
         Downloads.Changed += UpdateDownloadsButton;
         Closed += (_, _) =>
@@ -179,7 +182,8 @@ public sealed partial class MainWindow
     /// <summary>Короткое сообщение в правом верхнем углу страницы: загрузка началась / закончилась (щелчок — открыть).</summary>
     private void ShowDownloadNotice(DownloadRecord d, bool finished)
     {
-        if (!AppWindow.IsVisible || _presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized || _downloadsPanel.IsOpen) return;
+        // Сообщение — только в окне, с которым сейчас работают (не во всех окнах сразу).
+        if (Focused != this || !AppWindow.IsVisible || _presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized || _downloadsPanel.IsOpen) return;
         var (glyph, title) = !finished ? ("", "Скачивается")
             : d.State == DownloadState.Completed ? ("", "Скачано") : ("", "Не удалось скачать");
         var text = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };

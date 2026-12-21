@@ -74,12 +74,6 @@ public sealed partial class MainWindow
 
     private static bool IsSaved(BrowserTab tab) => tab.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase);
 
-    private (List<TabState> Tabs, int Active) CollectTabs()
-    {
-        var tabs = _strip.Tabs.Where(IsSaved).ToList();
-        return (tabs.Select(t => new TabState { Url = t.Url, Title = t.Title }).ToList(), _active == null ? -1 : tabs.IndexOf(_active));
-    }
-
     /// <summary>
     /// Возвращает вкладки профиля. Сразу загружается только та, что была открыта; остальные — когда их откроют:
     /// запуск не ждёт двадцати страниц, а сайты не получают запросов, которых пользователь не делал.

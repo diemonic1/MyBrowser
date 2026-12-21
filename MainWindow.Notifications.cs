@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -65,12 +65,16 @@ public sealed partial class MainWindow
     /// <summary>Уведомления, их история, трей. Зовётся из BuildOverlays, когда слои над страницей уже есть.</summary>
     private void BuildNotifyOverlay()
     {
-        Images.FromDataUrl = DecodeDataUrl;
-        _notifier = new Notifier(() => _ui, () => IsDnd, SetDnd);
-        _notifier.HistoryChanged += Session.SaveSoon;
-        Session.Notifications = () => _notifier.History.ToList();
-        Site.MuteAudio = () => IsDnd;
-        Site.NotificationPosted += OnAppNotification;
+        if (_isPrimary)
+        {
+            Images.FromDataUrl = DecodeDataUrl;
+            _notifier = new Notifier(() => _ui, () => IsDnd, SetDnd);
+            _notifier.HistoryChanged += Session.SaveSoon;
+            Session.Notifications = () => _notifier.History.ToList();
+            Site.MuteAudio = () => IsDnd;
+            Site.NotificationPosted += OnAppNotification;
+        }
+        else _notifier = Primary!._notifier; // уведомления и их история — одни на программу, колокольчик — в каждом окне
 
         _notifyPanel = new NotifyPanel(this, _notifier, DndStatus, () => IsDnd, SetDnd, r =>
         {
@@ -80,6 +84,7 @@ public sealed partial class MainWindow
         Grid.SetColumn(_notifyPanel, 1);
         Root.Children.Add(_notifyPanel);
         UpdateBell();
+        if (!_isPrimary) return;
 
         // Режим «не беспокоить» кончился сам — звук возвращается, колокольчик перерисовывается.
         _dndTimer = DispatcherQueue.CreateTimer();
@@ -103,14 +108,16 @@ public sealed partial class MainWindow
             _tray.Dispose();
         };
 
-        // «Закрывать в трей»: крестик прячет окно, программа остаётся работать.
+        // «Закрывать в трей»: крестик прячет окно, программа остаётся работать. Открыты другие окна браузера — основное (оно держит
+        // приложения и трей) тоже только прячется; закроют последнее из них — программа закроется (OnSecondaryClosed).
         AppWindow.Closing += (_, e) =>
         {
-            if (_ui.CloseToTray && !App.IsExiting)
-            {
-                e.Cancel = true;
-                HideToTray();
-            }
+            if (App.IsExiting) return;
+            var othersOpen = All.Any(w => !w._isPrimary && w.AppWindow.IsVisible);
+            if (!_ui.CloseToTray && !othersOpen) return;
+            e.Cancel = true;
+            _closedAway = !_ui.CloseToTray;
+            HideToTray();
         };
     }
 
@@ -158,9 +165,12 @@ public sealed partial class MainWindow
         Session.SaveSoon();
         // Звук приложений глушим на время режима; счётчики на иконках продолжают считать.
         foreach (var s in _sites) s.ApplyMute();
-        UpdateBell();
-        _notifyPanel?.RefreshDnd();
-        _settingsPage?.RefreshPage();
+        foreach (var w in All)
+        {
+            w.UpdateBell();
+            w._notifyPanel?.RefreshDnd();
+            w._settingsPage?.RefreshPage();
+        }
     }
 
     private void UpdateBell()
@@ -175,7 +185,7 @@ public sealed partial class MainWindow
 
     private void OpenFromNotification(Site site, int? id)
     {
-        var onScreen = AppWindow.IsVisible && _presenter.State != Microsoft.UI.Windowing.OverlappedPresenterState.Minimized;
+        var onScreen = SidebarWindow?.Shown == true;
         _edge?.OpenAnywhere(site, onScreen);
         if (id != null) site.PostNotificationClick(id.Value);
     }

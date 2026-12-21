@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Net.NetworkInformation;
 using Microsoft.UI.Dispatching;
 using Microsoft.Web.WebView2.Core;
@@ -250,12 +250,14 @@ public sealed partial class MainWindow
         }
         DispatcherQueue.TryEnqueue(() =>
         {
+            // Новой вкладкой — в окне браузера, с которым работают (их может быть несколько).
+            var w = Focused ?? this;
             if (user)
             {
                 _edge?.ClosePopup();
-                BringToFront();
+                w.BringToFront();
             }
-            OpenTab(url, activate: user, after: _active);
+            w.OpenTab(url, activate: user, after: w._active);
         });
     }
 }
