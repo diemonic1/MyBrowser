@@ -783,6 +783,8 @@ public sealed class EdgeController : IDisposable
     private void OpenWindow(Site site, PopupAnchor anchor)
     {
         if (_popup.Site == site) HidePopup();
+        // Окно уже закрыто (о закрытии почему-то не сообщили) — забываем его, откроется новое.
+        if (_windows.TryGetValue(site, out var stale) && stale.IsClosed) _windows.Remove(site);
         if (!_windows.TryGetValue(site, out var w))
         {
             w = new SiteWindow(site);
@@ -799,18 +801,21 @@ public sealed class EdgeController : IDisposable
             {
                 // Крестик: страница выгружается, если приложению не велено оставаться в памяти.
                 var closed = window.Site;
-                _windows.Remove(closed);
+                if (_windows.TryGetValue(closed, out var cur) && cur == window) _windows.Remove(closed);
+                else return; // это окно уже заменено другим
                 closed.IsInPopup = false;
                 if (closed.KeepAlive) _popup.Keep(closed);
                 else closed.Unload();
             };
             _windows[site] = w;
-            site.MoveTo(w.Host);
         }
         w.Source = anchor.Source;
         site.IsInPopup = true;
         if (_panel.IsOpen) _panel.Retract();
         w.ShowOn(anchor.Monitor);
+        // Страница — в окно, когда оно уже показано: в ещё не загруженное окно WebView2 не добавляется (0x800F1000),
+        // и первое нажатие раньше ничего не открывало.
+        w.Adopt();
     }
 
     /// <summary>

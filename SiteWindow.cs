@@ -95,12 +95,61 @@ public sealed class SiteWindow : Window
             if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) Remember(save: e.DidPresenterChange || stateChanged);
         };
         // Страница не должна погибнуть вместе с окном: хозяин (EdgeController) забирает её до закрытия.
-        AppWindow.Closing += (_, _) =>
+        // Alt+F4 и «Закрыть окно» на панели задач приходят сюда; свой крестик в шапке — через CloseByUser.
+        AppWindow.Closing += (_, _) => ReportClosedByUser();
+        // Window.Close() (свой крестик) не поднимает AppWindow.Closing — на всякий случай сообщаем и здесь,
+        // иначе хозяин считает окно открытым: плитка «открыто», а следующее нажатие попадает в закрытое окно.
+        Closed += (_, _) =>
         {
-            if (_closingQuietly) return;
-            Remember(save: true);
-            ClosedByUser?.Invoke(this);
+            IsClosed = true;
+            ReportClosedByUser();
         };
+    }
+
+    private bool _reported;
+    /// <summary>Окно уже закрыто (его нельзя показать снова — нужно новое).</summary>
+    public bool IsClosed { get; private set; }
+
+    private void ReportClosedByUser()
+    {
+        if (_closingQuietly || _reported) return;
+        _reported = true;
+        if (!IsClosed) Remember(save: true);
+        ClosedByUser?.Invoke(this);
+    }
+
+    /// <summary>Крестик в шапке: как закрытие окна пользователем (страница уходит хозяину), потом окно закрывается.</summary>
+    private void CloseByUser()
+    {
+        ReportClosedByUser();
+        _closingQuietly = true;
+        Close();
+    }
+
+    /// <summary>
+    /// Кладёт страницу приложения в окно. Пока содержимое окна не загружено (окно только что создано и не показано),
+    /// WebView2 в него не добавляется (0x800F1000) — тогда страница переезжает, как только окно загрузится.
+    /// </summary>
+    public void Adopt()
+    {
+        if (_root.IsLoaded) { MovePage(); return; }
+        void OnLoaded(object s, RoutedEventArgs e)
+        {
+            _root.Loaded -= OnLoaded;
+            MovePage();
+        }
+        _root.Loaded += OnLoaded;
+    }
+
+    private void MovePage()
+    {
+        if (IsClosed || _closingQuietly) return;
+        try
+        {
+            Site.MoveTo(_host);
+            Site.View?.Focus(FocusState.Programmatic);
+        }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     private readonly Grid _titleIcon = new() { Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0) };
@@ -174,7 +223,7 @@ public sealed class SiteWindow : Window
         maxButton = max;
         maxGlyph = (FontIcon)max.Children[^1];
         _buttons.Children.Add(max);
-        _buttons.Children.Add(Look.IconButton("", 34, 28, 10, "Закрыть", () => Close(), Look.Muted,
+        _buttons.Children.Add(Look.IconButton("", 34, 28, 10, "Закрыть", CloseByUser, Look.Muted,
             Color.FromArgb(0x4D, 0xFF, 0x57, 0x57), Color.FromArgb(255, 0xFF, 0x8A, 0x8A)));
         foreach (var b in _buttons.Children.OfType<Grid>().Where(x => x != max))
             Hint.Attach(b, (string)b.Tag, this, HintSide.Below);
@@ -335,7 +384,7 @@ public sealed class SiteWindow : Window
     /// <summary>Забирает страницу из окна и закрывает его, не считая это закрытием крестиком.</summary>
     public void ReleaseAndClose()
     {
-        Remember(save: true);
+        if (!IsClosed) Remember(save: true);
         if (Site.View is { } v) _host.Children.Remove(v);
         _closingQuietly = true;
         Close();

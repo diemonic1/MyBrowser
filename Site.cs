@@ -369,8 +369,15 @@ public sealed class Site
         var view = EnsureView(host);
         if (view.Parent != host)
         {
-            if (view.Parent is Panel from) from.Children.Remove(view);
-            host.Children.Add(view);
+            var from = view.Parent as Panel;
+            from?.Children.Remove(view);
+            try { host.Children.Add(view); }
+            catch
+            {
+                // Не вышло — страница остаётся, где была, а не повисает ни в одном окне.
+                try { from?.Children.Add(view); } catch (Exception ex) { Journal.Log(ex); }
+                throw;
+            }
         }
         return view;
     }
