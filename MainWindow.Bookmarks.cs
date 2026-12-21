@@ -160,7 +160,10 @@ public sealed partial class MainWindow
         {
             if (_drag != null || _bookmarksBar == null) return;
             if (!BookmarkStore.Walk(Session.Bookmarks.Bar).Any(n => !n.IsFolder && UrlUtil.HostOf(n.Url) == host)) return;
-            RenderBookmarks(force: true);
+            // Только картинки: пересоздание кнопок панели закрывало открытую папку (её окно привязано к кнопке).
+            ReloadSiteIcons(_bookmarkItems, host);
+            foreach (var p in _panels) ReloadSiteIcons(p.Rows, host);
+            // Окна закрытых папок строятся заново при открытии — их значки и так свежие.
         });
     }
 
@@ -279,19 +282,33 @@ public sealed partial class MainWindow
         };
         cell.Children.Add(image);
         cell.Children.Add(globe);
-        _ = LoadIconAsync();
+        var tag = new SiteIconTag(url, image, globe);
+        cell.Tag = tag;
+        _ = tag.LoadAsync();
         return cell;
+    }
 
-        async Task LoadIconAsync()
+    /// <summary>Значок закладки на месте: у сайта появился новый значок — меняется картинка, кнопка и строка остаются те же.</summary>
+    private sealed record SiteIconTag(string Url, Image Image, FontIcon Globe)
+    {
+        public async Task LoadAsync()
         {
             try
             {
-                if (await Icons.ForBookmarkAsync(url) is not { } source) return;
-                image.Source = source;
-                globe.Visibility = Visibility.Collapsed;
+                if (await Icons.ForBookmarkAsync(Url) is not { } source) return;
+                Image.Source = source;
+                Globe.Visibility = Visibility.Collapsed;
             }
             catch (Exception ex) { Journal.Log(ex); }
         }
+    }
+
+    /// <summary>Обновляет значки сайта <paramref name="host"/> во всём, что лежит внутри <paramref name="root"/>.</summary>
+    private static void ReloadSiteIcons(DependencyObject root, string host)
+    {
+        if (root is FrameworkElement { Tag: SiteIconTag tag } && UrlUtil.HostOf(tag.Url) == host) { _ = tag.LoadAsync(); return; }
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++) ReloadSiteIcons(VisualTreeHelper.GetChild(root, i), host);
     }
 
     private FrameworkElement BookmarkButton(BookmarkNode node)

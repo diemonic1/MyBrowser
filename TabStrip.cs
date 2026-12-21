@@ -122,8 +122,22 @@ public sealed class TabStrip : Grid
     public event Action? LayoutChanged;
 
     /// <summary>Нажимаемое в полосе (вкладки и «+»): остальное место полосы — заголовок окна, за него окно тянут.</summary>
-    public IEnumerable<FrameworkElement> Interactive =>
-        NewTabAllowed ? _tabs.Select(t => (FrameworkElement)t.Cell).Append(_newTab) : _tabs.Select(t => (FrameworkElement)t.Cell);
+    /// <remarks>
+    /// Считается по местам вкладок в раскладке (Canvas.Left и ширина), а не по тому, где их сейчас видно: пока соседи
+    /// съезжают на место закрытой, их смещение анимации входит в TransformToVisual — и место, куда вкладка уже встала,
+    /// оставалось «заголовком», нажатия туда уходили Windows (вкладка не закрывалась средней кнопкой).
+    /// </remarks>
+    public (double Left, double Right)? InteractiveSpan
+    {
+        get
+        {
+            if (_tabs.Count == 0 && !NewTabAllowed) return null;
+            var width = WidthFor(_tabs.Count);
+            var right = SlotX(_tabs.Count, width);
+            if (NewTabAllowed) right += 2 + (double.IsNaN(_newTab.Width) ? 28 : _newTab.Width);
+            return (Left, right);
+        }
+    }
 
     private bool _newTabAllowed;
 

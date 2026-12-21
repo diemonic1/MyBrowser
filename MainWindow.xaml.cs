@@ -834,8 +834,15 @@ public sealed partial class MainWindow : Window
         {
             // Заголовок — только промежутки между нажимаемым (исключения Passthrough у окна без заголовка
             // Windows не учитывала: кнопки и вкладки тоже становились заголовком).
-            var busy = _strip.Interactive.Append(_profileButton).Where(e => e.ActualWidth > 0).Append(_windowButtons)
-                .Select(Bounds).Select(r => (L: r.Left, R: r.Right)).OrderBy(r => r.L).ToList();
+            var busy = new FrameworkElement[] { _profileButton }.Where(e => e.ActualWidth > 0).Append(_windowButtons)
+                .Select(Bounds).Select(r => (L: r.Left, R: r.Right)).ToList();
+            // Вкладки и «+» — одним куском по их местам в раскладке (см. TabStrip.InteractiveSpan).
+            if (_strip.InteractiveSpan is { } span)
+            {
+                var origin = _strip.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0)).X;
+                busy.Add((origin + span.Left, origin + span.Right));
+            }
+            busy = busy.OrderBy(r => r.L).ToList();
             var caption = new List<RectInt32>();
             double x = 0;
             foreach (var (l, r) in busy)
