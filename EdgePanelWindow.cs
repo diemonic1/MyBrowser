@@ -58,7 +58,12 @@ public sealed class EdgePanelWindow : Window
     private Size _size;
     private double _k = 1, _scale = 1;
     private Native.RECT _windowRect;
+    /// <summary>Левый верхний угол содержимого (панель + место под тень) на экране; окно может быть обрезано границей монитора.</summary>
+    private Native.POINT _origin;
     private readonly PixelFit _fit;
+    /// <summary>Идёт скрытая перестройка (<see cref="RelayoutHidden"/>): <see cref="Park"/> окно не показывает.</summary>
+    private bool _holdCloak;
+    private int _relayout;
 
     /// <summary>Открытый контур в пикселях экрана — его читает поток хука мыши.</summary>
     private volatile Vector2[]? _hitPolygon;
@@ -95,7 +100,9 @@ public sealed class EdgePanelWindow : Window
         _body.Children.Add(_stack);
         _scaled.Children.Add(_surfaceHost);
         _scaled.Children.Add(_body);
-        var root = new Grid { Background = new SolidColorBrush(Colors.Transparent) };
+        // Корень — Canvas: он не обрезает содержимое по своему размеру. Пока WinUI не догнал новый размер окна,
+        // Grid обрезал бы панель по прежнему (так панель «резалась» при переносе к другому краю).
+        var root = new Canvas { Background = new SolidColorBrush(Colors.Transparent) };
         root.Children.Add(_scaled);
         Content = root;
 
@@ -393,23 +400,79 @@ public sealed class EdgePanelWindow : Window
         }
         ScreenRect = new Native.RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
 
-        // Окно — панель плюс место под тень (кроме стороны края экрана).
-        var win = _s.EdgeSide switch
+        // Содержимое — панель плюс место под тень (кроме стороны края экрана).
+        var full = _s.EdgeSide switch
         {
             EdgeSide.Left => new Native.RECT { Left = x, Top = y - pad, Right = x + w + pad, Bottom = y + h + pad },
             EdgeSide.Right => new Native.RECT { Left = x - pad, Top = y - pad, Right = x + w, Bottom = y + h + pad },
             EdgeSide.Top => new Native.RECT { Left = x - pad, Top = y, Right = x + w + pad, Bottom = y + h + pad },
             _ => new Native.RECT { Left = x - pad, Top = y - pad, Right = x + w + pad, Bottom = y + h },
         };
+        // Окно — не дальше границ монитора: у угла тень и панель не заходят на соседний монитор.
+        var win = new Native.RECT
+        {
+            Left = Math.Max(full.Left, m.Bounds.Left), Top = Math.Max(full.Top, m.Bounds.Top),
+            Right = Math.Min(full.Right, m.Bounds.Right), Bottom = Math.Min(full.Bottom, m.Bounds.Bottom),
+        };
+        _origin = new Native.POINT { X = full.Left, Y = full.Top };
+        _fit.Offset(full.Left - win.Left, full.Top - win.Top);
         _windowRect = win;
         Native.PlaceTopmost(_hwnd, win.Left, win.Top, win.Width, win.Height);
         DpiGuard.Recheck(_hwnd, win); // при переезде на другой монитор Windows могла подправить размер
         DpiGuard.RecheckSoon(_hwnd, () => IsVisible && Monitor?.Handle == m.Handle ? _windowRect : null);
-        Native.Cloak(_hwnd, false);
+        if (!_holdCloak) Native.Cloak(_hwnd, false);
 
         // Открытый контур в пикселях экрана — для проверки «курсор над панелью».
         var poly = NotchShape.Polygon(_s.EdgeSide, _openLength, _openDepth, Center, _size, _s.PanelRadius, _s.PanelNotch);
-        _hitPolygon = poly.Select(p => new Vector2(win.Left + p.X * (float)f, win.Top + p.Y * (float)f)).ToArray();
+        _hitPolygon = poly.Select(p => new Vector2(full.Left + p.X * (float)f, full.Top + p.Y * (float)f)).ToArray();
+    }
+
+    /// <summary>
+    /// Перестраивает панель под новые настройки (другой край) и ставит на монитор <paramref name="m"/> невидимо, а показывает,
+    /// когда новый вид уже нарисован. Если перестраивать видимое окно, Windows сразу даёт ему новый размер, а WinUI
+    /// перерисовывает содержимое позже — несколько кадров видно прежнюю панель, обрезанную по новому окну.
+    /// Возвращает false, если перестройку отменили (панель спрятали или начали новую).
+    /// </summary>
+    public async Task<bool> RelayoutHidden(UiSettings s, IEnumerable<Site> sites, Native.Monitor m, bool open)
+    {
+        var v = ++_relayout;
+        _holdCloak = true;
+        Native.Cloak(_hwnd, true);
+        Hint.HideNow();
+        IsOpen = open;
+        if (!open) SetInteractive(false);
+        Configure(s, sites);
+        Park(m);
+        try
+        {
+            Content.UpdateLayout();
+            // Два кадра XAML (раскладка и отрисовка) и отправка кадра композиции — тогда новый вид уже у Windows.
+            await NextFrame();
+            await NextFrame();
+            await _c.RequestCommitAsync();
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        if (v != _relayout || Monitor == null) return false;
+        _holdCloak = false;
+        Native.Cloak(_hwnd, false);
+        if (IsOpen) BringToTop();
+        return true;
+    }
+
+    /// <summary>Ставит панель на место заново (вдоль того же края): окно только передвигается, вид не меняется.</summary>
+    public void MoveAlong(Native.Monitor m) => Park(m);
+
+    private static Task NextFrame()
+    {
+        var done = new TaskCompletionSource();
+        EventHandler<object>? h = null;
+        h = (_, _) =>
+        {
+            CompositionTarget.Rendering -= h;
+            done.TrySetResult();
+        };
+        CompositionTarget.Rendering += h;
+        return done.Task;
     }
 
     /// <summary>Длина открытой панели вдоль края на мониторе <paramref name="m"/>, в пикселях.</summary>
@@ -440,7 +503,7 @@ public sealed class EdgePanelWindow : Window
             return;
         }
         var f = _k * _scale;
-        var hole = new Rect((r.Left - _windowRect.Left) / f, (r.Top - _windowRect.Top) / f, r.Width / f, r.Height / f);
+        var hole = new Rect((r.Left - _origin.X) / f, (r.Top - _origin.Y) / f, r.Width / f, r.Height / f);
         var device = CanvasDevice.GetSharedDevice();
         var all = CanvasGeometry.CreateRectangle(device, 0, 0, (float)_size.Width, (float)_size.Height);
         var cut = CanvasGeometry.CreateRoundedRectangle(device, (float)hole.X, (float)hole.Y, (float)hole.Width, (float)hole.Height,
@@ -476,6 +539,8 @@ public sealed class EdgePanelWindow : Window
     /// <summary>Панель убирается совсем (на мониторе игра или видео во весь экран).</summary>
     public void HideNow()
     {
+        _relayout++;
+        _holdCloak = false;
         Hint.HideNow();
         IsOpen = false;
         SetInteractive(false);

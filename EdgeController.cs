@@ -205,6 +205,7 @@ public sealed class EdgeController : IDisposable
     /// <summary>Приложения или настройки изменились: все панели прячутся и перенастраиваются, потом встают у краёв заново.</summary>
     private void ReconfigurePanels()
     {
+        _swapTo = null;
         foreach (var w in _panels)
         {
             if (w.IsVisible) w.HideNow();
@@ -627,12 +628,46 @@ public sealed class EdgeController : IDisposable
         var sideChanged = side != _s.EdgeSide;
         _s.EdgeSide = side;
         _s.EdgeOffset = offset;
-        // Край и сдвиг общие для всех мониторов: остальные панели встают на то же место на своих.
-        foreach (var w in _panels)
+        Native.Monitor Fresh(Native.Monitor x) => _monitors.FirstOrDefault(y => y.Handle == x.Handle) ?? x;
+
+        if (sideChanged)
         {
-            if (sideChanged) w.Configure(_s, _sites); // раскладка панели (вдоль или поперёк) меняется вместе с краем
-            if (w.Monitor is { } wm && (w == _panel || !w.IsOpen)) w.Park(w == _panel ? m : _monitors.FirstOrDefault(x => x.Handle == wm.Handle) ?? wm);
+            // Другой край — другая раскладка и другой размер окна. Видимое окно не перестраивается: новый вид готовится
+            // в запасном окне невидимо, и оно сменяет прежнее, когда уже нарисовано.
+            SwapPanel(m);
+            // Закрытые панели других мониторов (язычки) перестраиваются так же невидимо — на долю секунды пропадают.
+            foreach (var w in _panels)
+                if (w != _panel && w != _swapTo && w.Monitor is { } wm && !w.IsOpen)
+                    _ = w.RelayoutHidden(_s, _sites, Fresh(wm), open: false);
+            return;
         }
+        // Тот же край: окна только передвигаются. Если новый край ещё готовится — двигается он.
+        if (_swapTo is { } pending) pending.MoveAlong(m);
+        else _panel.MoveAlong(m);
+        foreach (var w in _panels)
+            if (w != _panel && w != _swapTo && w.Monitor is { } wm && !w.IsOpen) w.MoveAlong(Fresh(wm));
+    }
+
+    /// <summary>Запасное окно, в котором готовится панель у нового края (пока не показано).</summary>
+    private EdgePanelWindow? _swapTo;
+
+    private async void SwapPanel(Native.Monitor m)
+    {
+        var old = _panel;
+        var next = _swapTo ??= _panels.FirstOrDefault(x => x.Monitor == null && x != old) ?? NewPanel();
+        try
+        {
+            if (!await next.RelayoutHidden(_s, _sites, m, open: true) || _swapTo != next) return;
+        }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            return;
+        }
+        // Новое окно уже на экране — прежнее прячется (сначала показ, потом скрытие: без пустого кадра).
+        _swapTo = null;
+        if (_panel == old) _panel = next;
+        old.HideNow();
     }
 
     private void EndMove()

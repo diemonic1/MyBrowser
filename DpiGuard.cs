@@ -94,8 +94,8 @@ public sealed class DpiGuard
 public sealed class PixelFit
 {
     private readonly FrameworkElement _e;
-    private readonly ScaleTransform _t = new();
-    private double _k = 1, _monitor = 1;
+    private readonly CompositeTransform _t = new();
+    private double _k = 1, _monitor = 1, _dx, _dy;
     private XamlRoot? _root;
 
     public PixelFit(FrameworkElement e)
@@ -113,6 +113,14 @@ public sealed class PixelFit
         Update();
     }
 
+    /// <summary>Сдвиг содержимого в пикселях экрана (окно обрезано с края, а содержимое должно остаться на месте).</summary>
+    public void Offset(double dxPx, double dyPx)
+    {
+        _dx = dxPx;
+        _dy = dyPx;
+        Update();
+    }
+
     public void Update()
     {
         var root = _e.XamlRoot;
@@ -125,6 +133,9 @@ public sealed class PixelFit
         var raster = root?.RasterizationScale is > 0 and var r ? r : _monitor;
         var f = _k * _monitor / raster;
         if (Math.Abs(_t.ScaleX - f) > 1e-6) _t.ScaleX = _t.ScaleY = f;
+        // Сдвиг — в единицах окна (после масштаба): пиксели / масштаб WinUI.
+        _t.TranslateX = _dx / raster;
+        _t.TranslateY = _dy / raster;
     }
 
     private void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => Update();
