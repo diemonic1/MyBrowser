@@ -16,7 +16,7 @@ namespace MyBrowser.Next;
 //  • Кнопки панели и строки папок не пересоздаются при каждой правке: меняются только затронутые.
 //  • Перетаскивание одно на панель и все папки: копия закладки едет за курсором, полоска показывает место,
 //    папка под курсором подсвечивается (отпустить — закладка ляжет в её конец), а если задержаться — раскрывается.
-//  Вынос закладки за окно (адрес в другую программу — обычное перетаскивание Windows) на этом этапе не сделан.
+//  • Вынесли закладку за окно — своё перетаскивание сменяется обычным перетаскиванием Windows (адрес в другую программу).
 public sealed partial class MainWindow
 {
     private static readonly Color PanelBackground = Look.MenuBg;
@@ -83,19 +83,30 @@ public sealed partial class MainWindow
         _dwell.IsRepeating = false;
         _dwell.Tick += (_, _) => DwellElapsed();
 
-        // Слой окон папок: на всю страницу, под панелью закладок; прозрачный, но ловит щелчки — щелчок мимо закрывает папки.
+        // Слой окон папок: на всю страницу, под панелью закладок. Сам он сквозной (без фона): щелчок и колесо мимо карточек
+        // сразу доходят до страницы (как в WPF-версии), а папки закрывает общий обработчик нажатий окна (CloseFoldersOnPress).
         _folderCanvas = new Canvas();
-        _folderLayer = new Grid { Background = new SolidColorBrush(Colors.Transparent), Visibility = Visibility.Collapsed };
+        _folderLayer = new Grid { Visibility = Visibility.Collapsed };
         _folderLayer.Children.Add(_folderCanvas);
         Grid.SetRow(_folderLayer, 3);
         Grid.SetColumn(_folderLayer, 1);
-        _folderLayer.PointerPressed += (_, e) =>
-        {
-            DebugLog.Write($"FOLDERLAYER pressed kind={e.GetCurrentPoint(_folderLayer).Properties.PointerUpdateKind} src={e.OriginalSource?.GetType().Name}");
-            if (e.OriginalSource is DependencyObject src && _panels.Any(p => IsInside(src, p.Host))) return;
-            CloseBookmarkPanels();
-        };
         Root.Children.Add(_folderLayer);
+        Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(CloseFoldersOnPress), true);
+    }
+
+    /// <summary>
+    /// Нажатие в любом месте окна мимо открытых папок (страница, строка адреса, боковая панель, пустое место панели закладок)
+    /// закрывает их. Средняя кнопка мимо папки оставляет её открытой; кнопки самой панели закладок решают сами (открыть другую папку и т. п.).
+    /// </summary>
+    private void CloseFoldersOnPress(object sender, PointerRoutedEventArgs e)
+    {
+        if (_panels.Count == 0 || _drag != null || _dialogs is { IsOpen: true }) return;
+        DebugLog.Write($"FOLDERS press src={e.OriginalSource?.GetType().Name}");
+        if (e.GetCurrentPoint(Root).Properties.IsMiddleButtonPressed) return;
+        if (e.OriginalSource is not DependencyObject src) return;
+        if (_panels.Any(p => IsInside(src, p.Host))) return;
+        if (IsInside(src, _bookmarksMore) || _barButtons.Values.Any(b => IsInside(src, b.Button))) return;
+        CloseBookmarkPanels();
     }
 
     /// <summary>Слои над всем окном: копия закладки при перетаскивании и окна вопросов. Зовётся последним из Build.</summary>
@@ -147,8 +158,10 @@ public sealed partial class MainWindow
 
     private void OpenFolderPanel(BookmarkNode folder, FrameworkElement button)
     {
+        // С папки на папку (наведением при открытой) — без нового проявления, как в WPF-версии: проявляется только первая.
+        var switching = _panels.Count > 0;
         CloseBookmarkPanels();
-        OpenPanel(folder, () => folder.Children ??= new(), button, 0, fade: _panels.Count == 0);
+        OpenPanel(folder, () => folder.Children ??= new(), button, 0, fade: !switching);
         HighlightFolder(button);
     }
 
@@ -457,8 +470,27 @@ public sealed partial class MainWindow
         {
             if (_press == null && _drag == null) return;
             e.Handled = true;
-            BookmarkDragMove(e.GetCurrentPoint(Root).Position, e.GetCurrentPoint(el).Properties.IsLeftButtonPressed);
+            var p = e.GetCurrentPoint(Root).Position;
+            // Закладку вынесли за окно — дальше обычное перетаскивание Windows: адрес можно бросить в другую программу (как в WPF-версии).
+            if (_drag is { Node: { IsFolder: false, Url: { } url } } && IsWebUrl(url)
+                && (p.X < 0 || p.Y < 0 || p.X > Root.ActualWidth || p.Y > Root.ActualHeight))
+            {
+                CancelDrag();
+                el.ReleasePointerCaptures();
+                _ = StartOuterDragAsync(el, e.GetCurrentPoint(el));
+                return;
+            }
+            BookmarkDragMove(p, e.GetCurrentPoint(el).Properties.IsLeftButtonPressed);
         };
+        if (!node.IsFolder)
+            el.DragStarting += (_, e) =>
+            {
+                if (node.Url is not { } u || !Uri.TryCreate(u, UriKind.Absolute, out var uri)) { e.Cancel = true; return; }
+                e.Data.SetWebLink(uri);
+                e.Data.SetText(u);
+                e.Data.Properties.Title = BookmarkTitle(node);
+                e.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy | Windows.ApplicationModel.DataTransfer.DataPackageOperation.Link;
+            };
         el.PointerReleased += (_, e) =>
         {
             var kind = e.GetCurrentPoint(el).Properties.PointerUpdateKind;
@@ -489,6 +521,12 @@ public sealed partial class MainWindow
     }
 
     private bool _dropping;
+
+    private async Task StartOuterDragAsync(UIElement el, PointerPoint point)
+    {
+        try { await el.StartDragAsync(point); }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
 
     private void Release(Point at)
     {

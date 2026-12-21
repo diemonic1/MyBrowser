@@ -89,9 +89,17 @@ public sealed class EdgeController : IDisposable
         _popup.CloseClicked += () =>
         {
             if (_popup.Site is not { } site) return;
+            var fromEdge = _anchor?.Source == PopupSource.Edge;
             HidePopup();
             // Закрыли крестиком — страница выгружается, если приложению не велено оставаться в памяти.
             if (!site.KeepAlive) site.Unload();
+            // Всплывающая панель задвигается сразу, вместе с попапом (как в WPF-версии), а не ждёт ухода курсора.
+            if (fromEdge && _panel.IsOpen && !_panel.MenuOpen)
+            {
+                CloseFlyout();
+                _panel.Retract();
+                _leftSince = null;
+            }
         };
         _popup.ReloadClicked += () => _popup.Site?.View?.Reload();
         _popup.ExpandClicked += () =>
@@ -983,7 +991,8 @@ public sealed class EdgeController : IDisposable
     /// <summary>Щелчок где угодно на экране: за пределами попапа и панели — попап прячется.</summary>
     private void OnGlobalClick(Native.POINT p)
     {
-        if (!_popup.IsOpen || _popup.MenuOpen) return;
+        // Меню приложения (правой кнопкой по иконке на любой панели) — его пункт не закрывает открытый попап.
+        if (!_popup.IsOpen || _popup.MenuOpen || AppMenu.IsOpen) return;
         if (_popup.HitTest(p)) return;
         if (_panel.IsVisible && _panel.ScreenRect.Contains(p)) return;
         if (_extra.HitTest(p)) return;

@@ -111,7 +111,7 @@ public sealed partial class MainWindow
         // Закладку (или адрес) из другого места — на панель.
         _bookmarksBar.AllowDrop = true;
         _bookmarksBar.DragOver += BookmarksBar_DragOver;
-        _bookmarksBar.DragLeave += (_, _) => _dropMarker.Visibility = Visibility.Collapsed;
+        _bookmarksBar.DragLeave += (_, _) => { _dropMarker.Visibility = Visibility.Collapsed; if (_panels.Count == 0) HighlightFolder(null); };
         _bookmarksBar.Drop += BookmarksBar_Drop;
 
         // Звёздочка — в строке адреса, после кнопок поиска.
@@ -673,37 +673,104 @@ public sealed partial class MainWindow
         e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text)
         || e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.WebLink);
 
-    private void BookmarksBar_DragOver(object sender, DragEventArgs e)
+    /// <summary>Что тащат (последнее прочитанное): адрес, который можно положить в закладки, или null — текст без адреса.</summary>
+    private Windows.ApplicationModel.DataTransfer.DataPackageView? _dropView;
+    private string? _dropUrl;
+    private string? _dropTitle;
+
+    private async Task<string?> DropUrlAsync(Windows.ApplicationModel.DataTransfer.DataPackageView view)
+    {
+        if (ReferenceEquals(view, _dropView)) return _dropUrl;
+        string? text = null, title = null;
+        try
+        {
+            if (view.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.WebLink))
+                text = (await view.GetWebLinkAsync())?.AbsoluteUri;
+            if (text == null && view.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
+                text = (await view.GetTextAsync())?.Trim();
+            title = view.Properties.Title;
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        _dropView = view;
+        _dropUrl = text != null && !text.Contains('\n') && IsBookmarkable(text) ? text : null;
+        _dropTitle = string.IsNullOrWhiteSpace(title) || title == _dropUrl ? null : title.Trim();
+        return _dropUrl;
+    }
+
+    /// <summary>Папка на панели под точкой (координаты окна) — брошенная ссылка ляжет в её конец.</summary>
+    private (BookmarkNode Folder, FrameworkElement Button)? BarFolderAt(Point p)
+    {
+        foreach (var (node, (button, _)) in _barButtons)
+        {
+            if (!node.IsFolder || button.Visibility != Visibility.Visible) continue;
+            var r = BoundsIn(button);
+            // Края кнопки оставлены под «встать рядом», середина — «в папку» (как при перетаскивании своих закладок).
+            if (p.Y >= r.Top && p.Y <= r.Bottom && p.X > r.X + r.Width * 0.2 && p.X < r.Right - r.Width * 0.2) return (node, button);
+        }
+        return null;
+    }
+
+    private async void BookmarksBar_DragOver(object sender, DragEventArgs e)
     {
         if (!CanDrop(e)) return;
-        e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
-        e.DragUIOverride.Caption = "Добавить в закладки";
-        var (_, x) = BarInsertIndex(e.GetPosition(Root).X);
-        _dropMarker.Margin = new Thickness(Math.Max(0, x - 1), 0, 0, 0);
-        _dropMarker.Visibility = Visibility.Visible;
         e.Handled = true;
+        var p = e.GetPosition(Root);
+        var deferral = e.GetDeferral();
+        try
+        {
+            // Текст без адреса панель не принимает (как в WPF-версии).
+            if (await DropUrlAsync(e.DataView) == null)
+            {
+                e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
+                _dropMarker.Visibility = Visibility.Collapsed;
+                HighlightFolder(null);
+                return;
+            }
+            e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+            if (BarFolderAt(p) is { } f)
+            {
+                e.DragUIOverride.Caption = $"Добавить в папку «{BookmarkTitle(f.Folder)}»";
+                _dropMarker.Visibility = Visibility.Collapsed;
+                HighlightFolder(f.Button);
+                return;
+            }
+            HighlightFolder(null);
+            e.DragUIOverride.Caption = "Добавить в закладки";
+            var (_, x) = BarInsertIndex(p.X);
+            _dropMarker.Margin = new Thickness(Math.Max(0, x - 1), 0, 0, 0);
+            _dropMarker.Visibility = Visibility.Visible;
+        }
+        finally { deferral.Complete(); }
     }
 
     private async void BookmarksBar_Drop(object sender, DragEventArgs e)
     {
         _dropMarker.Visibility = Visibility.Collapsed;
+        HighlightFolder(null);
         if (!CanDrop(e)) return;
         var deferral = e.GetDeferral();
         try
         {
-            var at = BarInsertIndex(e.GetPosition(Root).X).Index;
-            string? text = null;
-            if (e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.WebLink))
-                text = (await e.DataView.GetWebLinkAsync())?.AbsoluteUri;
-            if (text == null && e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
-                text = (await e.DataView.GetTextAsync())?.Trim();
-            if (text == null || text.Contains('\n') || !IsWebUrl(text)) return;
-            var bar = Session.Bookmarks.Bar;
-            bar.Insert(Math.Clamp(at, 0, bar.Count), BookmarkNode.Link(UrlUtil.HostOf(text), text));
+            var p = e.GetPosition(Root);
+            var at = BarInsertIndex(p.X).Index;
+            var folder = BarFolderAt(p)?.Folder;
+            if (await DropUrlAsync(e.DataView) is not { } text) return;
+            var title = _dropTitle ?? (UrlUtil.IsSettings(text) ? "Настройки" : UrlUtil.HostOf(text));
+            var link = BookmarkNode.Link(title, text);
+            if (folder != null) (folder.Children ??= new()).Add(link);
+            else
+            {
+                var bar = Session.Bookmarks.Bar;
+                bar.Insert(Math.Clamp(at, 0, bar.Count), link);
+            }
             Session.Bookmarks.Save();
         }
         catch (Exception ex) { Journal.Log(ex); }
-        finally { deferral.Complete(); }
+        finally
+        {
+            _dropView = null;
+            deferral.Complete();
+        }
     }
 
     /// <summary>Куда встанет закладка, брошенная на панель в точке x (координаты окна): номер места и положение полоски.</summary>

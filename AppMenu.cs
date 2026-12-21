@@ -15,14 +15,17 @@ public static class AppMenu
             new("Обновить", false, () => site.View?.Reload()) { Enabled = site.IsAlive },
             site.IsAlive
                 ? new("Выгрузить из памяти", false, () => Unload(site))
-                : new("Загрузить в память", false, () => Apps.Edge?.Preload(site)),
+                    { Tip = "Страница приложения закроется и освободит память; при следующем открытии загрузится заново" }
+                : new("Загрузить в память", false, () => Apps.Edge?.Preload(site))
+                    { Tip = "Приложение загрузится в фоне и будет готово, когда его откроют" },
             Look.MenuItem.Separator,
             new("Загружать в память сразу", site.Preload, () =>
             {
                 site.Preload = !site.Preload;
                 if (site.Preload) Apps.Edge?.Preload(site);
-            }),
-            new("Держать в памяти постоянно", site.KeepAlive, () => site.KeepAlive = !site.KeepAlive),
+            }) { Tip = "Приложение загружается в фоне сразу при запуске браузера" },
+            new("Держать в памяти постоянно", site.KeepAlive, () => site.KeepAlive = !site.KeepAlive)
+                { Tip = "Не выгружать приложение, когда закрывается его попап" },
             new("Дополнительное (за «⋯»)", site.IsExtra, () => Apps.SetExtra(site, !site.IsExtra)),
             Look.MenuItem.Separator,
             new("Удалить с панелей", false, () => Apps.Remove(site)),

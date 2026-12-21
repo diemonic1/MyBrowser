@@ -49,8 +49,7 @@ public sealed partial class MainWindow : Window
     private Border _addressFrame = null!;
     private Grid _addressInner = null!;
     private TextBlock _addressTitle = null!;
-    private Border _linkStatus = null!;
-    private TextBlock _linkStatusText = null!;
+    private LinkStatus _linkStatus = null!;
 
     /// <param name="primary">Основное окно (его создаёт App; держит приложения, трей, уведомления, расширения) или дополнительное (Ctrl+N).</param>
     public MainWindow(UiSettings ui, bool primary = true)
@@ -346,21 +345,8 @@ public sealed partial class MainWindow : Window
         // Страницы обрезаются по тому же скруглению (в WinUI страница — часть окна, обрезка работает как у любого элемента).
         content.Children.Add(_contentClip = new Border { CornerRadius = corner, Child = _pages });
 
-        // Адрес ссылки под курсором — внизу слева, как в WPF-версии (LinkStatus); мышь проходит насквозь.
-        _linkStatusText = new TextBlock
-        {
-            FontSize = 12, Foreground = new SolidColorBrush(Look.Text), TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center, MaxWidth = 640,
-        };
-        _linkStatus = new Border
-        {
-            Child = _linkStatusText, Padding = new Thickness(9, 4, 10, 5), BorderThickness = new Thickness(0, 1, 1, 0),
-            CornerRadius = new CornerRadius(0, 7, 0, 0), Background = new SolidColorBrush(Look.Bar),
-            BorderBrush = new SolidColorBrush(Look.Line2), IsHitTestVisible = false,
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
-        };
-        Motion.SetOpacity(_linkStatus, 0);
-        content.Children.Add(_linkStatus);
+        // Адрес ссылки под курсором — внизу слева, как в WPF-версии; мышь проходит насквозь.
+        _linkStatus = LinkStatus.For(content);
         Root.Children.Add(content);
     }
 
@@ -599,7 +585,7 @@ public sealed partial class MainWindow : Window
             t.IsActive = active;
             _strip.Refresh(t);
         }
-        if (old != tab) ShowLinkStatus(null);
+        if (old != tab) ShowLinkStatus(null, now: true);
         Title = tab != null ? TitleOf(tab) : "MyBrowser";
         // «+» — только когда он ведёт в новое место: в режиме «одна» с открытой стартовой он не нужен (этап 4 плана).
         _strip.NewTabAllowed = tab != null || _ui.StartMode == StartTabMode.Multiple;
@@ -811,23 +797,11 @@ public sealed partial class MainWindow : Window
         Look.SetEnabled(_forward, cw?.CanGoForward == true);
     }
 
-    private int _linkVersion;
-
-    /// <summary>Адрес ссылки под курсором: появляется быстро, прячется с небольшой задержкой (чтобы не мигать между ссылками).</summary>
-    private void ShowLinkStatus(string? text)
+    /// <summary>Адрес ссылки под курсором (null — убрать); переключение вкладки прячет сразу.</summary>
+    private void ShowLinkStatus(string? text, bool now = false)
     {
-        var version = ++_linkVersion;
-        if (!string.IsNullOrEmpty(text))
-        {
-            _linkStatusText.Text = text;
-            Motion.Fade(_linkStatus, 1, Motion.HoverIn);
-            return;
-        }
-        var timer = DispatcherQueue.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(120);
-        timer.IsRepeating = false;
-        timer.Tick += (_, _) => { if (version == _linkVersion) Motion.Fade(_linkStatus, 0, Motion.HoverOut); };
-        timer.Start();
+        if (now) _linkStatus.Clear();
+        else _linkStatus.Set(text);
     }
 
     // ───────────────────────────── окно ─────────────────────────────
@@ -890,6 +864,8 @@ public sealed partial class MainWindow : Window
             {
                 rightDown = Native.RightButtonDown();
                 DebugLog.Write($"NONCLIENT pressed region={e.RegionKind} at(px)={e.Point} inRegion={e.IsPointInRegion}");
+                // Щелчок по шапке (пустое место, кнопки окна) закрывает открытую папку закладок, как щелчок в любом месте окна.
+                if (_drag == null) DispatcherQueue.TryEnqueue(CloseBookmarkPanels);
             };
             source.PointerReleased += (_, e) =>
             {

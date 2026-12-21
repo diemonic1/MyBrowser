@@ -99,6 +99,7 @@ public sealed partial class MainWindow
           window.addEventListener('keydown', function (e) {
             if ((e.altKey || e.ctrlKey) && /^(Key[A-Z]|Digit\d|F\d{1,2})$/.test(e.code || ''))
               window.chrome.webview.postMessage('hk|' + (e.ctrlKey ? 1 : 0) + '|' + (e.altKey ? 1 : 0) + '|' + (e.shiftKey ? 1 : 0) + '|' + e.code);
+            if (e.code === 'Escape') window.chrome.webview.postMessage('esc');
             var id = ((e.ctrlKey || e.metaKey) ? 1 : 0) + '|' + (e.shiftKey ? 1 : 0) + '|' + (e.altKey ? 1 : 0) + '|' + (e.code || '');
             if (combos[id]) {
               e.preventDefault(); e.stopPropagation();
@@ -166,7 +167,14 @@ public sealed partial class MainWindow
     /// <summary>Сообщение страницы с клавиатурой и мышью (hk|, sc|, bgopen). Страница приложения (<paramref name="site"/>) шлёт только переключение профиля.</summary>
     private void OnPageKeyMessage(string message, BrowserTab? tab, Site? site)
     {
-        if (message == "bgopen")
+        if (message == "esc")
+        {
+            // Esc, когда клавиатура у страницы: открытая папка закладок закрывается, перетаскивание отменяется (как в WPF-версии).
+            if (site != null) return;
+            if (_drag != null) CancelDrag();
+            else if (_panels.Count > 0) CloseBookmarkPanels();
+        }
+        else if (message == "bgopen")
         {
             if (site != null) return; // приложения открывают ссылки сами (Site.NewWindowRequested)
             _backgroundHost = (object?)tab ?? StartKey;

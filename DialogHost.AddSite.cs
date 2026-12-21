@@ -107,7 +107,12 @@ public sealed partial class DialogHost
         var content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         content.Children.Add(square);
         content.Children.Add(name);
-        var hover = new Border { CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Look.CardHover), IsHitTestVisible = false };
+        // Под курсором — подложка и рамка цвета акцента (как карточка каталога в WPF-версии).
+        var hover = new Border
+        {
+            CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Look.CardHover), IsHitTestVisible = false,
+            BorderBrush = new SolidColorBrush(Look.Accent), BorderThickness = new Thickness(1),
+        };
         var face = new Border { CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromArgb(255, 0x20, 0x20, 0x20)) };
         var cell = new HandGrid { Width = 110, Height = 96, Margin = new Thickness(0, 0, 8, 8) };
         cell.Children.Add(face);

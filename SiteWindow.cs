@@ -154,17 +154,18 @@ public sealed class SiteWindow : Window
         Site.Changed += UpdateTitle;
         Closed += (_, _) => Site.Changed -= UpdateTitle;
 
-        layoutButton = Look.IconButton("", 34, 28, 12, "Расположение окна", ShowLayoutMenu);
+        // Кнопки шапки — серые, как WindowButton WPF-версии; крестик под курсором краснеет.
+        layoutButton = Look.IconButton("", 34, 28, 12, "Расположение окна", ShowLayoutMenu, Look.Muted);
         _buttons.Children.Add(layoutButton);
-        _buttons.Children.Add(Look.IconButton("", 34, 28, 12, "Обновить", () => Site.View?.Reload()));
-        _buttons.Children.Add(Look.IconButton("", 34, 28, 12, "Открыть в браузере", () => ExpandRequested?.Invoke(this)));
+        _buttons.Children.Add(Look.IconButton("", 34, 28, 12, "Обновить", () => Site.View?.Reload(), Look.Muted));
+        _buttons.Children.Add(Look.IconButton("", 34, 28, 12, "Открыть в браузере", () => ExpandRequested?.Invoke(this), Look.Muted));
         _buttons.Children.Add(new Border { Width = 1, Height = 16, Background = Look.Brush(Look.Line2), Margin = new Thickness(4, 0, 4, 0) });
-        _buttons.Children.Add(Look.IconButton("", 34, 28, 10, "Свернуть", () => _presenter.Minimize()));
-        var max = Look.IconButton("", 34, 28, 10, "Развернуть", ToggleMaximize);
+        _buttons.Children.Add(Look.IconButton("", 34, 28, 10, "Свернуть", () => _presenter.Minimize(), Look.Muted));
+        var max = Look.IconButton("", 34, 28, 10, "Развернуть", ToggleMaximize, Look.Muted);
         maxButton = max;
         maxGlyph = (FontIcon)max.Children[^1];
         _buttons.Children.Add(max);
-        _buttons.Children.Add(Look.IconButton("", 34, 28, 10, "Закрыть", () => Close(), null,
+        _buttons.Children.Add(Look.IconButton("", 34, 28, 10, "Закрыть", () => Close(), Look.Muted,
             Color.FromArgb(0x4D, 0xFF, 0x57, 0x57), Color.FromArgb(255, 0xFF, 0x8A, 0x8A)));
         foreach (var b in _buttons.Children.OfType<Grid>().Where(x => x != max))
             Hint.Attach(b, (string)b.Tag, this, HintSide.Below);

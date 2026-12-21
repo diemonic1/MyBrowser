@@ -171,6 +171,8 @@ public static class Look
         /// <summary>Серый значок справа (замок у профиля с паролем).</summary>
         public string? Mark { get; init; }
         public bool Enabled { get; init; } = true;
+        /// <summary>Пояснение при наведении (подсказка у курсора).</summary>
+        public string? Tip { get; init; }
         /// <summary>Вложенные пункты: справа стрелка, подменю открывается наведением или щелчком.</summary>
         public IReadOnlyList<MenuItem>? Sub { get; init; }
     }
@@ -268,6 +270,7 @@ public static class Look
             cell.Children.Add(row);
             Motion.AttachHover(cell, hover);
             if (item.Sub == null) Motion.AttachPress(row);
+            if (item.Tip != null) Hint.AttachAtCursor(cell, item.Tip);
             WireSub(cell, item, flyout, subs);
             cell.Tapped += (_, e) =>
             {
@@ -285,6 +288,7 @@ public static class Look
             Motion.Fade(list, 1, Motion.Show);
             Motion.Translate(list, System.Numerics.Vector3.Zero, Motion.Show);
         };
+        flyout.Closed += (_, _) => Hint.HideNow(); // пояснение пункта не остаётся висеть после выбора
         if (closed != null) flyout.Closed += (_, _) => closed();
         return flyout;
     }
@@ -334,6 +338,7 @@ public static class Look
         cell.Children.Add(row);
         Motion.AttachHover(cell, hover);
         if (item.Enabled && item.Sub == null) Motion.AttachPress(row);
+        if (item.Tip != null) Hint.AttachAtCursor(cell, item.Tip);
         WireSub(cell, item, flyout, subs);
         cell.Tapped += (_, _) =>
         {

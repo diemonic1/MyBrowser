@@ -40,7 +40,20 @@ public static class Hint
     public static void Attach(FrameworkElement e, string text, Window owner, HintSide side = HintSide.Below) =>
         Attach(e, () => text, owner, () => side);
 
-    private static void Schedule(FrameworkElement e, Func<string> text, Window owner, Func<HintSide> side)
+    /// <summary>
+    /// Подсказка у курсора — для элементов, чьё окно неизвестно (пункты меню: меню живёт в своём всплывающем окне).
+    /// </summary>
+    public static void AttachAtCursor(FrameworkElement e, string text)
+    {
+        e.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, _) => Schedule(e, () => text, null, () => HintSide.Below)), true);
+        PointerEventHandler hide = (_, _) => HideFor(e);
+        e.AddHandler(UIElement.PointerExitedEvent, hide, true);
+        e.AddHandler(UIElement.PointerPressedEvent, hide, true);
+        e.AddHandler(UIElement.PointerCanceledEvent, hide, true);
+        e.Unloaded += (_, _) => HideFor(e);
+    }
+
+    private static void Schedule(FrameworkElement e, Func<string> text, Window? owner, Func<HintSide> side)
     {
         _pending = e;
         if (_timer == null)
@@ -60,7 +73,8 @@ public static class Hint
             try
             {
                 _window ??= new HintWindow();
-                _window.ShowNear(e, text(), owner, side());
+                if (owner == null) _window.ShowAtCursor(text());
+                else _window.ShowNear(e, text(), owner, side());
             }
             catch (Exception ex) { Journal.Log(ex); }
         }
@@ -164,6 +178,33 @@ public static class Hint
             // Не за краем экрана.
             if (monitor is { } m)
             {
+                x = Math.Clamp(x, m.Bounds.Left, Math.Max(m.Bounds.Left, m.Bounds.Right - w));
+                y = Math.Clamp(y, m.Bounds.Top, Math.Max(m.Bounds.Top, m.Bounds.Bottom - h));
+            }
+            _placed = new Native.RECT { Left = (int)x, Top = (int)y, Right = (int)x + w, Bottom = (int)y + h };
+            Showing = true;
+            Native.PlaceTopmost(_hwnd, (int)x, (int)y, w, h);
+            DpiGuard.Recheck(_hwnd, _placed);
+            Native.Cloak(_hwnd, false);
+            Motion.Fade(_box, 1, TimeSpan.FromMilliseconds(90));
+        }
+
+        /// <summary>Под курсором и чуть правее (как подсказка Windows), не за краем экрана.</summary>
+        public void ShowAtCursor(string text)
+        {
+            _version++;
+            _text.Text = text;
+            _box.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var size = _box.DesiredSize;
+            var c = Native.Cursor();
+            var monitor = Native.Monitors().FirstOrDefault(m => m.Bounds.Contains(c));
+            var mk = monitor?.Scale ?? 1;
+            _fit.Set(1, mk);
+            int w = (int)Math.Ceiling(size.Width * mk), h = (int)Math.Ceiling(size.Height * mk);
+            double x = c.X + 4 * mk, y = c.Y + 22 * mk;
+            if (monitor is { } m)
+            {
+                if (y + h > m.Bounds.Bottom) y = c.Y - 6 * mk - h;
                 x = Math.Clamp(x, m.Bounds.Left, Math.Max(m.Bounds.Left, m.Bounds.Right - w));
                 y = Math.Clamp(y, m.Bounds.Top, Math.Max(m.Bounds.Top, m.Bounds.Bottom - h));
             }

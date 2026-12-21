@@ -40,8 +40,14 @@ public sealed partial class MainWindow
         }), true);
 
         // Приложения, открытые у боковой панели или всплывающей, тоже получают пункты «найти по картинке».
-        if (_isPrimary) Site.PageReady += (_, cw) =>
+        if (_isPrimary) Site.PageReady += (site, cw) =>
         {
+            // Адрес ссылки под курсором — плашкой программы в попапе или отдельном окне (где сейчас страница), а не строкой движка.
+            cw.Settings.IsStatusBarEnabled = false;
+            cw.StatusBarTextChanged += (_, _) =>
+            {
+                if (site.View?.Parent is Panel host) LinkStatus.For(host).Set(ExtensionMenus.Safe(() => cw.StatusBarText));
+            };
             AttachImageMenu(cw, address => (Focused ?? this).OpenUrl(address), fromApp: true);
             AttachExtensionMenu(cw, () => 0);
             WireDownloads(cw, null);
