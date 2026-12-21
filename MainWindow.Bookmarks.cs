@@ -194,6 +194,14 @@ public sealed partial class MainWindow
             _barButtons.Remove(gone);
         }
         SyncChildren(_bookmarkItems.Children, target);
+        // Кнопку открытой папки пересоздали (у сайта появился значок — например, у вкладки, открытой из этой папки средней кнопкой):
+        // окно папки остаётся открытым и цепляется за новую кнопку.
+        if (_panels.Count > 0 && _panels[0].Anchor != _bookmarksMore && _panels[0].Folder is { } openFolder
+            && _barButtons.TryGetValue(openFolder, out var fresh) && fresh.Button != _panels[0].Anchor)
+        {
+            _panels[0].Anchor = fresh.Button;
+            HighlightFolder(fresh.Button);
+        }
         _bookmarksEmpty.Visibility = bar.Count == 0 && !_ui.BookmarksHintHidden ? Visibility.Visible : Visibility.Collapsed;
         LayoutBookmarks();
         RefreshPanels(force);
