@@ -204,6 +204,9 @@ public sealed partial class MainWindow
         }
         _bookmarksEmpty.Visibility = bar.Count == 0 && !_ui.BookmarksHintHidden ? Visibility.Visible : Visibility.Collapsed;
         LayoutBookmarks();
+        // Окна папок встают под свои кнопки — кнопки (в том числе только что пересозданные) должны уже стоять на местах,
+        // иначе новая кнопка считается в углу окна и папка «уезжает» влево.
+        if (_panels.Count > 0) Root.UpdateLayout();
         RefreshPanels(force);
     }
 
