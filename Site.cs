@@ -133,7 +133,23 @@ public sealed class Site
             IconWidth = int.MaxValue; // favicon сайта её не заменит
         }
         else if (files is FolderFiles folder && folder.PathOf(Store.IconFile(Id)) is var path && System.IO.File.Exists(path))
+        {
             Icon = new BitmapImage(new Uri(path)) { DecodePixelType = DecodePixelType.Logical };
+            IconWidth = PngWidth(path); // чтобы значок со страницы не заменил сохранённый логотип мельче его
+        }
+    }
+
+    /// <summary>Ширина картинки PNG по заголовку (0 — не PNG или не прочитался): сохранённые значки — PNG (IconFetch).</summary>
+    private static int PngWidth(string path)
+    {
+        try
+        {
+            using var f = System.IO.File.OpenRead(path);
+            Span<byte> h = stackalloc byte[24];
+            if (f.Read(h) < 24 || h[0] != 0x89 || h[1] != (byte)'P' || h[2] != (byte)'N' || h[3] != (byte)'G') return 0;
+            return System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(h[16..20]);
+        }
+        catch { return 0; }
     }
 
     internal static string? BuiltinIcon(string url)
@@ -260,12 +276,21 @@ public sealed class Site
     }
 
     private int _badge;
-    /// <summary>Счётчик непрочитанных — из заголовка страницы («(3) Telegram»).</summary>
+    /// <summary>
+    /// Счётчик непрочитанных: что прислал скрипт страницы (navigator.setAppBadge, Telegram Web), иначе из заголовка
+    /// («(3) Telegram», «Входящие (5) — Почта», «[2] Чат» — <see cref="BadgeParser"/>).
+    /// </summary>
     public int Badge
     {
         get => _badge;
         private set { if (_badge != value) { _badge = value; Changed?.Invoke(); } }
     }
+
+    private int _titleBadge, _scriptBadge = -1;
+    private void UpdateBadge() => Badge = _scriptBadge >= 0 ? _scriptBadge : _titleBadge;
+
+    /// <summary>Попытки уточнить значок по открытой странице за сеанс (как IconAttempts WPF-версии).</summary>
+    public int IconAttempts { get; set; }
 
     public string BadgeText => _badge > 99 ? "99+" : _badge.ToString();
 
@@ -283,8 +308,6 @@ public sealed class Site
         _ = LoadAsync(view);
         return view;
     }
-
-    private static readonly Regex TitleCount = new(@"^\s*\((\d+)\+?\)", RegexOptions.Compiled);
 
     private async Task LoadAsync(WebView2 view)
     {
@@ -304,18 +327,25 @@ public sealed class Site
             cw.IsMuted = MuteAudio();
             // Уведомления: Notification API страницы подменён своим (NotifyScript), сообщения идут сюда.
             await cw.AddScriptToExecuteOnDocumentCreatedAsync(NotifyScripts.Notify);
+            await cw.AddScriptToExecuteOnDocumentCreatedAsync(NotifyScripts.Badge);
             cw.WebMessageReceived += (_, e) =>
             {
                 string? m = null;
                 try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
-                if (m != null && m.StartsWith("notify|")) NotificationPosted?.Invoke(this, m[7..]);
+                if (m == null || View != view) return;
+                if (m.StartsWith("notify|")) NotificationPosted?.Invoke(this, m[7..]);
+                else if (m.StartsWith("badge|") && int.TryParse(m[6..], out var n)) { _scriptBadge = Math.Max(-1, n); UpdateBadge(); }
             };
+            // Новая страница — прежнее число скрипта уже не действует, пока новая его не пришлёт.
+            cw.NavigationStarting += (_, e) => { if (!e.IsRedirected) { _scriptBadge = -1; UpdateBadge(); } };
+            // Значок приложения уточняется по открытой странице: её значок и объявленные ею иконки.
+            cw.NavigationCompleted += (s, e) => { if (e.IsSuccess && View == view) _ = Apps.RefreshIconFromPageAsync(this, cw); };
             cw.NavigationStarting += (_, _) => NotifyQuietUntilUtc = DateTime.MaxValue; // пока грузится — без уведомлений
             cw.NavigationCompleted += (_, _) => NotifyQuietUntilUtc = DateTime.UtcNow + Notifier.StartupQuiet;
             cw.DocumentTitleChanged += (_, _) =>
             {
-                var m = TitleCount.Match(cw.DocumentTitle ?? "");
-                Badge = m.Success && int.TryParse(m.Groups[1].Value, out var n) ? n : 0;
+                _titleBadge = BadgeParser.Parse(cw.DocumentTitle);
+                UpdateBadge();
                 if (View == view) Session.History.UpdateTitle(cw.Source ?? "", cw.DocumentTitle ?? "");
             };
             // Открыли страницу в приложении — в историю профиля (как в WPF-версии: только успешные загрузки).
@@ -352,6 +382,8 @@ public sealed class Site
         try { if (view.CoreWebView2 is { } closing) PageClosing?.Invoke(this, closing); } catch { /* страница уже закрыта */ }
         IsLoading = LoadFailed = false;
         try { view.Close(); } catch (Exception ex) { Journal.Log(ex); }
+        _titleBadge = 0;
+        _scriptBadge = -1;
         Badge = 0;
         Changed?.Invoke();
     }

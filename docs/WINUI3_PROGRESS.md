@@ -78,6 +78,11 @@ Alt+S из хрома попапа; `StartMode.Multiple`; «Как открыв�
 ручной проход по масштабам 100/125/150/200 %, двум мониторам и GPU вкл/выкл; проверка двойного срабатывания клавиш (WebView2 + XAML-ускорители);
 в `errors.log`: падение `ExtensionMenus.AddPageItems` (`ContextMenuTarget.SourceUri` бросает InvalidOperationException, `ExtensionMenus.cs:82`).
 
+## Этап 17: счётчики и значки приложений (2.0.44)
+
+- Счётчик: скрипт `NotifyScripts.Badge` (setAppBadge, Telegram Web) главнее заголовка; заголовок — `BadgeParser`. Значок приложения уточняется по открытой странице (`Apps.RefreshIconFromPageAsync`).
+- **Проверить:** почта и Telegram Web — число на иконке = непрочитанные; новое приложение без значка получает его после первого открытия. Подробно — `RESTORE_PLAN.md`, этап 17. Дальше — этап 18.
+
 ## Значки закладок (2.0.43)
 
 - Закладка на настройки (`browser://settings/siteData`, `chrome://settings`, `mybrowser://settings`…) — шестерёнка (`SiteIcon` в `MainWindow.Bookmarks.cs`).

@@ -93,6 +93,56 @@ public static class Apps
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// Уточняет значок приложения по его открытой странице (RefreshSiteIconAsync WPF-версии): значок, который показала страница, и иконки,
+    /// которые она объявляет (&lt;link rel=icon&gt;, apple-touch-icon); берётся самая крупная, если она крупнее нынешней.
+    /// Адрес самой страницы программа не запрашивает — только картинки, названные открытой страницей. До 3 попыток за сеанс, пока меньше 128 px.
+    /// </summary>
+    public static async Task RefreshIconFromPageAsync(Site site, Microsoft.Web.WebView2.Core.CoreWebView2 cw)
+    {
+        if (site.IconWidth >= 128 || site.IconAttempts >= 3) return;
+        site.IconAttempts++;
+        try
+        {
+            await Task.Delay(1500); // страница успевает подставить свои <link> (одностраничные сайты дописывают их скриптом)
+            if (site.View?.CoreWebView2 != cw) return;
+            IconFetch.Result? best = null;
+
+            // Значок, который показала сама страница, — без сети.
+            using (var stream = await cw.GetFaviconAsync(Microsoft.Web.WebView2.Core.CoreWebView2FaviconImageFormat.Png))
+            {
+                if (stream != null && stream.Size > 0)
+                {
+                    using var memory = new System.IO.MemoryStream();
+                    await stream.AsStreamForRead().CopyToAsync(memory);
+                    best = await IconFetch.FromBytesAsync(memory.ToArray());
+                }
+            }
+
+            var raw = await cw.ExecuteScriptAsync(NotifyScripts.DeclaredIcons);
+            var json = System.Text.Json.JsonSerializer.Deserialize<string>(raw);
+            if (!string.IsNullOrEmpty(json))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                var declared = doc.RootElement.EnumerateArray()
+                    .Select(el => (Url: el.GetProperty("h").GetString() ?? "", Size: el.GetProperty("s").GetInt32()))
+                    .Where(x => x.Url.Length > 0).OrderByDescending(x => x.Size).Select(x => x.Url).Distinct().Take(6);
+                foreach (var url in declared)
+                {
+                    if (best is { Width: >= 128 }) break;
+                    var r = await IconFetch.FetchOneAsync(url);
+                    if (r != null && (best == null || r.Width > best.Width)) best = r;
+                }
+            }
+
+            if (best == null || best.Width <= site.IconWidth || !All.Contains(site)) return;
+            Session.Files?.Write(Store.IconFile(site.Id), best.Png);
+            site.SetIcon(await TabIcons.DecodeAsync(best.Png), best.Width);
+            Changed?.Invoke();
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
     /// <summary>Ищет логотип приложения у самого сайта; нашёл крупнее текущего — сохраняет и обновляет панели.</summary>
     public static async Task FetchIconAsync(Site site)
     {

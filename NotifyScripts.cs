@@ -8,6 +8,73 @@ namespace MyBrowser.Next;
 /// </summary>
 public static class NotifyScripts
 {
+    /// <summary>
+    /// Счётчик непрочитанных со страницы (BadgeScript WPF-версии). Не все сервисы пишут его в заголовок: Telegram Web показывает его
+    /// только в интерфейсе и в navigator.setAppBadge. Скрипт присылает «badge|N»; -1 — «не знаю», тогда остаётся счётчик из заголовка.
+    /// </summary>
+    public const string Badge = """
+        (function () {
+          if (window.top !== window || window.__myBrowserBadge) return;
+          window.__myBrowserBadge = true;
+          var last = null, appBadge = -1;
+          function send(n) {
+            if (n === last) return;
+            last = n;
+            try { window.chrome.webview.postMessage('badge|' + n); } catch (e) {}
+          }
+          function num(el) {
+            if (!el) return 0;
+            var m = (el.textContent || '').replace(/\s/g, '').match(/^(\d+)(?:[.,](\d))?([KkКк])?\+?$/);
+            if (!m) return 0;
+            var n = parseInt(m[1], 10);
+            if (m[3]) n = n * 1000 + (m[2] ? parseInt(m[2], 10) * 100 : 0);
+            return n;
+          }
+          // Telegram Web A сам считает непрочитанные как нужно (чаты с уведомлениями + упоминания в отключённых) и отдаёт
+          // это число в navigator.setAppBadge. Запасной вариант — тот же счётчик на странице (.unread-count.active).
+          // Счётчик папки «Все чаты» не годится: там число чатов, включая отключённые.
+          function telegram() {
+            if (appBadge >= 0) return appBadge;
+            var el = document.querySelector('.unread-count.active');
+            if (el) return num(el);
+            return document.querySelector('#LeftColumn') ? 0 : -1;
+          }
+          function count() {
+            if (/(^|\.)telegram\.org$/.test(location.hostname) && location.pathname.indexOf('/a') === 0) {
+              var t = telegram();
+              if (t >= 0) return t;
+            }
+            return appBadge;
+          }
+          function tick() { try { send(count()); } catch (e) {} }
+          try {
+            navigator.setAppBadge = function (n) {
+              appBadge = n === undefined ? 1 : Math.max(0, n | 0);
+              tick();
+              return Promise.resolve();
+            };
+            navigator.clearAppBadge = function () { appBadge = 0; tick(); return Promise.resolve(); };
+          } catch (e) {}
+          setInterval(tick, 2000);
+        })();
+        """;
+
+    /// <summary>Значки, которые объявляет сама страница (&lt;link rel=icon&gt;, apple-touch-icon), с размером; JSON-строка.</summary>
+    public const string DeclaredIcons = """
+        (function () {
+          var out = [];
+          document.querySelectorAll('link[rel~="icon" i], link[rel="apple-touch-icon" i], link[rel="apple-touch-icon-precomposed" i]')
+            .forEach(function (l) {
+              try { if (l.media && !window.matchMedia(l.media).matches) return; } catch (e) {}
+              var size = 0, m = (l.getAttribute('sizes') || '').match(/(\d+)x/);
+              if (m) size = parseInt(m[1], 10);
+              if (/apple/i.test(l.rel)) size = Math.max(size, 180);
+              if (l.href && /^https?:/.test(l.href)) out.push({ h: l.href, s: size });
+            });
+          return JSON.stringify(out);
+        })();
+        """;
+
     public const string Notify = """
         (function () {
           if (window.top !== window || window.__myBrowserNotify) return;
