@@ -407,9 +407,11 @@ public sealed partial class MainWindow : Window
             AttachCommon(home, null);
             AttachImageMenu(cw, address => OpenTab(address, activate: false), fromApp: false);
             AttachPasteImageSearch(cw);
+            var ownNavigation = true; // самый первый переход — загрузка самой стартовой; дальше любой чужой адрес — ссылка
             cw.NavigationStarting += (_, e) =>
             {
-                if (!_homeReady || e.IsRedirected || UrlUtil.IsStartPage(e.Uri, _ui.StartUrl)) return;
+                if (ownNavigation) { ownNavigation = false; return; }
+                if (e.IsRedirected || UrlUtil.IsStartPage(e.Uri, _ui.StartUrl)) return;
                 e.Cancel = true;
                 var target = e.Uri;
                 DispatcherQueue.TryEnqueue(() => { if (!TryOpenInBackground(null, target)) OpenTab(target, activate: true); });
@@ -773,9 +775,38 @@ public sealed partial class MainWindow : Window
     /// <summary>Правая кнопка по шапке окна — своё меню (в оформлении программы) вместо системного меню Windows.</summary>
     private void BuildCaptionMenu()
     {
+        // Основной путь — события InputNonClientPointerSource (у окна со своей шапкой WinUI забирает мышь над ней,
+        // и до подкласса окна WM_NCRBUTTONUP может не дойти); подкласс оставлен запасным путём.
+        try
+        {
+            var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+            var rightDown = false;
+            source.PointerPressed += (_, e) => rightDown = Native.RightButtonDown();
+            source.PointerReleased += (_, e) =>
+            {
+                if (!rightDown) return;
+                rightDown = false;
+                var scale = Root.XamlRoot?.RasterizationScale ?? 1;
+                double x = e.Point.X / scale, y = e.Point.Y / scale;
+                DispatcherQueue.TryEnqueue(() => ShowCaptionMenu(x, y));
+            };
+        }
+        catch (Exception ex) { Journal.Log(ex); }
         _captionHook = new CaptionMenuHook(_hwnd, (x, y) => DispatcherQueue.TryEnqueue(() =>
         {
             var scale = Root.XamlRoot?.RasterizationScale ?? 1;
+            ShowCaptionMenu(x / scale, y / scale);
+        }), () => DispatcherQueue.TryEnqueue(() => ShowCaptionMenu(6, 38)));
+    }
+
+    private DateTime _captionMenuAt;
+
+    /// <summary>Меню окна в точке шапки (в пикселях разметки). Два пути вызова не должны показать его дважды.</summary>
+    private void ShowCaptionMenu(double x, double y)
+    {
+        if (DateTime.UtcNow - _captionMenuAt < TimeSpan.FromMilliseconds(400)) return;
+        _captionMenuAt = DateTime.UtcNow;
+        {
             var maximized = _presenter.State == OverlappedPresenterState.Maximized;
             Hint.HideNow();
             Look.Menu(new List<Look.MenuItem>
@@ -789,8 +820,8 @@ public sealed partial class MainWindow : Window
                 Look.MenuItem.Separator,
                 new("Закрыть окно", false, Close) { Glyph = "\uE8BB", Keys = "Alt+F4" },
                 new("Выйти из программы", false, () => App.ExitApp()) { Glyph = "\uE7E8" },
-            }).ShowAt(Root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = new Windows.Foundation.Point(x / scale, y / scale), Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft });
-        }));
+            }).ShowAt(Root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = new Windows.Foundation.Point(x, y), Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft });
+        }
     }
 
     // ───────────────────────────── полноэкранное видео ─────────────────────────────

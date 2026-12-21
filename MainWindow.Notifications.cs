@@ -210,8 +210,10 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Уведомления обычных вкладок (Notification API самого WebView2) и пауза после загрузки страницы.</summary>
-    private void WireTabNotifications(CoreWebView2 cw, BrowserTab tab)
+    private void WireTabNotifications(CoreWebView2 cw, BrowserTab? tab)
     {
+        // У стартовой страницы вкладки нет (tab == null): её навигации не должны падать и обрывать остальные обработчики.
+        if (tab == null) return;
         cw.NavigationStarting += (_, _) => tab.NotifyQuietUntilUtc = DateTime.MaxValue;
         cw.NavigationCompleted += (_, _) => tab.NotifyQuietUntilUtc = DateTime.UtcNow + Notifier.StartupQuiet;
         cw.NotificationReceived += (_, e) => OnTabNotification(tab, e);

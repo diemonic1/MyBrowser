@@ -23,7 +23,8 @@ internal sealed class CaptionMenuHook
     private readonly nint _hwnd;
 
     /// <param name="onRightClick">Точка щелчка в пикселях клиентской области окна.</param>
-    public CaptionMenuHook(nint hwnd, Action<int, int> onRightClick)
+    /// <param name="onAltSpace">Alt+Пробел: системное меню окна у левого верхнего угла.</param>
+    public CaptionMenuHook(nint hwnd, Action<int, int> onRightClick, Action? onAltSpace = null)
     {
         _hwnd = hwnd;
         _proc = (h, msg, w, l, id, data) =>
@@ -37,6 +38,12 @@ internal sealed class CaptionMenuHook
                     onRightClick(p.X, p.Y);
                 }
                 return 0; // системное меню не показываем
+            }
+            // Alt+Пробел: WM_SYSCOMMAND / SC_KEYMENU, lParam — пробел.
+            if (msg == 0x0112 && ((int)w & 0xFFF0) == 0xF100 && l.ToInt64() == 0x20 && onAltSpace != null)
+            {
+                onAltSpace();
+                return 0;
             }
             return DefSubclassProc(h, msg, w, l);
         };

@@ -61,6 +61,10 @@ public static partial class Native
 
     public static POINT Cursor() => GetCursorPos(out var p) ? p : default;
 
+    /// <summary>Правая кнопка мыши (с учётом переставленных кнопок) сейчас зажата.</summary>
+    public static bool RightButtonDown() =>
+        (GetAsyncKeyState(GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0 ? 0x01 : 0x02) & 0x8000) != 0;
+
     /// <summary>Левая кнопка мыши (с учётом переставленных кнопок) сейчас зажата.</summary>
     public static bool MouseButtonDown()
     {
