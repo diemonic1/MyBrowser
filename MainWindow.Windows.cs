@@ -171,7 +171,7 @@ public sealed partial class MainWindow
     /// Программу запустили ещё раз с аргументами окна (описание — LaunchOptions.cs; как HandleLaunch WPF-версии).
     /// --new-window: ни одного окна на экране — достаточно показать браузер, иначе ещё одно окно (с --monitor — на том мониторе).
     /// --monitor без --new-window: браузер показывается и переезжает на тот монитор. --window-per-monitor: окна туда, где их нет.
-    /// --window: по окну на каждое описание (<see cref="OpenLayout"/>). Адреса без --window — вкладками в том окне, которое показали.
+    /// --window и --on-monitor: по окну на каждое описание (<see cref="OpenLayout"/>). Адреса без --window — вкладками в том окне, которое показали.
     /// </summary>
     public static void HandleLaunch(LaunchOptions o)
     {
@@ -230,6 +230,7 @@ public sealed partial class MainWindow
     /// <summary>
     /// Своя раскладка окон («--window N адрес…», описание — docs/LAUNCH.md). Окна браузера на экране уже есть — их не трогаем, все окна
     /// раскладки новые. Запуск программы или всё в трее — одно из окон раскладки (<see cref="LaunchOptions.MainWindow"/>) занимает основное.
+    /// «--on-monitor N» — вкладки в окно, которое уже есть на мониторе N (<see cref="WindowOn"/>), новое — только если его там нет.
     /// </summary>
     /// <param name="starting">
     /// Программа только запустилась: основное окно уже стоит на своём мониторе, а в нём — вкладки всех окон прошлого раза. Те, что
@@ -240,6 +241,8 @@ public sealed partial class MainWindow
         if (Primary is not { } primary || Session.Profile == null) return;
         var useMain = starting || !All.Any(w => w.Shown);
         var mine = useMain ? o.MainWindow : null;
+        // «--on-monitor»: свёрнутые окна тоже считаются — основное не переезжает с другого монитора, пока не всё в трее.
+        if (!starting && mine is { Existing: true } && !AllHidden) mine = null;
         MainWindow? first = null;
         if (mine != null)
         {
@@ -256,6 +259,15 @@ public sealed partial class MainWindow
         {
             if (ReferenceEquals(item, mine)) continue;
             var monitor = LayoutMonitor(item);
+            if (item.Existing && WindowOn(monitor) is { } host)
+            {
+                host.BringToFront();
+                host.OpenUrls(item.Urls, reuse: starting);
+                if (starting && host != primary) primary.DropRestored(item.Urls);
+                if (first != null && first != host) first.BringToFront(); // работать дальше — в первом окне раскладки
+                first ??= host;
+                continue;
+            }
             var opened = OpenWindow(first ?? Focused, item.Urls, focused: first == null, monitor: monitor, maximized: monitor != null ? true : null);
             if (opened == null) continue;
             first ??= opened;
@@ -263,6 +275,14 @@ public sealed partial class MainWindow
         }
         if (o.PerMonitor) OpenWindowsOnFreeMonitors();
     }
+
+    /// <summary>
+    /// Окно браузера на мониторе для «--on-monitor» (null — монитор не указан, любое): то, с которым работают, иначе видимое, иначе свёрнутое.
+    /// Спрятанные в трей не считаются. У свёрнутого Windows называет монитор, где оно было до сворачивания.
+    /// </summary>
+    private static MainWindow? WindowOn(Native.Monitor? monitor) =>
+        All.Where(w => !w._closed && w.AppWindow.IsVisible && (monitor == null || Native.MonitorOf(w._hwnd)?.Handle == monitor.Handle))
+            .OrderByDescending(w => w.Shown).ThenByDescending(w => w == Focused).FirstOrDefault();
 
     /// <summary>Монитор окна раскладки; указанного нет (отключён) — основной; не указан — null.</summary>
     private static Native.Monitor? LayoutMonitor(LaunchWindow w) =>

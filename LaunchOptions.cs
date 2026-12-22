@@ -13,6 +13,8 @@ namespace MyBrowser.Next;
 //   --window [N] [адрес…]  Окно браузера на мониторе N с этими адресами во вкладках; без адресов — пустое (стартовая страница).
 //                          Повторяется сколько угодно раз — так описывается своя раскладка окон:
 //                          MyBrowser.exe --window 1 https://ya.ru --window 2
+//   --on-monitor N адрес…  Адреса — вкладками в том окне браузера, которое уже есть на мониторе N (свёрнутое разворачивается);
+//                          окна там нет — открывается новое. Повторяется и сочетается с --window.
 //   адрес…                 Просто адреса — открыть их вкладками (вместе с --monitor N — в окне на мониторе N,
 //                          с --new-window — в новом окне).
 //   --exit                 Штатно закрыть запущенную программу (страницы успевают сохранить данные). См. Program.cs.
@@ -23,8 +25,9 @@ namespace MyBrowser.Next;
 // Работает одна копия программы: повторный запуск с этими аргументами передаёт их уже запущенной копии
 // (через именованный канал, Program.SendToRunning) и сразу выходит. Обработка — MainWindow.HandleLaunch.
 
-/// <summary>Одно окно раскладки «--window»: монитор (null — не указан) и адреса его вкладок (пусто — стартовая страница).</summary>
-public sealed record LaunchWindow(int? Monitor, IReadOnlyList<string> Urls);
+/// <summary>Одно окно раскладки «--window» или «--on-monitor»: монитор (null — не указан) и адреса его вкладок (пусто — стартовая страница).</summary>
+/// <param name="Existing">«--on-monitor»: взять окно, которое уже есть на этом мониторе, а новое — только если его нет.</param>
+public sealed record LaunchWindow(int? Monitor, IReadOnlyList<string> Urls, bool Existing = false);
 
 /// <summary>Разобранные аргументы запуска (описание — в начале LaunchOptions.cs; как LaunchOptions WPF-версии).</summary>
 public sealed record LaunchOptions(int? Monitor, bool PerMonitor, bool NewWindow)
@@ -32,7 +35,7 @@ public sealed record LaunchOptions(int? Monitor, bool PerMonitor, bool NewWindow
     /// <summary>Адреса без «--window»: вкладки в обычном окне.</summary>
     public IReadOnlyList<string> Urls { get; init; } = [];
 
-    /// <summary>Раскладка окон («--window» …), по порядку; пусто — раскладку не просили.</summary>
+    /// <summary>Раскладка окон («--window» и «--on-monitor»), по порядку; пусто — раскладку не просили.</summary>
     public IReadOnlyList<LaunchWindow> Windows { get; init; } = [];
 
     /// <summary>
@@ -48,7 +51,7 @@ public sealed record LaunchOptions(int? Monitor, bool PerMonitor, bool NewWindow
         var urls = new List<string>();
         var windows = new List<LaunchWindow>();
         var target = urls; // куда идут адреса: до первого «--window» — общие, дальше — в последнее окно
-        void AddWindow(int? on) => windows.Add(new LaunchWindow(on, target = new List<string>()));
+        void AddWindow(int? on, bool existing) => windows.Add(new LaunchWindow(on, target = new List<string>(), existing));
         for (var i = 0; i < args.Count; i++)
         {
             var a = args[i].Trim();
@@ -57,14 +60,15 @@ public sealed record LaunchOptions(int? Monitor, bool PerMonitor, bool NewWindow
             else if (lower == "--new-window") newWindow = true;
             else if (lower == "--monitor" && i + 1 < args.Count) monitor = ParseMonitor(args[++i]);
             else if (lower.StartsWith("--monitor=")) monitor = ParseMonitor(a["--monitor=".Length..]);
-            else if (lower == "--window")
+            else if (lower is "--window" or "--on-monitor")
             {
                 // Номер монитора можно не указывать: тогда дальше сразу адрес или следующий аргумент.
                 var on = i + 1 < args.Count ? ParseMonitor(args[i + 1]) : null;
                 if (on != null) i++;
-                AddWindow(on);
+                AddWindow(on, existing: lower == "--on-monitor");
             }
-            else if (lower.StartsWith("--window=")) AddWindow(ParseMonitor(a["--window=".Length..]));
+            else if (lower.StartsWith("--window=")) AddWindow(ParseMonitor(a["--window=".Length..]), existing: false);
+            else if (lower.StartsWith("--on-monitor=")) AddWindow(ParseMonitor(a["--on-monitor=".Length..]), existing: true);
             else if (!a.StartsWith('-') && UrlUtil.TryNormalizeSite(a) is { } url) target.Add(url);
         }
         // «--monitor 1 адрес --window 2»: то, что до первого «--window», — тоже окно раскладки.
