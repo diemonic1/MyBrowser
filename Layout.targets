@@ -1,0 +1,109 @@
+<Project>
+
+  <!-- Раскладка готовой программы: в корне publish только MyBrowser.exe, всё остальное — в папке app.
+       Как это устроено и почему работает — docs/ARCHITECTURE.md, «Раскладка файлов программы».
+       1. В exe вписан путь к app\MyBrowser.dll (штатное место в заготовке exe от .NET, до 1024 байт).
+       2. В манифесте exe у библиотек Windows App SDK — loadFrom из папки MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY
+          (её ставит сам SDK до запуска Main; тот же способ у него для сборки одним файлом).
+       3. Лишнее в работе (описания .winmd, чужие языки, старые копии библиотек) в publish не попадает. -->
+  <PropertyGroup>
+    <LayoutFolder>app</LayoutFolder>
+    <!-- Языки стандартных надписей WinUI (меню полей ввода и т. п.) -->
+    <LayoutLanguages>;en-us;ru-ru;</LayoutLanguages>
+    <LayoutUnused>^(onnxruntime.*|DirectML|Microsoft\.Windows\.AI\..*|Microsoft\.Windows\.Workloads.*|Microsoft\.Windows\.Widgets|NPUDetect|DWriteCore|Microsoft\.Graphics\.Imaging|Microsoft\.UI\.Designer|WindowsAppRuntime\.DeploymentExtensions\..*|WindowsAppSdk\.AppxDeploymentExtensions\..*|PushNotificationsLongRunningTask\.ProxyStub|SessionHandleIPCProxyStub)\.dll$|^workloads.*\.json$|^RestartAgent\.exe$|^WindowsAppRuntime\.png$</LayoutUnused>
+  </PropertyGroup>
+
+  <UsingTask TaskName="LayoutRedirectManifest" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Manifest ParameterType="System.String" Required="true" />
+      <Dlls ParameterType="System.String[]" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Xml.Linq" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var ns = XNamespace.Get("urn:schemas-microsoft-com:asm.v3");
+        var doc = XDocument.Load(Manifest);
+        var files = doc.Root.Elements(ns + "file").ToList();
+        foreach (var dll in Dlls.Select(d => Path.GetFileName(d)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (files.Any(f => string.Equals((string)f.Attribute("name"), dll, StringComparison.OrdinalIgnoreCase))) continue;
+            var added = new XElement(ns + "file", new XAttribute("name", dll));
+            doc.Root.Add(added);
+            files.Add(added);
+        }
+        foreach (var f in files) f.SetAttributeValue("loadFrom", "%MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY%" + (string)f.Attribute("name"));
+        doc.Save(Manifest);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <UsingTask TaskName="LayoutPatchExe" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Exe ParameterType="System.String" Required="true" />
+      <Dll ParameterType="System.String" Required="true" />
+      <Folder ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var bytes = File.ReadAllBytes(Exe);
+        Func<string, int> find = text =>
+        {
+            var what = Encoding.UTF8.GetBytes("\0" + text + "\0");
+            var found = -1;
+            for (var i = 0; i <= bytes.Length - what.Length; i++)
+            {
+                var j = 0;
+                while (j < what.Length && bytes[i + j] == what[j]) j++;
+                if (j < what.Length) continue;
+                if (found >= 0) return -2;
+                found = i + 1;
+            }
+            return found;
+        };
+        var target = Folder + "\\" + Dll;
+        if (find(target) >= 0) return true;
+        var at = find(Dll);
+        if (at < 0) { Log.LogError("В " + Exe + " не нашлось (или нашлось не одно) место с именем " + Dll + " — раскладка app не получится."); return false; }
+        var value = Encoding.UTF8.GetBytes(target);
+        for (var i = Encoding.UTF8.GetByteCount(Dll); i <= value.Length; i++)
+            if (bytes[at + i] != 0) { Log.LogError("В " + Exe + " не хватает места для пути " + target); return false; }
+        Array.Copy(value, 0, bytes, at, value.Length);
+        File.WriteAllBytes(Exe, bytes);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="LayoutManifest" AfterTargets="CreateWinRTRegistration">
+    <ItemGroup>
+      <_LayoutDll Include="@(MicrosoftWindowsAppSDKFiles)" Condition="'%(Extension)' == '.dll' and '%(RecursiveDir)' == ''" />
+      <_LayoutDll Include="@(MicrosoftWindowsAppSDKDllFiles)" />
+    </ItemGroup>
+    <Error Condition="'@(_LayoutDll)' == ''" Text="Не нашлись библиотеки Windows App SDK для манифеста (Layout.targets)." />
+    <LayoutRedirectManifest Manifest="$(ApplicationManifest)" Dlls="@(_LayoutDll)" />
+  </Target>
+
+  <Target Name="LayoutPublishFiles" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <!-- Описания типов нужны только при сборке -->
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.winmd'" />
+      <!-- Нейросети, виджеты и установщики Windows App SDK: программа ими не пользуется -->
+      <_LayoutUnused Include="@(ResolvedFileToPublish)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)%(Extension)', '$(LayoutUnused)', RegexOptions.IgnoreCase))" />
+      <ResolvedFileToPublish Remove="@(_LayoutUnused)" />
+      <_LayoutMui Include="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.mui'" />
+      <_LayoutMui Update="@(_LayoutMui)" Language="$([System.IO.Path]::GetDirectoryName('%(RelativePath)').ToLowerInvariant())" />
+      <_LayoutMuiExtra Include="@(_LayoutMui)" Condition="!$(LayoutLanguages.Contains(';%(Language);'))" />
+      <ResolvedFileToPublish Remove="@(_LayoutMuiExtra)" />
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" RelativePath="$(LayoutFolder)\%(RelativePath)" Condition="'%(RelativePath)' != '$(AssemblyName).exe'" />
+      <!-- Вне папки exe разметку окон WinUI ищет только под именем resources.pri -->
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" RelativePath="$(LayoutFolder)\resources.pri" Condition="'%(Filename)%(Extension)' == '$(AssemblyName).pri'" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="LayoutExe" AfterTargets="Publish">
+    <LayoutPatchExe Exe="$(PublishDir)$(AssemblyName).exe" Dll="$(AssemblyName).dll" Folder="$(LayoutFolder)" />
+  </Target>
+</Project>

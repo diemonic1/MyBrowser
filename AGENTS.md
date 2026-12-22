@@ -11,7 +11,7 @@ powershell -ExecutionPolicy Bypass -File release.ps1
 Скрипт `release.ps1`:
 
 1. Штатно закрывает запущенную программу (`publish\MyBrowser.exe --exit`) и ждёт, пока браузерный движок допишет данные.
-2. Поднимает последнюю цифру `<Version>` в `MyBrowser.csproj` и собирает релиз: `dotnet publish ... -o publish`.
+2. Поднимает последнюю цифру `<Version>` в `MyBrowser.csproj` и собирает релиз в `obj\publish-new`; если сборка удалась — заменяет ею `publish\MyBrowser.exe` и `publish\app` (в `publish` только они, раскладка — `Layout.targets`).
 3. Запускает `publish\MyBrowser.exe` через `explorer.exe`.
 
 Если скрипт сообщил об ошибке (программа не закрылась, сборка упала, программа не запустилась) — сказать об этом пользователю, а не обходить.

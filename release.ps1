@@ -3,7 +3,8 @@
 #
 # Правила:
 #  1. Запущенную программу закрываем ШТАТНО (MyBrowser.exe --exit) — никогда не taskkill /F.
-#  2. Последняя цифра <Version> в MyBrowser.csproj +1, затем dotnet publish в publish\.
+#  2. Последняя цифра <Version> в MyBrowser.csproj +1, затем dotnet publish в obj\publish-new; удалась — готовое
+#     заменяет собой publish\MyBrowser.exe и папку publish\app (раскладка — Layout.targets), поэтому старые файлы не копятся.
 #  3. Запуск через explorer.exe, а не напрямую: из песочницы агента программа увидела бы подменённую копию AppData.
 # Программа — WinUI 3. Старая версия на WPF лежит в Legacy/ (в сборку не входит; собирается отдельно, см. Legacy/README.md).
 
@@ -11,6 +12,8 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $publish = Join-Path $root 'publish'
 $exe = Join-Path $publish 'MyBrowser.exe'
+$app = Join-Path $publish 'app'
+$fresh = Join-Path $root 'obj\publish-new'
 $processName = 'MyBrowser'
 
 function Get-AppProcesses {
@@ -45,13 +48,21 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 Write-Host "Собираю программу $version в publish..."
 Push-Location $root
 try {
-    dotnet publish MyBrowser.csproj -c Release -r win-x64 --self-contained false -o publish
+    if (Test-Path $fresh) { Remove-Item $fresh -Recurse -Force }
+    dotnet publish MyBrowser.csproj -c Release -r win-x64 --self-contained false -o $fresh
     if ($LASTEXITCODE -ne 0) {
         [System.IO.File]::WriteAllText($csproj, $projectText, $utf8)
         Write-Error "Сборка не удалась (код $LASTEXITCODE). Версия осталась прежней."
     }
 }
 finally { Pop-Location }
+if (-not (Test-Path (Join-Path $fresh 'MyBrowser.exe')) -or -not (Test-Path (Join-Path $fresh 'app\MyBrowser.dll'))) {
+    Write-Error 'Сборка прошла, но в ней нет MyBrowser.exe или app\MyBrowser.dll. Папка publish не тронута.'
+}
+New-Item -ItemType Directory -Force $publish | Out-Null
+if (Test-Path $app) { Remove-Item $app -Recurse -Force }
+Move-Item (Join-Path $fresh 'app') $app
+Move-Item (Join-Path $fresh 'MyBrowser.exe') $exe -Force
 
 # 3. Запуск вне песочницы
 Write-Host 'Запускаю publish\MyBrowser.exe...'

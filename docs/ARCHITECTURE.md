@@ -41,6 +41,20 @@
   (`%LOCALAPPDATA%\MyBrowser`: движок WebView2). Всё новое хранить только там — тогда оно попадает в экспорт/импорт (`DataTransfer`), кэши — в `DataTransfer.SkipDirs`.
 - `NextStore.cs` при первом запуске один раз делает резервную копию данных WPF-версии (`MyBrowser.backup-wpf`, маркер `winui3-backup.txt`).
 
+### Раскладка файлов программы (`Layout.targets`)
+
+В `publish` лежат только `MyBrowser.exe` и папка `app` со всем остальным (около 100 файлов вместо 350). Второго exe-запускателя нет: процесс один,
+путь к exe прежний (`Environment.ProcessPath` — корень), а `AppContext.BaseDirectory` — папка `app`, поэтому `Assets` ищутся от него.
+
+- **exe → dll.** В заготовке exe от .NET есть место под путь к главной dll; после публикации туда вписывается `app\MyBrowser.dll` (задача `LayoutPatchExe`).
+- **Библиотеки Windows App SDK.** Windows ищет их рядом с exe, поэтому в манифесте у каждой стоит `loadFrom="%MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY%…"`
+  (`LayoutRedirectManifest`). Переменную ставит сам SDK до `Main`; так же он делает для сборки одним файлом. В манифесте должны быть **все** его dll, не только с классами WinRT.
+- **Разметка окон** вне папки exe находится только под именем `resources.pri` (не `MyBrowser.pri`), иначе WinUI падает при запуске с `0xc000027b`.
+- **Не попадает в сборку:** `.winmd`, языки кроме `en-us` и `ru-RU` (`LayoutLanguages`), нейросети, виджеты, установщики (`LayoutUnused`; управляемые части — `ExcludeAssets="all"` в csproj).
+  Файлы, перечисленные в `MyBrowser.deps.json`, так убирать нельзя: .NET откажется запускать программу. Обновили Windows App SDK — обновить версии трёх исключённых пакетов в csproj
+  и проверить, что программа запускается. Понадобилось что-то из исключённого (например, DWriteCore) — убрать из `LayoutUnused`.
+- `release.ps1` собирает в `obj\publish-new` и подменяет `publish\app` и exe только после удачной сборки, поэтому старые файлы не копятся.
+
 ## Ядро (`Core`, пространство имён `MyBrowser`)
 
 Без WPF, WinUI и WebView2. `Models.cs` (словарь, настройки, `Store`, `SaveQueue`, `UrlUtil`, `BadgeParser`), `Profiles.cs`, `ProfileFiles.cs`,
