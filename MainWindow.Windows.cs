@@ -369,6 +369,7 @@ public sealed partial class MainWindow
         UpdateBell();
         _ = StartHomeAsync();
         _ = LoadFrameCacheAsync();
+        RenderBookmarks(); // закладки прочитаны до появления окна: события «изменились» для него не будет
         RenderExtensionsBar();
         UpdateSyncButton();
         UpdateDownloadsButton();
