@@ -743,7 +743,7 @@ public sealed partial class SettingsPage
         GroupsEditor();
 
         Group("Установка");
-        ButtonRow("Chrome Web Store", "На странице расширения появится кнопка «Установить в MyBrowser».", "Открыть магазин",
+        ButtonRow("Chrome Web Store", "Расширения ставятся обычной кнопкой «Установить» на странице расширения.", "Открыть магазин",
             () => ExtensionsHub.OpenUrl("https://chromewebstore.google.com/"));
         ButtonRow("Загрузить распакованное", "Папка с manifest.json. Расширение помечается dev, правки в его папке подхватываются сами. " +
             "Несколько папок сразу — перетащите их мышью на эту страницу.",
@@ -771,6 +771,9 @@ public sealed partial class SettingsPage
             Note("Расширения ещё загружаются…");
             return;
         }
+        if (ExtensionsHub.Paused)
+            ButtonRow("Все расширения отключены", "Когда включите обратно, заработают те, что были включены.", "Включить обратно",
+                () => _ = ExtensionsHub.SetPausedAsync(false));
         foreach (var section in ExtensionsHub.Sections())
         {
             if (section.Title != null) Note(section.Title);
@@ -846,7 +849,7 @@ public sealed partial class SettingsPage
             ? new Image { Source = img, Width = 26, Height = 26 }
             : new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(6), Background = Look.Brush(Look.CardHover) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        var on = ExtensionsHub.IsEnabled(e.Id);
+        var on = ExtensionsHub.IsOn(e.Id);
         var toggle = new Border { Width = 42, Height = 24, CornerRadius = new CornerRadius(12), Background = Look.Brush(on ? Look.Accent : Look.CardHover) };
         var knob = new Microsoft.UI.Xaml.Shapes.Ellipse
         {
@@ -857,7 +860,7 @@ public sealed partial class SettingsPage
         var holder = new HandGrid { Width = 42, Height = 24, Background = Look.Brush(Colors.Transparent), Margin = new Thickness(0, 0, 4, 0) };
         holder.Children.Add(toggle);
         holder.Children.Add(knob);
-        holder.Tapped += async (_, _) => await ExtensionsHub.SetEnabledAsync(e.Id, !ExtensionsHub.IsEnabled(e.Id));
+        holder.Tapped += async (_, _) => await ExtensionsHub.SetEnabledAsync(e.Id, !ExtensionsHub.IsOn(e.Id));
         buttons.Children.Add(holder);
         var pinned = ExtensionsHub.IsPinned(e.Id);
         buttons.Children.Add(SmallIcon(pinned ? "" : "", pinned ? "Открепить от строки адреса" : "Закрепить у строки адреса",
@@ -870,7 +873,7 @@ public sealed partial class SettingsPage
             else if (action == "options") ExtensionsHub.OpenOptions(e.Id);
         }));
         // Как в менеджере расширений: «Параметры» и «Скачать CRX/ZIP» (WPF-версия показывала тот же список).
-        buttons.Children.Add(SmallIcon("\uE713", "Параметры расширения", () => ExtensionsHub.OpenOptions(e.Id), on && ExtensionsHub.HasOptions(e)));
+        buttons.Children.Add(SmallIcon("\uE713", "Параметры расширения", () => ExtensionsHub.OpenOptions(e.Id), ExtensionsHub.IsEnabled(e.Id) && ExtensionsHub.HasOptions(e)));
         Grid? download = null;
         download = SmallIcon("\uE896", "Скачать (CRX или ZIP)", () => Look.Menu(new List<Look.MenuItem>
         {

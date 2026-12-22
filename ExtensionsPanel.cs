@@ -42,6 +42,9 @@ public sealed class ExtensionsPanel : Grid
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _searchTimer;
     private bool _pro;
     private bool _pending;
+    /// <summary>Место переключателя «все расширения» в шапке и состояние, которое он показывает (null — ещё не создан).</summary>
+    private Border _all = new();
+    private bool? _allOn;
 
     public bool IsOpen => Visibility == Visibility.Visible;
 
@@ -235,6 +238,7 @@ public sealed class ExtensionsPanel : Grid
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.Children.Add(new TextBlock
         {
             Text = "Расширения", Foreground = B(TextColor), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
@@ -260,8 +264,12 @@ public sealed class ExtensionsPanel : Grid
         }
         var more = Look.IconButton("", 32, 30, 14, "", () => ShowMainMenu(head));
         Hint.Attach(more, "Загрузить, импортировать, обновить", _owner, HintSide.Below);
-        Grid.SetColumn(more, 2);
+        Grid.SetColumn(more, 3);
         head.Children.Add(more);
+        _all = new Border { VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(_all, 2);
+        head.Children.Add(_all);
+        _allOn = null;
         root.Children.Add(head);
 
         _scroll.Padding = new Thickness(_pro ? 12 : 6, 0, _pro ? 12 : 6, 0);
@@ -296,9 +304,14 @@ public sealed class ExtensionsPanel : Grid
     private static Grid FooterButton(string text, Action click)
     {
         var hover = new Border { CornerRadius = new CornerRadius(8), Background = B(ButtonHover) };
-        var cell = new HandGrid { Background = B(ButtonBg), CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 8, 14, 8), HorizontalAlignment = HorizontalAlignment.Right };
+        var cell = new HandGrid { Background = B(ButtonBg), CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Right };
         cell.Children.Add(hover);
-        cell.Children.Add(new TextBlock { Text = text, FontSize = 13, Foreground = B(TextColor), FontFamily = Look.UiFont, HorizontalAlignment = HorizontalAlignment.Center });
+        // Отступ — у текста, а не у кнопки: иначе подсветка занимала бы только место под текстом.
+        cell.Children.Add(new TextBlock
+        {
+            Text = text, FontSize = 13, Foreground = B(TextColor), FontFamily = Look.UiFont, HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(14, 8, 14, 8),
+        });
         Motion.AttachHover(cell, hover);
         cell.Tapped += (_, e) => { e.Handled = true; click(); };
         return cell;
@@ -335,6 +348,13 @@ public sealed class ExtensionsPanel : Grid
 
     private void Fill()
     {
+        // Переключатель пересоздаётся, только если состояние сменилось не им самим (например, в другом окне).
+        if (_allOn != !ExtensionsHub.Paused)
+        {
+            _allOn = !ExtensionsHub.Paused;
+            _all.Child = Toggle(_allOn.Value, on => { _allOn = on; _ = ExtensionsHub.SetPausedAsync(!on); },
+                on => on ? "Отключить все расширения" : "Включить расширения обратно");
+        }
         var offset = _scroll.VerticalOffset;
         _scroll.Content = BuildList(_search?.Text);
         _scroll.UpdateLayout();
@@ -349,6 +369,12 @@ public sealed class ExtensionsPanel : Grid
         var panel = new StackPanel();
         var sections = ExtensionsHub.Sections(filter);
         var number = 0;
+        if (ExtensionsHub.Paused)
+            panel.Children.Add(new TextBlock
+            {
+                Text = "Все расширения отключены. Когда включите обратно, заработают те, что были включены.",
+                Foreground = B(MutedColor), FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 2, 8, 10), FontFamily = Look.UiFont,
+            });
         for (var s = 0; s < sections.Count; s++)
         {
             var (title, items) = sections[s];
@@ -438,7 +464,7 @@ public sealed class ExtensionsPanel : Grid
         return g;
     }
 
-    private Border Toggle(bool on, Action<bool> set)
+    private Border Toggle(bool on, Action<bool> set, Func<bool, string>? hint = null)
     {
         var knob = new Border
         {
@@ -459,7 +485,7 @@ public sealed class ExtensionsPanel : Grid
             set(on);
         };
         track.RightTapped += (_, e) => e.Handled = true;
-        Hint.Attach(track, () => on ? "Выключить расширение" : "Включить расширение", _owner, () => HintSide.Below);
+        Hint.Attach(track, () => hint?.Invoke(on) ?? (on ? "Выключить расширение" : "Включить расширение"), _owner, () => HintSide.Below);
         return track;
     }
 
@@ -546,7 +572,10 @@ public sealed class ExtensionsPanel : Grid
         Grid? download = null;
         download = SmallButton(Glyph(""), "Скачать (CRX или ZIP)", () => DownloadMenu(e, download!));
         buttons.Children.Add(download);
-        buttons.Children.Add(Toggle(enabled, on => _ = ExtensionsHub.SetEnabledAsync(e.Id, on)));
+        // Пока отключены все, переключатель показывает, включится ли расширение вместе с остальными.
+        var toggle = Toggle(ExtensionsHub.IsOn(e.Id), on => _ = ExtensionsHub.SetEnabledAsync(e.Id, on));
+        toggle.Opacity = ExtensionsHub.Paused ? 0.45 : 1;
+        buttons.Children.Add(toggle);
         Grid.SetColumn(buttons, 3);
         grid.Children.Add(buttons);
 
@@ -585,7 +614,7 @@ public sealed class ExtensionsPanel : Grid
         name.VerticalAlignment = VerticalAlignment.Center;
         var marks = new List<FrameworkElement>();
         if (e.IsDev) marks.Add(DevMark());
-        if (!enabled)
+        if (!ExtensionsHub.IsOn(e.Id))
         {
             var off = Label("выключено", 11, MutedColor);
             off.Margin = new Thickness(8, 1, 0, 0);
@@ -621,6 +650,7 @@ public sealed class ExtensionsPanel : Grid
         row.Tapped += (_, ev) =>
         {
             if (ev.Handled) return;
+            if (ExtensionsHub.Paused) return;
             if (!enabled) { _ = ExtensionsHub.SetEnabledAsync(e.Id, true); return; }
             Hide();
             ExtensionsHub.OpenExtensionPopup(e.Id, null);
@@ -669,7 +699,8 @@ public sealed class ExtensionsPanel : Grid
             var own = ExtensionMenus.ActionItems(e.Id, tw, url);
             if (own.Count > 0) { items.AddRange(own); items.Add(Look.MenuItem.Separator); }
         }
-        items.Add(new(enabled ? "Выключить" : "Включить", false, () => _ = ExtensionsHub.SetEnabledAsync(e.Id, !enabled)));
+        var isOn = ExtensionsHub.IsOn(e.Id);
+        items.Add(new(isOn ? "Выключить" : "Включить", false, () => _ = ExtensionsHub.SetEnabledAsync(e.Id, !isOn)));
         items.Add(new(pinned ? "Открепить" : "Закрепить", false, () => TogglePin(e)));
         items.Add(new("Параметры", false, () => { Hide(); ExtensionsHub.OpenOptions(e.Id); }) { Enabled = enabled && ExtensionsHub.HasOptions(e) });
         items.Add(new("О расширении", false, () => ShowInfo(e)));

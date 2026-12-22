@@ -67,6 +67,8 @@ public sealed class ProfileData
     public DateTime? BookmarkLastImportUtc { get; set; }
     /// <summary>Расширения в этом профиле: включено ли, какая копия загружена, удалено ли отсюда.</summary>
     public Dictionary<string, ExtensionProfileState> Extensions { get; set; } = new();
+    /// <summary>Все расширения временно отключены переключателем менеджера; какие включены (Extensions) — помнится и вернётся.</summary>
+    public bool ExtensionsPaused { get; set; }
     /// <summary>Закреплённые расширения у строки адреса, по порядку (до 10).</summary>
     public List<string> PinnedExtensions { get; set; } = new();
 }

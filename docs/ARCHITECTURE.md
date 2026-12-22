@@ -82,7 +82,8 @@
 | `ExtensionRuntime.cs`, `ExtensionBookmarks.cs`, `UiThread.cs` | Среда расширений профиля (перенесена из WPF почти без изменений: скрытая страница-мост, запросы из shim.js, chrome.tabs/bookmarks/downloads/notifications); `UiThread.Post` — в поток интерфейса из фона |
 | `ExtensionsHub.cs`, `ExtensionMenus.cs` | Список, вкл/выкл, закреплённые, установка/обновление/удаление, значки; пункты chrome.contextMenus для меню значка и меню страницы |
 | `ExtensionsPanel.cs`, `ExtensionPages.cs`, `DialogHost.Extensions.cs` | Менеджер (оба вида) слоем над страницей; попап/боковая панель расширения слоем; карточка «О расширении» и окно импорта |
-| `MainWindow.Extensions.cs` | Кнопки у строки адреса, закреплённые (перетаскивание, бейджи), движок расширений профиля, окно-мост `ExtensionBridge`, `IExtensionUi`, кнопка Web Store |
+| `MainWindow.Extensions.cs` | Кнопки у строки адреса, закреплённые (перетаскивание, бейджи), движок расширений профиля, окно-мост `ExtensionBridge`, `IExtensionUi` |
+| `MainWindow.WebStore.cs`, `Core/Extensions/Bridge/webstore.js`, `Core/Extensions/PermissionText.cs` | Родная кнопка «Установить» в Chrome Web Store: подмена `chrome.webstorePrivate`, вопрос с правами, установка (п. 26) |
 | `SiteWindow.cs` | Отдельное окно приложения (раскладка «Отдельным окном», как `AppWindow` WPF): своя шапка 34 с зоной заголовка, место и размер в `Site.Window`, `ShowOn(монитор)` (cloak до первого кадра, пересчёт места на другой монитор), страница — обычный элемент в `Host`. `Site.MoveTo(Panel)` переносит страницу между попапом и окном |
 | `AppPopupWindow.cs` | Попап приложения (как `ServicePopup`): шапка, кнопки, меню раскладок, тень, ручки размера, страницы всех открытых приложений живут в окне |
 | `Look.cs` | Кнопки-значки и меню в оформлении WPF-версии; `HandGrid` — курсор-рука; `BareTextBox` — поле без оформления WinUI |
@@ -221,6 +222,19 @@
     экрана) оставалась собранной под прежний край и выходила срезанной: контур новый, а область рисования (`ShapeVisual.Size`) и ряд иконок — старые, видно ~38 px формы
     без иконок. `EnsurePanel` берёт любое свободное окно, поэтому обрезанная панель «переходила» с монитора на монитор. Теперь `EnsurePanel` перестраивает
     панель со старой раскладкой перед показом. Признак в будущем: форма ровно срезана на «глубина + тень» от края окна — раскладка не от того края.
+
+26. **Родная кнопка Chrome Web Store.** Магазин ставит расширения через `chrome.webstorePrivate`. В WebView2 этот API на странице магазина есть и кнопка
+    активна, но по нажатию ничего не ставится. `webstore.js` до загрузки страницы заменяет методы установки и `chrome.management` (свойства `chrome`
+    перезаписываемые), остальное берёт у движка. Порядок вызовов (проба в отдельной программе с WebView2): `management.getAll` → `getExtensionStatus`
+    (`installable` / `enabled` / `disabled`) → по нажатию `beginInstallWithManifest3` (наш вопрос) → `completeInstall` (скачивание и установка) → снова
+    `getAll` и `getExtensionStatus`; «Удалить из Chrome» — `management.uninstall`. На каждый запрос нужен ответ, иначе кнопка остаётся неактивной.
+    - Баннер «перейдите на браузер Chrome» сервер магазина показывает по заголовку `Sec-CH-UA` («Microsoft Edge WebView2»); подмена
+      `navigator.userAgentData` и `getFullChromeVersion` на него не влияет. Заголовок меняется только для страниц магазина (`AttachStore`).
+    - Кнопка перестала работать — сравнить методы с открытой реализацией для Electron: `samuelmaddock/electron-browser-shell`, `electron-chrome-web-store`.
+
+27. **«Отключить все расширения»** (переключатель в шапке менеджера) — отдельный слой: `ProfileData.ExtensionsPaused`, свой у профиля, переживает перезапуск.
+    `ExtensionProfileState.Enabled` не меняется, поэтому при включении возвращаются те же. `IsEnabled` — работает сейчас (для значков, меню, попапов),
+    `IsOn` — включено пользователем (для переключателей и порядка в списке).
 
 ## Что осталось иначе, чем в WPF-версии
 

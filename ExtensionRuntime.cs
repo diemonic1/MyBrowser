@@ -127,7 +127,13 @@ public sealed class ExtensionRuntime
     public ExtensionProfileState StateOf(string id) =>
         _states.TryGetValue(id, out var s) ? s : _states[id] = new ExtensionProfileState();
 
-    public bool IsEnabled(string id) => _states.TryGetValue(id, out var s) && s.Enabled && !s.Hidden;
+    /// <summary>Все расширения временно отключены: в движке выключены, но свои состояния (Enabled) не меняются.</summary>
+    public bool Paused { get; set; }
+
+    /// <summary>Работает сейчас: включено пользователем и не отключено вместе со всеми.</summary>
+    public bool IsEnabled(string id) => !Paused && IsOn(id);
+    /// <summary>Включено пользователем (переключатель самого расширения), даже если сейчас отключены все.</summary>
+    public bool IsOn(string id) => _states.TryGetValue(id, out var s) && s.Enabled && !s.Hidden;
     public bool IsHidden(string id) => _states.TryGetValue(id, out var s) && s.Hidden;
 
     public ExtensionActionState Action(string id) =>
@@ -202,7 +208,7 @@ public sealed class ExtensionRuntime
                         RemoveBridge(e.Id);
                         continue;
                     }
-                    if (st.Enabled)
+                    if (st.Enabled && !Paused)
                     {
                         if (ext == null || st.Folder != e.Folder)
                         {

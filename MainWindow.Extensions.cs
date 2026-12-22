@@ -14,7 +14,7 @@ namespace MyBrowser.Next;
 
 // Этап 11 плана: расширения. Движок расширений профиля (ExtensionRuntime и его скрытая страница-мост), закреплённые расширения
 // и кнопка менеджера справа от строки адреса, попапы и боковые панели расширений (слоями над страницей), страницы настроек —
-// вкладками, установка из Chrome Web Store. Сам список расширений — ExtensionsPanel.cs, окно моста — ExtensionBridge.
+// вкладками. Установка из Chrome Web Store — MainWindow.WebStore.cs. Сам список расширений — ExtensionsPanel.cs, окно моста — ExtensionBridge.
 public sealed partial class MainWindow
 {
     private readonly StackPanel _pinnedPanel = new() { Orientation = Orientation.Horizontal };
@@ -470,16 +470,16 @@ public sealed partial class MainWindow
             if (b.Tag is string id && ExtensionLibrary.Find(id) is { } e) UpdatePinnedButton(b, e);
     }
 
-    /// <summary>Подключение страницы (вкладки или стартовой) к расширениям: кнопка Web Store, меню расширений, номер окна движка.</summary>
+    /// <summary>Подключение страницы (вкладки или стартовой) к расширениям: Chrome Web Store, меню расширений, номер окна движка.</summary>
     private void AttachExtensions(WebView2 view, BrowserTab? tab)
     {
         var cw = view.CoreWebView2;
-        _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(StoreScript);
+        AttachStore(cw);
         cw.WebMessageReceived += (_, e) =>
         {
             string? m = null;
             try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
-            if (m != null) HandleExtensionMessage(cw, m);
+            if (m != null) HandleStoreMessage(cw, e.Source, m);
         };
         AttachExtensionMenu(cw, () => tab != null ? tab.EngineWindow : _homeEngine);
         _ = RegisterExtHostAsync(cw, tab);
@@ -522,7 +522,7 @@ public sealed partial class MainWindow
             _extBridge = bridge;
             var cw = await bridge.StartAsync(env);
             if (Engine.EnvironmentTask != envTask || _extBridge != bridge) { bridge.Shutdown(); return; } // профиль уже закрыли
-            var rt = new ExtensionRuntime(cw, _extUi ??= new ExtUi(this), data.Extensions, Session.SaveSoon);
+            var rt = new ExtensionRuntime(cw, _extUi ??= new ExtUi(this), data.Extensions, Session.SaveSoon) { Paused = data.ExtensionsPaused };
             ExtensionsHub.ProfileId = profile.Id;
             ExtensionsHub.Pinned = data.PinnedExtensions;
             ExtensionsHub.Runtime = rt;
@@ -567,80 +567,6 @@ public sealed partial class MainWindow
             await ExtensionsHub.CheckUpdatesAsync();
         };
         _extUpdateTimer.Start();
-    }
-
-    // ───────────────────────────── Chrome Web Store ─────────────────────────────
-
-    /// <summary>На странице расширения в Chrome Web Store — кнопка «Установить в MyBrowser».</summary>
-    private const string StoreScript = """
-        (() => {
-          if (location.hostname !== 'chromewebstore.google.com' || window.top !== window || !window.chrome || !chrome.webview) return;
-          let id = null, btn = null, state = '';
-          function ensure() {
-            if (btn || !document.body) return;
-            btn = document.createElement('button');
-            btn.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:2147483647;padding:12px 20px;border:0;border-radius:22px;' +
-              'font:600 14px/1 "Segoe UI",Roboto,Arial,sans-serif;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.35);display:none;';
-            btn.addEventListener('click', () => { if (id && state !== 'busy') { setState('busy'); chrome.webview.postMessage('extinstall|' + id); } });
-            document.body.appendChild(btn);
-          }
-          function setState(s) {
-            state = s; ensure(); if (!btn) return;
-            btn.style.display = id ? 'block' : 'none';
-            const t = { installed: ['Установлено в MyBrowser', '#2a2a2a', '#9ad29a'], busy: ['Устанавливается…', '#2a2a2a', '#e8e8e8'],
-                        off: ['Включить в MyBrowser', '#1a73e8', '#fff'], '': ['Установить в MyBrowser', '#1a73e8', '#fff'] }[s] || ['Установить в MyBrowser', '#1a73e8', '#fff'];
-            btn.textContent = t[0]; btn.style.background = t[1]; btn.style.color = t[2];
-          }
-          function check() {
-            const m = location.pathname.match(/\/detail\/(?:[^/]+\/)?([a-p]{32})/);
-            const now = m ? m[1] : null;
-            if (now !== id) { id = now; setState(''); if (id) chrome.webview.postMessage('extstate|' + id); }
-          }
-          chrome.webview.addEventListener('message', (e) => {
-            const s = String(e.data || '');
-            if (!s.startsWith('extstate|')) return;
-            const p = s.split('|');
-            if (p[1] === id) setState(p[2]);
-          });
-          setInterval(check, 700);
-          document.addEventListener('DOMContentLoaded', check);
-        })();
-        """;
-
-    /// <summary>Сообщения скрипта Web Store. true — сообщение обработано.</summary>
-    private bool HandleExtensionMessage(CoreWebView2 cw, string message)
-    {
-        if (message.StartsWith("extstate|"))
-        {
-            var id = message[9..];
-            if (ExtensionPackage.IsValidId(id)) ReplyStoreState(cw, id);
-            return true;
-        }
-        if (message.StartsWith("extinstall|"))
-        {
-            var id = message[11..];
-            if (!ExtensionPackage.IsValidId(id) || !(cw.Source ?? "").StartsWith("https://chromewebstore.google.com/")) return true;
-            _ = InstallFromStoreAsync(cw, id);
-            return true;
-        }
-        return false;
-    }
-
-    private async Task InstallFromStoreAsync(CoreWebView2 cw, string id)
-    {
-        if (ExtensionLibrary.Find(id) is { } existing)
-        {
-            if (ExtensionsHub.Runtime is { } rt && (!rt.IsEnabled(id) || rt.IsHidden(id))) await ExtensionsHub.InstalledAsync(existing);
-        }
-        else await ExtensionsHub.InstallFromStoreAsync(id);
-        ReplyStoreState(cw, id);
-    }
-
-    private static void ReplyStoreState(CoreWebView2 cw, string id)
-    {
-        var state = ExtensionLibrary.Find(id) == null || ExtensionsHub.Runtime?.IsHidden(id) == true ? ""
-            : ExtensionsHub.IsEnabled(id) ? "installed" : "off";
-        try { cw.PostWebMessageAsString("extstate|" + id + "|" + state); } catch { /* страница закрылась */ }
     }
 
     // ───────────────────────────── для движка расширений (IExtensionUi) ─────────────────────────────

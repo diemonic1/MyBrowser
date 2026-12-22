@@ -89,7 +89,8 @@ public sealed partial class DialogHost
             stack.Children.Add(row);
         }
         Line("Тип", ExtensionsHub.TypeText(e));
-        Line("Состояние", ExtensionsHub.IsEnabled(e.Id) ? "Включено в этом профиле" : "Выключено в этом профиле");
+        Line("Состояние", (ExtensionsHub.IsOn(e.Id) ? "Включено в этом профиле" : "Выключено в этом профиле")
+            + (ExtensionsHub.Paused ? " (сейчас отключены все расширения)" : ""));
         Line("ID", e.Id, copy: true);
         Line("Обновлено", e.UpdatedUtc.ToLocalTime().ToString("d MMMM yyyy, HH:mm"));
         if (e.IsDev && e.SourcePath != null) Line("Папка", e.SourcePath, copy: true);
@@ -99,7 +100,7 @@ public sealed partial class DialogHost
         if (info.Permissions.Count > 0) Line("Разрешения", string.Join(", ", info.Permissions));
 
         var wrap = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-        var on = ExtensionsHub.IsEnabled(e.Id);
+        var on = ExtensionsHub.IsOn(e.Id);
         void Btn(string caption, Action click, bool primary = false, bool enabled = true)
         {
             var b = ButtonOf(caption, primary, click);
@@ -109,7 +110,7 @@ public sealed partial class DialogHost
         }
         if (inStore) Btn("Открыть в Web Store", () => Finish("store"));
         if (e.IsDev && e.SourcePath != null) Btn("Открыть папку", () => System.Diagnostics.Process.Start("explorer.exe", "\"" + e.SourcePath + "\""));
-        if (ExtensionsHub.HasOptions(e)) Btn("Параметры", () => Finish("options"), enabled: on);
+        if (ExtensionsHub.HasOptions(e)) Btn("Параметры", () => Finish("options"), enabled: ExtensionsHub.IsEnabled(e.Id));
         Btn("Скачать CRX", () => _ = ExtensionsHub.DownloadPackageAsync(e, true));
         Btn("Скачать ZIP", () => _ = ExtensionsHub.DownloadPackageAsync(e, false));
         Btn(on ? "Выключить" : "Включить", () => { _ = ExtensionsHub.SetEnabledAsync(e.Id, !on); Finish(null); });

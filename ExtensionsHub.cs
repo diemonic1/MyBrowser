@@ -68,11 +68,16 @@ public static class ExtensionsHub
     public static IReadOnlyList<ExtensionEntry> Visible =>
         ExtensionLibrary.Entries.Where(e => Runtime?.IsHidden(e.Id) != true && e.Id != ExtensionLibrary.ManagerExtensionId).ToList();
 
+    /// <summary>Работает сейчас.</summary>
     public static bool IsEnabled(string id) => Runtime?.IsEnabled(id) == true;
+    /// <summary>Включено пользователем, даже если сейчас отключены все (<see cref="Paused"/>).</summary>
+    public static bool IsOn(string id) => Runtime?.IsOn(id) == true;
+    /// <summary>Все расширения временно отключены.</summary>
+    public static bool Paused => Runtime?.Paused == true;
 
     /// <summary>Порядок как в D!EMONIC Extension Manager: включённые, затем dev, затем по алфавиту.</summary>
     public static IEnumerable<ExtensionEntry> Sorted(IEnumerable<ExtensionEntry> list) =>
-        list.OrderByDescending(e => IsEnabled(e.Id)).ThenByDescending(e => e.IsDev)
+        list.OrderByDescending(e => IsOn(e.Id)).ThenByDescending(e => e.IsDev)
             .ThenBy(e => DisplayName(e), StringComparer.CurrentCultureIgnoreCase);
 
     /// <summary>Разделы списка: сначала группы по ключевым словам (по порядку), затем все остальные.
@@ -231,6 +236,18 @@ public static class ExtensionsHub
     {
         if (Runtime == null) return;
         await Runtime.SetEnabledAsync(id, on);
+        RaiseChanged();
+    }
+
+    /// <summary>Отключить все расширения или вернуть как было: включатся только те, что были включены.</summary>
+    public static async Task SetPausedAsync(bool paused)
+    {
+        if (Runtime is not { } rt || rt.Paused == paused) return;
+        rt.Paused = paused;
+        Session.Data.ExtensionsPaused = paused;
+        Save();
+        RaiseChanged();
+        await rt.SyncAsync();
         RaiseChanged();
     }
 
