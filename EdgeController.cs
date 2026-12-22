@@ -226,8 +226,15 @@ public sealed class EdgeController : IDisposable
     /// <summary>Ставит у края монитора свою панель, если её там ещё нет (берёт свободную или делает новую).</summary>
     private EdgePanelWindow EnsurePanel(Native.Monitor m)
     {
-        if (PanelOn(m) is { } have) return have;
-        var w = _panels.FirstOrDefault(x => x.Monitor == null) ?? NewPanel();
+        if (PanelOn(m) is { } have)
+        {
+            if (have.Stale && !have.IsOpen) have.Configure(_s, _sites);
+            return have;
+        }
+        var w = _panels.FirstOrDefault(x => x.Monitor == null && x != _swapTo) ?? NewPanel();
+        // Пока панель была спрятана, её могли перетащить к другому краю (MoveTo перестраивает только видимые): со старой
+        // раскладкой она вышла бы обрезанной и без иконок.
+        if (w.Stale) w.Configure(_s, _sites);
         w.Park(m);
         return w;
     }

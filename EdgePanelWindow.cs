@@ -55,6 +55,10 @@ public sealed class EdgePanelWindow : Window
     private readonly CompositionRadialGradientBrush _light;
 
     private UiSettings _s = new();
+    /// <summary>Край, под который собрана раскладка. Настройки общие: край в них меняется раньше, чем панель перестроена.</summary>
+    private EdgeSide _builtSide;
+    /// <summary>Панель собрана под другой край — показывать нельзя, сначала <see cref="Configure"/>.</summary>
+    public bool Stale => _builtSide != _s.EdgeSide;
     private List<Site> _sites = new();
     private double _openLength, _openDepth, _pad;
     private Size _size;
@@ -204,6 +208,7 @@ public sealed class EdgePanelWindow : Window
     public void Configure(UiSettings s, IEnumerable<Site> sites)
     {
         _s = s;
+        _builtSide = s.EdgeSide;
         _sites = sites.Where(x => !x.IsExtra).ToList();
         _extras = sites.Where(x => x.IsExtra).ToList();
         var vertical = s.EdgeSide is EdgeSide.Left or EdgeSide.Right;
