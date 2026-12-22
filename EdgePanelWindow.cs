@@ -46,8 +46,10 @@ public sealed class EdgePanelWindow : Window
     private readonly SpriteVisual _layer;
     private readonly CompositionVisualSurface _shapeSurface;
     private readonly ShapeVisual _shapes;
-    private readonly CompositionPathGeometry _fillGeometry, _bodyClipGeometry, _glowClipGeometry;
-    private readonly CompositionSpriteShape _fill;
+    /// <summary>Контур: у заливки, обрезки содержимого и света — свои геометрии (меняются в <see cref="SetContour"/>).</summary>
+    private CompositionPathGeometry _fillGeometry, _bodyClipGeometry, _glowClipGeometry;
+    private readonly CompositionSpriteShape _fill, _glowShape;
+    private readonly CompositionGeometricClip _bodyClip;
     private readonly DropShadow _shadow;
     private readonly ShapeVisual _glow;
     private readonly CompositionRadialGradientBrush _light;
@@ -151,17 +153,18 @@ public sealed class EdgePanelWindow : Window
         _light.MappingMode = CompositionMappingMode.Absolute;
         _light.EllipseRadius = new Vector2(120, 120);
         // Свет — заливка той же формы, что и панель: за её контур (на тень) он не выходит.
-        var glowShape = _c.CreateSpriteShape(_glowClipGeometry);
-        glowShape.FillBrush = _light;
+        _glowShape = _c.CreateSpriteShape(_glowClipGeometry);
+        _glowShape.FillBrush = _light;
         _glow = _c.CreateShapeVisual();
-        _glow.Shapes.Add(glowShape);
+        _glow.Shapes.Add(_glowShape);
         _glow.Opacity = 0;
         var container = _c.CreateContainerVisual();
         container.Children.InsertAtTop(_layer);
         container.Children.InsertAtTop(_shapes);
         container.Children.InsertAtTop(_glow);
         ElementCompositionPreview.SetElementChildVisual(_surfaceHost, container);
-        Motion.VisualOf(_body).Clip = _c.CreateGeometricClip(_bodyClipGeometry);
+        _bodyClip = _c.CreateGeometricClip(_bodyClipGeometry);
+        Motion.VisualOf(_body).Clip = _bodyClip;
         Motion.SetOpacity(_body, 0);
 
         // Свет под курсором: проявляется при наведении и следует за мышью.
@@ -553,14 +556,21 @@ public sealed class EdgePanelWindow : Window
 
     private void SnapToState()
     {
-        var path = IsOpen ? PathFor(_openLength, _openDepth) : PathFor(ClosedLength, ClosedDepth);
-        foreach (var g in new[] { _fillGeometry, _bodyClipGeometry, _glowClipGeometry })
-        {
-            g.StopAnimation("Path");
-            g.Path = path;
-        }
+        SetContour(IsOpen ? PathFor(_openLength, _openDepth) : PathFor(ClosedLength, ClosedDepth));
         Motion.SetOpacity(_body, IsOpen ? 1 : 0);
         Motion.SetTranslation(_body, IsOpen ? Vector3.Zero : SlideOffset);
+    }
+
+    /// <summary>
+    /// Ставит контур сразу, без анимации, — новой геометрией. Прежнюю посреди анимации не поправить: StopAnimation("Path")
+    /// замораживает промежуточный контур, а присвоенный следом Path не применяется — панель застревала на экране
+    /// полуоткрытой, без иконок (программа для скриншотов накрывала экран, пока панель задвигалась).
+    /// </summary>
+    private void SetContour(CompositionPath path)
+    {
+        _fill.Geometry = _fillGeometry = _c.CreatePathGeometry(path);
+        _bodyClip.Geometry = _bodyClipGeometry = _c.CreatePathGeometry(path);
+        _glowShape.Geometry = _glowClipGeometry = _c.CreatePathGeometry(path);
     }
 
     private Vector3 SlideOffset => _s.EdgeSide switch
@@ -577,14 +587,9 @@ public sealed class EdgePanelWindow : Window
     private void AnimateContour(double length, double depth, double ms)
     {
         var path = PathFor(length, depth);
+        if (ms <= 1) { SetContour(path); return; }
         foreach (var g in new[] { _fillGeometry, _bodyClipGeometry, _glowClipGeometry })
         {
-            if (ms <= 1)
-            {
-                g.StopAnimation("Path");
-                g.Path = path;
-                continue;
-            }
             var a = _c.CreatePathKeyFrameAnimation();
             a.InsertKeyFrame(1f, path, Spring);
             a.Duration = TimeSpan.FromMilliseconds(ms);

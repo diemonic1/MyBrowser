@@ -355,6 +355,7 @@ public sealed class Site
                 if (e.IsSuccess && View == view && !UrlUtil.IsStartPage(cw.Source, Session.Ui.StartUrl))
                     Session.History.Record(cw.Source ?? "", cw.DocumentTitle ?? "", Id);
             };
+            LoadGuard.Watch(this, view);
             view.CoreWebView2.Navigate(StartUrl);
         }
         catch (Exception ex) { Journal.Log(ex); }
