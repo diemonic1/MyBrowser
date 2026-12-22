@@ -47,12 +47,15 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Пункт «Обновлять автоматически» в меню вкладки: открывает второе меню с промежутками.</summary>
-    private Look.MenuItem AutoReloadMenuItem(BrowserTab tab)
+    private Look.MenuItem AutoReloadMenuItem(BrowserTab tab) => AutoReloadMenuItem(tab.AutoReloadSeconds, s => SetAutoReload(tab, s));
+
+    /// <summary>Тот же пункт для вкладки и для отдельного окна приложения (<see cref="SiteWindow"/>): <paramref name="set"/> получает промежуток, 0 — выключить.</summary>
+    internal static Look.MenuItem AutoReloadMenuItem(int current, Action<int> set)
     {
         // Подменю — выбор промежутка: общее подменю Look.Menu (наведение или щелчок открывают его, наведение на
         // другой пункт закрывает; меню вкладки при этом продолжает откликаться на курсор).
         var choices = AutoReloadChoices.Select(c =>
-            new Look.MenuItem(c.Text, tab.AutoReloadSeconds == c.Seconds, () => SetAutoReload(tab, tab.AutoReloadSeconds == c.Seconds ? 0 : c.Seconds))).ToList();
+            new Look.MenuItem(c.Text, current == c.Seconds, () => set(current == c.Seconds ? 0 : c.Seconds))).ToList();
         return new("Обновлять автоматически", false, () => { }) { Glyph = "\uE72C", Sub = choices };
     }
 
@@ -92,14 +95,20 @@ public sealed partial class MainWindow
         return timer;
     }
 
+    /// <summary>Сколько осталось до обновления: «0:27».</summary>
+    internal static string AutoReloadLeft(DateTime atUtc)
+    {
+        var left = Math.Max(0, (int)Math.Ceiling((atUtc - DateTime.UtcNow).TotalSeconds));
+        return $"{left / 60}:{left % 60:00}";
+    }
+
     /// <summary>Отсчёт до обновления открытой вкладки справа от кнопки «Обновить».</summary>
     private void UpdateAutoReloadLabel()
     {
         if (_autoReloadButton == null) return;
         if (_active is { AutoReloadSeconds: > 0 } tab)
         {
-            var left = Math.Max(0, (int)Math.Ceiling((tab.AutoReloadAtUtc - DateTime.UtcNow).TotalSeconds));
-            var text = $"{left / 60}:{left % 60:00}";
+            var text = AutoReloadLeft(tab.AutoReloadAtUtc);
             if (_autoReloadText.Text != text) _autoReloadText.Text = text;
             _autoReloadButton.Visibility = Visibility.Visible;
         }

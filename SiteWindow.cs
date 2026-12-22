@@ -1,7 +1,9 @@
 using Microsoft.UI;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 using WinRT.Interop;
@@ -14,7 +16,8 @@ namespace MyBrowser.Next;
 /// есть на панели задач, сворачивается, становится оконным и переносится между мониторами. Запоминает, куда и как его
 /// поставили (<see cref="Site.Window"/>); без сохранённого — открывается развёрнутым на весь экран.
 /// Своя шапка 34: значок и название (за них окно двигают), кнопки «Расположение», «Обновить», «Открыть в браузере»,
-/// свернуть, развернуть, закрыть. Страница приложения лежит в окне как обычный элемент (без снимков и подложек).
+/// свернуть, развернуть, закрыть; правая кнопка по шапке — своё меню окна, в нём же автообновление страницы (отсчёт — рядом
+/// с названием). Страница приложения лежит в окне как обычный элемент (без снимков и подложек).
 /// </summary>
 public sealed class SiteWindow : Window
 {
@@ -83,6 +86,8 @@ public sealed class SiteWindow : Window
         Content = _root;
         MainWindow.AttachProfileHotkey(_root); // Alt+S, когда клавиатура у рамки окна, а не у страницы
 
+        BuildCaptionMenu();
+
         _lastState = _presenter.State;
         _root.SizeChanged += (_, _) => UpdateCaption();
         AppWindow.Changed += (_, e) =>
@@ -102,6 +107,7 @@ public sealed class SiteWindow : Window
         Closed += (_, _) =>
         {
             IsClosed = true;
+            _autoReloadTimer?.Stop();
             ReportClosedByUser();
         };
     }
@@ -210,6 +216,8 @@ public sealed class SiteWindow : Window
         var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
         title.Children.Add(_titleIcon);
         title.Children.Add(_titleText);
+        title.Children.Add(BuildAutoReloadButton());
+        title.SizeChanged += (_, _) => UpdateCaption(); // отсчёт появился, исчез или сдвинулся вместе с названием
         _header.Children.Add(title);
         UpdateTitle();
         // Переименовали, догрузился значок — шапка, заголовок и значок на панели задач меняются сразу.
@@ -243,8 +251,8 @@ public sealed class SiteWindow : Window
     // ───────────────────────────── шапка ─────────────────────────────
 
     /// <summary>
-    /// Заголовок окна — вся шапка левее кнопок: перетаскивание, прилипание к краям, двойной щелчок и меню окна
-    /// делает сама Windows (так же, как у основного окна).
+    /// Заголовок окна — вся шапка левее кнопок, кроме отсчёта автообновления (он нажимается): перетаскивание, прилипание
+    /// к краям и двойной щелчок делает сама Windows (так же, как у основного окна), меню — своё (<see cref="ShowCaptionMenu"/>).
     /// </summary>
     private void UpdateCaption()
     {
@@ -253,9 +261,19 @@ public sealed class SiteWindow : Window
         try
         {
             var left = _buttons.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0)).X;
-            var rect = new RectInt32(0, 0, (int)Math.Round(left * k), (int)Math.Round(HeaderHeight * k));
+            var timerWidth = AutoReloadOn ? _autoReloadButton.Width + _autoReloadButton.Margin.Left : 0;
+            // Длинное название обрезается, а не выталкивает отсчёт под кнопки (36 — отступ и значок слева).
+            _titleText.MaxWidth = Math.Max(0, left - 36 - timerWidth - 8);
+            RectInt32 Zone(double from, double to) =>
+                new((int)Math.Round(from * k), 0, Math.Max(0, (int)Math.Round(to * k) - (int)Math.Round(from * k)), (int)Math.Round(HeaderHeight * k));
+            RectInt32[] zones = [Zone(0, left)];
+            if (AutoReloadOn && _autoReloadButton.ActualWidth > 0)
+            {
+                var x = _autoReloadButton.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0)).X;
+                zones = [Zone(0, x), Zone(x + _autoReloadButton.ActualWidth, left)];
+            }
             Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id)
-                .SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption, [rect]);
+                .SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption, zones);
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
@@ -269,10 +287,136 @@ public sealed class SiteWindow : Window
     private void UpdateMaxButton() =>
         _maxGlyph.Glyph = _presenter.State == OverlappedPresenterState.Maximized ? "" : "";
 
-    private void ShowLayoutMenu()
+    private IEnumerable<Look.MenuItem> LayoutItems() =>
+        PopupLayouts.Menu.Select(i => new Look.MenuItem(i.Text, i.Layout == PopupLayout.Fullscreen, () => LayoutRequested?.Invoke(this, i.Layout)));
+
+    private void ShowLayoutMenu() => Look.Menu(LayoutItems()).ShowAt(_layoutButton);
+
+    // ───────────────────────────── меню шапки ─────────────────────────────
+
+    private CaptionMenuHook? _captionHook;
+    private DateTime _captionMenuAt;
+
+    /// <summary>Правая кнопка по шапке и Alt+Пробел — своё меню вместо системного (два пути, как в MainWindow.BuildCaptionMenu).</summary>
+    private void BuildCaptionMenu()
     {
-        var items = PopupLayouts.Menu.Select(i => new Look.MenuItem(i.Text, i.Layout == PopupLayout.Fullscreen, () => LayoutRequested?.Invoke(this, i.Layout)));
-        Look.Menu(items).ShowAt(_layoutButton);
+        void Show(double px, double py) => DispatcherQueue.TryEnqueue(() =>
+        {
+            var k = _root.XamlRoot?.RasterizationScale ?? 1;
+            ShowCaptionMenu(px / k, py / k);
+        });
+        try
+        {
+            var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+            var rightDown = false;
+            source.PointerPressed += (_, _) => rightDown = Native.RightButtonDown();
+            source.PointerReleased += (_, e) =>
+            {
+                if (!rightDown) return;
+                rightDown = false;
+                Show(e.Point.X, e.Point.Y);
+            };
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        _captionHook = new CaptionMenuHook(_hwnd, (x, y) => Show(x, y),
+            () => DispatcherQueue.TryEnqueue(() => ShowCaptionMenu(6, HeaderHeight)));
+    }
+
+    /// <summary>Меню окна в точке шапки (в пикселях разметки). Два пути вызова не должны показать его дважды.</summary>
+    private void ShowCaptionMenu(double x, double y)
+    {
+        if (IsClosed || _root.XamlRoot == null || DateTime.UtcNow - _captionMenuAt < TimeSpan.FromMilliseconds(400)) return;
+        _captionMenuAt = DateTime.UtcNow;
+        Hint.HideNow();
+        var maximized = _presenter.State == OverlappedPresenterState.Maximized;
+        var items = new List<Look.MenuItem>
+        {
+            new("Обновить", false, () => Site.View?.Reload()) { Glyph = "\uE72C", Enabled = Site.IsAlive },
+            MainWindow.AutoReloadMenuItem(_autoReloadSeconds, SetAutoReload) with { Glyph = "\uE916" },
+            Look.MenuItem.Separator,
+            new("Открыть в браузере", false, () => ExpandRequested?.Invoke(this)) { Glyph = "\uE740" },
+            new("Расположение окна", false, () => { }) { Glyph = "\uE700", Sub = LayoutItems().ToList() },
+            Look.MenuItem.Separator,
+            new("Свернуть", false, () => _presenter.Minimize()) { Glyph = "\uE921" },
+            new(maximized ? "Сделать оконным" : "Развернуть", false, ToggleMaximize) { Glyph = maximized ? "\uE923" : "\uE922" },
+            Look.MenuItem.Separator,
+            // Окно закрывается после обработки щелчка: меню — часть этого окна.
+            new("Закрыть", false, () => DispatcherQueue.TryEnqueue(CloseByUser)) { Glyph = "\uE8BB", Keys = "Alt+F4" },
+        };
+        Look.Menu(items).ShowAt(_root, new FlyoutShowOptions
+        {
+            Position = new Windows.Foundation.Point(x, y), Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft,
+        });
+    }
+
+    // ───────────────────────────── автообновление ─────────────────────────────
+
+    private int _autoReloadSeconds;
+    private DateTime _autoReloadAtUtc;
+    private DispatcherQueueTimer? _autoReloadTimer;
+    private Grid _autoReloadButton = null!;
+    private TextBlock _autoReloadText = null!;
+
+    private bool AutoReloadOn => _autoReloadSeconds > 0;
+
+    /// <summary>Отсчёт до обновления справа от названия; щелчок выключает автообновление (как у вкладки).</summary>
+    private Grid BuildAutoReloadButton()
+    {
+        _autoReloadText = new TextBlock
+        {
+            FontSize = 12, FontFamily = Look.UiFont, Foreground = Look.Brush(Look.Muted), VerticalAlignment = VerticalAlignment.Center,
+        };
+        var content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 5,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+        content.Children.Add(new FontIcon { Glyph = "\uE72C", FontFamily = Look.IconFont, FontSize = 10, Foreground = Look.Brush(Look.Muted) });
+        content.Children.Add(_autoReloadText);
+        _autoReloadButton = Look.Button(content, 58, 24, "", () => SetAutoReload(0));
+        _autoReloadButton.Margin = new Thickness(8, 0, 0, 0);
+        _autoReloadButton.VerticalAlignment = VerticalAlignment.Center;
+        _autoReloadButton.Visibility = Visibility.Collapsed;
+        Hint.Attach(_autoReloadButton, "Автообновление включено — нажмите, чтобы выключить", this, HintSide.Below);
+        return _autoReloadButton;
+    }
+
+    /// <summary>Автообновление страницы, пока окно открыто (0 — выключить). Как у вкладки, между запусками не хранится.</summary>
+    private void SetAutoReload(int seconds)
+    {
+        _autoReloadSeconds = seconds;
+        _autoReloadAtUtc = DateTime.UtcNow.AddSeconds(seconds);
+        if (AutoReloadOn)
+        {
+            if (_autoReloadTimer == null)
+            {
+                _autoReloadTimer = DispatcherQueue.CreateTimer();
+                _autoReloadTimer.Interval = TimeSpan.FromMilliseconds(250);
+                _autoReloadTimer.Tick += (_, _) => AutoReloadTick();
+            }
+            _autoReloadTimer.Start();
+            _autoReloadText.Text = MainWindow.AutoReloadLeft(_autoReloadAtUtc);
+        }
+        else
+        {
+            _autoReloadTimer?.Stop();
+            Hint.HideNow();
+        }
+        _autoReloadButton.Visibility = AutoReloadOn ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCaption();
+    }
+
+    private void AutoReloadTick()
+    {
+        if (IsClosed || !AutoReloadOn) { _autoReloadTimer?.Stop(); return; }
+        if (DateTime.UtcNow >= _autoReloadAtUtc)
+        {
+            _autoReloadAtUtc = DateTime.UtcNow.AddSeconds(_autoReloadSeconds);
+            try { Site.View?.CoreWebView2?.Reload(); }
+            catch (Exception ex) { Journal.Log(ex); }
+        }
+        var text = MainWindow.AutoReloadLeft(_autoReloadAtUtc);
+        if (_autoReloadText.Text != text) _autoReloadText.Text = text;
     }
 
     // ───────────────────────────── место окна ─────────────────────────────
