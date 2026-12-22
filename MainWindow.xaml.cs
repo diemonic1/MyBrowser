@@ -215,7 +215,7 @@ public sealed partial class MainWindow : Window
 
         _windowButtons = new StackPanel
         {
-            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 4, 6, 0),
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 0, 0, 0),
         };
         var buttons = _windowButtons;
         Grid.SetColumn(buttons, 1);
@@ -240,6 +240,9 @@ public sealed partial class MainWindow : Window
         buttons.Children.Add(_maxButton);
         AddWindowButton(buttons, Look.IconButton("", 34, 30, 10, "", RequestClose, Look.Muted,
             hoverBackground: Color.FromArgb(0x4D, 0xFF, 0x57, 0x57), hoverForeground: Color.FromArgb(255, 0xFF, 0x8A, 0x8A)), "Закрыть");
+        // Кнопки — в 4 px от верха и 6 px от правого края; крестик нажимается и на этих отступах, до самого угла.
+        foreach (var b in buttons.Children.OfType<FrameworkElement>()) b.VerticalAlignment = VerticalAlignment.Bottom;
+        Look.ExtendToCorner((Grid)buttons.Children[^1], top: 4, right: 6);
         bar.Children.Add(buttons);
         Root.Children.Add(bar);
     }

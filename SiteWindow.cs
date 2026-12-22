@@ -26,7 +26,7 @@ public sealed class SiteWindow : Window
     private readonly Grid _root = new() { Background = Look.Brush(Look.ContentBg) };
     private readonly Grid _header = new() { Background = Look.Brush(Look.Bar) };
     private readonly Grid _host = new() { Background = Look.Brush(Look.ContentBg) };
-    private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Stretch };
     private readonly Grid _layoutButton, _maxButton;
     private readonly FontIcon _maxGlyph;
 
@@ -229,6 +229,9 @@ public sealed class SiteWindow : Window
         _buttons.Children.Add(max);
         _buttons.Children.Add(Look.IconButton("", 34, 28, 10, "Закрыть", CloseByUser, Look.Muted,
             Color.FromArgb(0x4D, 0xFF, 0x57, 0x57), Color.FromArgb(255, 0xFF, 0x8A, 0x8A)));
+        // Крестик нажимается до самого угла окна, а выглядит как остальные кнопки (28 из 34 px высоты, 4 px от края).
+        var close = Look.ExtendToCorner((Grid)_buttons.Children[^1], top: (HeaderHeight - 28) / 2, right: 4);
+        close.VerticalAlignment = VerticalAlignment.Top;
         foreach (var b in _buttons.Children.OfType<Grid>().Where(x => x != max))
             Hint.Attach(b, (string)b.Tag, this, HintSide.Below);
         Hint.Attach(max, () => _presenter.State == OverlappedPresenterState.Maximized ? "Сделать оконным" : "Развернуть",

@@ -68,6 +68,18 @@ public static class Look
         return b;
     }
 
+    /// <summary>
+    /// Расширяет область нажатия кнопки вверх и вправо, не меняя вида: подсветка и значок остаются прежнего размера.
+    /// Для крестика в углу окна — курсор, упёртый в угол экрана, попадает по нему. Отступ до края окна у родителя убрать.
+    /// </summary>
+    public static Grid ExtendToCorner(Grid button, double top, double right)
+    {
+        foreach (var part in button.Children.OfType<FrameworkElement>()) part.Margin = new Thickness(0, top, right, 0);
+        button.Width += right;
+        button.Height += top;
+        return button;
+    }
+
     /// <summary>Кнопка с любым содержимым (картинка, свой значок) в том же оформлении.</summary>
     public static Grid Button(UIElement content, double width, double height, string tip, Action click, Color? hoverBackground = null)
     {
