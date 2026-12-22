@@ -252,7 +252,7 @@
     }));
 
     // События вкладок движка: исправить поля и не показывать служебные страницы и попапы.
-    const wrapTabEvent = (ev, fix) => {
+    const wrapTabEvent = (ev, fix, now) => {
       if (!ev || typeof ev.addListener !== 'function') return;
       const map = new WeakMap();
       const add = ev.addListener.bind(ev), rem = ev.removeListener.bind(ev), has = ev.hasListener.bind(ev);
@@ -260,7 +260,14 @@
         if (typeof fn !== 'function') return add(fn);
         let w = map.get(fn);
         if (!w) {
-          w = (...a) => { state().then((st) => { const r = st ? fix(st, ...a) : a; if (r) { try { fn(...r); } catch (e) { console.error(e); } } }); };
+          const fire = (r) => { if (r) { try { fn(...r); } catch (e) { console.error(e); } } };
+          w = now ? (...a) => fire(fix(null, ...a)) : async (...a) => {
+            let st = await state();
+            let r = st ? fix(st, ...a) : a;
+            // Вкладки нет в запомненном состоянии — возможно, её только что открыли: спросить заново.
+            if (st && !r) { stateMemo = null; st = await state(); r = st ? fix(st, ...a) : a; }
+            fire(r);
+          };
           map.set(fn, w);
         }
         return add(w);
@@ -270,12 +277,14 @@
     };
     wrapTabEvent(T.onCreated, (st, tab) => isListed(tab, st) ? [fixTab(tab, st)] : null);
     wrapTabEvent(T.onUpdated, (st, id, info, tab) => isListed(tab, st) ? [id, info, fixTab(tab, st)] : null);
+    // Закрытие вкладки — сразу, без запроса состояния: пока ответ идёт, расширение считает вкладку живой, спрашивает
+    // её через tabs.get и получает ошибку (Bitwarden после такой ошибки перестаёт обновлять список логинов в поле).
     wrapTabEvent(T.onRemoved, (st, id, info) => {
       const vw = lastWin.get(id);
       if (vw === undefined) return null;
-      lastWin.delete(id);
+      setTimeout(() => lastWin.delete(id), 0); // обработчиков может быть несколько — окно нужно каждому
       return [id, Object.assign({}, info, { windowId: vw })];
-    });
+    }, true);
 
     // Переключение вкладок в MyBrowser движок не видит: событие присылает MyBrowser.
     const activated = makeEvent(() => report('listen', { kind: 'tabActivated' }));
@@ -287,6 +296,7 @@
       let tabId = null;
       try { const t = await nativeOne(d.w); tabId = t && t.id; } catch (e) { /* нет */ }
       if (tabId == null) return;
+      if (st && st.tabs[d.w]) lastWin.set(tabId, st.tabs[d.w].vw);
       activated.fire({ tabId, windowId: st ? (st.tabs[d.w] || {}).vw : d.w });
       highlighted.fire({ tabIds: [tabId], windowId: st ? (st.tabs[d.w] || {}).vw : d.w });
     };
@@ -646,6 +656,7 @@
   function hostEventsHandler(msg) {
     const x = msg && msg.__mb;
     if (!x || x.t !== 'event') return;
+    stateMemo = null; // событие от MyBrowser значит, что вкладки или окна уже другие: запомненное состояние устарело
     const h = hostEvents[x.kind];
     if (h) { try { h(x.data || {}); } catch (e) { console.error(e); } }
   }

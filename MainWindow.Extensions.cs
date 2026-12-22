@@ -417,7 +417,9 @@ public sealed partial class MainWindow
             if (await ExtensionRuntime.WindowIdAsync(cw) is not { } w) return;
             if (tab != null) { tab.EngineWindow = w; Host(tab)._extTabs[w] = tab; }
             else _homeEngine = w;
-            ExtensionsHub.Runtime?.StateChanged();
+            // Открытая вкладка получила номер окна движка только сейчас: при её открытии (ExtActivated) сообщить расширениям было нечего.
+            if (tab == null ? _active == null : Host(tab)._active == tab) ExtensionsHub.Runtime?.TabActivated(w);
+            else ExtensionsHub.Runtime?.StateChanged();
         }
         catch { /* страницу уже закрыли */ }
     }
@@ -457,10 +459,13 @@ public sealed partial class MainWindow
         ExtensionsHub.Runtime?.StateChanged();
     }
 
+    /// <summary>Открытую вкладку закрывают: tabs.onActivated уйдёт после её закрытия (как в Chrome), см. CloseTab.</summary>
+    private bool _closingTab;
+
     /// <summary>Сменилась открытая страница окна: расширениям — tabs.onActivated, кнопкам — значки этой вкладки.</summary>
     private void ExtActivated()
     {
-        if (ExtensionsHub.Runtime is { } rt)
+        if (!_closingTab && ExtensionsHub.Runtime is { } rt)
         {
             if (ActiveEngineWindow() is { } w) rt.TabActivated(w);
             else rt.StateChanged();

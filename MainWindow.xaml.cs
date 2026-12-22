@@ -803,8 +803,15 @@ public sealed partial class MainWindow : Window
         var index = tabs.ToList().IndexOf(tab);
         if (index < 0) return;
         RememberClosed(tab);
-        ActivateInsteadOf(tab);
-        RemoveTab(tab);
+        var wasActive = tab == _active;
+        _closingTab = wasActive;
+        try
+        {
+            ActivateInsteadOf(tab);
+            RemoveTab(tab);
+        }
+        finally { _closingTab = false; }
+        if (wasActive) ExtActivated();
     }
 
     /// <summary>Вкладка уходит из окна (закрыли или перенесли в другое): если она открыта — открыть другую.</summary>
