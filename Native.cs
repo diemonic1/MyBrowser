@@ -291,6 +291,59 @@ public static partial class Native
         }
     }
 
+    /// <summary>Сообщает (в потоке, где создан), что процесс показал окно или сменил ему заголовок.</summary>
+    public sealed class ProcessWindowWatcher : IDisposable
+    {
+        private readonly WinEventProc _shown, _renamed; // держим ссылки, иначе делегаты соберёт GC
+        private nint _shownHook, _renamedHook;
+
+        public ProcessWindowWatcher(uint pid, Action<nint> shown, Action<nint> renamed)
+        {
+            _shown = Wrap(shown);
+            _renamed = Wrap(renamed);
+            _shownHook = SetWinEventHook(0x8002 /* EVENT_OBJECT_SHOW */, 0x8002, 0, _shown, pid, 0, 0 /* WINEVENT_OUTOFCONTEXT */);
+            _renamedHook = SetWinEventHook(0x800C /* EVENT_OBJECT_NAMECHANGE */, 0x800C, 0, _renamed, pid, 0, 0);
+        }
+
+        private static WinEventProc Wrap(Action<nint> action) => (_, _, hwnd, obj, child, _, _) =>
+        {
+            if (hwnd == 0 || obj != 0 /* OBJID_WINDOW */ || child != 0) return;
+            try { action(hwnd); }
+            catch (Exception ex) { Journal.Log(ex); }
+        };
+
+        public void Dispose()
+        {
+            if (_shownHook != 0) UnhookWinEvent(_shownHook);
+            if (_renamedHook != 0) UnhookWinEvent(_renamedHook);
+            _shownHook = _renamedHook = 0;
+        }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint hwnd, System.Text.StringBuilder text, int max);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint hwnd, int command);
+    [DllImport("user32.dll")] private static extern bool PostMessage(nint hwnd, uint msg, nint wParam, nint lParam);
+
+    public static string WindowTitle(nint hwnd)
+    {
+        var sb = new System.Text.StringBuilder(512);
+        return GetWindowText(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : "";
+    }
+
+    public static void HideWindow(nint hwnd) => ShowWindowAsync(hwnd, 0 /* SW_HIDE */);
+    public static void ShowWithoutFocus(nint hwnd) => ShowWindowAsync(hwnd, 8 /* SW_SHOWNA */);
+    /// <summary>Просит окно закрыться (как крестиком).</summary>
+    public static void RequestClose(nint hwnd) => PostMessage(hwnd, 0x0010 /* WM_CLOSE */, 0, 0);
+
+    /// <summary>Видимое самостоятельное окно Chromium с заголовком — не страница внутри окна программы, не меню и не подсказка.</summary>
+    public static bool IsStandalonePageWindow(nint hwnd)
+    {
+        const long WsCaption = 0x00C00000, WsChild = 0x40000000;
+        if (!IsWindowVisible(hwnd) || ClassName(hwnd) != "Chrome_WidgetWin_1") return false;
+        var style = (long)GetWindowLongPtr(hwnd, GWL_STYLE);
+        return (style & WsCaption) == WsCaption && (style & WsChild) == 0 && GetAncestor(hwnd, 3 /* GA_ROOTOWNER */) == hwnd;
+    }
+
     public static string ProcessName(nint hwnd)
     {
         try

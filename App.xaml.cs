@@ -110,6 +110,7 @@ public partial class App : Application
             Engine.HardwareAcceleration = Session.Ui.HardwareAcceleration;
 
             UiThread.Init();
+            Engine.Died += () => _ = RecoverEngineAsync();
             try { _main = new MainWindow(Session.Ui); }
             catch (Exception ex)
             {
@@ -247,14 +248,42 @@ public partial class App : Application
     /// Переключение профиля (с паролем — после ввода пароля): данные открытого сохраняются, его страницы закрываются,
     /// открывается новый — со своим движком, приложениями и вкладками. Окно, панели и настройки интерфейса остаются.
     /// </summary>
-    public static async Task SwitchProfileAsync(ProfileInfo target)
+    public static Task SwitchProfileAsync(ProfileInfo target) => target == Session.Profile ? Task.CompletedTask : OpenInsteadAsync(target);
+
+    /// <summary>Когда движок падал (последние разы) — чтобы не открывать профиль без конца, если он падает сразу.</summary>
+    private static readonly List<DateTime> EngineDeaths = new();
+
+    /// <summary>
+    /// Движок упал: страницы остались серыми и сами не оживут. Профиль открывается заново — вкладки и приложения возвращаются.
+    /// </summary>
+    private static async Task RecoverEngineAsync()
     {
-        if (_switching || _exiting || _main == null || _edge == null || target == Session.Profile) return;
+        if (_switching || _exiting || _main == null || Session.Profile is not { } profile) return;
+        EngineDeaths.RemoveAll(t => DateTime.UtcNow - t > TimeSpan.FromMinutes(5));
+        EngineDeaths.Add(DateTime.UtcNow);
+        if (EngineDeaths.Count > 3)
+        {
+            await Dialogs.Info("Браузерный движок не работает", "Он несколько раз подряд завершился с ошибкой. Выйдите из MyBrowser через трей и запустите снова.\n\nПодробности — в errors.log.");
+            return;
+        }
+        await OpenInsteadAsync(profile);
+    }
+
+    /// <summary>Закрывает открытый профиль и открывает <paramref name="target"/> (тот же самый — после падения движка).</summary>
+    private static async Task OpenInsteadAsync(ProfileInfo target)
+    {
+        if (_switching || _exiting || _main == null || _edge == null) return;
+        var again = target == Session.Profile;
         byte[]? key = null;
         if (target.HasPassword)
         {
-            key = await AskKeyAsync(target, "Профиль «" + target.Name + "»", "Введите пароль профиля.");
-            if (key == null) return;
+            key = await AskKeyAsync(target, "Профиль «" + target.Name + "»", again
+                ? "Браузерный движок завершился с ошибкой. Введите пароль, чтобы открыть профиль снова." : "Введите пароль профиля.");
+            if (key == null)
+            {
+                if (!again) return;
+                target = Session.Config.Profiles.First(p => p.IsDefault); // страницы этого профиля уже мертвы — остаться в нём нельзя
+            }
         }
         _switching = true;
         try
@@ -339,6 +368,7 @@ public partial class App : Application
         catch (Exception ex) { Journal.Log(ex); }
         try { MainWindow.ShutdownAll(); }
         catch (Exception ex) { Journal.Log(ex); }
+        EngineWindows.CloseAll();
         SaveQueue.Flush();
         Current.Exit();
     }

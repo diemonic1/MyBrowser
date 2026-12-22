@@ -23,6 +23,10 @@ public static class Engine
     public static Task<CoreWebView2Environment>? EnvironmentTask => _env;
     private static string _folder = "";
     private static int _browserPid;
+    private static Task<CoreWebView2Environment>? _watched;
+
+    /// <summary>Движок открытого профиля завершился сам (упал): все его страницы мертвы, профиль надо открыть заново.</summary>
+    public static event Action? Died;
 
     /// <summary>Движки закрытых профилей, которые ещё завершаются (папка → номер процесса).</summary>
     private static readonly Dictionary<string, int> Closing = new(StringComparer.OrdinalIgnoreCase);
@@ -53,6 +57,7 @@ public static class Engine
     public static void Close()
     {
         if (_browserPid != 0) Closing[_folder] = _browserPid;
+        EngineWindows.CloseAll();
         _env = null;
         _browserPid = 0;
     }
@@ -109,7 +114,25 @@ public static class Engine
         options.ProfileName = "main";
         await view.EnsureCoreWebView2Async(env, options);
         if (view is PageView page) page.TraceAfterAttach();
-        if (_env == opening) _browserPid = (int)view.CoreWebView2.BrowserProcessId;
+        if (_env == opening)
+        {
+            _browserPid = (int)view.CoreWebView2.BrowserProcessId;
+            if (_watched != opening)
+            {
+                _watched = opening;
+                env.BrowserProcessExited += (_, e) =>
+                {
+                    var kind = e.BrowserProcessExitKind;
+                    UiThread.Post(() =>
+                    {
+                        if (_env != opening) return; // профиль закрыли — так и должно быть
+                        Journal.Log(new Exception("Браузерный движок завершился при открытом профиле: " + kind));
+                        Died?.Invoke();
+                    });
+                };
+                EngineWindows.Watch((uint)_browserPid, view.CoreWebView2);
+            }
+        }
         FixUserAgent(view.CoreWebView2);
         view.DefaultBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 0x16, 0x16, 0x16);
     }
