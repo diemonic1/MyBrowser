@@ -28,7 +28,9 @@ public static class PageMenu
         {
             // Снимок — сразу: на играющем видео код может исчезнуть через мгновение.
             var scan = ScanAsync(cw);
+            var spelling = SpellingAsync(e);
             await ready;
+            var fixes = await spelling;
             await Task.Yield(); // остальные обработчики события (расширения) дописывают свои пункты
             // Страницу негде показать — пусть меню рисует движок (Handled не ставим).
             if (view?.XamlRoot == null || e.MenuItems.Count == 0) return;
@@ -36,7 +38,8 @@ public static class PageMenu
             var flyout = new MenuFlyout { AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = false, MenuFlyoutPresenterStyle = PresenterStyle() };
             var command = -1;
             Action? action = null;
-            Fill(flyout.Items, e.MenuItems, id => command = id);
+            if (fixes != null) AddFixes(flyout.Items, fixes, text => action = () => _ = ReplaceSelectionAsync(cw, text));
+            Fill(flyout.Items, fixes == null ? e.MenuItems : e.MenuItems.Where(x => !IsSpelling(x)), id => command = id);
             var highlight = new QrHighlight(view);
             var open = true;
             flyout.Closed += (_, _) =>
@@ -78,6 +81,51 @@ public static class PageMenu
     {
         try { deferral.Complete(); }
         catch (Exception ex) { Journal.Log(ex); } // страницу закрыли, пока меню было открыто
+    }
+
+    // ───────────────────────────── исправление ошибок ─────────────────────────────
+
+    /// <summary>Пункт движка с вариантом исправления: подписи у него нет, варианты движок находит уже после события.</summary>
+    private static bool IsSpelling(CoreWebView2ContextMenuItem x) =>
+        x.Name.Equals("spellcheck", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(x.Label);
+
+    /// <summary>Варианты исправления слова под курсором (движок его выделяет); null — слово без ошибки.</summary>
+    private static async Task<List<string>?> SpellingAsync(CoreWebView2ContextMenuRequestedEventArgs e)
+    {
+        try
+        {
+            if (!e.MenuItems.Any(IsSpelling)) return null;
+            var word = ExtensionMenus.Safe(() => e.ContextMenuTarget.SelectionText)?.Trim();
+            if (word == null) return [];
+            // Обычно это десятки миллисекунд; дольше меню не ждёт.
+            return await SpellSuggestions.ForAsync(word, Windows.System.UserProfile.GlobalizationPreferences.Languages.ToList())
+                .WaitAsync(TimeSpan.FromSeconds(1));
+        }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            return [];
+        }
+    }
+
+    /// <summary>Варианты — в самом верху меню, полужирным.</summary>
+    private static void AddFixes(IList<MenuFlyoutItemBase> to, List<string> fixes, Action<string> choose)
+    {
+        if (fixes.Count == 0) to.Add(new MenuFlyoutItem { Text = "Нет вариантов исправления", IsEnabled = false });
+        foreach (var fix in fixes)
+        {
+            var item = new MenuFlyoutItem { Text = fix, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+            item.Click += (_, _) => choose(fix);
+            to.Add(item);
+        }
+        to.Add(new MenuFlyoutSeparator());
+    }
+
+    /// <summary>Вставляет текст вместо выделенного слова, как при наборе: сайт видит обычный ввод.</summary>
+    private static async Task ReplaceSelectionAsync(CoreWebView2 cw, string text)
+    {
+        try { await cw.CallDevToolsProtocolMethodAsync("Input.insertText", new System.Text.Json.Nodes.JsonObject { ["text"] = text }.ToJsonString()); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     // ───────────────────────────── QR-коды ─────────────────────────────

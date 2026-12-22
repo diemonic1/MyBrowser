@@ -176,6 +176,10 @@ public static partial class Native
     public static void RaiseTopmost(nint hwnd) =>
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 
+    /// <summary>Ставит окно сразу под другое, не двигая и не активируя (под обычным окном оно перестаёт быть «поверх всех»).</summary>
+    public static void PlaceUnder(nint hwnd, nint above) =>
+        SetWindowPos(hwnd, above, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+
     /// <summary>Перетаскивание окна мышью, как за заголовок (вызывать при нажатой кнопке). Возвращается, когда отпустили.</summary>
     public static void DragMove(nint hwnd)
     {
@@ -235,6 +239,57 @@ public static partial class Native
     /// <summary>Окно — это <paramref name="owner"/> или принадлежит ему (диалоги страницы: выбор файла, печать).</summary>
     public static bool BelongsTo(nint hwnd, nint owner) =>
         hwnd != 0 && (hwnd == owner || GetAncestor(hwnd, 3 /* GA_ROOTOWNER */) == owner);
+
+    public static uint ProcessId(nint hwnd)
+    {
+        GetWindowThreadProcessId(hwnd, out var pid);
+        return pid;
+    }
+
+    private delegate bool EnumWindowsProc(nint hwnd, nint data);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc proc, nint data);
+    [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out uint value, int size);
+
+    /// <summary>Окна верхнего уровня, которые сейчас на экране (не свёрнутые и не скрытые средствами Windows).</summary>
+    public static HashSet<nint> VisibleWindows()
+    {
+        var result = new HashSet<nint>();
+        EnumWindows((h, _) =>
+        {
+            if (IsWindowVisible(h) && !IsIconic(h)
+                && !(DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked != 0)) result.Add(h);
+            return true;
+        }, 0);
+        return result;
+    }
+
+    private delegate void WinEventProc(nint hook, uint evt, nint hwnd, int obj, int child, uint thread, uint time);
+    [DllImport("user32.dll")] private static extern nint SetWinEventHook(uint min, uint max, nint module, WinEventProc proc, uint process, uint thread, uint flags);
+    [DllImport("user32.dll")] private static extern bool UnhookWinEvent(nint hook);
+
+    /// <summary>Сообщает (в потоке, где создан), что активным стало другое окно — любой программы.</summary>
+    public sealed class ForegroundWatcher : IDisposable
+    {
+        private readonly WinEventProc _proc; // держим ссылку, иначе делегат соберёт GC
+        private nint _hook;
+
+        public ForegroundWatcher(Action changed)
+        {
+            _proc = (_, _, _, _, _, _, _) =>
+            {
+                try { changed(); }
+                catch (Exception ex) { Journal.Log(ex); }
+            };
+            _hook = SetWinEventHook(3 /* EVENT_SYSTEM_FOREGROUND */, 3, 0, _proc, 0, 0, 0 /* WINEVENT_OUTOFCONTEXT */);
+        }
+
+        public void Dispose()
+        {
+            if (_hook != 0) UnhookWinEvent(_hook);
+            _hook = 0;
+        }
+    }
 
     public static string ProcessName(nint hwnd)
     {

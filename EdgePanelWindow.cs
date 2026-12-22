@@ -501,6 +501,12 @@ public sealed class EdgePanelWindow : Window
         if (IsVisible) Native.RaiseTopmost(_hwnd);
     }
 
+    /// <summary>Ставит панель сразу под окно другой программы (<see cref="PopupGuests"/>).</summary>
+    public void PlaceUnder(nint window)
+    {
+        if (IsVisible) Native.PlaceUnder(_hwnd, window);
+    }
+
     /// <summary>
     /// Тень панели не ложится на попап приложения: в его прямоугольнике (пиксели экрана) тень вырезана.
     /// null — тень целиком.
