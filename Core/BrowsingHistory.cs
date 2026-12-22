@@ -6,6 +6,8 @@ namespace MyBrowser;
 /// <summary>Посещённая страница в истории профиля.</summary>
 public sealed class HistoryEntry
 {
+    /// <summary>Постоянное имя записи: по нему синхронизация узнаёт её на другом устройстве.</summary>
+    public string Id { get; set; } = "";
     public string Url { get; set; } = "";
     public string Title { get; set; } = "";
     public DateTime TimeUtc { get; set; }
@@ -16,6 +18,14 @@ public sealed class HistoryEntry
     [JsonIgnore] public string Host => UrlUtil.HostOf(Url);
     [JsonIgnore] public string TimeText => TimeUtc.ToLocalTime().ToString("HH:mm");
     [JsonIgnore] public object? Icon { get; set; }
+
+    public HistoryEntry Copy() => new() { Id = Id, Url = Url, Title = Title, TimeUtc = TimeUtc, SiteId = SiteId };
+
+    public static string NewId() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
+
+    /// <summary>Id записи, сделанной до появления Id: из адреса и времени, чтобы у копии данных на другом устройстве он вышел тем же.</summary>
+    public static string LegacyId(string url, DateTime time) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url + "|" + time.Ticks)))[..16].ToLowerInvariant();
 }
 
 /// <summary>Заголовок дня в списке истории («Сегодня», «Вчера», «5 декабря»).</summary>
@@ -60,6 +70,12 @@ public sealed class BrowsingHistory
         {
             if (files?.ReadJson<List<HistoryEntry>>(FileName, Json) is { } list)
                 Items = list;
+            var ids = new HashSet<string>();
+            foreach (var x in Items)
+            {
+                if (string.IsNullOrEmpty(x.Id)) x.Id = HistoryEntry.LegacyId(x.Url, x.TimeUtc);
+                if (!ids.Add(x.Id)) ids.Add(x.Id = HistoryEntry.NewId());
+            }
         }
         catch (Exception ex) { Journal.Log(ex); }
         lock (_writeLock) _saved = _changes;
@@ -85,7 +101,7 @@ public sealed class BrowsingHistory
         }
         else
         {
-            Items.Insert(0, new HistoryEntry { Url = url, Title = title, TimeUtc = now, SiteId = siteId });
+            Items.Insert(0, new HistoryEntry { Id = HistoryEntry.NewId(), Url = url, Title = title, TimeUtc = now, SiteId = siteId });
             if (Items.Count > Max) Items.RemoveRange(Max, Items.Count - Max);
         }
         Touch();
@@ -114,8 +130,20 @@ public sealed class BrowsingHistory
         Flush();
     }
 
+    /// <summary>Записи, объединённые с другими устройствами (синхронизация); новые — первыми.</summary>
+    public void Replace(List<HistoryEntry> items)
+    {
+        if (_files == null) return;
+        Items = items;
+        Touch();
+    }
+
+    /// <summary>История изменилась (открыли страницу, удалили запись).</summary>
+    public event Action? Changed;
+
     private void Touch()
     {
+        Changed?.Invoke();
         _changes++;
         // Не откладываем запись при каждом переходе — иначе при постоянной работе она не наступила бы никогда.
         if (!_saveTimer.IsEnabled) _saveTimer.Start();
@@ -123,7 +151,7 @@ public sealed class BrowsingHistory
 
     /// <summary>Снимок записей (копии: пока пишется файл, у записей в окне программы меняются время и заголовок).</summary>
     private List<HistoryEntry> Snapshot() =>
-        Items.Select(x => new HistoryEntry { Url = x.Url, Title = x.Title, TimeUtc = x.TimeUtc, SiteId = x.SiteId }).ToList();
+        Items.Select(x => x.Copy()).ToList();
 
     /// <summary>Плановая запись: снимок — здесь, сериализация и запись файла — в фоне.</summary>
     private void FlushInBackground()

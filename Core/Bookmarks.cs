@@ -44,7 +44,7 @@ public sealed class BookmarkStore
 
     private ProfileFiles? _files;
 
-    /// <summary>Файлы открытого профиля (null — профиль не открыт); по ним синхронизация понимает, что профиль сменился.</summary>
+    /// <summary>Файлы открытого профиля (null — профиль не открыт).</summary>
     public ProfileFiles? Files => _files;
 
     /// <summary>Закладки и папки на панели — по порядку слева направо.</summary>
@@ -138,10 +138,43 @@ public sealed class BookmarkStore
     public int ImportFrom(string from, List<BookmarkNode> imported)
     {
         foreach (var n in Walk(imported)) n.From = from;
+        KeepIds(imported, from);
         Prune(Bar, from);
         Bar.InsertRange(0, imported);
+        SyncProfile.FixIds(Bar); // прежняя папка осталась ради ваших закладок — Id ушёл новой
         Save();
         return Walk(imported).Count(n => !n.IsFolder);
+    }
+
+    /// <summary>
+    /// Повторный импорт: те же закладки (папка, название, адрес) сохраняют прежние Id — для синхронизации это не удаление
+    /// всех закладок и добавление новых, а только настоящие отличия.
+    /// </summary>
+    private void KeepIds(List<BookmarkNode> imported, string from)
+    {
+        var old = new Dictionary<(string, string, string?), Queue<string>>();
+        void Read(List<BookmarkNode> list, string path)
+        {
+            foreach (var n in list)
+            {
+                if (n.From == from)
+                {
+                    if (!old.TryGetValue((path, n.Title, n.Url), out var ids)) old[(path, n.Title, n.Url)] = ids = new();
+                    ids.Enqueue(n.Id);
+                }
+                if (n.Children != null) Read(n.Children, path + "/" + n.Title);
+            }
+        }
+        void Give(List<BookmarkNode> list, string path)
+        {
+            foreach (var n in list)
+            {
+                if (old.TryGetValue((path, n.Title, n.Url), out var ids) && ids.TryDequeue(out var id)) n.Id = id;
+                if (n.Children != null) Give(n.Children, path + "/" + n.Title);
+            }
+        }
+        Read(Bar, "");
+        Give(imported, "");
     }
 
     private static void Prune(List<BookmarkNode> list, string from)

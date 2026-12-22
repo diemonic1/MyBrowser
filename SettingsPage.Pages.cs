@@ -488,10 +488,6 @@ public sealed partial class SettingsPage
         Slider("Ширина открытых папок", "Наибольшая ширина окна открытой папки закладок. Длинные названия не помещаются — обрезаются многоточием.",
             200, 800, 10, s.BookmarkFolderMaxWidth, v => s.BookmarkFolderMaxWidth = v, v => v.ToString("0"));
 
-        BuildBookmarkSync();
-
-        // Пока включена синхронизация, импорт недоступен: кнопки бледные, а по нажатию — объяснение (его показывает Host).
-        var blocked = BookmarkSync.IsEnabled;
         Group("Импорт из браузера");
         var sources = Host?.BookmarkSources() ?? [];
         if (sources.Count == 0)
@@ -499,18 +495,14 @@ public sealed partial class SettingsPage
                 "Можно импортировать файл закладок (HTML) — его сохраняет любой браузер.", Spacer());
         foreach (var src in sources)
             ButtonRow(src.Title, "Панель закладок браузера и «Другие закладки». При повторном импорте закладки из этого браузера " +
-                "заменяются свежими, а добавленные здесь вами остаются.", "Импортировать", () => Host?.ImportBookmarks(src), blocked);
+                "заменяются свежими, а добавленные здесь вами остаются.", "Импортировать", () => Host?.ImportBookmarks(src));
 
-        if (sources.Count > 0 && blocked)
-        {
-            Group("Автоимпорт");
-            Note($"Недоступен, пока закладки синхронизируются с «{BookmarkSync.Browser}».");
-        }
-        else if (sources.Count > 0)
+        if (sources.Count > 0)
         {
             Group("Автоимпорт");
             Chips("Обновлять закладки", "Закладки сами подтягиваются из выбранного браузера в фоне, без сообщений: " +
-                "когда с последнего импорта прошло больше этого срока. Добавленные здесь вами закладки остаются.",
+                "когда с последнего импорта прошло больше этого срока. Добавленные здесь вами закладки остаются. " +
+                "Если включена синхронизация между устройствами, включайте автоимпорт только на одном из них.",
                 s.BookmarkSync, v => s.BookmarkSync = v,
                 (BookmarkSyncInterval.Off, "Выключено"), (BookmarkSyncInterval.Hours6, "Раз в 6 часов"),
                 (BookmarkSyncInterval.Hours12, "Раз в 12 часов"), (BookmarkSyncInterval.Day, "Раз в день"),
@@ -527,59 +519,9 @@ public sealed partial class SettingsPage
 
         Group("Файл закладок");
         ButtonRow("Импорт из файла", "HTML-файл закладок, который сохраняет любой браузер (Chrome, Яндекс, Firefox, Edge…).",
-            "Выбрать файл…", () => Host?.ImportBookmarksHtml(), blocked);
+            "Выбрать файл…", () => Host?.ImportBookmarksHtml());
         ButtonRow("Экспорт в файл", "Сохраняет все закладки в HTML-файл — его можно импортировать в любой браузер.",
             "Сохранить…", () => Host?.ExportBookmarks());
-    }
-
-    private Action? _syncWatch;
-
-    private void BuildBookmarkSync()
-    {
-        // Подключилось расширение, сменилось состояние — страница показывает это сразу, а не после повторного открытия.
-        if (_syncWatch == null)
-        {
-            _syncWatch = () => DispatcherQueue.TryEnqueue(() =>
-            {
-                if (Visibility == Visibility.Visible && !Searching && _pages[_page].Build == BuildBookmarks) Rebuild();
-            });
-            BookmarkSync.StatusChanged += _syncWatch;
-            Unloaded += (_, _) => { if (_syncWatch != null) BookmarkSync.StatusChanged -= _syncWatch; _syncWatch = null; };
-        }
-        Group("Синхронизация с браузером");
-        if (BookmarkSync.IsEnabled)
-        {
-            var state = BookmarkSync.Connected
-                ? "Расширение подключено."
-                : "Браузер закрыт — при ваших правках MyBrowser запустит его в фоне без окон, передаст правки и закроет.";
-            var last = BookmarkSync.LastSyncUtc is { } t ? $" Последняя сверка: {t.ToLocalTime():dd.MM.yyyy HH:mm}." : "";
-            ButtonRow($"Синхронизация с «{BookmarkSync.Browser}»",
-                "Закладки этого профиля и браузера меняются вместе: добавили, переименовали, перенесли или удалили здесь — " +
-                "то же происходит там, и наоборот (если он закрыт — через 10 секунд после последней правки). Его «Другие закладки» — " +
-                "папка «Другие закладки» на панели. Состояние — значок на боковой панели. " + state + last,
-                "Отключить", async () =>
-                {
-                    if (Host == null) return;
-                    var answer = await Host.Dialogs.Choose("Отключить синхронизацию закладок?",
-                        $"Закладки здесь и в «{BookmarkSync.Browser}» останутся как есть, но дальше будут меняться отдельно. " +
-                        "Импорт закладок снова станет доступен. Включить заново можно кнопкой в расширении.", "Отключить");
-                    if (answer == 0) { BookmarkSync.Disable(); Rebuild(); }
-                });
-            return;
-        }
-        Row("Синхронизация выключена",
-            "Установите в Chrome, Яндекс Браузер или другой браузер на Chromium расширение «D!EMONIC | MyBrowser Sync» — " +
-            "MyBrowser сам предложит синхронизировать закладки с ним. В каждом профиле — с одним браузером.", Spacer());
-        foreach (var (id, browser) in BookmarkSync.Waiting)
-            ButtonRow($"«{browser}»", "Расширение подключено, синхронизация с этим браузером не включена. " +
-                "Закладки объединятся (одинаковые не удвоятся) и дальше будут меняться вместе.", "Включить", async () =>
-                {
-                    if (Host == null) return;
-                    var answer = await Host.Dialogs.Choose($"Синхронизировать закладки с «{browser}»?",
-                        "Закладки этого профиля и браузера объединятся и дальше будут меняться вместе. " +
-                        "Пока синхронизация включена, импорт закладок недоступен.", "Включить");
-                    if (answer == 0) { BookmarkSync.Enable(id); Rebuild(); }
-                });
     }
 
     // ───────────────────────────── Вкладки ─────────────────────────────

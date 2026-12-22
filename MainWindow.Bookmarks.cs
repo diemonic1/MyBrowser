@@ -136,18 +136,15 @@ public sealed partial class MainWindow
             Icons.Changed -= OnIconChanged;
         };
 
-        // Автоимпорт и синхронизация с другим браузером — одни на программу (основное окно); значок синхронизации — в каждом.
-        if (!_isPrimary)
-        {
-            BookmarkSync.PhaseChanged += UpdateSyncButton;
-            Closed += (_, _) => BookmarkSync.PhaseChanged -= UpdateSyncButton;
-            return;
-        }
+        SyncHub.Changed += UpdateSyncButton;
+        Closed += (_, _) => SyncHub.Changed -= UpdateSyncButton;
+        UpdateSyncButton();
+        // Автоимпорт из другого браузера — один на программу (основное окно).
+        if (!_isPrimary) return;
         _bookmarkSyncTimer = DispatcherQueue.CreateTimer();
         _bookmarkSyncTimer.Interval = TimeSpan.FromMinutes(10);
         _bookmarkSyncTimer.Tick += async (_, _) => await SyncBookmarksAsync();
         _bookmarkSyncTimer.Start();
-        StartBookmarkSync();
     }
 
     private void OnBookmarksChanged()
@@ -833,11 +830,10 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// Автоимпорт закладок из выбранного браузера: если с последнего импорта прошло больше выбранного срока, закладки тихо,
-    /// без сообщений, обновляются в фоне. Ошибки — только в журнал. (Двусторонняя синхронизация через расширение — отдельным шагом.)
+    /// без сообщений, обновляются в фоне. Ошибки — только в журнал.
     /// </summary>
     private async Task SyncBookmarksAsync()
     {
-        if (BookmarkSync.IsEnabled) return; // закладки и так синхронизируются с браузером
         if (_bookmarkSyncing || Session.Files == null || SyncPeriod(_ui.BookmarkSync) is not { } period || string.IsNullOrEmpty(_ui.BookmarkSyncFile)) return;
         if (_ui.BookmarkLastImportUtc is { } last && DateTime.UtcNow - last < period) return;
         var source = BookmarkTransfer.FindSources().FirstOrDefault(src =>
@@ -867,13 +863,12 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// «Импорт и экспорт закладок…» и ссылка на пустой панели закладок — раздел настроек «Закладки» (как в WPF-версии):
-    /// там же автоимпорт и синхронизация с другим браузером.
+    /// там же автоимпорт.
     /// </summary>
     private void ShowBookmarkTransfer() => OpenSettings("Закладки");
 
     private async void ImportBookmarks(BookmarkTransfer.Source source)
     {
-        if (ImportBlockedBySync()) return;
         try
         {
             var imported = await Task.Run(() => BookmarkTransfer.ReadChromium(source.File));
@@ -890,7 +885,6 @@ public sealed partial class MainWindow
 
     private async void ImportBookmarksHtml()
     {
-        if (ImportBlockedBySync()) return;
         try
         {
             var picker = new Windows.Storage.Pickers.FileOpenPicker();

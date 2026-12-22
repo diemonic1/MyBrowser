@@ -15,23 +15,39 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
     {
         if (p.IsDefault || App.IsSwitching) return;
         if (p.HasPassword) { Change(p); return; }
+        // Этому профилю уже задали пароль на другом устройстве: нужен тот же пароль и те же ключи, иначе файлы не совпадут.
+        if (SyncHub.SharedCrypto(p.Id) is { } shared)
+        {
+            byte[]? sharedKey = null;
+            if (await dialogs.AskPassword("Пароль профиля «" + p.Name + "»",
+                    "Этому профилю задали пароль на другом устройстве. Введите тот же пароль — данные профиля здесь зашифруются им.",
+                    pw => (sharedKey = ProfileVault.Unlock(shared, pw)) == null ? "Неверный пароль." : null) != null)
+                await EncryptAsync(p, () => (shared, sharedKey!));
+            return;
+        }
         var password = await dialogs.AskNewPassword("Пароль для профиля «" + p.Name + "»",
             "Все данные профиля — приложения, входы в аккаунты, закладки, история — будут храниться зашифрованными. " +
             "Без пароля их не открыть: если вы его забудете, данные профиля пропадут.");
-        if (password == null || App.IsSwitching) return;
+        if (password == null) return;
+        await EncryptAsync(p, () => ProfileVault.Create(password));
+    }
 
+    private async Task EncryptAsync(ProfileInfo p, Func<(ProfileCrypto Crypto, byte[] PrivateKey)> create)
+    {
+        if (App.IsSwitching) return;
         App.SetSwitching(true);
         byte[]? key = null;
         var current = p == Session.Profile;
         var committed = false;
         try
         {
+            await SyncHub.PauseAsync();
             if (current) await App.CloseProfileForEditAsync();
             // Профиль работал в фоне (уведомления) — его движок должен отпустить папку до шифрования.
             else await BackgroundProfiles.StopAsync(p.Id, waitEngine: true);
             // Сеанс прошлого пароля, так и не записавшийся, не должен потом затереть новый data.vault.
             VaultFiles.DiscardPending(p.Id);
-            var (crypto, priv) = await Task.Run(() => ProfileVault.Create(password));
+            var (crypto, priv) = await Task.Run(create);
             key = priv;
             var dir = ProfileStore.ProfileDir(p.Id);
             var web = ProfileStore.PlainWebDir(p);
@@ -166,6 +182,7 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
         var web = ProfileStore.PlainWebDir(p);
         try
         {
+            await SyncHub.PauseAsync();
             if (current) await App.CloseProfileForEditAsync();
             if (!await ProfileSealing.EnsureAsync(p))
                 throw new IOException("Данные последнего сеанса профиля не запечатались — снять пароль сейчас нельзя. " +

@@ -145,6 +145,7 @@ public sealed partial class SettingsPage : Grid
         [
             new("", "Общие", "Запуск браузера и стартовая вкладка.", false, BuildGeneral),
             new("", "Профили", "У каждого профиля свои приложения, входы в аккаунты, закладки, вкладки, уведомления и история. Настройки интерфейса и панелей — общие.", false, BuildProfiles),
+            new("\uE895", "Синхронизация", "Одни и те же профили, приложения, закладки, история и настройки на всех ваших устройствах — через ваше S3-хранилище.", false, BuildSync),
             new("", "Оформление", "Акцентный цвет, окрашивание панелей и вид загруженных приложений.", false, BuildLook),
             new("", "Приложения", "Сайты, закреплённые на боковой и всплывающей панелях. Дополнительные приложения спрятаны за кнопкой «⋯».", false, BuildApps),
             new("", "Боковая панель", "Полоса с приложениями слева в окне браузера.", false, BuildSidebar),
@@ -333,6 +334,13 @@ public sealed partial class SettingsPage : Grid
             _settings.BookmarkSyncFile = ui.BookmarkSyncFile;
             _settings.BookmarkLastImportUtc = ui.BookmarkLastImportUtc;
         }
+        if (Visibility == Visibility.Visible && XamlRoot != null) Rebuild();
+    }
+
+    /// <summary>Настройки сменились не здесь (пришли с другого устройства).</summary>
+    public void TakeSettings(UiSettings settings)
+    {
+        _settings = settings.Clone();
         if (Visibility == Visibility.Visible && XamlRoot != null) Rebuild();
     }
 

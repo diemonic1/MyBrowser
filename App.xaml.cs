@@ -124,6 +124,7 @@ public partial class App : Application
             Apps.Edge = _edge;
             MainWindow.SetEdge(_edge);
             if (Session.StartProfile() is { } profile) OpenProfile(profile);
+            SyncHub.Start();
             // Первый запуск: у готовых приложений — логотипы с их сайтов (как при добавлении из каталога).
             if (Session.FirstRun) foreach (var site in Apps.All.ToList()) _ = Apps.FetchIconAsync(site);
             // Уведомления других профилей — чуть позже, чтобы не замедлять запуск открытого.
@@ -162,6 +163,7 @@ public partial class App : Application
         Apps.Load(Session.Files!, Session.Data.Sites);
         _main!.OpenProfile(profile, Apps.All);
         _edge!.SetSites(Apps.All);
+        SyncHub.ProfileChanged(profile.Id);
     }
 
     /// <summary>Открывает профиль: без пароля — из его папок, с паролем — распаковав запечатанное закрытым ключом.</summary>
@@ -180,9 +182,11 @@ public partial class App : Application
             if (await ProfileSealing.UnsealAsync(p, key) is not var (files, work, recovered)) return false;
             _workFolder = work;
             ProfileRecovery.StartGuard(work);
+            SyncHub.SetKey(p.Id, key);
             try { OpenProfile(p, files, work); }
             catch
             {
+                SyncHub.ForgetKeys();
                 await Task.Run(files.Close);
                 ProfileSealing.Start(p, work);
                 _workFolder = null;
@@ -207,10 +211,13 @@ public partial class App : Application
     {
         var old = Session.Profile;
         var files = Session.Files;
+        await SyncHub.PauseAsync();
+        SyncHub.ForgetKeys();
         Session.Close(); // вкладки всех окон сохранены — дополнительные окна закрываются (как в WPF-версии)
         MainWindow.CloseSecondaries();
         _edge!.SetSites([]);
         _main!.CloseProfile();
+        if (old != null) SyncHub.ProfileChanged(old.Id);
         if (old is not { HasPassword: true } && !waitEngine)
         {
             Engine.Close();
@@ -222,7 +229,7 @@ public partial class App : Application
         // Шифрование и запись — в фоне. Не записалось — данные не теряются: VaultFiles держит их и повторяет запись.
         if (files is VaultFiles vault) await Task.Run(vault.Close);
         await Task.Run(() => SaveQueue.Flush());
-        if (_workFolder != null) ProfileSealing.Start(old, _workFolder);
+        if (_workFolder != null) ProfileSealing.Start(old!, _workFolder);
         _workFolder = null;
     }
 
@@ -305,7 +312,7 @@ public partial class App : Application
     {
         try
         {
-            try { BookmarkSync.Stop(); } catch (Exception ex) { Journal.Log(ex); }
+            try { SyncHub.Stop(); } catch (Exception ex) { Journal.Log(ex); }
             try { BackgroundProfiles.CloseAll(); } catch (Exception ex) { Journal.Log(ex); }
             MainWindow.HideAll();
             await CloseCurrentAsync();
@@ -322,7 +329,7 @@ public partial class App : Application
 
     private static void ExitNow()
     {
-        try { BookmarkSync.Stop(); }
+        try { SyncHub.Stop(); }
         catch (Exception ex) { Journal.Log(ex); }
         try { BackgroundProfiles.CloseAll(); }
         catch (Exception ex) { Journal.Log(ex); }

@@ -76,6 +76,7 @@ public static class Session
             files = new FolderFiles(dir);
         }
         SaveQueue.Flush(); // в профиль вернулись сразу: сначала дописать то, что из него ещё пишется
+        files.Delete("bookmark-sync.json"); // осталось от прежней синхронизации закладок через расширение
         Data = ProfileStore.LoadData(files);
         Files = files;
         // Автоимпорт закладок (срок, браузер, время импорта) — свой у каждого профиля, как в WPF-версии: в настройках видны
@@ -112,6 +113,9 @@ public static class Session
         if (!Timer.IsEnabled) Timer.Start();
     }
 
+    /// <summary>Настройки или данные профиля сохраняются — что-то могло измениться (синхронизация).</summary>
+    public static event Action? Saved;
+
     /// <summary>Снимок — сейчас, запись — в фоне.</summary>
     public static void Save()
     {
@@ -129,5 +133,6 @@ public static class Session
         Data.BookmarkSyncFile = Ui.BookmarkSyncFile;
         Data.BookmarkLastImportUtc = Ui.BookmarkLastImportUtc;
         ProfileStore.SaveDataLater(Files, Data);
+        Saved?.Invoke();
     }
 }

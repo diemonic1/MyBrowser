@@ -105,6 +105,26 @@ public static class ProfileVault
 
     // ───────────────────────────── браузерный движок (рабочая папка) ─────────────────────────────
 
+    /// <summary>Зашифровать данные открытым ключом профиля (файлы синхронизации профиля с паролем).</summary>
+    public static byte[] SealBytes(byte[] data, byte[] publicKey)
+    {
+        using var ms = new MemoryStream();
+        using (var enc = new EncryptStream(ms, publicKey))
+        {
+            enc.Write(data);
+            enc.Complete();
+        }
+        return ms.ToArray();
+    }
+
+    public static byte[] OpenBytes(byte[] data, byte[] privateKey)
+    {
+        using var dec = new DecryptStream(new MemoryStream(data), privateKey);
+        using var ms = new MemoryStream();
+        dec.CopyTo(ms);
+        return ms.ToArray();
+    }
+
     /// <summary>Папка, которую уже запечатали и сейчас удаляют, переименовывается с этой приставкой: такие не запечатываются снова.</summary>
     public const string SealedPrefix = "x-";
     /// <summary>Отметка внутри папки: «уже запечатана, осталось удалить» (удаляется последней).</summary>

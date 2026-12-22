@@ -81,7 +81,7 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// Переносит в общий объект настроек только то, что изменилось на странице: остальное (размеры окон расширений,
-    /// загрузок, отключённые сайты, итоги синхронизации закладок) программа меняет сама, и страница о них не знает.
+    /// загрузок, отключённые сайты, время импорта закладок) программа меняет сама, и страница о них не знает.
     /// </summary>
     private void ApplyPendingSettings()
     {
@@ -126,6 +126,61 @@ public sealed partial class MainWindow
             try { w.ApplyUiToWindow(names); }
             catch (Exception ex) { Journal.Log(ex); }
         }
+    }
+
+    // ───────────────────────────── синхронизация между устройствами ─────────────────────────────
+
+    /// <summary>Удаляет профиль со всеми данными (спросили раньше). Открытый — сначала переключает на основной; false — не вышло.</summary>
+    internal static async Task<bool> DeleteProfileAsync(ProfileInfo p)
+    {
+        if (p.IsDefault || App.IsSwitching) return false;
+        if (p == Session.Profile && Session.Config.Profiles.FirstOrDefault(x => x.IsDefault) is { } main)
+            await App.SwitchProfileAsync(main);
+        if (p == Session.Profile) return false;
+        await ProfileSealing.WaitAsync(p.Id);
+        await BackgroundProfiles.StopAsync(p.Id, waitEngine: true); // его фоновый движок отпускает папку до удаления
+        await SyncHub.PauseAsync();
+        Session.Config.Profiles.Remove(p);
+        if (Session.Config.LastPlainProfileId == p.Id) Session.Config.LastPlainProfileId = Session.Profile?.Id ?? ProfileStore.DefaultId;
+        Session.SaveSoon();
+        await Task.Run(() => ProfileStore.DeleteAll(p));
+        return true;
+    }
+
+    /// <summary>Настройки, которые ещё не применились (бегунок двигают прямо сейчас), — применить до прихода чужих.</summary>
+    internal static void FlushPendingSettings()
+    {
+        foreach (var w in All.ToList()) w.ApplyPendingSettings();
+    }
+
+    /// <summary>С другого устройства пришли настройки (уже в Session.Ui): перерисовать окна, панели и открытую страницу настроек.</summary>
+    internal static void SettingsSynced(HashSet<string> names)
+    {
+        Session.SaveSoon();
+        foreach (var w in All.Where(w => w._settingsPage != null).ToList())
+        {
+            w._applied = Session.Ui.Clone();
+            w._settingsPage!.TakeSettings(Session.Ui);
+        }
+        Primary?.ApplyUi(names, false);
+    }
+
+    internal static void RefreshSettingsPages()
+    {
+        foreach (var w in All.ToList()) w._settingsPage?.RefreshPage();
+    }
+
+    /// <summary>Имя или аватарка открытого профиля пришли с другого устройства.</summary>
+    internal static void ShowSynced(ProfileInfo p)
+    {
+        foreach (var w in All.ToList()) w.ShowProfileBadge(p);
+    }
+
+    /// <summary>Пришли значки сайтов и закладок: перечитать и перерисовать.</summary>
+    internal static void IconsSynced()
+    {
+        Icons.Reset();
+        foreach (var w in All.ToList()) w.RenderBookmarks(force: true);
     }
 
     /// <summary>Что перестроить в этом окне после изменения настроек.</summary>
@@ -385,15 +440,7 @@ public sealed partial class MainWindow
                 }
                 if (await w._dialogs.Choose("Удалить профиль «" + p.Name + "»?",
                         "Удалятся все его приложения, входы в аккаунты, закладки и история. Это нельзя отменить.", "Удалить") != 0) return;
-                if (p == Session.Profile && Session.Config.Profiles.FirstOrDefault(x => x.IsDefault) is { } main)
-                    await App.SwitchProfileAsync(main);
-                if (p == Session.Profile) return;
-                await ProfileSealing.WaitAsync(p.Id);
-                await BackgroundProfiles.StopAsync(p.Id, waitEngine: true); // его фоновый движок отпускает папку до удаления
-                Session.Config.Profiles.Remove(p);
-                if (Session.Config.LastPlainProfileId == p.Id) Session.Config.LastPlainProfileId = Session.Profile?.Id ?? ProfileStore.DefaultId;
-                Session.SaveSoon();
-                await Task.Run(() => ProfileStore.DeleteAll(p));
+                if (!await DeleteProfileAsync(p)) return;
                 Changed();
                 if (w._settingsTab == null) w.OpenSettings("Профили");
             }

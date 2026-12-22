@@ -46,6 +46,47 @@ public static class Apps
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// Список приложений после синхронизации. Оставшиеся приложения — те же объекты (их страницы не перезагружаются),
+    /// у кого сменились название или адрес — перерисуются; удалённые на другом устройстве закрываются.
+    /// </summary>
+    public static void ApplySynced(List<SiteConfig> configs)
+    {
+        var list = new List<Site>();
+        foreach (var c in configs.Where(c => !string.IsNullOrWhiteSpace(c.Url)))
+            list.Add(All.FirstOrDefault(s => s.Config == c) ?? new Site(c, Session.Files!));
+        var added = list.Except(All).ToList();
+        foreach (var gone in All.Except(list).ToList())
+        {
+            Edge?.Release(gone);
+            gone.Unload();
+        }
+        All = list;
+        if (!ReferenceEquals(Session.Data.Sites, configs))
+        {
+            var copy = configs.ToList();
+            Session.Data.Sites.Clear();
+            Session.Data.Sites.AddRange(copy);
+        }
+        Session.SaveSoon();
+        Changed?.Invoke();
+        foreach (var site in added.Where(s => s.Preload)) Edge?.Preload(site);
+    }
+
+    /// <summary>Файл значка приложения заменён (синхронизация).</summary>
+    public static async Task ReloadIconAsync(Site site)
+    {
+        try
+        {
+            if (Site.BuiltinIcon(site.StartUrl) != null || Session.Files is not { } files) return;
+            if (await Task.Run(() => files.Read(Store.IconFile(site.Id))) is not { } png || !All.Contains(site)) return;
+            var image = await TabIcons.DecodeAsync(png);
+            site.SetIcon(image, image.PixelWidth);
+            Changed?.Invoke();
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
     /// <summary>Переносит приложение за «⋯» (или обратно): оно встаёт в конец своего списка.</summary>
     public static void SetExtra(Site site, bool extra)
     {

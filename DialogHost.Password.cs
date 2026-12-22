@@ -18,6 +18,14 @@ public sealed partial class DialogHost
     private static PasswordBox PasswordField(Panel parent, string label)
     {
         parent.Children.Add(Label(label));
+        var box = PasswordBoxOf();
+        parent.Children.Add(new Border { Margin = new Thickness(0, 0, 0, 12), Child = box });
+        return box;
+    }
+
+    /// <summary>Поле пароля в оформлении программы.</summary>
+    internal static PasswordBox PasswordBoxOf()
+    {
         var box = new PasswordBox { FontSize = 13, Padding = new Thickness(8, 6, 8, 6), CornerRadius = new CornerRadius(6), SelectionHighlightColor = Look.Brush(Look.SelectionColor) };
         var fill = new SolidColorBrush(Color.FromArgb(255, 0x12, 0x12, 0x12));
         foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })
@@ -27,7 +35,6 @@ public sealed partial class DialogHost
             box.Resources["TextControlForeground" + state] = new SolidColorBrush(Look.Text);
         }
         box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(1);
-        parent.Children.Add(new Border { Margin = new Thickness(0, 0, 0, 12), Child = box });
         return box;
     }
 

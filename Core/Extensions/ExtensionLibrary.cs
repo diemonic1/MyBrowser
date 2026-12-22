@@ -420,6 +420,49 @@ public static class ExtensionImport
         return count;
     }
 
+    /// <summary>Данные расширения из папки движка одним архивом (для синхронизации); null — их нет или их слишком много.</summary>
+    public static byte[]? PackData(string engineProfileDir, string id, long maxBytes)
+    {
+        using var ms = new MemoryStream();
+        long total = 0;
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
+            foreach (var kind in DataKinds)
+            {
+                var from = Path.Combine(engineProfileDir, kind, id);
+                if (!Directory.Exists(from)) continue;
+                foreach (var file in Directory.EnumerateFiles(from))
+                {
+                    var name = Path.GetFileName(file);
+                    if (name.Equals("LOCK", StringComparison.OrdinalIgnoreCase) || name.StartsWith("LOG", StringComparison.OrdinalIgnoreCase)) continue;
+                    // Движок может работать: читаем, не мешая ему писать.
+                    using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    if ((total += input.Length) > maxBytes) return null;
+                    var entry = zip.CreateEntry(kind + "/" + name);
+                    entry.LastWriteTime = File.GetLastWriteTime(file);
+                    using var output = entry.Open();
+                    input.CopyTo(output);
+                }
+            }
+        return total == 0 ? null : ms.ToArray();
+    }
+
+    /// <summary>Архив данных расширения — в очередь на место: ляжет при следующем открытии профиля.</summary>
+    public static void StagePackedData(byte[] archive, string id, string profileId)
+    {
+        using var zip = new ZipArchive(new MemoryStream(archive), ZipArchiveMode.Read);
+        foreach (var e in zip.Entries)
+        {
+            var parts = e.FullName.Split('/');
+            if (parts.Length != 2 || !DataKinds.Contains(parts[0]) || parts[1].IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || parts[1] is "" or "." or "..") continue;
+            var dir = Path.Combine(PendingDir(profileId), parts[0], id);
+            Directory.CreateDirectory(dir);
+            e.ExtractToFile(Path.Combine(dir, parts[1]), overwrite: true);
+        }
+    }
+
+    /// <summary>У расширения в этом движке уже есть свои данные.</summary>
+    public static bool HasData(string engineProfileDir, string id) => DataKinds.Any(k => Directory.Exists(Path.Combine(engineProfileDir, k, id)));
+
     /// <summary>Есть данные расширений, которые лягут в профиль при следующем открытии.</summary>
     public static bool HasPendingData(string profileId) => Directory.Exists(PendingDir(profileId));
 
