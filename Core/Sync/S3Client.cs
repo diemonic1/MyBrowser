@@ -66,8 +66,11 @@ public sealed class S3Client : IObjectStore, IDisposable
     public async Task PutAsync(string key, byte[] data, CancellationToken ct = default)
     {
         using var r = await SendAsync(HttpMethod.Put, key, null, data, null, ct);
-        if (!r.IsSuccessStatusCode) throw await ErrorAsync(r, ct);
+        if (!r.IsSuccessStatusCode) throw await ErrorAsync(r, ct, $"запись {key}, {data.Length} байт, до этого записано файлов: {_written}");
+        Interlocked.Increment(ref _written);
     }
+
+    private int _written;
 
     public async Task DeleteAsync(string key, CancellationToken ct = default)
     {
@@ -96,13 +99,27 @@ public sealed class S3Client : IObjectStore, IDisposable
         return result;
     }
 
+    private const int DeniedRetries = 6;
+
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string key, SortedDictionary<string, string>? query, byte[]? body, string? etag, CancellationToken ct)
     {
+        var denied = 0;
         for (var attempt = 1; ; attempt++)
         {
             try
             {
                 var response = await _http.SendAsync(Build(method, key, query, body, etag, DateTime.UtcNow), ct);
+                // У Cloud.ru после смены прав часть серверов ещё какое-то время помнит старые: один и тот же запрос то проходит, то нет.
+                // Поэтому отказ — окончательный, только если повторился несколько раз подряд.
+                if (response.StatusCode == HttpStatusCode.Forbidden && denied < DeniedRetries
+                    && (await response.Content.ReadAsStringAsync(ct)).Contains("<Code>AccessDenied</Code>"))
+                {
+                    denied++;
+                    attempt--;
+                    response.Dispose();
+                    await Task.Delay(TimeSpan.FromMilliseconds(400 * denied), ct);
+                    continue;
+                }
                 // Перегрузка или сбой на стороне сервиса — ещё две попытки с паузой.
                 if ((int)response.StatusCode is not (429 or >= 500) || attempt >= 3) return response;
                 response.Dispose();
@@ -171,12 +188,14 @@ public sealed class S3Client : IObjectStore, IDisposable
         return sb.ToString();
     }
 
-    private static async Task<S3Exception> ErrorAsync(HttpResponseMessage r, CancellationToken ct)
+    /// <summary>Понятный текст — пользователю, подробности ответа — вложенным исключением в журнал.</summary>
+    private static async Task<S3Exception> ErrorAsync(HttpResponseMessage r, CancellationToken ct, string what = "")
     {
-        string code = "", message = "";
+        string code = "", message = "", body = "";
         try
         {
-            var doc = XDocument.Parse(await r.Content.ReadAsStringAsync(ct));
+            body = await r.Content.ReadAsStringAsync(ct);
+            var doc = XDocument.Parse(body);
             code = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "Code")?.Value ?? "";
             message = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "Message")?.Value ?? "";
         }
@@ -188,11 +207,14 @@ public sealed class S3Client : IObjectStore, IDisposable
             "SignatureDoesNotMatch" => "Не подошёл секретный ключ (Key Secret). Проверьте, что он скопирован целиком.",
             "NoSuchBucket" => "Такого бакета нет. Проверьте его название.",
             "RequestTimeTooSkewed" => "Часы компьютера сильно отличаются от часов хранилища. Включите в Windows автоматическую установку времени.",
-            "AccessDenied" => "Хранилище не пускает: у ключа нет прав на этот бакет.",
+            "AccessDenied" => "Хранилище не пускает: у ключа нет прав на этот бакет. Если права выданы только что, подождите: они доходят до всех серверов не сразу.",
             "QuotaExceeded" => "В хранилище закончилось место.",
             _ when status == 403 => "Хранилище не пускает: проверьте ключи и права на бакет.",
             _ => $"Хранилище ответило ошибкой {status}" + (code.Length > 0 ? " " + code : "") + (message.Length > 0 ? ": " + message : "") + ".",
         };
-        return new S3Exception(text, status, code);
+        if (what.Length == 0) what = r.RequestMessage?.Method + " " + r.RequestMessage?.RequestUri?.PathAndQuery;
+        var id = r.Headers.TryGetValues("x-amz-request-id", out var ids) ? string.Join(",", ids) : "нет";
+        var server = message.Length > 0 ? message : body.Length > 300 ? body[..300] : body;
+        return new S3Exception(text, status, code, new Exception($"{what}; ответ {status} {code}: {server}; сервер {r.Headers.Server}; запрос {id}"));
     }
 }

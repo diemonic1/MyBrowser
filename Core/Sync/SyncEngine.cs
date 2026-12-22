@@ -590,6 +590,9 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
 
     // ───────────────────────────── отправка ─────────────────────────────
 
+    /// <summary>Прошлая отправка оборвалась: manifest ещё не говорит о том, что уже записано.</summary>
+    private bool _unfinished;
+
     /// <summary>Отправляет изменившиеся файлы: сначала данные, последним — manifest, чтобы другие не увидели половину.</summary>
     private async Task PublishAsync(Dictionary<string, Outgoing> output, bool force, CancellationToken ct)
     {
@@ -604,10 +607,11 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         var stale = published.Files.Keys.Where(n => n.Length > 2 && n[0] is 'p' or 'h' or 't' or 'b' or 'x' && n[1] == '-' && n != "b-c"
             && !profiles.Any(id => n[2..] == id || n.StartsWith("x-" + id + "-", StringComparison.Ordinal) && CommonValue("pcrypto/" + id) == null)).ToList();
         Waiting = false;
-        if (changed.Count == 0 && stale.Count == 0) return;
+        if (changed.Count == 0 && stale.Count == 0 && !_unfinished) return;
         // История и вкладки меняются на каждой странице: одни они отправляются не чаще раза в две минуты.
-        if (!force && stale.Count == 0 && changed.All(x => x.File.Quiet) && DateTime.UtcNow - _sent < QuietEvery) { Waiting = true; return; }
+        if (!force && !_unfinished && stale.Count == 0 && changed.All(x => x.File.Quiet) && DateTime.UtcNow - _sent < QuietEvery) { Waiting = true; return; }
 
+        _unfinished = true;
         foreach (var (name, file, rev) in changed.OrderBy(x => x.Name.StartsWith("b-", StringComparison.Ordinal)))
         {
             var path = Path(device, name);
@@ -615,15 +619,17 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             await store.PutAsync(path, sealedData, ct);
             _sentBytes += sealedData.Length;
             if (!name.StartsWith("k-", StringComparison.Ordinal)) published.Files[name] = rev;
+            // Указатель картинок отправлен — их пачки уже в облаке, после обрыва второй раз не уйдут.
+            if (name.StartsWith("b-", StringComparison.Ordinal) && _newBlobs.TryGetValue(name[2..], out var index)) published.Blobs[name[2..]] = index;
         }
         foreach (var n in stale) published.Files.Remove(n);
-        foreach (var (group, index) in _newBlobs) if (output.ContainsKey("b-" + group)) published.Blobs[group] = index;
         _newBlobs.Clear();
 
         var manifest = new SyncManifest { Name = deviceName, Utc = DateTime.UtcNow, Files = new(published.Files) };
         var manifestPath = Path(device, "manifest");
         await store.PutAsync(manifestPath, SyncCrypto.Seal(key, manifestPath, Bytes(manifest)), ct);
         WriteLocal("published.json", published);
+        _unfinished = false;
         _sent = DateTime.UtcNow;
         foreach (var n in stale) await store.DeleteAsync(Path(device, n), ct);
     }
