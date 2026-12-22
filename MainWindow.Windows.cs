@@ -74,8 +74,9 @@ public sealed partial class MainWindow
     /// <param name="adopt">Вкладка, которая переезжает в новое окно (уже убрана из прежнего).</param>
     /// <param name="at">Точка экрана, где отпустили вынесенную вкладку: окно встаёт так, чтобы вкладка оказалась под курсором.</param>
     /// <param name="maximized">Развёрнутым или оконным; null — по настройке «Как открываются новые окна».</param>
+    /// <param name="showLast">На экране — последняя из <paramref name="urls"/>, а не первая (<see cref="OpenUrls"/>).</param>
     public static MainWindow? OpenWindow(MainWindow? from = null, IReadOnlyList<string>? urls = null, bool focused = true, Native.Monitor? monitor = null,
-        BrowserTab? adopt = null, Native.POINT? at = null, bool? maximized = null)
+        BrowserTab? adopt = null, Native.POINT? at = null, bool? maximized = null, bool showLast = false)
     {
         if (Primary == null || Session.Profile == null || App.IsExiting || App.IsSwitching) return null;
         var w = new MainWindow(Session.Ui, primary: false);
@@ -86,7 +87,7 @@ public sealed partial class MainWindow
             w.Activate();
             if (focused) Native.SetForegroundWindow(w._hwnd); // открыли из панели задач — окно должно выйти поверх
             else if (from != null) from.BringToFront();
-            w.StartSecondary(urls, adopt);
+            w.StartSecondary(urls, adopt, showLast);
         }
         catch (Exception ex) { Journal.Log(ex); }
         return w;
@@ -252,7 +253,7 @@ public sealed partial class MainWindow
                 primary.BringToFront();
                 if (LayoutMonitor(mine) is { } m && Native.MonitorOf(primary._hwnd)?.Handle != m.Handle) primary.MoveToMonitor(m);
             }
-            if (mine.Urls.Count > 0) primary.OpenUrls(mine.Urls, reuse: true);
+            if (mine.Urls.Count > 0) primary.OpenUrls(mine.Urls, reuse: true, showLast: mine.Existing);
             else primary.ShowStart();
         }
         foreach (var item in o.Windows)
@@ -262,13 +263,14 @@ public sealed partial class MainWindow
             if (item.Existing && WindowOn(monitor) is { } host)
             {
                 host.BringToFront();
-                host.OpenUrls(item.Urls, reuse: starting);
+                host.OpenUrls(item.Urls, reuse: starting, showLast: true);
                 if (starting && host != primary) primary.DropRestored(item.Urls);
                 if (first != null && first != host) first.BringToFront(); // работать дальше — в первом окне раскладки
                 first ??= host;
                 continue;
             }
-            var opened = OpenWindow(first ?? Focused, item.Urls, focused: first == null, monitor: monitor, maximized: monitor != null ? true : null);
+            var opened = OpenWindow(first ?? Focused, item.Urls, focused: first == null, monitor: monitor,
+                maximized: monitor != null ? true : null, showLast: item.Existing);
             if (opened == null) continue;
             first ??= opened;
             if (starting) primary.DropRestored(item.Urls);
@@ -290,17 +292,20 @@ public sealed partial class MainWindow
 
     /// <summary>Открывает адреса вкладками: первый — на экране, остальные — за ним по порядку в фоне.</summary>
     /// <param name="reuse">Вкладка с первым адресом уже есть (вернулась с прошлого раза) — открыть её, а не вторую такую же; остальные так же.</param>
-    private void OpenUrls(IReadOnlyList<string> urls, bool reuse = false)
+    /// <param name="showLast">На экране — последний адрес, а не первый («--on-monitor»); порядок вкладок тот же.</param>
+    private void OpenUrls(IReadOnlyList<string> urls, bool reuse = false, bool showLast = false)
     {
         BrowserTab? last = null;
-        foreach (var url in urls)
+        for (var i = 0; i < urls.Count; i++)
         {
+            var url = urls[i];
+            var show = i == (showLast ? urls.Count - 1 : 0);
             var tab = reuse ? _strip.Tabs.FirstOrDefault(t => SameAddress(t.Url, url)) : null;
             if (tab != null)
             {
-                if (last == null) Activate(tab);
+                if (show) Activate(tab);
             }
-            else tab = last == null ? OpenTab(url, activate: true) : OpenBackgroundTab(url, null, last);
+            else tab = show ? OpenTab(url, activate: true, after: last) : OpenBackgroundTab(url, null, last);
             last = tab;
         }
     }
@@ -381,7 +386,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Запуск дополнительного окна: движок, приложения и расширения уже работают у основного.</summary>
-    private void StartSecondary(IReadOnlyList<string>? urls, BrowserTab? adopt = null)
+    private void StartSecondary(IReadOnlyList<string>? urls, BrowserTab? adopt = null, bool showLast = false)
     {
         if (Session.Profile is { } profile) ShowProfileBadge(profile);
         _sites = Apps.All;
@@ -404,7 +409,7 @@ public sealed partial class MainWindow
             OpenStart();
             return;
         }
-        OpenUrls(list);
+        OpenUrls(list, showLast: showLast);
     }
 
     // ───────────────────────────── закрытие ─────────────────────────────
