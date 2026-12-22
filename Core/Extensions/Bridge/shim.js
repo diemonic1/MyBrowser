@@ -153,9 +153,13 @@
     return list[0];
   }
   // windowId от расширения — окно MyBrowser (как в исправленных вкладках); «текущее» — то, где расширение вызвали.
-  async function realWindow(vw, st) {
+  // У sender.tab (сообщения, порты) номер окна остаётся номером движка — расширение передаёт его сюда, переводим в окно MyBrowser.
+  function realWindow(vw, st) {
     if (vw === undefined || vw === null) return null;
     if (W && vw === W.WINDOW_ID_CURRENT) return st.current;
+    if (st.wins && st.wins.some((w) => w.id === vw)) return vw;
+    if (st.tabs && st.tabs[vw]) return st.tabs[vw].vw;
+    if (st.popups && st.popups[vw] != null) return st.popups[vw];
     return vw;
   }
 
@@ -165,15 +169,17 @@
       const st = await state();
       if (!st) return nt.query(q);
       const wantActive = q.active, wantHl = q.highlighted;
-      let vw = q.windowId;
-      if (q.currentWindow || q.lastFocusedWindow || vw === W.WINDOW_ID_CURRENT) vw = st.current;
+      let vw = q.windowId == null ? undefined : realWindow(q.windowId, st);
+      if (q.currentWindow || q.lastFocusedWindow) vw = st.current;
       if (q.currentWindow === false || q.lastFocusedWindow === false) vw = { not: st.current };
       const wantIndex = q.index;
       delete q.active; delete q.highlighted; delete q.currentWindow; delete q.lastFocusedWindow; delete q.windowId; delete q.index;
+      const wantType = q.windowType;
       delete q.windowType;
       let list = (await nt.query(q)).filter((t) => isListed(t, st)).map((t) => fixTab(t, st));
       if (typeof vw === 'number') list = list.filter((t) => t.windowId === vw);
       else if (vw && vw.not !== undefined) list = list.filter((t) => t.windowId !== vw.not);
+      if (wantType) list = list.filter((t) => st.wins.some((w) => w.id === t.windowId && w.type === wantType));
       if (wantActive !== undefined) list = list.filter((t) => t.active === wantActive);
       if (wantHl !== undefined) list = list.filter((t) => t.highlighted === wantHl);
       if (wantIndex !== undefined) list = list.filter((t) => t.index === wantIndex);
@@ -194,7 +200,7 @@
       props = props || {};
       const st = await state();
       const w = await req('tabCreate', {
-        url: props.url ? abs(props.url) : '', active: props.active !== false, vw: props.windowId != null ? await realWindow(props.windowId, st || {}) : null,
+        url: props.url ? abs(props.url) : '', active: props.active !== false, vw: props.windowId != null ? realWindow(props.windowId, st || {}) : null,
         index: props.index, openerTabId: props.openerTabId,
       });
       const tab = await nativeOne(w);
@@ -324,7 +330,7 @@
     setProp(W, 'get', api(async (id, o) => {
       const r = await allWins(opt(o).populate);
       if (!r) return nw.get(id, opt(o));
-      const target = id === W.WINDOW_ID_CURRENT ? r.st.current : id;
+      const target = realWindow(id, r.st);
       const w = r.list.find((x) => x.id === target);
       if (!w) throw new Error('No window with id: ' + id + '.');
       return w;
@@ -345,10 +351,10 @@
       const r = await allWins(true);
       return r ? (r.list.find((x) => x.id === vw) || { id: vw, tabs: [] }) : { id: vw };
     }));
-    setProp(W, 'remove', api(async (id) => { await req('windowRemove', { vw: id }); }));
+    setProp(W, 'remove', api(async (id) => { await req('windowRemove', { vw: realWindow(id, (await state()) || {}) }); }));
     setProp(W, 'update', api(async (id, info) => {
       info = opt(info);
-      await req('windowUpdate', { vw: id === W.WINDOW_ID_CURRENT ? null : id, focused: info.focused, state: info.state, drawAttention: info.drawAttention });
+      await req('windowUpdate', { vw: id === W.WINDOW_ID_CURRENT ? null : realWindow(id, (await state()) || {}), focused: info.focused, state: info.state, drawAttention: info.drawAttention });
       return W.get(id);
     }));
     const focus = makeEvent(() => report('listen', { kind: 'windowFocus' }));

@@ -25,7 +25,7 @@ public sealed class ExtensionWindow : Window
     /// <summary>Окно стало активным или перестало (для chrome.windows: какое окно в фокусе).</summary>
     public event Action? ActiveChanged;
 
-    public ExtensionWindow(string extId, int? width, int? height, nint owner)
+    public ExtensionWindow(string extId, int? width, int? height, int? left, int? top, nint owner)
     {
         Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         Page = new ExtensionPage(ExtensionPageKind.Window, extId);
@@ -44,7 +44,7 @@ public sealed class ExtensionWindow : Window
         bar.ButtonHoverForegroundColor = Colors.White;
         if (AppWindow.Presenter is OverlappedPresenter p) { p.IsMinimizable = true; p.IsMaximizable = false; }
 
-        // Размер из windows.create — внешний размер окна в CSS-пикселях, как в Chrome; по центру окна браузера.
+        // Размер из windows.create — внешний размер окна в CSS-пикселях, как в Chrome; место — какое просит расширение, иначе по центру окна браузера.
         var scale = Native.GetDpiForWindow(owner) / 96.0;
         if (scale <= 0) scale = 1;
         var w = (int)Math.Round(Math.Clamp(width ?? 500, 200, 2000) * scale);
@@ -54,6 +54,13 @@ public sealed class ExtensionWindow : Window
         {
             var x = r.Left + (r.Right - r.Left - w) / 2;
             var y = r.Top + Math.Max(40, (r.Bottom - r.Top - h) / 3);
+            // Место расширение считает от windows.get (пиксели экрана), а ширину — в CSS-пикселях: при масштабе больше 100 %
+            // окно вышло бы за край браузера, поэтому прижимаем к его правому краю и к рабочей области монитора.
+            if (left is { } l) x = l < r.Right ? Math.Min(l, r.Right - w - 8) : l;
+            if (top is { } t) y = t;
+            var area = DisplayArea.GetFromPoint(new PointInt32(left ?? x, top ?? y), DisplayAreaFallback.Nearest).WorkArea;
+            x = Math.Max(area.X, Math.Min(x, area.X + area.Width - w));
+            y = Math.Max(area.Y, Math.Min(y, area.Y + area.Height - h));
             AppWindow.Move(new PointInt32(x, y));
         }
 

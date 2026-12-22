@@ -74,7 +74,7 @@ public interface IExtensionUi
     Task<int> CreateTabAsync(string url, bool active, int? vw);
     void CloseTabs(IReadOnlyList<int> windows);
     void ActivateTab(int window);
-    Task<int> CreateWindowAsync(IReadOnlyList<string> urls, string type, int? width, int? height, bool focused);
+    Task<int> CreateWindowAsync(IReadOnlyList<string> urls, string type, int? width, int? height, int? left, int? top, bool focused);
     void CloseWindow(int vw);
     void FocusWindow(int? vw);
     void OpenPopup(string extId, int? callerWindow);
@@ -519,7 +519,7 @@ public sealed class ExtensionRuntime
             case "windowCreate":
             {
                 var urls = (a["urls"] as JsonArray)?.Select(x => x?.ToString() ?? "").Where(x => x.Length > 0).ToList() ?? new();
-                var vw = await _ui.CreateWindowAsync(urls, a["type"]?.ToString() ?? "normal", Int(a, "width"), Int(a, "height"), a["focused"]?.GetValue<bool>() != false);
+                var vw = await _ui.CreateWindowAsync(urls, a["type"]?.ToString() ?? "normal", Int(a, "width"), Int(a, "height"), Int(a, "left"), Int(a, "top"), a["focused"]?.GetValue<bool>() != false);
                 StateChanged();
                 await Task.Delay(60);
                 PushState();

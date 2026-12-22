@@ -589,6 +589,10 @@ public sealed partial class MainWindow
             return null;
         }
 
+        /// <summary>Отдельное окно расширения, страница которого — с этим окном движка.</summary>
+        private ExtensionWindow? ExtWindowOf(int engineWindow) =>
+            w._extPopups.TryGetValue(engineWindow, out var vw) && w._extWindows.TryGetValue(vw, out var win) ? win : null;
+
         public ExtensionTabsState BuildState(int bridgeWindow)
         {
             var st = new ExtensionTabsState();
@@ -613,7 +617,13 @@ public sealed partial class MainWindow
                 var pos = win.AppWindow.Position;
                 var size = win.AppWindow.Size;
                 st.Windows.Add((win._vw, win._extActive, "normal", pos.X, pos.Y, size.Width, size.Height));
-                foreach (var (ew, owner) in win._extPopups) st.Popups[ew] = owner;
+                foreach (var (ew, owner) in win._extPopups)
+                {
+                    st.Popups[ew] = owner;
+                    // Страница в отдельном окне расширения — вкладка этого окна, как в Chrome: расширение находит её через
+                    // tabs.query и закрывает (Bitwarden — окно разблокировки после ввода ПИН-кода).
+                    if (w._extWindows.ContainsKey(owner)) st.Tabs[ew] = (owner, true, 0);
+                }
             }
             foreach (var (vw, win) in w._extWindows)
             {
@@ -640,33 +650,37 @@ public sealed partial class MainWindow
         {
             foreach (var id in windows)
                 if (FindTab(id) is { } found) found.Window.CloseTab(found.Tab);
+                else if (ExtWindowOf(id) is { } own) own.Close();
             ExtensionsHub.Runtime?.StateChanged();
         }
 
         public void ActivateTab(int window)
         {
-            if (FindTab(window) is { } found && found.Window._active != found.Tab) found.Window.Activate(found.Tab);
+            if (FindTab(window) is { } found) { if (found.Window._active != found.Tab) found.Window.Activate(found.Tab); }
+            else ExtWindowOf(window)?.Activate();
         }
 
         /// <summary>
         /// chrome.windows.create: «popup»/«panel» — отдельное маленькое окно расширения заданного размера без строки адреса;
         /// обычное — новое окно браузера с этими вкладками.
         /// </summary>
-        public async Task<int> CreateWindowAsync(IReadOnlyList<string> urls, string type, int? width, int? height, bool focused)
+        public async Task<int> CreateWindowAsync(IReadOnlyList<string> urls, string type, int? width, int? height, int? left, int? top, bool focused)
         {
             if (type is "popup" or "panel")
             {
                 var url = urls.FirstOrDefault() ?? "about:blank";
                 var ext = url.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) ? url[19..].Split('/')[0] : "";
                 var vw = ++_extWindowSeq;
-                var win = new ExtensionWindow(ext, width, height, w._hwnd);
+                var win = new ExtensionWindow(ext, width, height, left, top, (Focused ?? w)._hwnd);
                 w._extWindows[vw] = win;
                 w.TrackPage(win.Page, vw);
                 win.ActiveChanged += () => ExtensionsHub.Runtime?.StateChanged();
                 win.Closed += (_, _) =>
                 {
                     w._extWindows.Remove(vw);
-                    ExtensionsHub.Runtime?.StateChanged();
+                    // Окно браузера могло стать активным раньше, чем это закрылось: расширения узнали бы о прежнем состоянии.
+                    if (All.FirstOrDefault(x => x._extActive) is { } now) ExtensionsHub.Runtime?.WindowFocused(now._vw);
+                    else ExtensionsHub.Runtime?.StateChanged();
                 };
                 win.Start(url, focused);
                 return vw;
