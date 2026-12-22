@@ -118,7 +118,7 @@ public partial class App : Application
                 return;
             }
             // «Запускаться свёрнутым в трей»: окно строится (страницам нужен хозяин), но на экран не выходит.
-            // «--monitor N» и «--window-per-monitor» показывают окно всё равно.
+            // «--monitor N», «--window», «--window-per-monitor» и адреса показывают окно всё равно.
             if (MainWindow.StartsInTray) _main.ActivateHidden(); else _main.Activate();
             _edge = new EdgeController(Session.Ui, url => (MainWindow.Focused ?? _main).OpenUrl(url), () => (MainWindow.Focused ?? _main).BringToFront());
             Apps.Edge = _edge;
@@ -130,7 +130,7 @@ public partial class App : Application
             // Уведомления других профилей — чуть позже, чтобы не замедлять запуск открытого.
             BackgroundProfiles.ParentWindow = () => MainWindow.Primary?.WindowHandle ?? 0;
             _ = Task.Delay(TimeSpan.FromSeconds(5)).ContinueWith(_ => UiThread.Post(BackgroundProfiles.Refresh));
-            MainWindow.ApplyLaunchArgsAfterStart(); // «--window-per-monitor»: окна на остальных мониторах
+            MainWindow.ApplyLaunchArgsAfterStart(); // «--window …», адреса, «--window-per-monitor»
             // Пункт «Новое окно» у значка на панели задач (ставится и после запуска движка — он ставит свой список).
             AppIdentity.SetJumpList();
             AppIdentity.ReapplyJumpListLater(DispatcherQueue.GetForCurrentThread());

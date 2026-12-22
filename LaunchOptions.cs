@@ -10,19 +10,45 @@ namespace MyBrowser.Next;
 //                          дополнительные окна. Программа уже запущена — окна добавляются только туда, где их нет.
 //   --new-window           Ещё одно окно браузера (пункт «Новое окно» у значка на панели задач). Вместе с
 //                          --monitor N — новое окно на мониторе N.
+//   --window [N] [адрес…]  Окно браузера на мониторе N с этими адресами во вкладках; без адресов — пустое (стартовая страница).
+//                          Повторяется сколько угодно раз — так описывается своя раскладка окон:
+//                          MyBrowser.exe --window 1 https://ya.ru --window 2
+//   адрес…                 Просто адреса — открыть их вкладками (вместе с --monitor N — в окне на мониторе N,
+//                          с --new-window — в новом окне).
 //   --exit                 Штатно закрыть запущенную программу (страницы успевают сохранить данные). См. Program.cs.
 //   --export путь          Сохранить все данные в архив. --import путь — загрузить их из архива. См. DataTransfer.cs.
+//
+// Описание для пользователя с примерами — docs/LAUNCH.md: новые аргументы дописывать и туда.
 //
 // Работает одна копия программы: повторный запуск с этими аргументами передаёт их уже запущенной копии
 // (через именованный канал, Program.SendToRunning) и сразу выходит. Обработка — MainWindow.HandleLaunch.
 
+/// <summary>Одно окно раскладки «--window»: монитор (null — не указан) и адреса его вкладок (пусто — стартовая страница).</summary>
+public sealed record LaunchWindow(int? Monitor, IReadOnlyList<string> Urls);
+
 /// <summary>Разобранные аргументы запуска (описание — в начале LaunchOptions.cs; как LaunchOptions WPF-версии).</summary>
 public sealed record LaunchOptions(int? Monitor, bool PerMonitor, bool NewWindow)
 {
+    /// <summary>Адреса без «--window»: вкладки в обычном окне.</summary>
+    public IReadOnlyList<string> Urls { get; init; } = [];
+
+    /// <summary>Раскладка окон («--window» …), по порядку; пусто — раскладку не просили.</summary>
+    public IReadOnlyList<LaunchWindow> Windows { get; init; } = [];
+
+    /// <summary>
+    /// Какое окно раскладки займёт основное окно браузера. Прежние вкладки возвращаются в основное, поэтому это первое окно
+    /// с адресами: окна, которые просили пустыми, останутся пустыми. Все пустые — самое первое.
+    /// </summary>
+    public LaunchWindow? MainWindow => Windows.FirstOrDefault(w => w.Urls.Count > 0) ?? Windows.FirstOrDefault();
+
     public static LaunchOptions Parse(IReadOnlyList<string> args)
     {
         int? monitor = null;
         bool perMonitor = false, newWindow = false;
+        var urls = new List<string>();
+        var windows = new List<LaunchWindow>();
+        var target = urls; // куда идут адреса: до первого «--window» — общие, дальше — в последнее окно
+        void AddWindow(int? on) => windows.Add(new LaunchWindow(on, target = new List<string>()));
         for (var i = 0; i < args.Count; i++)
         {
             var a = args[i].Trim();
@@ -31,8 +57,23 @@ public sealed record LaunchOptions(int? Monitor, bool PerMonitor, bool NewWindow
             else if (lower == "--new-window") newWindow = true;
             else if (lower == "--monitor" && i + 1 < args.Count) monitor = ParseMonitor(args[++i]);
             else if (lower.StartsWith("--monitor=")) monitor = ParseMonitor(a["--monitor=".Length..]);
+            else if (lower == "--window")
+            {
+                // Номер монитора можно не указывать: тогда дальше сразу адрес или следующий аргумент.
+                var on = i + 1 < args.Count ? ParseMonitor(args[i + 1]) : null;
+                if (on != null) i++;
+                AddWindow(on);
+            }
+            else if (lower.StartsWith("--window=")) AddWindow(ParseMonitor(a["--window=".Length..]));
+            else if (!a.StartsWith('-') && UrlUtil.TryNormalizeSite(a) is { } url) target.Add(url);
         }
-        return new LaunchOptions(monitor, perMonitor, newWindow);
+        // «--monitor 1 адрес --window 2»: то, что до первого «--window», — тоже окно раскладки.
+        if (windows.Count > 0 && (monitor != null || urls.Count > 0))
+        {
+            windows.Insert(0, new LaunchWindow(monitor, urls));
+            (monitor, urls) = (null, []);
+        }
+        return new LaunchOptions(monitor, perMonitor, newWindow) { Urls = urls, Windows = windows };
     }
 
     private static int? ParseMonitor(string value)
@@ -43,10 +84,10 @@ public sealed record LaunchOptions(int? Monitor, bool PerMonitor, bool NewWindow
     }
 
     /// <summary>Есть что передать уже запущенной копии (иначе ей хватает сигнала «покажись»).</summary>
-    public bool HasWindowRequest => Monitor != null || PerMonitor || NewWindow;
+    public bool HasWindowRequest => Monitor != null || PerMonitor || NewWindow || Urls.Count > 0 || Windows.Count > 0;
 
     /// <summary>Окно нужно показать сразу, даже при «Запускаться свёрнутым в трей».</summary>
-    public bool ForcesShow => Monitor != null || PerMonitor;
+    public bool ForcesShow => Monitor != null || PerMonitor || Urls.Count > 0 || Windows.Count > 0;
 
     /// <summary>Аргументы этого запуска.</summary>
     public static LaunchOptions Current { get; } = Parse(Environment.GetCommandLineArgs().Skip(1).ToList());

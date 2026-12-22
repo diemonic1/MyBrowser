@@ -171,14 +171,21 @@ public sealed partial class MainWindow
     /// Программу запустили ещё раз с аргументами окна (описание — LaunchOptions.cs; как HandleLaunch WPF-версии).
     /// --new-window: ни одного окна на экране — достаточно показать браузер, иначе ещё одно окно (с --monitor — на том мониторе).
     /// --monitor без --new-window: браузер показывается и переезжает на тот монитор. --window-per-monitor: окна туда, где их нет.
+    /// --window: по окну на каждое описание (<see cref="OpenLayout"/>). Адреса без --window — вкладками в том окне, которое показали.
     /// </summary>
     public static void HandleLaunch(LaunchOptions o)
     {
         if (Primary is not { } primary || App.IsExiting || App.IsSwitching) return;
+        if (o.Windows.Count > 0)
+        {
+            OpenLayout(o, starting: false);
+            return;
+        }
         if (o.PerMonitor)
         {
             if (!All.Any(w => w.Shown)) primary.BringToFront();
             OpenWindowsOnFreeMonitors();
+            (Focused ?? primary).OpenUrls(o.Urls);
             return;
         }
         var monitor = o.Monitor is { } n ? MonitorByNumber(n) : null;
@@ -188,20 +195,125 @@ public sealed partial class MainWindow
             {
                 primary.BringToFront();
                 if (monitor != null) primary.MoveToMonitor(monitor);
+                primary.OpenUrls(o.Urls);
                 return;
             }
-            OpenWindow(Focused is { Shown: true } f ? f : All.FirstOrDefault(w => w.Shown), monitor: monitor, maximized: monitor != null ? true : null);
+            OpenWindow(Focused is { Shown: true } f ? f : All.FirstOrDefault(w => w.Shown), o.Urls, monitor: monitor, maximized: monitor != null ? true : null);
+            return;
+        }
+        if (monitor == null && o.Urls.Count > 0)
+        {
+            // Просто адреса — в окно, с которым работают.
+            var window = Focused ?? primary;
+            window.BringToFront();
+            window.OpenUrls(o.Urls);
             return;
         }
         primary.BringToFront();
         if (monitor != null && Native.MonitorOf(primary._hwnd)?.Handle != monitor.Handle) primary.MoveToMonitor(monitor);
+        primary.OpenUrls(o.Urls);
     }
 
-    /// <summary>Основное окно запущено и профиль открыт: «--window-per-monitor» — окна на остальных мониторах.</summary>
+    /// <summary>Основное окно запущено и профиль открыт: раскладка «--window», адреса, «--window-per-monitor» — окна на остальных мониторах.</summary>
     public static void ApplyLaunchArgsAfterStart()
     {
-        if (LaunchOptions.Current.PerMonitor) OpenWindowsOnFreeMonitors();
+        var o = LaunchOptions.Current;
+        if (o.Windows.Count > 0)
+        {
+            OpenLayout(o, starting: true);
+            return;
+        }
+        Primary?.OpenUrls(o.Urls, reuse: true);
+        if (o.PerMonitor) OpenWindowsOnFreeMonitors();
     }
+
+    /// <summary>
+    /// Своя раскладка окон («--window N адрес…», описание — docs/LAUNCH.md). Окна браузера на экране уже есть — их не трогаем, все окна
+    /// раскладки новые. Запуск программы или всё в трее — одно из окон раскладки (<see cref="LaunchOptions.MainWindow"/>) занимает основное.
+    /// </summary>
+    /// <param name="starting">
+    /// Программа только запустилась: основное окно уже стоит на своём мониторе, а в нём — вкладки всех окон прошлого раза. Те, что
+    /// раскладка открывает в других окнах, из основного убираются — иначе с каждым запуском по ярлыку копились бы одинаковые.
+    /// </param>
+    private static void OpenLayout(LaunchOptions o, bool starting)
+    {
+        if (Primary is not { } primary || Session.Profile == null) return;
+        var useMain = starting || !All.Any(w => w.Shown);
+        var mine = useMain ? o.MainWindow : null;
+        MainWindow? first = null;
+        if (mine != null)
+        {
+            first = primary;
+            if (!starting)
+            {
+                primary.BringToFront();
+                if (LayoutMonitor(mine) is { } m && Native.MonitorOf(primary._hwnd)?.Handle != m.Handle) primary.MoveToMonitor(m);
+            }
+            if (mine.Urls.Count > 0) primary.OpenUrls(mine.Urls, reuse: true);
+            else primary.ShowStart();
+        }
+        foreach (var item in o.Windows)
+        {
+            if (ReferenceEquals(item, mine)) continue;
+            var monitor = LayoutMonitor(item);
+            var opened = OpenWindow(first ?? Focused, item.Urls, focused: first == null, monitor: monitor, maximized: monitor != null ? true : null);
+            if (opened == null) continue;
+            first ??= opened;
+            if (starting) primary.DropRestored(item.Urls);
+        }
+        if (o.PerMonitor) OpenWindowsOnFreeMonitors();
+    }
+
+    /// <summary>Монитор окна раскладки; указанного нет (отключён) — основной; не указан — null.</summary>
+    private static Native.Monitor? LayoutMonitor(LaunchWindow w) =>
+        w.Monitor is { } n ? MonitorByNumber(n) ?? MonitorByNumber(0) : null;
+
+    /// <summary>Открывает адреса вкладками: первый — на экране, остальные — за ним по порядку в фоне.</summary>
+    /// <param name="reuse">Вкладка с первым адресом уже есть (вернулась с прошлого раза) — открыть её, а не вторую такую же; остальные так же.</param>
+    private void OpenUrls(IReadOnlyList<string> urls, bool reuse = false)
+    {
+        BrowserTab? last = null;
+        foreach (var url in urls)
+        {
+            var tab = reuse ? _strip.Tabs.FirstOrDefault(t => SameAddress(t.Url, url)) : null;
+            if (tab != null)
+            {
+                if (last == null) Activate(tab);
+            }
+            else tab = last == null ? OpenTab(url, activate: true) : OpenBackgroundTab(url, null, last);
+            last = tab;
+        }
+    }
+
+    /// <summary>Стартовая страница на экране; в режиме «сколько угодно» — уже открытая стартовая вкладка, если она есть.</summary>
+    private void ShowStart()
+    {
+        if (_ui.StartMode == StartTabMode.Multiple && _active is { IsSettings: false } a && UrlUtil.IsStartPage(a.Url, _ui.StartUrl)) return;
+        if (_ui.StartMode == StartTabMode.Multiple && RestoredStart() is { } tab) Activate(tab);
+        else OpenStart(focusAddress: false);
+    }
+
+    private BrowserTab? RestoredStart() =>
+        _strip.Tabs.FirstOrDefault(t => t != _active && !t.IsSettings && UrlUtil.IsStartPage(t.Url, _ui.StartUrl));
+
+    /// <summary>
+    /// Убирает из основного окна вернувшиеся вкладки, которые раскладка открыла в другом окне: с адресами <paramref name="urls"/>,
+    /// а у пустого окна — одну стартовую (в режиме «сколько угодно» она сохраняется как вкладка). Открытую вкладку не трогает.
+    /// </summary>
+    private void DropRestored(IReadOnlyList<string> urls)
+    {
+        var tabs = urls.Select(url => _strip.Tabs.FirstOrDefault(t => t != _active && SameAddress(t.Url, url))).ToList();
+        if (urls.Count == 0 && _ui.StartMode == StartTabMode.Multiple) tabs.Add(RestoredStart());
+        foreach (var tab in tabs.OfType<BrowserTab>().Distinct())
+        {
+            _recent.Remove(tab);
+            RemoveTab(tab);
+        }
+    }
+
+    private static bool SameAddress(string a, string b) =>
+        Uri.TryCreate(a, UriKind.Absolute, out var x) && Uri.TryCreate(b, UriKind.Absolute, out var y)
+        && x.AbsoluteUri.TrimEnd('/') == y.AbsoluteUri.TrimEnd('/');
 
     /// <summary>«--window-per-monitor»: развёрнутое окно на каждый монитор, где окна браузера ещё нет.</summary>
     private static void OpenWindowsOnFreeMonitors()
@@ -271,8 +383,7 @@ public sealed partial class MainWindow
             OpenStart();
             return;
         }
-        var first = OpenTab(list[0], activate: true);
-        foreach (var url in list.Skip(1)) OpenTab(url, activate: false, after: first);
+        OpenUrls(list);
     }
 
     // ───────────────────────────── закрытие ─────────────────────────────

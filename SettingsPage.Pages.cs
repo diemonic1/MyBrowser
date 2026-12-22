@@ -68,7 +68,8 @@ public sealed partial class SettingsPage
         Group("Окно браузера");
         Chips("Где открывать окно браузера", "При запуске программы и при открытии из трея. «Там, где закрыли» — на том же мониторе " +
             "и того же размера, что было в прошлый раз. Запуск свёрнутым в трей на это не влияет. " +
-            "Монитор можно указать и в команде запуска: MyBrowser.exe --monitor 2.",
+            "Монитор можно указать и в команде запуска: MyBrowser.exe --monitor 2. Несколько окон сразу, со ссылками и пустые: " +
+            "MyBrowser.exe --window 1 https://ya.ru --window 2.",
             s.WindowMonitor, v => { s.WindowMonitor = v; Rebuild(); },
             (WindowMonitorMode.Primary, "На основном мониторе"), (WindowMonitorMode.Remember, "Там, где закрыли"),
             (WindowMonitorMode.Specific, "На выбранном мониторе"));

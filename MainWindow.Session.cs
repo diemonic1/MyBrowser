@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     /// <summary>Запуск в трей: окно ещё не показывали, а развернуть его нужно — при первом показе (<see cref="BringToFront"/>).</summary>
     private bool _maximizeOnShow;
 
-    /// <summary>Запуск свёрнутым в трей: по настройке, если аргументы запуска (--monitor, --window-per-monitor) не просят окно сразу.</summary>
+    /// <summary>Запуск свёрнутым в трей: по настройке, если аргументы запуска (--monitor, --window, --window-per-monitor, адреса) не просят окно сразу.</summary>
     internal static bool StartsInTray => Session.Ui.StartInTray && !LaunchOptions.Current.ForcesShow;
 
     /// <summary>Монитор по номеру из настроек и «--monitor N»: 1 — самый левый, 0 — основной; такого нет — null.</summary>
@@ -32,7 +32,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Куда поставить основное окно при запуске: аргумент --monitor (--window-per-monitor — основной монитор), иначе настройка
+    /// Куда поставить основное окно при запуске: аргумент --monitor или своё окно раскладки --window (--window-per-monitor — основной монитор), иначе настройка
     /// «Где открывать окно браузера»; обычно — развёрнутым на основном мониторе. Запуск в трей на это не влияет:
     /// рамка окна уже стоит на нужном мониторе, и из трея окно развернётся там же.
     /// </summary>
@@ -46,7 +46,7 @@ public sealed partial class MainWindow
         {
             Native.Monitor? target = null;
             var launch = LaunchOptions.Current;
-            if (launch.Monitor is { } n) target = MonitorByNumber(n);
+            if ((launch.MainWindow?.Monitor ?? launch.Monitor) is { } n) target = MonitorByNumber(n);
             else if (launch.PerMonitor) target = MonitorByNumber(0);
             else if (_ui.WindowMonitor == WindowMonitorMode.Remember && Session.Config.MainWindow is { } place)
             {

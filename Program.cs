@@ -44,7 +44,7 @@ public static class Program
         {
             // Запущенной копии можно вывести окно на передний план (Windows разрешает это только тому, кого запустил пользователь).
             Native.AllowSetForegroundWindow(-1 /* ASFW_ANY */);
-            // «--monitor N», «--window-per-monitor», «--new-window» (пункт «Новое окно» у значка на панели задач) — запущенной
+            // «--monitor N», «--window …», адреса, «--window-per-monitor», «--new-window» (пункт «Новое окно» у значка на панели задач) — запущенной
             // копии по каналу; без них ей хватает «покажись». Канал не ответил — хотя бы новое окно или «покажись».
             if (exit)
             {
@@ -148,7 +148,7 @@ public static class Program
 
     /// <summary>
     /// Слушает повторные запуски: «показаться», «закрыться», «новое окно» и аргументы окна по каналу
-    /// (<paramref name="launch"/>: --monitor, --window-per-monitor, --new-window).
+    /// (<paramref name="launch"/>: --monitor, --window, --window-per-monitor, --new-window, адреса).
     /// </summary>
     public static void Listen(DispatcherQueue ui, Action show, Action exit, Action newWindow, Action<LaunchOptions> launch)
     {
