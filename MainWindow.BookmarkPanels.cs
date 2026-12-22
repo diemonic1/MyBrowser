@@ -267,7 +267,14 @@ public sealed partial class MainWindow
         {
             var p = _panels[i];
             _panels.RemoveAt(i);
-            _folderCanvas.Children.Remove(p.Host);
+            // Из этой папки несут закладку: её строка держит мышь, и убрать строку из окна — значит оборвать перетаскивание.
+            // Поэтому окно папки только становится невидимым, а убирается, когда закладку отпустят (DropParked).
+            if (_drag != null && IsInside(_drag.Source, p.Host))
+            {
+                _parkedHost = p.Host;
+                Motion.SetOpacity(p.Host, 0);
+            }
+            else _folderCanvas.Children.Remove(p.Host);
             if (i > 0 && _panels[i - 1].OpenRow is { } row)
             {
                 _panels[i - 1].OpenRow = null;
@@ -276,9 +283,22 @@ public sealed partial class MainWindow
         }
         if (_panels.Count == 0)
         {
-            _folderLayer.Visibility = Visibility.Collapsed;
+            // Спрятать слой — тоже потерять захват мыши.
+            if (_parkedHost == null) _folderLayer.Visibility = Visibility.Collapsed;
             HighlightFolder(null);
         }
+    }
+
+    /// <summary>Закрытое (невидимое) окно папки, из которой сейчас несут закладку: его строка держит захват мыши.</summary>
+    private Grid? _parkedHost;
+
+    /// <summary>Закладку отпустили — окно папки, из которой её взяли, больше не нужно.</summary>
+    private void DropParked()
+    {
+        if (_parkedHost is not { } host) return;
+        _parkedHost = null;
+        _folderCanvas.Children.Remove(host);
+        if (_panels.Count == 0) _folderLayer.Visibility = Visibility.Collapsed;
     }
 
     private void CloseBookmarkPanels()
@@ -390,6 +410,8 @@ public sealed partial class MainWindow
         };
         row.PointerExited += (_, _) => { if (panel.OpenRow != row) row.SetLit(false); };
         AttachNodeInput(row, node, panel);
+        // Папку, из которой несут закладку, закрыли и раскрыли снова — закладка на своём месте по-прежнему бледная.
+        if (_drag?.Node == node) Motion.SetOpacity(row, 0.4f);
         return row;
     }
 
@@ -475,7 +497,7 @@ public sealed partial class MainWindow
             if (_drag is { Node: { IsFolder: false, Url: { } url } } && IsWebUrl(url)
                 && (p.X < 0 || p.Y < 0 || p.X > Root.ActualWidth || p.Y > Root.ActualHeight))
             {
-                CancelDrag();
+                CancelDrag(keepParked: true); // перетаскивание Windows начинается от этой же строки — она ещё нужна
                 el.ReleasePointerCaptures();
                 _ = StartOuterDragAsync(el, e.GetCurrentPoint(el));
                 return;
@@ -510,7 +532,11 @@ public sealed partial class MainWindow
         };
         el.PointerCaptureLost += (_, _) =>
         {
-            if (_drag != null && !_dropping) CancelDrag();
+            if (_drag != null && !_dropping)
+            {
+                DebugLog.Write($"BOOKMARK drag '{_drag.Node.Title}' lost capture panels={_panels.Count}");
+                CancelDrag();
+            }
             else if (_press != null && ReferenceEquals(_press.Element, el)) _press = null;
         };
         el.RightTapped += (_, e) =>
@@ -526,6 +552,7 @@ public sealed partial class MainWindow
     {
         try { await el.StartDragAsync(point); }
         catch (Exception ex) { Journal.Log(ex); }
+        finally { DropParked(); }
     }
 
     private void Release(Point at)
@@ -769,13 +796,13 @@ public sealed partial class MainWindow
         Session.Bookmarks.Move(drag.Node, spot.List, spot.Index);
     }
 
-    private void CancelDrag()
+    private void CancelDrag(bool keepParked = false)
     {
         _press = null;
-        if (_drag != null) EndDrag();
+        if (_drag != null) EndDrag(keepParked);
     }
 
-    private void EndDrag()
+    private void EndDrag(bool keepParked = false)
     {
         var drag = _drag;
         _drag = null;
@@ -785,7 +812,10 @@ public sealed partial class MainWindow
         ShowSpot(drag.Spot, null);
         _dropMarker.Visibility = Visibility.Collapsed;
         Motion.Fade(drag.Source, 1, Motion.HoverOut);
+        foreach (var p in _panels)
+            if (p.RowCache.TryGetValue(drag.Node, out var r) && r.Row != drag.Source) Motion.Fade(r.Row, 1, Motion.HoverOut);
         _dragLayer.Children.Remove(drag.Ghost);
         try { drag.Source.ReleasePointerCaptures(); } catch { /* элемента уже нет */ }
+        if (!keepParked) DropParked();
     }
 }
