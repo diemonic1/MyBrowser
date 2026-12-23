@@ -521,6 +521,22 @@ public sealed partial class MainWindow
             try { w.AppWindow.Hide(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
+    /// <summary>Программа закрывается, но ещё синхронизируется: спрятанные страницы не должны звучать.</summary>
+    public static void MuteAll()
+    {
+        foreach (var w in All.ToList())
+            foreach (var t in w._strip.Tabs)
+                try { if (t.View.CoreWebView2 is { } core) core.IsMuted = true; } catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    /// <summary>Закрывает вкладки, о которых попросило другое устройство; вернуть их можно как обычно — Ctrl+Shift+T.</summary>
+    public static void CloseAsked(IReadOnlyList<TabRequest> asked)
+    {
+        foreach (var w in All.Where(w => !w._closed).ToList())
+            foreach (var t in w._strip.Tabs.Where(t => asked.Any(r => r.Id == t.Id && r.Url == t.Url)).ToList())
+                w.CloseTab(t);
+    }
+
     // ───────────────────────────── вкладки всех окон ─────────────────────────────
 
     /// <summary>Вкладки для сохранения: сначала основного окна, потом остальных (как в WPF-версии); номер открытой — у основного.</summary>
@@ -535,7 +551,7 @@ public sealed partial class MainWindow
             foreach (var t in w._strip.Tabs.Where(t => IsSaved(t) || (t.IsSettings && w._isPrimary)))
             {
                 if (w._isPrimary && t == w._active) active = states.Count;
-                states.Add(new TabState { Url = t.Url, Title = t.Title });
+                states.Add(new TabState { Id = t.Id, Url = t.Url, Title = t.Title });
             }
         }
         return (states, active);
@@ -558,7 +574,7 @@ public sealed partial class MainWindow
             foreach (var t in w._strip.Tabs.Where(t => IsSaved(t) || t.IsSettings))
             {
                 if (t == w._active) state.Active = state.Tabs.Count;
-                state.Tabs.Add(new TabState { Url = t.Url, Title = t.Title });
+                state.Tabs.Add(new TabState { Id = t.Id, Url = t.Url, Title = t.Title });
             }
             states.Add(state);
         }

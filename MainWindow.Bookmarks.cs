@@ -137,7 +137,8 @@ public sealed partial class MainWindow
         };
 
         SyncHub.Changed += UpdateSyncButton;
-        Closed += (_, _) => SyncHub.Changed -= UpdateSyncButton;
+        SyncHub.Changed += UpdateDevices;
+        Closed += (_, _) => { SyncHub.Changed -= UpdateSyncButton; SyncHub.Changed -= UpdateDevices; };
         UpdateSyncButton();
         BookmarkIconFetch.Start();
         // Автоимпорт из другого браузера — один на программу (основное окно).

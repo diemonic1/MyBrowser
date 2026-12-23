@@ -345,6 +345,33 @@ public partial class App : Application
     /// <summary>Штатный выход: сохранить вкладки и настройки, закрыть страницы (движок дописывает данные) и все окна.</summary>
     public static void ExitApp()
     {
+        if (_exiting || _finishing) return;
+        if (!_switching && SyncHub.CanFinish)
+        {
+            _finishing = true;
+            _ = SyncAndExitAsync();
+        }
+        else Exit();
+    }
+
+    private static bool _finishing;
+
+    /// <summary>Окна прячутся сразу, а программа ещё до 6 секунд отправляет в облако вкладки и всё, что не ушло.</summary>
+    private static async Task SyncAndExitAsync()
+    {
+        try
+        {
+            Session.Save(); // места окон запоминаются, пока окна видны
+            MainWindow.HideAll();
+            MainWindow.MuteAll();
+            await SyncHub.FinishAsync();
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        Exit();
+    }
+
+    private static void Exit()
+    {
         if (_exiting) return;
         _exiting = true;
         // Только что ушли из профиля с паролем — его папка ещё шифруется: выход ждёт этого (иначе «закрылся с ошибкой» и потеря недописанного).

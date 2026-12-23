@@ -159,6 +159,7 @@ public sealed partial class MainWindow
                 continue;
             }
             var tab = new BrowserTab { Url = state.Url, Title = state.Title, PendingUrl = state.Url };
+            if (TabRequests.IsId(state.Id)) tab.Id = state.Id!;
             _pages.Children.Add(tab.View);
             _strip.Add(tab, _strip.Tabs.Count);
             if (state == activeState) active = tab;

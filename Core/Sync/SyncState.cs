@@ -171,6 +171,8 @@ public sealed record BlobPlace(string Pack, int Offset, int Length);
 /// <summary>Вкладки, открытые на другом устройстве.</summary>
 public sealed class DeviceTabs
 {
+    /// <summary>Папка устройства в облаке.</summary>
+    public string DeviceId { get; set; } = "";
     public string Device { get; set; } = "";
     public DateTime Utc { get; set; }
     public List<TabState> Tabs { get; set; } = new();

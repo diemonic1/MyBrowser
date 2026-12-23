@@ -31,6 +31,8 @@ public interface ISyncHost
     byte[]? PrivateKey(string profileId);
     /// <summary>В потоке интерфейса: открытые вкладки профиля; null — профиль закрыт.</summary>
     List<TabState>? Tabs(ProfileInfo p);
+    /// <summary>В потоке интерфейса: закрыть вкладки, о которых попросило другое устройство.</summary>
+    void CloseTabs(ProfileInfo p, IReadOnlyList<TabRequest> tabs);
     /// <summary>Пропало много закладок или приложений: true — удалить везде, false — вернуть из облака, null — решить позже.</summary>
     Task<bool?> ConfirmMassDeleteAsync(ProfileInfo p, int count);
     /// <summary>Файлы данных расширений для первого переноса (расширение → архив); меняются редко.</summary>
@@ -50,9 +52,11 @@ public interface ISyncHost
 /// </summary>
 public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, string folder, string device, string deviceName, bool dry = false)
 {
-    /// <summary>Файл к отправке. Quiet — меняется постоянно (история, вкладки), одна отправка раз в пару минут.</summary>
+    /// <summary>Файл к отправке. Quiet — меняется постоянно (история, вкладки): уходит через пять минут и не едет попутно с другими.</summary>
     private sealed record Outgoing(byte[] Data, string? PublicKey, bool Quiet = false)
     {
+        /// <summary>Сколько внутри вкладок или просьб — для журнала.</summary>
+        public int Items { get; init; }
         /// <summary>Версия — по исходным данным: под ключом профиля шифр каждый раз другой.</summary>
         public string Rev => SyncCrypto.Hash([.. Data, .. System.Text.Encoding.UTF8.GetBytes(PublicKey ?? "")]);
     }
@@ -73,9 +77,13 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         public string? ETag;
         public SyncManifest Manifest = new();
         public readonly Dictionary<string, (string Rev, Dictionary<string, BlobPlace> Index)> Blobs = new();
+        /// <summary>Вкладки профилей, как прочитаны последний раз.</summary>
+        public readonly Dictionary<string, (string Rev, List<TabState> Tabs)> Tabs = new();
+        /// <summary>Версии просьб закрыть вкладки, которые уже выполнены.</summary>
+        public readonly Dictionary<string, string> Asked = new();
     }
 
-    private static readonly TimeSpan ListEvery = TimeSpan.FromMinutes(15), QuietEvery = TimeSpan.FromMinutes(2), ExtensionDataEvery = TimeSpan.FromDays(1);
+    private static readonly TimeSpan ListEvery = TimeSpan.FromMinutes(15), QuietEvery = TimeSpan.FromMinutes(5), ExtensionDataEvery = TimeSpan.FromDays(1);
     private const int PackSize = 6 * 1024 * 1024;
 
     private readonly string _root = (folder.Trim('/') is { Length: > 0 } f ? f + "/" : "") + "devices/";
@@ -83,7 +91,9 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     private readonly Dictionary<string, byte[]> _packs = new();
     private readonly ConditionalWeakTable<ProfileFiles, ConcurrentDictionary<string, (long Length, DateTime Time, string Hash)>> _hashes = new();
     private Published? _published;
-    private DateTime _listed, _sent;
+    private DateTime _listed;
+    /// <summary>С какого времени история и вкладки ждут отправки.</summary>
+    private DateTime? _quietSince;
     private long _sentBytes;
 
     /// <summary>Закрытые профили, уже сверенные (и с какими версиями чужих файлов): пока в облаке нет нового, второй раз не читаются.</summary>
@@ -93,9 +103,27 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     public ConcurrentDictionary<string, string> Skipped { get; } = new();
     /// <summary>Сколько байт отправлено за всё время работы программы.</summary>
     public long SentBytes => _sentBytes;
-    /// <summary>Есть изменения, отправка которых отложена на пару минут (история и вкладки).</summary>
+    /// <summary>Есть изменения, отправка которых отложена (история и вкладки).</summary>
     public bool Waiting { get; private set; }
     public IReadOnlyList<(string Name, DateTime Utc)> OtherDevices => _remotes.Values.Select(r => (r.Manifest.Name, r.Manifest.Utc)).ToList();
+
+    /// <summary>Что отправлено и получено за последний проход (для журнала). Не отправленное переходит в следующий.</summary>
+    public SyncReport Report { get; private set; } = new();
+    /// <summary>Свои правки, которые ещё не ушли: файл → вид → сколько.</summary>
+    private readonly Dictionary<string, Dictionary<string, int>> _unsent = new();
+
+    /// <summary>Считает правки, которые нашёл Diff.</summary>
+    private void Diff(SyncState state, string file, IReadOnlyDictionary<string, string> local, bool join)
+    {
+        var before = state.Items.ToDictionary(i => i.Key, i => i.Value.S);
+        state.Diff(local, Now, device, join);
+        foreach (var (k, it) in state.Items)
+            if (!before.TryGetValue(k, out var s) || s != it.S)
+            {
+                if (!_unsent.TryGetValue(file, out var counts)) _unsent[file] = counts = new();
+                SyncReport.Count(counts, SyncReport.KindOf(k));
+            }
+    }
 
     /// <summary>Данные закрытого профиля могли измениться — сверить его в следующий раз.</summary>
     public void Recheck(string profileId) => _checked.TryRemove(profileId, out _);
@@ -109,6 +137,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     public async Task RunAsync(bool force = false, CancellationToken ct = default)
     {
         Directory.CreateDirectory(host.StateDir);
+        Report = new();
         LoadPublished();
         await ReadManifestsAsync(force, ct);
         var output = new Dictionary<string, Outgoing>();
@@ -140,7 +169,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     /// <summary>Свои пачки картинок, на которые больше ничего не ссылается (сменили пароль, прошлая отправка оборвалась).</summary>
     private async Task CleanPacksAsync(CancellationToken ct)
     {
-        if (_ownPacks.Count == 0 || Waiting) return;
+        if (_ownPacks.Count == 0) return;
         var used = _published!.Blobs.Values.SelectMany(b => b.Values).Select(b => b.Pack).ToHashSet();
         foreach (var name in _ownPacks.Where(n => !used.Contains(n))) await store.DeleteAsync(Path(device, name), ct);
         _ownPacks = [];
@@ -156,8 +185,11 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
                 .Select(k => k[_root.Length..^"/manifest".Length]).ToHashSet();
             // Своих файлов в облаке нет (его очистили, сменили бакет) — отправить всё заново. Здесь ничего не удаляется.
             if (!found.Contains(device) && _published!.Files.Count > 0) _published = NewPublished();
-            foreach (var gone in _remotes.Keys.Where(k => !found.Contains(k)).ToList()) _remotes.Remove(gone);
-            foreach (var id in found.Where(k => k != device)) _remotes.TryAdd(id, new Remote());
+            lock (_remotes) // OtherTabs читает их из потока интерфейса
+            {
+                foreach (var gone in _remotes.Keys.Where(k => !found.Contains(k)).ToList()) _remotes.Remove(gone);
+                foreach (var id in found.Where(k => k != device)) _remotes.TryAdd(id, new Remote());
+            }
             _listed = DateTime.UtcNow;
         }
         foreach (var (id, remote) in _remotes)
@@ -281,7 +313,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         Dictionary<string, string?> pending;
         lock (state)
         {
-            state.Diff(local, Now, device, join: state.IsNew && documents.Count > 0);
+            Diff(state, "c", local, join: state.IsNew && documents.Count > 0);
             MergeAll(state, documents);
             pending = state.Items.Where(i => i.Value.P).ToDictionary(i => i.Key, i => i.Value.Shared);
         }
@@ -296,6 +328,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
                     {
                         it.SetLocal(after.GetValueOrDefault(k));
                         it.P = false;
+                        SyncReport.Count(Report.Received, SyncReport.KindOf(k));
                     }
         }
         byte[] text;
@@ -364,9 +397,21 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             if (isOpen == null && !main.Items.Values.Any(i => i.P)) _checked[p.Id] = revs;
 
             output["p-" + p.Id] = new(Document(main), publicKey);
-            output["h-" + p.Id] = new(Document(history), publicKey, true);
+            // Профилю задали или сняли пароль — тихие файлы не ждут: в облаке не должно остаться открытых.
+            var quiet = _published!.Blobs.TryGetValue(p.Id, out var sealedAs) && sealedAs.ContainsKey(SealMark(publicKey));
+            output["h-" + p.Id] = new(Document(history), publicKey, quiet);
             if (isOpen != null)
-                output["t-" + p.Id] = new(Bytes(isOpen.Where(t => t.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase)).ToList()), publicKey, true);
+            {
+                await ReadTabsAsync(p.Id, privateKey, ct);
+                if (await CloseAskedTabsAsync(p, isOpen, privateKey, ct))
+                {
+                    isOpen = await host.Ui(() => host.Tabs(p)) ?? [];
+                    quiet = false; // просивший ждёт ответа
+                }
+                output["t-" + p.Id] = new(Bytes(isOpen.Where(IsWeb).ToList()), publicKey, quiet) { Items = isOpen.Count(IsWeb) };
+                var asked = TabRequests.Prune(files, _remotes.ContainsKey, dev => TabsOf(dev, p.Id));
+                if (asked.Count > 0 || _published.Files.ContainsKey("q-" + p.Id)) output["q-" + p.Id] = new(Bytes(asked), publicKey) { Items = asked.Values.Sum(a => a.Count) };
+            }
             await PackAsync(p.Id, main, publicKey, blobs, privateKey, output, ct);
 
             if (crypto == null && (!_published!.ExtensionData.TryGetValue(p.Id, out var sent) || DateTime.UtcNow - sent > ExtensionDataEvery)
@@ -417,7 +462,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             }
         }
         else TrimMissing(state, local);
-        state.Diff(local, Now, device, join);
+        Diff(state, name, local, join);
         MergeAll(state, documents);
         if (isHistory) Trim(state);
 
@@ -441,7 +486,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             {
                 if (k.StartsWith("f/", StringComparison.Ordinal)) continue;
                 var value = after.GetValueOrDefault(k);
-                if (pending.ContainsKey(k)) { it.SetLocal(value); it.P = false; }
+                if (pending.ContainsKey(k)) { it.SetLocal(value); it.P = false; SyncReport.Count(Report.Received, SyncReport.KindOf(k)); }
                 else if (before.GetValueOrDefault(k) != value) it.SetLocal(value); // порядок и папки, которые применение поправило само
             }
         }
@@ -521,6 +566,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             }
             state.Items[k].SetLocal(value);
             state.Items[k].P = false;
+            SyncReport.Count(Report.Received, SyncReport.KindOf(k));
             done.Add(path);
         }
         if (done.Count > 0) await host.Ui(() => { host.FilesChanged(p, done); return true; });
@@ -553,13 +599,15 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         return null;
     }
 
+    private static string SealMark(string? publicKey) => "seal:" + (publicKey == null ? "" : SyncCrypto.Hash(System.Text.Encoding.UTF8.GetBytes(publicKey)));
+
     /// <summary>Готовит к отправке пачки с картинками, которых в своей папке облака ещё нет.</summary>
     private async Task PackAsync(string group, SyncState state, string? publicKey, Dictionary<string, Func<byte[]?>> blobs, byte[]? privateKey,
         Dictionary<string, Outgoing> output, CancellationToken ct)
     {
         var index = _published!.Blobs.TryGetValue(group, out var known) ? new Dictionary<string, BlobPlace>(known) : new();
         // Пароль профиля задали или сняли — его картинки закрываются (или открываются) заново.
-        var seal = "seal:" + (publicKey == null ? "" : SyncCrypto.Hash(System.Text.Encoding.UTF8.GetBytes(publicKey)));
+        var seal = SealMark(publicKey);
         if (!index.ContainsKey(seal)) index.Clear();
         index[seal] = new BlobPlace("", 0, 0);
         var needed = state.Items.Where(i => !i.Value.X && HasBlob(i.Key)).Select(i => HashOf(i.Value.V)).OfType<string>().Distinct().Where(h => !index.ContainsKey(h)).ToList();
@@ -606,12 +654,16 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             if (name.StartsWith("k-", StringComparison.Ordinal) || published.Files.GetValueOrDefault(name) != rev) changed.Add((name, file, rev));
         }
         var profiles = (await host.Ui(host.Profiles)).Select(p => p.Id).ToHashSet();
-        var stale = published.Files.Keys.Where(n => n.Length > 2 && n[0] is 'p' or 'h' or 't' or 'b' or 'x' && n[1] == '-' && n != "b-c"
+        var stale = published.Files.Keys.Where(n => n.Length > 2 && n[0] is 'p' or 'h' or 't' or 'q' or 'b' or 'x' && n[1] == '-' && n != "b-c"
             && !profiles.Any(id => n[2..] == id || n.StartsWith("x-" + id + "-", StringComparison.Ordinal) && CommonValue("pcrypto/" + id) == null)).ToList();
-        Waiting = false;
+        // История и вкладки меняются на каждой странице: они уходят через пять минут после изменения (или сразу — force) и не едут
+        // попутно с другими. Первый раз — вместе со всем.
+        bool Quiet((string Name, Outgoing File, string Rev) x) => x.File.Quiet && published.Files.ContainsKey(x.Name);
+        if (!changed.Any(Quiet)) _quietSince = null;
+        else _quietSince ??= DateTime.UtcNow;
+        Waiting = _quietSince != null && !force && DateTime.UtcNow - _quietSince < QuietEvery;
+        if (Waiting) changed.RemoveAll(Quiet);
         if (changed.Count == 0 && stale.Count == 0 && !_unfinished) return;
-        // История и вкладки меняются на каждой странице: одни они отправляются не чаще раза в две минуты.
-        if (!force && !_unfinished && stale.Count == 0 && changed.All(x => x.File.Quiet) && DateTime.UtcNow - _sent < QuietEvery) { Waiting = true; return; }
 
         _unfinished = true;
         foreach (var (name, file, rev) in changed.OrderBy(x => x.Name.StartsWith("b-", StringComparison.Ordinal)))
@@ -632,24 +684,75 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         await store.PutAsync(manifestPath, SyncCrypto.Seal(key, manifestPath, Bytes(manifest)), ct);
         WriteLocal("published.json", published);
         _unfinished = false;
-        _sent = DateTime.UtcNow;
+        if (!Waiting) _quietSince = null;
+        foreach (var (name, _, _) in changed)
+        {
+            if (_unsent.Remove(name, out var counts)) foreach (var (kind, n) in counts) SyncReport.Count(Report.Sent, kind, n);
+            if (name.StartsWith("t-", StringComparison.Ordinal)) SyncReport.Count(Report.Sent, "вкладки", output[name].Items);
+            if (name.StartsWith("q-", StringComparison.Ordinal) && output[name].Items > 0) SyncReport.Count(Report.Sent, "просьбы закрыть вкладку", output[name].Items);
+        }
         foreach (var n in stale) await store.DeleteAsync(Path(device, n), ct);
     }
 
     // ───────────────────────────── прочее ─────────────────────────────
 
-    /// <summary>Вкладки этого профиля, открытые на других устройствах.</summary>
-    public async Task<List<DeviceTabs>> TabsAsync(string profileId, CancellationToken ct = default)
+    private static bool IsWeb(TabState t) =>
+        t.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || t.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+    private List<TabState>? TabsOf(string dev, string profileId)
     {
-        var result = new List<DeviceTabs>();
-        var privateKey = host.PrivateKey(profileId);
-        foreach (var (dev, remote) in _remotes.ToList())
+        lock (_remotes) return _remotes.TryGetValue(dev, out var r) && r.Tabs.TryGetValue(profileId, out var t) ? t.Tabs : null;
+    }
+
+    /// <summary>Вкладки этого профиля на других устройствах, как они прочитаны последним проходом (без сети). Свежие устройства первыми.</summary>
+    public List<DeviceTabs> OtherTabs(string profileId)
+    {
+        lock (_remotes)
+            return _remotes.Where(r => r.Value.Tabs.ContainsKey(profileId)).OrderByDescending(r => r.Value.Manifest.Utc)
+                .Select(r => new DeviceTabs { DeviceId = r.Key, Device = r.Value.Manifest.Name, Utc = r.Value.Manifest.Utc, Tabs = r.Value.Tabs[profileId].Tabs }).ToList();
+    }
+
+    /// <summary>Читает вкладки других устройств, где они изменились.</summary>
+    private async Task ReadTabsAsync(string profileId, byte[]? privateKey, CancellationToken ct)
+    {
+        var name = "t-" + profileId;
+        foreach (var (dev, remote) in _remotes)
         {
-            if (!remote.Manifest.Files.ContainsKey("t-" + profileId)) continue;
-            if (await ReadRemoteAsync(dev, "t-" + profileId, privateKey, ct) is { } data)
-                result.Add(new DeviceTabs { Device = remote.Manifest.Name, Utc = remote.Manifest.Utc, Tabs = Parse<List<TabState>>(data) });
+            if (!remote.Manifest.Files.TryGetValue(name, out var rev))
+            {
+                lock (_remotes) if (remote.Tabs.ContainsKey(profileId)) remote.Tabs[profileId] = ("", []);
+                continue;
+            }
+            var known = remote.Tabs.TryGetValue(profileId, out var have);
+            if (known && have.Rev == rev || await ReadRemoteAsync(dev, name, privateKey, ct) is not { } data) continue;
+            var tabs = Parse<List<TabState>>(data).Where(IsWeb).ToList();
+            foreach (var t in tabs) if (!TabRequests.IsId(t.Id)) t.Id = null;
+            lock (_remotes) remote.Tabs[profileId] = (rev, tabs);
+            if (known) Report.TabsFrom.Add(remote.Manifest.Name); // первый раз после запуска — не новость
         }
-        return result.OrderByDescending(t => t.Utc).ToList();
+    }
+
+    /// <summary>Другие устройства просят закрыть вкладки здесь. true — что-то закрыли.</summary>
+    private async Task<bool> CloseAskedTabsAsync(ProfileInfo p, List<TabState> open, byte[]? privateKey, CancellationToken ct)
+    {
+        var name = "q-" + p.Id;
+        var closed = false;
+        foreach (var (dev, remote) in _remotes)
+        {
+            if (!remote.Manifest.Files.TryGetValue(name, out var rev) || remote.Asked.GetValueOrDefault(p.Id) == rev) continue;
+            if (await ReadRemoteAsync(dev, name, privateKey, ct) is not { } data) continue;
+            var asked = Parse<Dictionary<string, List<TabRequest>>>(data).GetValueOrDefault(device) ?? [];
+            // Вкладка ушла на другой адрес — ею здесь пользуются, не трогаем.
+            var match = asked.Where(r => open.Any(t => t.Id == r.Id && t.Url == r.Url)).ToList();
+            if (match.Count > 0)
+            {
+                await host.Ui(() => { host.CloseTabs(p, match); return true; });
+                SyncReport.Count(Report.Received, "закрыто вкладок", match.Count);
+                closed = true;
+            }
+            remote.Asked[p.Id] = rev;
+        }
+        return closed;
     }
 
     /// <summary>Данные расширения с другого устройства (самые свежие) — для первого переноса.</summary>

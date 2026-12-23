@@ -17,6 +17,8 @@ namespace MyBrowser.Next;
 public sealed class BrowserTab
 {
     public WebView2 View { get; init; } = new PageView { Visibility = Visibility.Collapsed };
+    /// <summary>Постоянный, пока вкладка открыта, и после перезапуска тот же: по нему её закрывают с другого устройства.</summary>
+    public string Id = Guid.NewGuid().ToString("N");
     public string Title = "";
     public string Url = "";
     public bool Loading;
@@ -104,7 +106,7 @@ public sealed class BrowserTab
 public sealed class TabStrip : Grid
 {
     /// <summary>Отступ вкладки от верха окна. Снизу своего отступа нет: столько же до поля адреса даёт его строка (поле 32 в строке 42).</summary>
-    private const double TabTop = 5;
+    internal const double TabTop = 5;
     private const double MinTabWidth = 44, Left = 2;
     private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(160);
 
@@ -295,7 +297,7 @@ public sealed class TabStrip : Grid
     private double MaxTabWidth => Math.Clamp(_s.TabWidth, 100, 400);
 
     /// <summary>«Высота вкладок» из настроек.</summary>
-    private double TabHeight => Math.Clamp(_s.TabHeight, 26, 41);
+    internal double TabHeight => Math.Clamp(_s.TabHeight, 26, 41);
 
     /// <summary>Высота строки вкладок (шапки окна): вкладка и отступ над ней.</summary>
     internal double RowHeight => TabTop + TabHeight;

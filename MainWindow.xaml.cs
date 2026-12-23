@@ -226,7 +226,7 @@ public sealed partial class MainWindow : Window
         // После перекладки: у новой вкладки размер появится только на следующем проходе разметки.
         _strip.LayoutChanged += Session.SaveSoon; // вкладку открыли, закрыли или переставили
         _strip.LayoutChanged += () => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateCaption);
-        bar.Children.Add(_strip);
+        bar.Children.Add(BuildTabRow());
 
         _windowButtons = new StackPanel
         {
@@ -882,6 +882,7 @@ public sealed partial class MainWindow : Window
         var old = _active;
         DebugLog.Write($"ACTIVATE tab '{tab?.Title}' (was '{old?.Title}') by {DebugLog.Stack(5)}");
         _active = tab;
+        ShowDevice(null); // открыли свою вкладку — в полосе снова свои
         CloseOverlays(); // перешли на другую страницу — панели над страницей больше не нужны
         if (tab != null)
         {
@@ -1213,7 +1214,17 @@ public sealed partial class MainWindow : Window
             var busy = new FrameworkElement[] { _profileButton }.Where(e => e.ActualWidth > 0).Append(_windowButtons)
                 .Select(Bounds).Select(r => (L: r.Left, R: r.Right)).ToList();
             // Вкладки и «+» — одним куском по их местам в раскладке (см. TabStrip.InteractiveSpan).
-            if (_strip.InteractiveSpan is { } span)
+            if (_deviceButton.Visibility == Visibility.Visible && _deviceButton.ActualWidth > 0)
+            {
+                var r = Bounds(_deviceButton);
+                busy.Add((r.Left, r.Right));
+            }
+            if (_device != null)
+            {
+                var r = Bounds(_deviceStrip);
+                busy.Add((r.Left, r.Left + _deviceStrip.InteractiveWidth));
+            }
+            else if (_strip.InteractiveSpan is { } span)
             {
                 var origin = _strip.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0)).X;
                 busy.Add((origin + span.Left, origin + span.Right));
@@ -1386,6 +1397,7 @@ public sealed partial class MainWindow : Window
         }
         if (!_isPrimary) _inTray = true; // вернётся по «Открыть» из трея вместе с основным
         AppWindow.Hide();
+        if (!All.Any(w => w.AppWindow.IsVisible)) SyncHub.Leave();
     }
 
     /// <summary>Строит окно, не показывая его: накрыто (cloak) на время первого кадра, потом спрятано как «в трей».</summary>

@@ -41,6 +41,8 @@ public sealed class ProfileCrypto
 /// <summary>Открытая вкладка, которая вернётся, когда переключатся обратно на профиль.</summary>
 public sealed class TabState
 {
+    /// <summary>Постоянный, пока вкладка открыта (переживает перезапуск): по нему её закрывают с другого устройства. null — данные прежней версии.</summary>
+    public string? Id { get; set; }
     public string Url { get; set; } = "";
     public string Title { get; set; } = "";
 }

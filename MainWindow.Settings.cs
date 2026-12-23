@@ -200,6 +200,8 @@ public sealed partial class MainWindow
             Root.RowDefinitions[0].Height = new GridLength(_strip.RowHeight); // высота шапки — по вкладкам
             SizeTitleButtons();
             _strip.RefreshAll();
+            SizeDeviceButton();
+            UpdateDevices();
         }
         if (Any(names, "Bookmark"))
         {

@@ -7,8 +7,8 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Значок синхронизации между устройствами на боковой панели и его окно: состояние, устройства, вкладки с других устройств.
-// Зелёный — всё синхронизировано, жёлтый — идёт, красный — ошибка. Синхронизация выключена — ничего этого не видно.
+// Значок синхронизации между устройствами на боковой панели и его окно: состояние, устройства, журнал.
+// Зелёный — синхронизировано всё, кроме истории и вкладок (они цвет не меняют), белый — есть неотправленные правки или идёт, красный — ошибка. Синхронизация выключена — ничего этого не видно.
 // Кнопки убраны (ShowQuickButtons) — тем же цветом рисуется кольцо вокруг значка профиля. В меню профиля пункт есть и тогда.
 // Сама синхронизация — SyncHub.cs и Core/Sync.
 public sealed partial class MainWindow
@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     private static readonly Color SyncOk = Color.FromArgb(255, 0x5B, 0xC4, 0x6A);
     private static readonly Color SyncBad = Color.FromArgb(255, 0xFF, 0x57, 0x57);
 
-    private static readonly Color SyncBusy = Color.FromArgb(255, 0xF2, 0xC1, 0x4E);
+    private static readonly Color SyncBusy = Color.FromArgb(255, 0xFF, 0xFF, 0xFF);
 
     private Grid _syncButton = null!;
     /// <summary>Значок пункта «Синхронизация» в меню профиля: пока меню открыто, цвет меняется вместе с состоянием.</summary>
@@ -30,7 +30,7 @@ public sealed partial class MainWindow
     private FontIcon _syncGlyph = null!;
     private Flyout? _syncFlyout;
     private StackPanel? _syncBody;
-    private List<DeviceTabs>? _syncTabs;
+    private bool _syncLogOpen;
 
     private static Color SyncColor(SyncPhase phase) => phase switch
     {
@@ -80,7 +80,7 @@ public sealed partial class MainWindow
     {
         SyncPhase.Synced => "Синхронизировано",
         SyncPhase.Working => "Синхронизируется…",
-        SyncPhase.Waiting => "Сейчас начнётся",
+        SyncPhase.Waiting => "Есть неотправленные изменения",
         SyncPhase.Error => "Не синхронизировано",
         _ => "Выключена",
     };
@@ -97,7 +97,7 @@ public sealed partial class MainWindow
         {
             Placement = !_ui.ShowSidebarPanel ? FlyoutPlacementMode.BottomEdgeAlignedRight
                 : anchor == _syncButton ? FlyoutPlacementMode.RightEdgeAlignedTop : FlyoutPlacementMode.BottomEdgeAlignedLeft,
-            AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = false,
+            AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = true, // внутри окна: только так над кнопками курсор-рука (ARCHITECTURE.md, п. 38)
             Content = _syncBody,
         };
         var style = new Style(typeof(FlyoutPresenter));
@@ -109,16 +109,16 @@ public sealed partial class MainWindow
         style.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 0d));
         style.Setters.Add(new Setter(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Auto));
         flyout.FlyoutPresenterStyle = style;
+        _syncLogOpen = false;
         FillSyncPopup();
         flyout.Closed += (_, _) =>
         {
             _syncBody = null;
             _syncFlyout = null;
-            _syncTabs = null;
         };
         _syncFlyout = flyout;
         flyout.ShowAt(anchor);
-        _ = LoadSyncTabsAsync();
+        SyncHub.SyncNow(); // окно открыли — сразу сверяемся, вместе с вкладками и историей
     }
 
     private TextBlock SyncText(string text, double size = 13, Color? color = null, bool bold = false, double bottom = 6) => new()
@@ -127,13 +127,6 @@ public sealed partial class MainWindow
         FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
         TextWrapping = TextWrapping.Wrap, LineHeight = size * 1.4, Margin = new Thickness(0, 0, 0, bottom),
     };
-
-    private async Task LoadSyncTabsAsync()
-    {
-        try { _syncTabs = await SyncHub.TabsAsync(); }
-        catch (Exception ex) { Journal.Log(ex); return; }
-        if (_syncBody != null) FillSyncPopup();
-    }
 
     private void FillSyncPopup()
     {
@@ -162,72 +155,72 @@ public sealed partial class MainWindow
             body.Children.Add(SyncText($"«{d.Name}» — отправляло данные {d.Utc.ToLocalTime():dd.MM.yyyy HH:mm}", bottom: 3));
         foreach (var note in SyncHub.Notes) body.Children.Add(SyncText(note, color: SyncBad, bottom: 3));
 
-        foreach (var device in _syncTabs ?? [])
-        {
-            if (device.Tabs.Count == 0) continue;
-            body.Children.Add(SyncText($"Вкладки на «{device.Device}»", 12.5, Look.Text, bold: true, bottom: 4));
-            ((TextBlock)body.Children[^1]).Margin = new Thickness(0, 10, 0, 4);
-            foreach (var tab in device.Tabs.Take(40))
-            {
-                var label = SyncText(string.IsNullOrWhiteSpace(tab.Title) ? tab.Url : tab.Title, 13, Look.Text, bottom: 0);
-                label.TextWrapping = TextWrapping.NoWrap;
-                label.TextTrimming = TextTrimming.CharacterEllipsis;
-                label.Margin = new Thickness(8, 5, 8, 5);
-                var hover = new Border { CornerRadius = new CornerRadius(7), IsHitTestVisible = false, Background = new SolidColorBrush(Look.CardHover) };
-                var row = new HandGrid { Background = new SolidColorBrush(Colors.Transparent), Margin = new Thickness(-8, 0, -8, 0) };
-                row.Children.Add(hover);
-                row.Children.Add(label);
-                Motion.AttachHover(row, hover);
-                var url = tab.Url;
-                row.Tapped += (_, e) =>
-                {
-                    e.Handled = true;
-                    _syncFlyout?.Hide();
-                    OpenUrl(url);
-                };
-                body.Children.Add(row);
-            }
-        }
+        body.Children.Add(SyncLogHeader());
+        if (_syncLogOpen) body.Children.Add(SyncLog());
 
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0), Spacing = 8 };
-        buttons.Children.Add(FlyoutButton("Настройки", false, true, () =>
-        {
-            _syncFlyout?.Hide();
-            OpenSettings("Синхронизация");
-        }));
-        buttons.Children.Add(FlyoutButton("Синхронизировать сейчас", true, phase != SyncPhase.Working, SyncHub.SyncNow));
-        body.Children.Add(buttons);
+        var settings = SyncSettingsButton();
+        settings.HorizontalAlignment = HorizontalAlignment.Right;
+        settings.Margin = new Thickness(0, 12, 0, 0);
+        body.Children.Add(settings);
     }
 
-    /// <summary>Кнопка окна .</summary>
-    private static FrameworkElement FlyoutButton(string text, bool primary, bool enabled, Action click)
+    /// <summary>«Журнал синхронизации»: свёрнут, щелчок разворачивает.</summary>
+    private FrameworkElement SyncLogHeader()
     {
-        var label = new TextBlock
+        var label = SyncText("Журнал синхронизации", 13, Look.Text, bottom: 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        var arrow = new FontIcon
         {
-            Text = text, FontSize = 13, FontFamily = Look.UiFont, VerticalAlignment = VerticalAlignment.Center,
-            Foreground = new SolidColorBrush(primary ? Color.FromArgb(255, 0x1A, 0x10, 0x16) : Look.Text),
-            FontWeight = primary ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+            Glyph = _syncLogOpen ? "\uE70E" : "\uE70D", FontFamily = Look.IconFont, FontSize = 10, Foreground = new SolidColorBrush(Look.Muted),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
         };
-        var hover = new Border
+        var hover = new Border { CornerRadius = new CornerRadius(8), IsHitTestVisible = false, Background = new SolidColorBrush(Look.CardHover), Margin = new Thickness(-10, 0, -10, 0) };
+        var row = new HandGrid { Height = 34, Margin = new Thickness(0, 8, 0, 0), Background = new SolidColorBrush(Colors.Transparent) };
+        row.Children.Add(hover);
+        row.Children.Add(label);
+        row.Children.Add(arrow);
+        Motion.AttachHover(row, hover);
+        row.Tapped += (_, e) =>
         {
-            CornerRadius = new CornerRadius(9), IsHitTestVisible = false,
-            Background = new SolidColorBrush(primary ? Color.FromArgb(0x30, 0, 0, 0) : Look.CardHover),
+            e.Handled = true;
+            _syncLogOpen = !_syncLogOpen;
+            FillSyncPopup();
         };
-        // Подсветка лежит под текстом: иначе непрозрачный CardHover прячет надпись при наведении.
-        var inner = new Grid();
-        inner.Children.Add(hover);
-        inner.Children.Add(label);
-        var face = new Border
+        return row;
+    }
+
+    private FrameworkElement SyncLog()
+    {
+        var list = new StackPanel { Margin = new Thickness(0, 4, 12, 0) };
+        foreach (var r in SyncHub.LogItems)
         {
-            CornerRadius = new CornerRadius(9), Padding = new Thickness(14, 0, 14, 0), Height = 34,
-            Background = new SolidColorBrush(primary ? Look.Accent : Color.FromArgb(255, 0x20, 0x20, 0x20)),
-            Child = inner,
-        };
-        var b = new HandGrid { Opacity = enabled ? 1 : 0.4, IsHitTestVisible = enabled };
-        b.Children.Add(face);
+            var at = r.Utc.ToLocalTime();
+            list.Children.Add(SyncText(at.Date == DateTime.Today ? $"Сегодня, {at:HH:mm:ss}" : $"{at:dd.MM.yyyy, HH:mm:ss}", 12, Look.Text, bottom: 2));
+            var lines = r.Lines();
+            for (var i = 0; i < lines.Count; i++) list.Children.Add(SyncText(lines[i], 12.5, r.Error != null ? SyncBad : null, bottom: i == lines.Count - 1 ? 10 : 2));
+        }
+        if (list.Children.Count == 0) list.Children.Add(SyncText("Пока ничего не менялось."));
+        return new ScrollViewer { Content = list, MaxHeight = 280, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    private FrameworkElement SyncSettingsButton()
+    {
+        var hover = new Border { CornerRadius = new CornerRadius(9), IsHitTestVisible = false, Background = new SolidColorBrush(Look.CardHover) };
+        var b = new HandGrid { Height = 34, CornerRadius = new CornerRadius(9), Background = new SolidColorBrush(Color.FromArgb(255, 0x20, 0x20, 0x20)) };
+        b.Children.Add(hover); // под текстом и во всю кнопку
+        b.Children.Add(new TextBlock
+        {
+            Text = "Настройки", FontSize = 13, FontFamily = Look.UiFont, Foreground = new SolidColorBrush(Look.Text),
+            Margin = new Thickness(14, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+        });
         Motion.AttachHover(b, hover);
-        Motion.AttachPress(face);
-        b.Tapped += (_, e) => { e.Handled = true; click(); };
+        Motion.AttachPress(b);
+        b.Tapped += (_, e) =>
+        {
+            e.Handled = true;
+            _syncFlyout?.Hide();
+            OpenSettings("Синхронизация");
+        };
         return b;
     }
 }
