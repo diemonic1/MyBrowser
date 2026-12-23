@@ -118,7 +118,7 @@ public sealed class PageWindow : Window
         _presenter.IsAlwaysOnTop = picture;
         _presenter.IsMinimizable = _presenter.IsMaximizable = !picture;
         AppWindow.SetPresenter(_presenter);
-        _fullScreenGuard = new FullScreenGuard(AppWindow, Hwnd);
+        _fullScreenGuard = new FullScreenGuard(Hwnd);
         DpiGuard.Attach(Hwnd, () => _placing);
         Native.DarkFrame(Hwnd, 0x00333333);
         try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); }
@@ -302,7 +302,7 @@ public sealed class PageWindow : Window
         if (IsClosed || on == _fullScreen) return;
         _fullScreen = on;
         _header.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
-        if (on) _fullScreenGuard.Enter(); else _fullScreenGuard.Leave(_presenter);
+        if (on) _fullScreenGuard.Enter(); else _fullScreenGuard.Leave();
         UpdateCaption();
     }
 

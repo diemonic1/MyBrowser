@@ -79,7 +79,7 @@ public sealed partial class MainWindow : Window
         _presenter.PreferredMinimumWidth = (int)(760 * scale);
         _presenter.PreferredMinimumHeight = (int)(480 * scale);
         AppWindow.SetPresenter(_presenter);
-        _fullScreenGuard = new FullScreenGuard(AppWindow, _hwnd);
+        _fullScreenGuard = new FullScreenGuard(_hwnd);
         // Окно перенесли на монитор с другим масштабом: наименьший размер — по его масштабу (раньше считался один раз).
         DpiGuard.Attach(_hwnd, () => _placingRect, k => UiThread.Post(() =>
         {
@@ -802,6 +802,7 @@ public sealed partial class MainWindow : Window
         WireDownloads(cw, tab);
         WireTabNotifications(cw, tab);
         AttachPageExtras(cw, tab, null);
+        if (tab == null) TabloPage.OnWallpaper(cw, () => { if (_home == view) RetakeFrame(); });
         TabloPage.Attach(cw, (url, newTab) => DispatcherQueue.TryEnqueue(() =>
         {
             var w = Host(tab);
@@ -1226,6 +1227,7 @@ public sealed partial class MainWindow : Window
                 x = Math.Max(x, r);
             }
             if (Root.ActualWidth > x + 1) caption.Add(R(new Windows.Foundation.Rect(x, 0, Root.ActualWidth - x, _strip.RowHeight)));
+            if (_pageFullScreen) caption.Clear(); // шапки нет: верх видео — не заголовок окна
             var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
             source.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption, caption.ToArray());
             DebugLog.Write($"CAPTION busy(dip)={string.Join(",", busy.Select(b => $"[{b.L:0}-{b.R:0}]"))} caption(px)={string.Join(",", caption.Select(c => $"[{c.X}+{c.Width}]"))} scale={k}");
@@ -1350,7 +1352,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            _fullScreenGuard.Leave(_presenter);
+            _fullScreenGuard.Leave();
             foreach (var child in _hiddenByFullScreen) child.Visibility = Visibility.Visible;
             _hiddenByFullScreen.Clear();
             Grid.SetRow(_content, 3); Grid.SetColumn(_content, 1);

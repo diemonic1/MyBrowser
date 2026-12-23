@@ -142,6 +142,15 @@ public sealed partial class MainWindow
 
     private bool _wasOnTab = true;
 
+    /// <summary>Обои стартовой загрузились: снимок, сделанный раньше (на медленном запуске — пустой фон), больше не годится.</summary>
+    private void RetakeFrame()
+    {
+        _frameLocked = false;
+        _lastLightReading = null;
+        _startLoadedAt = DateTime.UtcNow;
+        QueueTint();
+    }
+
     private async Task SampleTintAsync()
     {
         // Фон рамки берётся только со стартовой страницы и один раз: когда она загрузилась, дорисовалась и перестала меняться,
@@ -155,6 +164,7 @@ public sealed partial class MainWindow
         // Страница всё ещё меняется (часы, догружаются обои) — дольше этого не ждём: фиксируем, что есть.
         var final = now - since > TimeSpan.FromSeconds(12);
         _sampling = true;
+        var generation = _tintGeneration;
         try
         {
             byte[] jpeg;
@@ -178,7 +188,8 @@ public sealed partial class MainWindow
             var same = _framePixels != null && _framePixels.Length == px.Length && Difference(_framePixels, px) < 10;
             // Фиксируем, только когда страница перестала меняться: раньше снимок фиксировался через 2,5 с после загрузки,
             // даже если обои стартовой ещё не пришли — и рамка до следующего запуска оставалась неокрашенной.
-            if (settled && (same || final)) _frameLocked = true;
+            // Пока снимали, серию начали заново (обои пришли) — этот снимок устарел, его не фиксируем.
+            if (settled && (same || final) && generation == _tintGeneration) _frameLocked = true;
             if (same)
             {
                 ApplyTint();

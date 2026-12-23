@@ -96,6 +96,13 @@ public static class TabloPage
         };
     }
 
+    /// <summary>Обои табло загрузились (или сменились) — рамке окна пора взять цвет с готовой страницы.</summary>
+    public static void OnWallpaper(CoreWebView2 cw, Action shown) => cw.WebMessageReceived += (_, e) =>
+    {
+        try { if (IsPage(e.Source) && e.TryGetWebMessageAsString() == Prefix + "{\"op\":\"shown\"}") shown(); }
+        catch { /* не строка */ }
+    };
+
     private static (byte[] Bytes, string Mime)? Content(string file)
     {
         var assets = Assets.GetAwaiter().GetResult();

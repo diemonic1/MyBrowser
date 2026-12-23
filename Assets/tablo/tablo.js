@@ -529,6 +529,10 @@ async function loadWallpaper() {
   $("#bg").style.backgroundImage = `url("${url}")`;
   const pv = $(".wp-preview");
   if (pv) pv.style.backgroundImage = `url("${url}")`;
+  // Браузер красит свою рамку по снимку страницы: сказать ему, когда обои готовы, иначе после медленной загрузки он снимет пустой фон.
+  const img = new Image();
+  img.src = url;
+  img.decode().then(() => tell({ op: "shown" }), () => {});
 }
 
 /* =========================================================
