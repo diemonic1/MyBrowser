@@ -202,6 +202,8 @@
 - **Вкладки других устройств** (`MainWindow.DeviceTabs.cs`): капсула слева от вкладок и `DeviceTabStrip` поверх погашенной своей полосы. Id вкладки — `BrowserTab.Id`, хранится в
   `TabState`. Закрыть там — просьба в `sync-q.json` профиля (`Core/Sync/TabRequests.cs`) → файл `q-<профиль>`; нас просят — `MainWindow.CloseAsked`.
 - **Журнал** — `SyncEngine.Report` → `SyncJournal` (`sync\journal.json`, 50 записей, только количества).
+- **Статистика** — `Core/Sync/RequestStats.cs` (`sync\requests.json`): запросы к хранилищу за месяц, каждая попытка (`S3Client`, `onRequest`), с 1 числа — с нуля. Числа устройств едут
+  внутри `manifest` (`Requests`), только ради них ничего не отправляется; поэтому чужие — на момент последней отправки.
 
 ## Что выяснили пробами (не наступить снова)
 

@@ -55,9 +55,40 @@ public sealed partial class SettingsPage
         Row(s.DeviceName, "Это устройство.", new Border());
         foreach (var d in SyncHub.Devices) Row(d.Name, $"Отправляло данные {d.Utc.ToLocalTime():dd.MM.yyyy HH:mm}.", new Border());
 
+        BuildRequestStats(s);
+
         Group("Хранилище");
         Row(s.Bucket + "/" + s.Folder, s.Endpoint + ". Чтобы изменить подключение, отключите синхронизацию.", new Border());
         ButtonRow("Отключить", "Данные на этом устройстве останутся, но дальше будут меняться отдельно.", "Отключить…", DisableSync);
+    }
+
+    private bool _statsOpen;
+
+    /// <summary>Свёрнутая «Статистика»: сколько запросов к хранилищу сделали за месяц все устройства.</summary>
+    private void BuildRequestStats(SyncSettings s)
+    {
+        static string Number(long n) => n.ToString("#,0", System.Globalization.CultureInfo.GetCultureInfo("ru-RU"));
+        FrameworkElement Total(long n) { var t = RowTitle(Number(n)); t.TextWrapping = TextWrapping.NoWrap; return t; }
+
+        var devices = RequestStats.Current.Devices(s.DeviceName);
+        var kinds = RequestStats.ByKind(devices);
+        Group("Статистика");
+        ButtonRow("Запросы к хранилищу", $"С 1 числа этого месяца, со всех устройств: {Number(kinds.Sum(k => k.Count))}.", _statsOpen ? "Скрыть" : "Показать",
+            () => { _statsOpen = !_statsOpen; Rebuild(); });
+        if (!_statsOpen) return;
+        foreach (var (kind, count) in kinds)
+            Row(kind, kind switch
+            {
+                "GET" => "Проверка, чтение и список файлов.",
+                "PUT" => "Запись файлов.",
+                "POST" => "Синхронизация таких запросов не делает.",
+                "DELETE" => "Удаление старых файлов.",
+                _ => "PATCH и остальные.",
+            }, Total(count));
+        foreach (var d in devices)
+            Row(d.Name, string.Join(", ", RequestStats.ByKind([d]).Where(k => k.Count > 0).Select(k => k.Kind + " — " + Number(k.Count))) is { Length: > 0 } text ? text : "Запросов не было.",
+                Total(d.Counts.Values.Sum()));
+        Note("Числа других устройств — на момент, когда они последний раз отправляли данные. 1 числа каждого месяца счёт начинается заново.");
     }
 
     private void BuildSyncOff(SyncSettings s)

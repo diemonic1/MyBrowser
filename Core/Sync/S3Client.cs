@@ -36,11 +36,14 @@ public sealed class S3Client : IObjectStore, IDisposable
     private readonly HttpClient _http;
     private readonly Uri _endpoint;
     private readonly string _region, _bucket, _access, _secret;
+    /// <summary>Каждая попытка (метод запроса) — для статистики.</summary>
+    private readonly Action<string>? _onRequest;
 
-    public S3Client(string endpoint, string region, string bucket, string accessKey, string secretKey, HttpMessageHandler? handler = null)
+    public S3Client(string endpoint, string region, string bucket, string accessKey, string secretKey, HttpMessageHandler? handler = null, Action<string>? onRequest = null)
     {
         _endpoint = new Uri(endpoint.TrimEnd('/') + "/");
         (_region, _bucket, _access, _secret) = (region, bucket, accessKey, secretKey);
+        _onRequest = onRequest;
         _http = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(15), PooledConnectionLifetime = TimeSpan.FromMinutes(10) })
         {
             Timeout = TimeSpan.FromMinutes(3),
@@ -108,6 +111,7 @@ public sealed class S3Client : IObjectStore, IDisposable
         {
             try
             {
+                _onRequest?.Invoke(method.Method);
                 var response = await _http.SendAsync(Build(method, key, query, body, etag, DateTime.UtcNow), ct);
                 // У Cloud.ru после смены прав часть серверов ещё какое-то время помнит старые: один и тот же запрос то проходит, то нет.
                 // Поэтому отказ — окончательный, только если повторился несколько раз подряд.

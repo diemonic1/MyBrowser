@@ -163,6 +163,8 @@ public sealed class SyncManifest
     public DateTime Utc { get; set; }
     /// <summary>Файл → версия (отпечаток содержимого).</summary>
     public Dictionary<string, string> Files { get; set; } = new();
+    /// <summary>Сколько запросов это устройство сделало за месяц; null — старая версия.</summary>
+    public RequestCounts? Requests { get; set; }
 }
 
 /// <summary>Где в пачке лежит картинка или другой файл.</summary>

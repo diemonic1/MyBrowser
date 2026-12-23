@@ -63,7 +63,7 @@ public sealed class SyncSettings
         return null;
     }
 
-    public S3Client CreateStore() => new(Endpoint.Trim(), Region.Trim(), Bucket.Trim(), AccessKey, Secret.Trim());
+    public S3Client CreateStore() => new(Endpoint.Trim(), Region.Trim(), Bucket.Trim(), AccessKey, Secret.Trim(), onRequest: RequestStats.Current.Count);
     public byte[] DeriveKey() => SyncCrypto.DeriveKey(Password, Bucket.Trim(), Folder.Trim().Trim('/'));
 
     private static string Protect(string text) => Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(text), null, DataProtectionScope.CurrentUser));

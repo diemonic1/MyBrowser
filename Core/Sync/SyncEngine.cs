@@ -50,7 +50,7 @@ public interface ISyncHost
 /// dry — прикидка размера: ничего не записывает на этом устройстве.
 /// Файлы профиля с паролем дополнительно закрыты его ключом: без пароля профиля их не прочитать и с паролем синхронизации.
 /// </summary>
-public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, string folder, string device, string deviceName, bool dry = false)
+public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, string folder, string device, string deviceName, bool dry = false, RequestStats? requests = null)
 {
     /// <summary>Файл к отправке. Quiet — меняется постоянно (история, вкладки): уходит через пять минут и не едет попутно с другими.</summary>
     private sealed record Outgoing(byte[] Data, string? PublicKey, bool Quiet = false)
@@ -201,6 +201,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             if (manifest.Format > 1) throw new InvalidDataException("На устройстве «" + manifest.Name + "» более новая версия синхронизации. Обновите MyBrowser здесь.");
             remote.Manifest = manifest;
             remote.ETag = r.ETag;
+            if (manifest.Requests is { } counts) requests?.Received(id, manifest.Name, counts);
         }
     }
 
@@ -679,7 +680,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         foreach (var n in stale) published.Files.Remove(n);
         _newBlobs.Clear();
 
-        var manifest = new SyncManifest { Name = deviceName, Utc = DateTime.UtcNow, Files = new(published.Files) };
+        var manifest = new SyncManifest { Name = deviceName, Utc = DateTime.UtcNow, Files = new(published.Files), Requests = requests?.Own() };
         var manifestPath = Path(device, "manifest");
         await store.PutAsync(manifestPath, SyncCrypto.Seal(key, manifestPath, Bytes(manifest)), ct);
         WriteLocal("published.json", published);

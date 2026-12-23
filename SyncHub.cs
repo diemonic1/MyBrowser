@@ -225,14 +225,14 @@ public static class SyncHub
             if (_failures == 1) Log.Add(new SyncReport { Error = "Ошибка: " + text });
             Set(SyncPhase.Error, text);
         }
-        finally { Gate.Release(); }
+        finally { RequestStats.Current.Save(); Gate.Release(); }
         if (!_again) return;
         _again = false;
         await RunAsync(true);
     }
 
     private static SyncEngine Create(SyncSettings s, IObjectStore store, SyncHost host, bool dry) =>
-        new(host, store, dry ? new byte[32] : s.DeriveKey(), s.Folder.Trim(), s.DeviceId, s.DeviceName, dry);
+        new(host, store, dry ? new byte[32] : s.DeriveKey(), s.Folder.Trim(), s.DeviceId, s.DeviceName, dry, dry ? null : RequestStats.Current);
 
     // ───────────────────────────── включить, проверить, выключить ─────────────────────────────
 
