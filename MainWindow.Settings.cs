@@ -196,7 +196,8 @@ public sealed partial class MainWindow
             ApplySidebar();
         if (Any(names, "TabText", "TabActiveColor", "FrameColor", "TabWidth", "TabHeight", "TabRadius", "BookmarkIconPx"))
         {
-            Root.RowDefinitions[0].Height = new GridLength(_strip.RowHeight); // высокие вкладки раздвигают шапку
+            Root.RowDefinitions[0].Height = new GridLength(_strip.RowHeight); // высота шапки — по вкладкам
+            SizeTitleButtons();
             _strip.RefreshAll();
         }
         if (Any(names, "Bookmark"))

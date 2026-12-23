@@ -142,6 +142,7 @@ public sealed partial class MainWindow : Window
         BuildKeys();
         BuildCaptionMenu();
         PlaceSideButtons();
+        SizeTitleButtons();
         UpdateBookmarksBar();
     }
 
@@ -300,7 +301,7 @@ public sealed partial class MainWindow : Window
         _titleButtons.Children.Clear();
         // Сверху вниз на панели. Все четыре можно убрать настройкой — они остаются в меню профиля (ShowProfileMenu).
         Grid[] buttons = quick ? [_syncButton, _gearButton, _bellButton, _historyButton] : [];
-        foreach (var b in buttons) (b.Width, b.Height) = side ? (38, 34) : (34, 30);
+        foreach (var b in buttons) (b.Width, b.Height) = side ? (38, 34) : (34, TitleButtonHeight);
         _profileButton.Margin = new Thickness(0, side ? 3 : 0, 0, 0);
         if (side) _corner.Children.Add(_profileButton);
         foreach (var b in side ? buttons : buttons.Reverse()) (side ? _sideButtons : _titleButtons).Children.Add(b);
@@ -315,7 +316,23 @@ public sealed partial class MainWindow : Window
             });
         }
         _titleButtons.Visibility = side ? Visibility.Collapsed : Visibility.Visible;
+        SizeTitleButtons();
         UpdateSyncButton(); // кнопки убрали или вернули — кольцо вокруг значка профиля
+    }
+
+    /// <summary>Высота кнопок в шапке: обычно 30, при невысоких вкладках меньше — над кнопками ещё 4 px.</summary>
+    private double TitleButtonHeight => Math.Min(30, _strip.RowHeight - 4);
+
+    /// <summary>Подогнать кнопки шапки под её высоту («Высота вкладок»).</summary>
+    private void SizeTitleButtons()
+    {
+        var height = TitleButtonHeight;
+        var window = _windowButtons.Children.OfType<Grid>().ToList();
+        foreach (var b in window) b.Height = height;
+        window[^1].Height = height + 4; // крестик нажимается до самого верха (Look.ExtendToCorner)
+        if (_buttonsInTitle) foreach (var b in _titleButtons.Children.OfType<Grid>()) b.Height = height;
+        // В углу над боковой панелью у значка профиля сверху 3 px.
+        _profileButton.Height = _buttonsInTitle ? height : Math.Min(30, _strip.RowHeight - 3);
     }
 
     private void AddWindowButton(Panel panel, FrameworkElement button, string tip)

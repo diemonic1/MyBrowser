@@ -578,8 +578,8 @@ public sealed partial class SettingsPage
             TabActiveColors, () => s.TabActiveColor, v => s.TabActiveColor = v);
         Slider("Ширина вкладок", "Пока вкладки помещаются в полосу. Когда их много, они сжимаются, чтобы поместиться все.",
             100, 400, 10, s.TabWidth, v => s.TabWidth = v, v => v.ToString("0"));
-        Slider("Высота вкладок", "Отступы над вкладкой и под ней всегда одинаковые. Если вкладки выше 33, шапка окна становится выше вместе с ними.",
-            23, 41, 2, s.TabHeight, v => s.TabHeight = v, v => v.ToString("0"));
+        Slider("Высота вкладок", "Шапка окна становится выше или ниже вместе с вкладками, отступы вокруг них не меняются.",
+            26, 41, 1, s.TabHeight, v => s.TabHeight = v, v => v.ToString("0"));
         Slider("Закругление углов", "Скругление подсветки открытой вкладки и вкладки под курсором. 0 — прямые углы.",
             0, 14, 1, s.TabRadius, v => s.TabRadius = v, v => v.ToString("0"));
     }

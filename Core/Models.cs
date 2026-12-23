@@ -542,8 +542,8 @@ public sealed class UiSettings
     public string TabActiveColor { get; set; } = "#26FFFFFF";
     /// <summary>Ширина вкладки, пока они помещаются в полосу (при переполнении вкладки сжимаются).</summary>
     public double TabWidth { get; set; } = 220;
-    /// <summary>Высота вкладки. Нечётная — чтобы отступы над ней и под ней были целыми и равными (TabStrip.TabTop).</summary>
-    public double TabHeight { get; set; } = 29;
+    /// <summary>Высота вкладки (26–41). Отступы вокруг неё постоянные, высота шапки подстраивается (TabStrip.RowHeight).</summary>
+    public double TabHeight { get; set; } = 28;
     /// <summary>Закругление углов вкладки (подсветки открытой и под курсором).</summary>
     public double TabRadius { get; set; } = 9;
     /// <summary>Когда видна кнопка менеджера загрузок у строки адреса.</summary>

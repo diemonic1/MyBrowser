@@ -103,8 +103,8 @@ public sealed class BrowserTab
 /// </summary>
 public sealed class TabStrip : Grid
 {
-    /// <summary>Наименьшая высота строки вкладок (под ней — кнопки окна) и зазор от неё до поля адреса (поле 32 в строке 42).</summary>
-    private const double MinRowHeight = 38, AddressGap = 5;
+    /// <summary>Отступ вкладки от верха окна. Снизу своего отступа нет: столько же до поля адреса даёт его строка (поле 32 в строке 42).</summary>
+    private const double TabTop = 5;
     private const double MinTabWidth = 44, Left = 2;
     private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(160);
 
@@ -295,22 +295,18 @@ public sealed class TabStrip : Grid
     private double MaxTabWidth => Math.Clamp(_s.TabWidth, 100, 400);
 
     /// <summary>«Высота вкладок» из настроек.</summary>
-    private double TabHeight => Math.Clamp(_s.TabHeight, 23, 41);
+    private double TabHeight => Math.Clamp(_s.TabHeight, 26, 41);
 
-    /// <summary>Высота строки вкладок: обычная, а под высокие вкладки — больше.</summary>
-    internal double RowHeight => Math.Max(MinRowHeight, TabHeight + AddressGap);
-
-    /// <summary>Отступ вкладки от верха окна — такой же, как от её низа до поля адреса.</summary>
-    private double TabTop => (RowHeight + AddressGap - TabHeight) / 2;
+    /// <summary>Высота строки вкладок (шапки окна): вкладка и отступ над ней.</summary>
+    internal double RowHeight => TabTop + TabHeight;
 
     /// <summary>Ставит вкладку и всё, что на ней, по высоте из настроек.</summary>
     private void SizeHeight(BrowserTab tab)
     {
-        double top = TabTop, bottom = RowHeight - top - TabHeight;
         tab.Cell.Height = RowHeight;
-        tab.Pill.Margin = tab.Hover.Margin = new Thickness(3, top, 3, bottom);
-        tab.Divider.Margin = tab.EndDivider.Margin = new Thickness(0, top, 0, bottom);
-        tab.Row.Margin = new Thickness(13, top, 7, bottom);
+        tab.Pill.Margin = tab.Hover.Margin = new Thickness(3, TabTop, 3, 0);
+        tab.Divider.Margin = tab.EndDivider.Margin = new Thickness(0, TabTop, 0, 0);
+        tab.Row.Margin = new Thickness(13, TabTop, 7, 0);
     }
 
     /// <summary>«Закругление углов» вкладки — у подсветки открытой и под курсором.</summary>
