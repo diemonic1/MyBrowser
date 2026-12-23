@@ -80,10 +80,10 @@ public sealed class BrowserTab
     {
         var icon = Icon?.Source;
         Cell = new() { Background = new SolidColorBrush(Colors.Transparent) };
-        Hover = new() { Margin = new Thickness(3, 5, 3, 5), CornerRadius = new CornerRadius(8) };
-        Pill = new() { Margin = new Thickness(3, 5, 3, 5), CornerRadius = new CornerRadius(8) };
-        Divider = new() { Width = 1, Height = 16, HorizontalAlignment = HorizontalAlignment.Left };
-        EndDivider = new() { Width = 1, Height = 16, HorizontalAlignment = HorizontalAlignment.Right };
+        Hover = new() { Margin = new Thickness(3, TabStrip.TabTop, 3, 0), CornerRadius = new CornerRadius(8) };
+        Pill = new() { Margin = new Thickness(3, TabStrip.TabTop, 3, 0), CornerRadius = new CornerRadius(8) };
+        Divider = new() { Width = 1, Height = 16, Margin = new Thickness(0, TabStrip.TabTop, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        EndDivider = new() { Width = 1, Height = 16, Margin = new Thickness(0, TabStrip.TabTop, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
         Icon = new() { Width = 16, Height = 16, Source = icon };
         Spinner = new() { Glyph = "", FontSize = 13 };
         TitleText = new()
@@ -102,6 +102,8 @@ public sealed class BrowserTab
 /// </summary>
 public sealed class TabStrip : Grid
 {
+    /// <summary>Отступ вкладки от верха окна. Снизу своего отступа нет: до строки адреса столько же (5) уже даёт её строка (поле 32 в строке 42).</summary>
+    internal const double TabTop = 5;
     private const double MinTabWidth = 44, Left = 2;
     private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(160);
 
@@ -353,7 +355,7 @@ public sealed class TabStrip : Grid
         cell.Children.Add(tab.Hover);
         cell.Children.Add(tab.Pill);
 
-        var row = new Grid { Margin = new Thickness(13, 0, 7, 0) };
+        var row = new Grid { Margin = new Thickness(13, TabTop, 7, 0) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -458,7 +460,7 @@ public sealed class TabStrip : Grid
             if (t == _dragged) continue;
             MoveTo(t.Cell, SlotX(i, _tabWidth), animate);
         }
-        Canvas.SetTop(_newTab, 6);
+        Canvas.SetTop(_newTab, TabTop + (38 - TabTop - 26) / 2); // по середине вкладки
         MoveTo(_newTab, SlotX(_tabs.Count, _tabWidth) + 2, animate);
         UpdateDividers();
         LayoutChanged?.Invoke();
