@@ -13,10 +13,10 @@ public sealed partial class SettingsPage
 {
     private static readonly string[] PanelColors = { "#000000", "#101114", "#1B1B1F", "#1A2233", "#24182E", "#132620", "#F2F2F5" };
     private static readonly string[] MarkColors = { "#FFFFFF", "#FFD6F0", "#3E8BFF", "#30A46C", "#FF8A00", "#E5484D", "#8E4EC6" };
-    private static readonly string[] FrameColors = { "#242630", "#111111", "#000000", "#1B1B1F", "#202124", "#1A2233", "#24182E", "#132620", "#2B2B2B" };
+    private static readonly string[] FrameColors = { "#202024", "#242630", "#111111", "#000000", "#1B1B1F", "#202124", "#1A2233", "#24182E", "#132620", "#2B2B2B" };
     private static readonly string[] BadgeColors = { "#E5484D", "#FF8A00", "#30A46C", "#3E8BFF", "#8E4EC6", "#FFFFFF" };
     private static readonly string[] TabTextColors = { "#DDDDDD", "#FFFFFF", "#BBBBBB", "#A0A0A0", "#888888", "#6E6E6E" };
-    private static readonly string[] TabActiveColors = { "#33FFFFFF", "#1AFFFFFF", "#59FFFFFF", "#3E8BFF", "#30A46C", "#8E4EC6", "#E5484D", "#FFD6F0", "#FFFFFF" };
+    private static readonly string[] TabActiveColors = { "#26FFFFFF", "#1AFFFFFF", "#59FFFFFF", "#3E8BFF", "#30A46C", "#8E4EC6", "#E5484D", "#FFD6F0", "#FFFFFF" };
     private static readonly string[] AccentPresets = { "#FFD6F0", "#C8FF57", "#7C6AFF", "#FF57C8", "#FF9F43", "#57B8FF", "#FF5757", "#57FFD4", "#FFFFFF", "#FFEC57", "#888888" };
 
     // ───────────────────────────── Общие ─────────────────────────────

@@ -242,8 +242,7 @@ public sealed partial class MainWindow : Window
         // Кнопки боковой панели, когда она скрыта, — левее «Свернуть в трей».
         _titleButtons = new StackPanel
         {
-            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 6, 0),
-            Visibility = Visibility.Collapsed,
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Collapsed,
         };
         buttons.Children.Insert(0, _titleButtons);
         // Кнопок стало больше или меньше (значок синхронизации появляется сам) — пересчитать, за что в шапке тянуть окно.
@@ -286,7 +285,16 @@ public sealed partial class MainWindow : Window
         _profileButton.Margin = new Thickness(0, side ? 3 : 0, 0, 0);
         if (side) _corner.Children.Add(_profileButton);
         foreach (var b in side ? buttons : buttons.Reverse()) (side ? _sideButtons : _titleButtons).Children.Add(b);
-        if (!side) _titleButtons.Children.Add(_profileButton);
+        if (!side)
+        {
+            _titleButtons.Children.Add(_profileButton);
+            // Тонкая черта отделяет их от кнопок окна.
+            _titleButtons.Children.Add(new Rectangle
+            {
+                Width = 1, Height = 16, Margin = new Thickness(6, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center,
+                Fill = new SolidColorBrush(Color.FromArgb(0x4D, 0xFF, 0xFF, 0xFF)),
+            });
+        }
         _titleButtons.Visibility = side ? Visibility.Collapsed : Visibility.Visible;
     }
 

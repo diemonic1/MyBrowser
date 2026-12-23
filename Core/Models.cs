@@ -363,7 +363,7 @@ public sealed class UiSettings
     /// <summary>Насколько боковая панель окрашивается в цвета открытой страницы, 0–1.</summary>
     public double SidebarTint { get; set; } = 0.5;
     /// <summary>Цвет рамки окна (боковая и верхняя панели), когда открыта не стартовая вкладка.</summary>
-    public string FrameColor { get; set; } = "#242630";
+    public string FrameColor { get; set; } = "#202024";
     /// <summary>Как на обеих панелях показано, что приложение загружено в память.</summary>
     public LoadedStyle LoadedStyle { get; set; } = LoadedStyle.Dim;
 
@@ -527,7 +527,7 @@ public sealed class UiSettings
     public double TabTextSize { get; set; } = 13;
     public string TabTextColor { get; set; } = "#DDDDDD";
     /// <summary>Фон открытой вкладки (#RRGGBB или #AARRGGBB с прозрачностью).</summary>
-    public string TabActiveColor { get; set; } = "#33FFFFFF";
+    public string TabActiveColor { get; set; } = "#26FFFFFF";
     /// <summary>Ширина вкладки, пока они помещаются в полосу (при переполнении вкладки сжимаются).</summary>
     public double TabWidth { get; set; } = 220;
     /// <summary>Закругление углов вкладки (подсветки открытой и под курсором).</summary>

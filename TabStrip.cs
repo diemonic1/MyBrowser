@@ -309,7 +309,7 @@ public sealed class TabStrip : Grid
     private static readonly Color DarkText = Color.FromArgb(255, 0x1A, 0x1A, 0x1A);
 
     /// <summary>«Цвет фона открытой вкладки» из настроек.</summary>
-    private Color ActiveColor => ColorText.Parse(_s.TabActiveColor, Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
+    private Color ActiveColor => ColorText.Parse(_s.TabActiveColor, Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
 
     /// <summary>Открытая вкладка светлая (с учётом прозрачности — поверх цвета шапки): белое название на ней не видно, нужно тёмное.</summary>
     private bool ActiveIsLight
