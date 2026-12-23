@@ -282,6 +282,7 @@ public static class ExtensionPackage
             });
         else war.Add(ShimDir + "/bridge.html");
         m["web_accessible_resources"] = war;
+        HookMedia(m, target);
 
         File.WriteAllText(Path.Combine(target, "manifest.json"), m.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 
@@ -294,9 +295,33 @@ public static class ExtensionPackage
 
         var shim = Path.Combine(target, ShimDir);
         Directory.CreateDirectory(shim);
-        foreach (var file in new[] { "shim.js", "bridge.html", "bridge.js" })
+        foreach (var file in ShimFiles)
             File.WriteAllText(Path.Combine(shim, file), Asset(file));
         File.WriteAllText(Path.Combine(shim, "sw.js"), "importScripts('/" + ShimDir + "/shim.js');\n");
+    }
+
+    /// <summary>Файлы моста, которые лежат в каждой копии расширения.</summary>
+    public static readonly string[] ShimFiles = ["shim.js", "bridge.html", "bridge.js", "media.js"];
+
+    /// <summary>
+    /// Расширение вешает свои действия на медиаклавиши (navigator.mediaSession) из скрипта на странице — перед этим скриптом
+    /// подключается media.js: без него медиапанель браузера таких обработчиков не видит. true — манифест изменился.
+    /// </summary>
+    public static bool HookMedia(JsonObject m, string folder)
+    {
+        const string hook = ShimDir + "/media.js";
+        var changed = false;
+        foreach (var entry in (m["content_scripts"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
+        {
+            if (Str(entry, "world") == "MAIN" || entry["js"] is not JsonArray js) continue;
+            var files = js.Select(x => x?.ToString() ?? "").ToList();
+            if (files.Contains(hook)) continue;
+            if (!files.Select(f => Path.Combine(folder, f.TrimStart('/').Replace('/', Path.DirectorySeparatorChar)))
+                    .Any(f => File.Exists(f) && File.ReadAllText(f).Contains("mediaSession", StringComparison.Ordinal))) continue;
+            js.Insert(0, hook);
+            changed = true;
+        }
+        return changed;
     }
 
     /// <summary>

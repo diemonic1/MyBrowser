@@ -28,6 +28,11 @@ public static class MediaControls
             const orig = ms.setActionHandler.bind(ms);
             ms.setActionHandler = (a, f) => { h[a] = f; try { orig(a, f); } catch (e) { } };
           } catch (e) { }
+          // Обработчики расширений (их мир отдельный) — через события страницы: Core/Extensions/Bridge/media.js.
+          document.addEventListener('mb-media-set', (e) => {
+            const [id, a, on] = String(e.detail).split('|');
+            h[a] = on === '1' ? () => document.dispatchEvent(new CustomEvent('mb-media-run', { detail: id + '|' + a })) : null;
+          });
           const media = () => [...document.querySelectorAll('video,audio')];
           window.__mbMediaAction = (a) => {
             try { if (typeof h[a] === 'function') { h[a]({ action: a }); return true; } } catch (e) { }

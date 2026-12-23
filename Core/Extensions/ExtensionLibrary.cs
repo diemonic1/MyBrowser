@@ -200,7 +200,7 @@ public static class ExtensionLibrary
     /// </summary>
     public static bool UpgradeShims()
     {
-        var files = new[] { "shim.js", "bridge.html", "bridge.js" };
+        var files = ExtensionPackage.ShimFiles;
         var assets = files.ToDictionary(f => f, ExtensionPackage.Asset);
         var changed = false;
         foreach (var e in Entries)
@@ -219,7 +219,9 @@ public static class ExtensionLibrary
                 CopyAll(path, target);
                 Directory.CreateDirectory(Path.Combine(target, ExtensionPackage.ShimDir));
                 foreach (var f in files) File.WriteAllText(Path.Combine(target, ExtensionPackage.ShimDir, f), assets[f]);
-                if (needsGrant && ExtensionPackage.GrantOptional(manifest!))
+                var edited = needsGrant && ExtensionPackage.GrantOptional(manifest!);
+                if (manifest != null) edited |= ExtensionPackage.HookMedia(manifest, target);
+                if (edited)
                     File.WriteAllText(Path.Combine(target, "manifest.json"), manifest!.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
                 lock (Gate)
                 {
