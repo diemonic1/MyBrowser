@@ -118,6 +118,21 @@ public sealed partial class SettingsPage
             s.TabCloseTarget, v => s.TabCloseTarget = v,
             (TabCloseTarget.Previous, "Предыдущая открытая"), (TabCloseTarget.Rightmost, "Самая правая"), (TabCloseTarget.NewTab, "Новая вкладка"));
 
+        Group("Ссылки на приложения");
+        Note("Сайт может попросить открыть приложение компьютера (tg:, mailto:, videoplayer:). Браузер спрашивает, а выбравшие «Всегда открывать» — здесь.");
+        var links = MyBrowser.Next.Session.Ui.AppLinks;
+        if (links.Count == 0) Note("Пока никому не разрешено без вопроса.");
+        foreach (var key in links.ToList())
+        {
+            var (site, scheme) = AppLinks.Describe(key);
+            ButtonRow(site, "Открывает ссылки " + scheme + " без вопроса.", "Спрашивать", () =>
+            {
+                links.Remove(key);
+                Session.SaveSoon();
+                Rebuild();
+            });
+        }
+
         Group("Данные");
         Row("Все данные в одном файле",
             "Настройки, приложения, история уведомлений и входы в аккаунты вместе с cookie и данными сайтов — в zip-архив, " +

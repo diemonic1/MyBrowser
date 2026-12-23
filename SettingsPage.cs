@@ -557,6 +557,7 @@ public sealed partial class SettingsPage : Grid
         _settings = new UiSettings
         {
             MutedSites = new List<string>(old.MutedSites ?? new()),
+            AppLinks = new List<string>(old.AppLinks),
             BookmarksHintHidden = old.BookmarksHintHidden,
             BookmarkLastImportUtc = old.BookmarkLastImportUtc,
             ExtProWidth = old.ExtProWidth, ExtProHeight = old.ExtProHeight,

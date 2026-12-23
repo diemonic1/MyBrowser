@@ -364,6 +364,7 @@ public sealed partial class MainWindow
         var engine = 0;
         page.EngineWindow += w => { engine = w; _extPopups[w] = owner ?? _vw; ExtensionsHub.Runtime?.StateChanged(); };
         page.OpenInTab += url => OpenTab(url, activate: true, after: _active);
+        page.OpenApp += (url, byUser) => OpenAppLink(url, "chrome-extension://" + page.ExtensionId, byUser);
         page.Closed += () =>
         {
             if (engine != 0) _extPopups.Remove(engine);
@@ -599,7 +600,8 @@ public sealed partial class MainWindow
             // Все окна браузера: у каждого свой номер для chrome.windows, вкладки нумеруются внутри окна.
             foreach (var win in All)
             {
-                if (win._closed) continue;
+                // Основное окно при выходе уже закрыто, но из списка не уходит: AppWindow у него больше нет.
+                if (win._closed || win.AppWindow == null) continue;
                 var hosts = win._strip.Tabs.ToList();
                 for (var i = 0; i < hosts.Count; i++)
                 {
@@ -649,6 +651,7 @@ public sealed partial class MainWindow
         {
             var win = Target(vw, w);
             if (IsSettingsLink(url)) { win.OpenSettingsLink(url); return 0; } // адрес настроек — наши настройки, а не страница движка
+            if (AppLinks.Is(url)) { win.OpenAppLink(url, "chrome-extension://", byUser: false); return 0; } // какое расширение — здесь не известно
             var tab = win.OpenTab(url, active, after: win._active);
             if (tab.Loaded != null) await tab.Loaded;
             if (tab.EngineWindow == 0 && tab.View.CoreWebView2 is { } cw) await win.RegisterExtHostAsync(cw, tab);

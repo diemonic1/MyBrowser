@@ -41,6 +41,22 @@ public sealed partial class MainWindow
         };
         if (tab != null || site == null) ScriptDialogs.Attach(cw, () => Host(tab)._dialogs, () => Host(tab).RevealForDialog());
         else ScriptDialogs.AttachApp(cw, () => site.View);
+        AppLinks.Attach(cw, (url, from, byUser) =>
+        {
+            if (site != null)
+            {
+                // Страница приложения: вопрос там, где она на экране; спрятанная без щелчка ничего не запускает.
+                var own = site.View is { } view ? ScriptDialogs.HostFor(view) : null;
+                if (own == null && !byUser) return;
+                var main = Focused ?? this;
+                _ = AppLinks.OpenAsync(url, from, byUser, own ?? main._dialogs, own != null ? null : main.RevealForDialog);
+                return;
+            }
+            var w = Host(tab);
+            // Вкладку открыли только ради этой ссылки (window.open("") и переход, «Открыть в новой вкладке») — она пустая и не нужна.
+            if (tab is { Removed: false } && (cw.Source is null or "" or "about:blank") && !cw.CanGoBack) w.CloseTab(tab);
+            w.OpenAppLink(url, from, byUser);
+        });
         _ = SmoothScroll.AttachAsync(cw, _ui); // плавная прокрутка колесом (настройка «Прокрутка»)
         AttachKeys(cw, tab, site);
         _ = SelectionPopup.AttachAsync(cw, text => Host(tab).SearchSelection(text, fromApp: tab == null && site != null), CopyText);
@@ -61,6 +77,9 @@ public sealed partial class MainWindow
         var lower = url.ToLowerInvariant();
         OpenSettings(UrlUtil.IsSiteData(url) || lower.Contains("sitedata") || lower.Contains("content/all") ? "Данные сайтов" : null);
     }
+
+    /// <summary>Ссылка на приложение компьютера: запустить или спросить в этом окне. <paramref name="from"/> — кто просит (null — сам человек).</summary>
+    private void OpenAppLink(string url, string? from, bool byUser) => _ = AppLinks.OpenAsync(url, from, byUser, _dialogs, RevealForDialog);
 
     /// <summary>Клавиши внутри страницы: фокус в WebView2 — XAML-акселераторы не срабатывают, поэтому сочетания ловит скрипт.</summary>
     private void AttachKeys(CoreWebView2 cw, BrowserTab? tab, Site? site)

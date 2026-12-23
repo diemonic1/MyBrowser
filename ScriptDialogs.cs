@@ -49,7 +49,7 @@ public static class ScriptDialogs
     }
 
     /// <summary>Окно-вопрос попапа или отдельного окна, где сейчас страница, если оно на экране; иначе null.</summary>
-    private static DialogHost? HostFor(Microsoft.UI.Xaml.Controls.WebView2 view)
+    internal static DialogHost? HostFor(Microsoft.UI.Xaml.Controls.WebView2 view)
     {
         if (view.Visibility != Microsoft.UI.Xaml.Visibility.Visible) return null;
         for (Microsoft.UI.Xaml.DependencyObject? x = view; x != null; x = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(x) ?? (x as Microsoft.UI.Xaml.FrameworkElement)?.Parent)

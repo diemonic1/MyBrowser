@@ -409,6 +409,8 @@ public sealed class UiSettings
     public bool SuggestAnimationFade { get; set; } = true;
     /// <summary>Сайты, у которых звук отключён насовсем (домен вместе с поддоменами: vk.com — и m.vk.com, и vk.com/mail).</summary>
     public List<string> MutedSites { get; set; } = new();
+    /// <summary>Каким сайтам можно открывать приложения компьютера без вопроса: «youtube.com|videoplayer» (AppLinks); без сайта — строка адреса и закладки.</summary>
+    public List<string> AppLinks { get; set; } = new();
     /// <summary>Кнопки поиска в строке адреса, по порядку слева направо (null — набор по умолчанию).</summary>
     public List<SearchButton>? SearchButtons { get; set; }
     /// <summary>Подсказку на пустой панели закладок («добавляйте звёздочкой или импортируйте») закрыли крестиком.</summary>
@@ -564,6 +566,7 @@ public sealed class UiSettings
         var c = (UiSettings)MemberwiseClone();
         c.SearchButtons = (SearchButtons ?? SearchButton.Defaults()).Select(b => b.Copy()).ToList();
         c.MutedSites = new List<string>(MutedSites ?? new());
+        c.AppLinks = new List<string>(AppLinks ?? new());
         c.ExtGroups = (ExtGroups ?? new()).Select(g => new ExtGroup { Keywords = g.Keywords }).ToList();
         return c;
     }

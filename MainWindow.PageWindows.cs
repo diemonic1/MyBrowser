@@ -200,9 +200,21 @@ public sealed partial class MainWindow
         // Окно из окна: снова окно или вкладка в браузере.
         var hint = new PictureHint(cw);
         cw.ContentLoading += (_, _) => PageWindow.ClosePictureOf(window.View);
+        void OpenApp(string url, string from, bool byUser)
+        {
+            if (!window.IsClosed) _ = AppLinks.OpenAsync(url, from, byUser, window.IsPicture ? (Focused ?? this)._dialogs : window.Dialogs);
+        }
+        AppLinks.Attach(cw, OpenApp);
         cw.NewWindowRequested += (sender, e) =>
         {
             var w = Focused ?? this;
+            if (AppLinks.Is(e.Uri))
+            {
+                e.Handled = true;
+                var (link, from, byUser) = (e.Uri, AppLinks.OpenerOf(cw, e), e.IsUserInitiated);
+                DispatcherQueue.TryEnqueue(() => OpenApp(link, from, byUser));
+                return;
+            }
             if (w.TryOpenPageWindow(e, hint, window.View, window.Hwnd, () => { if (!window.IsClosed) Native.ForceForeground(window.Hwnd); })) return;
             if (e.IsUserInitiated) w.BringToFront();
             _ = w.OpenLinkedTabAsync(e, after: w._active);

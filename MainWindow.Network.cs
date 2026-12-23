@@ -237,6 +237,14 @@ public sealed partial class MainWindow
     private void OnAppNewWindow(Site app, CoreWebView2NewWindowRequestedEventArgs e)
     {
         var url = e.Uri;
+        if (AppLinks.Is(url))
+        {
+            e.Handled = true;
+            if (app.View is not { CoreWebView2: { } page } view) return;
+            var (from, byUser) = (AppLinks.OpenerOf(page, e), e.IsUserInitiated);
+            DispatcherQueue.TryEnqueue(() => _ = AppLinks.OpenAsync(url, from, byUser, ScriptDialogs.HostFor(view) ?? (Focused ?? this)._dialogs));
+            return;
+        }
         var near = app.View?.XamlRoot?.ContentIslandEnvironment is { } island ? Microsoft.UI.Win32Interop.GetWindowFromWindowId(island.AppWindowId) : 0;
         if (near == 0 || !Native.IsWindowVisible(near)) near = (Focused ?? this)._hwnd;
         // «Картинка в картинке» попап не заслоняет; всплывающее окно (вход) открылось бы под ним — попап убирается.

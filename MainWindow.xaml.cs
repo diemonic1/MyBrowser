@@ -814,6 +814,14 @@ public sealed partial class MainWindow : Window
         cw.NewWindowRequested += (sender, e) =>
         {
             var w = Host(tab);
+            if (AppLinks.Is(e.Uri)) // приложению вкладка не нужна
+            {
+                e.Handled = true;
+                w._backgroundHost = null;
+                var (link, from, byUser) = (e.Uri, AppLinks.OpenerOf(cw, e), e.IsUserInitiated);
+                DispatcherQueue.TryEnqueue(() => Host(tab).OpenAppLink(link, from, byUser));
+                return;
+            }
             // Средняя кнопка и Ctrl+щелчок — вкладка в фоне, открытая остаётся на месте (скрипт клавиш шлёт «bgopen» заранее).
             // Это обычный переход по адресу: связь с открывшей страницей ему не нужна.
             if (w.TryOpenInBackground(tab, e.Uri)) { e.Handled = true; return; }
@@ -1093,7 +1101,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Что набрано в строке: адрес сайта или поиск выбранной поисковой системой. (Настройки и страницы расширений — этапы 11–12.)</summary>
     /// <summary>Куда ведёт набранное: настройки, страница расширения (chrome-extension://), сайт или поиск — общее правило UrlUtil.NormalizeAddress.</summary>
-    private string AddressTarget(string text) => UrlUtil.NormalizeAddress(text, _ui.SearchEngine);
+    private string AddressTarget(string text) => AppLinks.IsTyped(text) ? text.Trim() : UrlUtil.NormalizeAddress(text, _ui.SearchEngine);
 
     /// <summary>Открывает адрес из строки: на открытой вкладке (на стартовой странице — в новой) или в новой вкладке.</summary>
     private void OpenFromAddress(string url, bool newTab)
@@ -1104,6 +1112,7 @@ public sealed partial class MainWindow : Window
             OpenSettings(UrlUtil.IsSiteData(url) ? "Данные сайтов" : null);
             return;
         }
+        if (AppLinks.Is(url)) { OpenAppLink(url, null, byUser: true); return; }
         if (_active == null || _active.IsSettings || newTab) // вкладка «Настройки» — не страница: адрес открывается новой вкладкой
         {
             OpenTab(url, activate: true, after: _active);

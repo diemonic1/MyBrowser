@@ -152,6 +152,7 @@ public sealed class ExtensionRuntime
         };
         _bridge.WebMessageReceived += OnBridgeMessage;
         _bridge.NewWindowRequested += (_, e) => e.Handled = true;
+        _bridge.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
         try { _bridgeWindow = await WindowIdAsync(_bridge) ?? 0; } catch { /* без него служебная вкладка видна расширениям */ }
         _bridge.Navigate(ExtensionPackage.BridgeOrigin + "/?token=" + _token);
         await SyncAsync();

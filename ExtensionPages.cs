@@ -63,6 +63,8 @@ public sealed class ExtensionPage : Grid
     public event Action<int>? EngineWindow;
     /// <summary>Ссылка из страницы, которую нужно открыть во вкладке.</summary>
     public event Action<string>? OpenInTab;
+    /// <summary>Ссылка на приложение компьютера (ссылка, был ли щелчок).</summary>
+    public event Action<string, bool>? OpenApp;
     public event Action? Closed;
     /// <summary>Размер попапа изменился — слой ставит его на место заново.</summary>
     public event Action? Resized;
@@ -169,10 +171,17 @@ public sealed class ExtensionPage : Grid
                 _title.Text = cw.DocumentTitle;
                 TitleChanged?.Invoke(cw.DocumentTitle);
             };
+            AppLinks.Attach(cw, (url, _, byUser) => OpenApp?.Invoke(url, byUser));
             cw.NewWindowRequested += (_, e) =>
             {
                 e.Handled = true;
                 var target = e.Uri;
+                if (AppLinks.Is(target))
+                {
+                    var byUser = e.IsUserInitiated;
+                    DispatcherQueue.TryEnqueue(() => OpenApp?.Invoke(target, byUser));
+                    return;
+                }
                 DispatcherQueue.TryEnqueue(() => OpenInTab?.Invoke(target));
                 if (_kind == ExtensionPageKind.Popup) DispatcherQueue.TryEnqueue(Close);
             };

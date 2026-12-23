@@ -141,6 +141,7 @@ public static class BackgroundProfiles
                     cw.IsMuted = Site.MuteAudio();
                     Engine.FixUserAgent(cw);
                     cw.NewWindowRequested += (_, e) => e.Handled = true; // ссылки из фона никуда не открываются
+                    cw.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
                     var siteId = sc.Id;
                     cw.WebMessageReceived += (_, e) => OnMessage(siteId, e);
                     // Пока страница грузится и ещё немного после — без уведомлений: это старые сообщения.

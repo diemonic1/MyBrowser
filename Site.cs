@@ -350,10 +350,12 @@ public sealed class Site
             Picture = new PictureHint(cw);
             cw.ContentLoading += (_, _) => PageWindow.ClosePictureOf(view);
             cw.NewWindowRequested += (_, e) => NewWindowRequested?.Invoke(this, e);
-            cw.NavigationStarting += (_, _) => IsLoading = true;
+            var appLink = false;
+            cw.NavigationStarting += (_, e) => { IsLoading = true; appLink = AppLinks.Is(e.Uri); };
             cw.NavigationCompleted += (_, e) =>
             {
                 IsLoading = false;
+                if (appLink) return; // ссылка на приложение (mailto:) — страница осталась прежней, а не «не загрузилась»
                 LoadFailed = !e.IsSuccess && Network.IsNetworkError(e.WebErrorStatus);
             };
             cw.IsMuted = MuteAudio();
