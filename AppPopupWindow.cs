@@ -266,6 +266,7 @@ public sealed class AppPopupWindow : Window
         // Новая страница — наверх, старая прячется, когда новая проявилась.
         _host.Children.Remove(view);
         _host.Children.Add(view);
+        PageHost.MoveTo(view, _hwnd);
         view.Visibility = Visibility.Visible;
         if (wasOpen && previous != site)
         {

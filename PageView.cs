@@ -26,6 +26,7 @@ public partial class PageView : WebView2
     {
         AllowDrop = true;
         GettingFocus += OnGettingFocus;
+        PageHost.Attach(this);
         DragEnter += (_, e) => _started = Environment.TickCount64;
         DragOver += (_, e) =>
         {

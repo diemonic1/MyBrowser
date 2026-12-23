@@ -155,6 +155,7 @@ public sealed class SiteWindow : Window
             // Страница приходит спрятанной: новая создаётся свёрнутой (EnsureView), а из попапа — свёрнутой после его закрытия
             // или прозрачной посреди проявления. Попап показывает её сам (Show), окно — здесь.
             var view = Site.MoveTo(_host);
+            PageHost.MoveTo(view, _hwnd);
             view.Visibility = Visibility.Visible;
             Motion.SetOpacity(view, 1);
             view.Focus(FocusState.Programmatic);

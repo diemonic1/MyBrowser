@@ -674,6 +674,7 @@ public sealed partial class MainWindow
         tab.NewCell();
         tab.View.Visibility = Visibility.Collapsed;
         _pages.Children.Add(tab.View);
+        PageHost.MoveTo(tab.View, _hwnd); // до фокуса: иначе щелчок по странице поднимал бы прежнее окно
         _strip.Add(tab, index < 0 ? _strip.Tabs.Count : Math.Min(index, _strip.Tabs.Count));
         if (tab.EngineWindow > 0) _extTabs[tab.EngineWindow] = tab;
         if (tab.AutoReloadSeconds > 0)

@@ -1,0 +1,104 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.UI.Xaml.Controls;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// У каждой страницы есть окно движка без содержимого (Chrome_WidgetWin_0) внутри окна программы: ему движок отдаёт фокус клавиатуры.
+/// WebView2 из WinUI ставит его в окно один раз, при создании. Страницу перенесли в другое окно — оно остаётся в прежнем: щелчок по
+/// странице отдавал фокус туда, и прежнее окно выскакивало поверх других программ (docs/ARCHITECTURE.md, п. 42).
+/// Поэтому при переносе окно движка переставляется вслед за страницей (<see cref="MoveTo"/>). Чьё оно, WebView2 не говорит —
+/// запоминаем, когда страница получает фокус: движок в этот момент передаёт его своему окну.
+/// </summary>
+internal static class PageHost
+{
+    private delegate nint HookProc(int code, nint wParam, nint lParam);
+    [DllImport("user32.dll")] private static extern nint SetWindowsHookExW(int id, HookProc proc, nint module, uint thread);
+    [DllImport("user32.dll")] private static extern nint CallNextHookEx(nint hook, int code, nint wParam, nint lParam);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] private static extern nint GetAncestor(nint hwnd, uint flags);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint SetParent(nint hwnd, nint parent);
+    [DllImport("user32.dll")] private static extern bool IsWindow(nint hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowExW(nint parent, nint after, string cls, string? title);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(nint hwnd, StringBuilder name, int max);
+
+    private const int WH_CBT = 5, HCBT_SETFOCUS = 9;
+
+    private static readonly HookProc Proc = OnHook; // держим ссылку, иначе делегат соберёт GC
+    private static nint _hook;
+    /// <summary>Страница, которая сейчас в фокусе.</summary>
+    private static WebView2? _focused;
+    /// <summary>Опознанные окна движка: чьё какое.</summary>
+    private static readonly Dictionary<nint, WeakReference<WebView2>> Owners = new();
+
+    /// <summary>Вызывать в конструкторе страницы: наш обработчик фокуса должен сработать раньше, чем обработчик WebView2.</summary>
+    public static void Attach(WebView2 view)
+    {
+        if (_hook == 0) _hook = SetWindowsHookExW(WH_CBT, Proc, 0, GetCurrentThreadId());
+        view.GotFocus += (_, _) => _focused = view;
+        view.LostFocus += (_, _) => { if (_focused == view) _focused = null; };
+    }
+
+    /// <summary>
+    /// Страницу поставили в окно <paramref name="window"/>: её окно движка — туда же. Вызывать сразу после переноса, до передачи фокуса.
+    /// Страница ещё ни разу не была в фокусе — её окно неизвестно; тогда его переставит <see cref="Learn"/> при первом фокусе.
+    /// </summary>
+    public static void MoveTo(WebView2 view, nint window)
+    {
+        foreach (var (host, owner) in Owners)
+            if (owner.TryGetTarget(out var v) && v == view && IsWindow(host)) { Reparent(host, window); return; }
+    }
+
+    private static void Reparent(nint host, nint window)
+    {
+        if (GetAncestor(host, 2 /* GA_ROOT */) == window) return;
+        var bridge = FindWindowExW(window, 0, "Microsoft.UI.Content.DesktopChildSiteBridge", null);
+        if (bridge != 0) SetParent(host, bridge);
+    }
+
+    private static nint OnHook(int code, nint wParam, nint lParam)
+    {
+        if (code == HCBT_SETFOCUS && wParam != 0 && _focused is { } view)
+        {
+            try { Learn(wParam, view); }
+            catch (Exception ex) { Journal.Log(ex); }
+        }
+        // Только смотрим: отменить переход или переставить окно прямо здесь нельзя — движок зависает вместе с программой.
+        return CallNextHookEx(_hook, code, wParam, lParam);
+    }
+
+    private static void Learn(nint host, WebView2 view)
+    {
+        var name = new StringBuilder(64);
+        if (GetClassNameW(host, name, name.Capacity) == 0 || name.ToString() != "Chrome_WidgetWin_0") return;
+        foreach (var (h, o) in Owners.ToList())
+        {
+            if (!IsWindow(h) || !o.TryGetTarget(out var v)) Owners.Remove(h);
+            else if (h == host || v == view) return; // уже известно; или фокус как раз переходит к другой странице
+        }
+        Owners[host] = new(view);
+        if (WindowOf(view) is var window && (window == 0 || GetAncestor(host, 2) == window)) return;
+        // Страницу перенесли раньше, чем она хоть раз получила фокус. Окна сейчас перетянут активность друг у друга (доли секунды) —
+        // переставить, когда успокоятся, и вернуть вперёд окно со страницей.
+        var timer = view.DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(300);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) =>
+        {
+            var (old, now) = (GetAncestor(host, 2), WindowOf(view));
+            if (!IsWindow(host) || now == 0 || old == now) return;
+            Reparent(host, now);
+            if (GetForegroundWindow() == old) SetForegroundWindow(now);
+        };
+        timer.Start();
+    }
+
+    private static nint WindowOf(WebView2 view)
+    {
+        try { return view.XamlRoot?.ContentIslandEnvironment is { } island ? Microsoft.UI.Win32Interop.GetWindowFromWindowId(island.AppWindowId) : 0; }
+        catch { return 0; } // окно закрывается
+    }
+}
