@@ -270,7 +270,12 @@ public sealed partial class MainWindow
             Mark = p.HasPassword ? "" : null,
         }).ToList();
         items.Add(Look.MenuItem.Separator);
-        items.Add(new("Управление профилями…", false, () => { OpenSettings(); _settingsPage?.ShowProfilesPage(); }) { Glyph = "\uE713" });
+        // Настройки, уведомления и история доступны отсюда всегда — даже когда их кнопки убраны (ShowQuickButtons).
+        // Панель открывается, когда меню уже закрылось: закрываясь, оно возвращает фокус прежнему элементу.
+        Action Later(Action open) => () => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => open());
+        items.Add(new("Настройки", false, () => OpenSettings()) { Glyph = "\uE713" });
+        items.Add(new("Уведомления", false, Later(ToggleNotifyPanel)) { Glyph = _bellGlyph.Glyph, Tip = DndStatus() });
+        items.Add(new("История", false, Later(ToggleHistory)) { Glyph = "\uE81C", Keys = "Ctrl+H" });
         Look.Menu(items).ShowAt(_profileButton, new FlyoutShowOptions
         {
             Placement = _ui.ShowSidebarPanel ? FlyoutPlacementMode.BottomEdgeAlignedLeft : FlyoutPlacementMode.BottomEdgeAlignedRight,

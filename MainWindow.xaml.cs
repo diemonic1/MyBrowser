@@ -46,6 +46,16 @@ public sealed partial class MainWindow : Window
     private Grid _back = null!, _forward = null!, _reload = null!, _maxButton = null!, _historyButton = null!;
     private FontIcon _maxGlyph = null!;
     private TextBox _address = null!;
+
+    /// <summary>
+    /// Невидимый элемент, который держит фокус, пока страницы меняются местами. Без него WinUI, пряча страницу с фокусом,
+    /// сам переводил фокус в строку адреса: в ней мелькал полный адрес и оставалось выделение (docs/ARCHITECTURE.md, п. 37).
+    /// </summary>
+    private readonly ContentControl _focusHolder = new()
+    {
+        IsTabStop = true, TabIndex = int.MaxValue, Width = 0, Height = 0, UseSystemFocusVisuals = false,
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+    };
     private Border _addressFrame = null!;
     private Grid _addressInner = null!;
     private TextBlock _addressTitle = null!;
@@ -258,7 +268,7 @@ public sealed partial class MainWindow : Window
 
     private StackPanel _sideButtons = null!, _titleButtons = null!;
     private Grid _gearButton = null!;
-    private bool _buttonsInTitle;
+    private bool _buttonsInTitle, _quickHidden;
 
     /// <summary>Видны ли приложения на боковой панели (панель есть, и приложения на ней не выключены).</summary>
     private bool SidebarHasApps => _ui.ShowSidebarPanel && _ui.ShowSidebar;
@@ -276,8 +286,10 @@ public sealed partial class MainWindow : Window
         var side = _ui.ShowSidebarPanel;
         _corner.Visibility = _sidebar.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
         _contentBg.CornerRadius = _contentClip.CornerRadius = new CornerRadius(side ? 10 : 0, 0, 0, 0);
-        if (_buttonsInTitle == !side) return;
+        var quick = _ui.ShowQuickButtons;
+        if (_buttonsInTitle == !side && _quickHidden == !quick) return;
         _buttonsInTitle = !side;
+        _quickHidden = !quick;
         Hint.HideNow();
         _syncFlyout?.Hide();
         _history?.Hide();
@@ -285,7 +297,8 @@ public sealed partial class MainWindow : Window
         _corner.Children.Clear();
         _sideButtons.Children.Clear();
         _titleButtons.Children.Clear();
-        Grid[] buttons = [_syncButton, _gearButton, _bellButton, _historyButton]; // сверху вниз на панели
+        // Сверху вниз на панели. Три кнопки можно убрать настройкой — они остаются в меню профиля (ShowProfileMenu).
+        Grid[] buttons = quick ? [_syncButton, _gearButton, _bellButton, _historyButton] : [_syncButton];
         foreach (var b in buttons) (b.Width, b.Height) = side ? (38, 34) : (34, 30);
         _profileButton.Margin = new Thickness(0, side ? 3 : 0, 0, 0);
         if (side) _corner.Children.Add(_profileButton);
@@ -355,7 +368,10 @@ public sealed partial class MainWindow : Window
         {
             ShowAddress();
             UpdateSearchButtonsVisibility();
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _address.SelectAll());
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (AddressFocused) _address.SelectAll(); // фокус уже ушёл — выделять нечего
+            });
         };
         _address.LostFocus += (_, _) =>
         {
@@ -388,6 +404,7 @@ public sealed partial class MainWindow : Window
         BuildExtensionsBar(bar);
         BuildDownloadsButton(bar);
         Root.Children.Add(bar);
+        Root.Children.Add(_focusHolder);
     }
 
     private Grid NavButton(string glyph, string tip, Action click, int column, Func<string>? tipNow = null)
@@ -506,8 +523,15 @@ public sealed partial class MainWindow : Window
             };
             cw.NavigationCompleted += (_, _) => { _homeReady = true; _startLoadedAt = DateTime.UtcNow; if (_active == null) QueueTint(); };
             cw.Navigate(UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl);
+            if (_active == null) FocusAttachedPage(home);
         }
         catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    /// <summary>Пока страница подключалась к движку, фокус ей было не отдать. Подключилась — отдать, если его никуда больше не перевели.</summary>
+    private void FocusAttachedPage(WebView2 view)
+    {
+        if (_focusHolder.FocusState != FocusState.Unfocused) view.Focus(FocusState.Programmatic);
     }
 
     /// <summary>Открывает адрес в новой вкладке (после открытой) и показывает окно.</summary>
@@ -722,6 +746,7 @@ public sealed partial class MainWindow : Window
                 tab.Loading = false;
                 Host(tab)._strip.Refresh(tab);
             }
+            if (Host(tab) is var host && tab == host._active) host.FocusAttachedPage(tab.View);
         }
         catch (Exception ex)
         {
@@ -815,6 +840,9 @@ public sealed partial class MainWindow : Window
         }
         if (old != tab) Session.SaveSoon();
         if (CurrentView is not { } view) return; // профиль закрывается — показывать нечего
+        // Фокус уходит с прежней страницы (или из строки адреса) до того, как её спрячут, — см. _focusHolder.
+        if (focusAddress) _address.Focus(FocusState.Keyboard);
+        else _focusHolder.Focus(FocusState.Programmatic);
         // Сначала показать новую страницу, потом спрятать прежнюю — между ними не мелькает пустота.
         UIElement shown = tab?.Page ?? view;
         shown.Visibility = Visibility.Visible;
@@ -896,7 +924,7 @@ public sealed partial class MainWindow : Window
     {
         if (_ui.StartMode == StartTabMode.Single) { Activate(null, focusAddress); return; }
         var tab = OpenTab(StartUrl, activate: false);
-        Activate(tab, focusAddress: true);
+        Activate(tab, focusAddress);
     }
 
     /// <summary>Сменили «Сколько стартовых вкладок» (WPF: ApplyStartMode).</summary>
@@ -979,13 +1007,7 @@ public sealed partial class MainWindow : Window
         }
         if (_active == null || _active.IsSettings || newTab) // вкладка «Настройки» — не страница: адрес открывается новой вкладкой
         {
-            var opened = OpenTab(url, activate: true, after: _active);
-            // Пока страница подключается к движку, фокус ей не отдать — он оставался в строке, и там висел полный адрес
-            // без названия страницы. Подключилась — фокус в страницу, строка сокращается до сайта.
-            _ = opened.Loaded?.ContinueWith(_ => DispatcherQueue.TryEnqueue(() =>
-            {
-                if (_active == opened && AddressFocused && !AddressTyped) opened.View.Focus(FocusState.Programmatic);
-            }));
+            OpenTab(url, activate: true, after: _active);
             return;
         }
         var tab = _active;
@@ -1007,6 +1029,7 @@ public sealed partial class MainWindow : Window
         if (!force && AddressTyped) { UpdateAddressTitle(); return; }
         var url = _active?.Url ?? "";
         SetAddressText(AddressFocused ? url : Short(url));
+        if (!AddressFocused) _address.Select(0, 0); // тот же текст выделения не сбрасывает
         UpdateAddressTitle();
     }
 

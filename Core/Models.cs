@@ -355,6 +355,11 @@ public sealed class UiSettings
     public bool ShowSidebarPanel { get; set; } = true;
     /// <summary>На боковой панели видны приложения (выключено — остаются только кнопки).</summary>
     public bool ShowSidebar { get; set; } = true;
+    /// <summary>
+    /// Кнопки «Настройки», «Уведомления» и «История» видны — на боковой панели или, если её нет, в шапке справа.
+    /// Выключено — остаётся значок профиля: в его меню они есть всегда.
+    /// </summary>
+    public bool ShowQuickButtons { get; set; } = true;
 
     /// <summary>Где открываются ссылки из приложения, открытого с боковой панели (или в самом браузере).</summary>
     public LinkTarget SidebarLinks { get; set; } = LinkTarget.Internal;

@@ -184,7 +184,7 @@ public sealed partial class MainWindow
             return;
         }
         CloseOverlays();
-        _notifyPanel.Anchor = _bellButton;
+        _notifyPanel.Anchor = _ui.ShowQuickButtons ? _bellButton : _profileButton;
         _notifyPanel.AtRight = !_ui.ShowSidebarPanel;
         _notifyPanel.Show();
     }

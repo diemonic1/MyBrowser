@@ -192,7 +192,7 @@ public sealed partial class MainWindow
         if (names.Contains(nameof(UiSettings.StartMode))) ApplyStartMode();
         if (names.Contains(nameof(UiSettings.PasteImageSearch))) ApplyPasteImageSearch();
         if (Any(names, "SidebarTint", "FrameColor")) QueueTint();
-        if (Any(names, "ShowSidebar", "SidebarWidth", "SidebarScale", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))
+        if (Any(names, "ShowSidebar", "ShowQuickButtons", "SidebarWidth", "SidebarScale", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))
             ApplySidebar();
         if (Any(names, "TabText", "TabActiveColor", "FrameColor", "TabWidth", "TabRadius", "BookmarkIconPx")) _strip.RefreshAll();
         if (Any(names, "Bookmark"))

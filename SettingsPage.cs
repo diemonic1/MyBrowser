@@ -321,7 +321,6 @@ public sealed partial class SettingsPage : Grid
 
     public void ShowBookmarksPage() => ShowPageNamed("Закладки");
     public void ShowSiteDataPage() => ShowPageNamed("Данные сайтов");
-    public void ShowProfilesPage() => ShowPageNamed("Профили");
     public void ShowDownloadsPage() => ShowPageNamed("Загрузки");
     public void ShowExtensionsPage() => ShowPageNamed("Расширения");
 
