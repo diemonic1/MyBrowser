@@ -4,15 +4,16 @@ using System.Text.Json;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Популярные сервисы для строки адреса и поиска табло: «вк» → vk.ru, «гугл мит» → meet.google.com. Своего списка нет:
-/// ссылки на сайты присылают в подсказках сами поисковики. Спрашиваем оба, какой бы ни был выбран для поиска, —
+/// Популярные сервисы для строки адреса и поиска табло: «вк» → vk.ru, «фигма» → figma.com.
+/// Ссылки на сайты присылают в подсказках сами поисковики. Спрашиваем оба, какой бы ни был выбран для поиска, —
 /// каждый знает не всё (Google не отдаёт YouTube, Яндекс — Google Meet).
+/// Чего не отдаёт ни один — в небольшом своём списке (<see cref="ServiceList"/>), он главнее.
 /// </summary>
 public static class SiteSuggest
 {
-    public sealed record Service(string Title, string Url, string Host);
+    public sealed record Service(string Title, string Url, string Host, string? Icon = null);
 
-    private const int Max = 3;
+    private const int Max = 4;
     private const string Google = "https://suggestqueries.google.com/complete/search?client=chrome&hl=ru&ie=utf-8&oe=utf-8&q=";
     private const string Yandex = "https://suggest.yandex.ru/suggest-browser?uil=ru&part=";
     private const string IconSource = "https://favicon.yandex.net/favicon/v2/";
@@ -33,9 +34,11 @@ public static class SiteSuggest
         var answers = await Task.WhenAll(AskAsync(Yandex + Uri.EscapeDataString(q), ct), AskAsync(Google + Uri.EscapeDataString(q), ct));
         ct.ThrowIfCancellationRequested();
         // Названия Яндекса — на русском, поэтому он первый; названные обоими — выше остальных.
-        var found = answers.OfType<List<Service>>().SelectMany(a => a).GroupBy(s => s.Host)
-            .OrderByDescending(g => g.Count()).Take(Max)
-            .Select(g => g.FirstOrDefault(s => s.Title != s.Host) ?? g.First()).ToList();
+        var asked = answers.OfType<List<Service>>().SelectMany(a => a).GroupBy(s => s.Host)
+            .OrderByDescending(g => g.Count())
+            .Select(g => g.FirstOrDefault(s => s.Title != s.Host) ?? g.First());
+        var own = ServiceList.Find(q).ToList();
+        var found = own.Concat(asked.Where(s => !own.Any(o => ServiceList.Same(o, s)))).DistinctBy(s => s.Host).Take(Max).ToList();
         if (answers.All(a => a != null)) // не ответили — в следующий раз спросим снова
         {
             if (Cache.Count > 300) Cache.Clear();
@@ -93,12 +96,13 @@ public static class SiteSuggest
     /// </summary>
     public static async Task<byte[]?> IconAsync(Service s)
     {
-        var files = Session.Files;
-        if (await Task.Run(() => TabIcons.ReadBytes(files, s.Url)) is { } own) return own;
+        // Сохранённый значок — один на сайт; у разделов (Google Таблицы, Яндекс Карты) он свой.
+        var files = s.Icon == null && new Uri(s.Url).AbsolutePath == "/" ? Session.Files : null;
+        if (files != null && await Task.Run(() => TabIcons.ReadBytes(files, s.Url)) is { } own) return own;
         if (IconCache.TryGetValue(s.Host, out var known)) return known;
         try
         {
-            var bytes = await Http.GetByteArrayAsync(IconSource + s.Url + "?size=32");
+            var bytes = await Http.GetByteArrayAsync(s.Icon ?? IconSource + s.Url + "?size=32");
             return IconCache[s.Host] = bytes.Length > 100 ? bytes : null; // нет значка — приходит пустая картинка 1×1
         }
         catch { return null; }
