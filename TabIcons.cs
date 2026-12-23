@@ -27,7 +27,7 @@ public static class Icons
     /// <summary>
     /// Значок закладки: выбранный для неё вручную (закреплён за адресом — страницы сайта его не меняют), иначе значок самой
     /// этой страницы (bookmark-icons/: у страниц одного сайта бывают разные значки, например на github.io), и только если его нет —
-    /// значок сайта. Из сети ничего не качается.
+    /// значок сайта. Недостающие значки сайтов приносит <see cref="BookmarkIconFetch"/>.
     /// </summary>
     public static async Task<BitmapImage?> ForBookmarkAsync(string url)
     {
@@ -62,8 +62,8 @@ public static class Icons
 
 /// <summary>
 /// Значки сайтов открытых вкладок, сохранённые в файлах профиля (tab-icons/&lt;сайт&gt;.png): восстановленная вкладка
-/// сразу показывает свой значок, хотя её страница ещё не загружена. Из сети ничего не качается — только то,
-/// что отдала открытая пользователем страница.
+/// сразу показывает свой значок, хотя её страница ещё не загружена. Значок отдаёт открытая страница, а сайтам закладок,
+/// у которых его ещё нет, — <see cref="BookmarkIconFetch"/>.
 /// </summary>
 public static class TabIcons
 {
@@ -137,6 +137,7 @@ public static class BookmarkIcons
 {
     private const string Dir = "bookmark-icons/";
     private const string PinnedFile = Dir + "pinned.txt";
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> Latest = new();
     private static HashSet<string>? _pinned;
     private static ProfileFiles? _pinnedOf;
 
@@ -178,6 +179,8 @@ public static class BookmarkIcons
     {
         if (files == null || BookmarkStore.Key(url).Length == 0 || IsPinned(url)) return;
         var path = FileOf(url);
+        // Сайт может сменить значок дважды подряд (Notion: сначала общий, потом значок страницы) — остаться должен последний.
+        Latest[path] = png;
         _ = SaveAsync();
 
         async Task SaveAsync()
@@ -186,9 +189,13 @@ public static class BookmarkIcons
             {
                 var same = await Task.Run(() =>
                 {
-                    if (files.Read(path) is { } old && old.AsSpan().SequenceEqual(png)) return true;
-                    files.Write(path, png);
-                    return false;
+                    lock (Latest)
+                    {
+                        if (Latest.TryGetValue(path, out var last) && last != png) return true;
+                        if (files.Read(path) is { } old && old.AsSpan().SequenceEqual(png)) return true;
+                        files.Write(path, png);
+                        return false;
+                    }
                 });
                 if (!same) Icons.Forget(url);
             }

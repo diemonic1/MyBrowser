@@ -9,7 +9,7 @@ namespace MyBrowser.Next;
 /// <summary>
 /// Достаёт настоящий логотип приложения у самого сайта (как IconService в WPF-версии): apple-touch-icon, favicon.ico,
 /// иконки из разметки главной страницы; берётся самая крупная. Сторонние сервисы иконок не используются.
-/// Только для адресов приложений, которые пользователь сам добавил: адреса закладок в фоне не запрашиваются никогда.
+/// Для приложений — по их адресу, для закладок (<see cref="BookmarkIconFetch"/>) — только по корню сайта.
 /// </summary>
 public static class IconFetch
 {
@@ -26,7 +26,7 @@ public static class IconFetch
         return c;
     }
 
-    public static async Task<Result?> FetchBestAsync(string siteUrl, string? overrideUrl = null)
+    public static async Task<Result?> FetchBestAsync(string siteUrl, string? overrideUrl = null, int goodEnough = GoodEnough)
     {
         if (!Uri.TryCreate(siteUrl, UriKind.Absolute, out var site)) return null;
 
@@ -38,16 +38,16 @@ public static class IconFetch
         {
             var r = await TryAsync(url);
             if (r != null && (best == null || r.Width > best.Width)) best = r;
-            if (best != null && best.Width >= GoodEnough) break;
+            if (best != null && best.Width >= goodEnough) break;
         }
         // Современные сайты отвечают на стандартные адреса страницей, а настоящие иконки объявляют в <link> главной страницы.
-        if (best == null || best.Width < GoodEnough)
+        if (best == null || best.Width < goodEnough)
         {
             foreach (var url in await DeclaredFromHtmlAsync(site))
             {
                 var r = await TryAsync(url);
                 if (r != null && (best == null || r.Width > best.Width)) best = r;
-                if (best != null && best.Width >= GoodEnough) break;
+                if (best != null && best.Width >= goodEnough) break;
             }
         }
         return best;
@@ -82,7 +82,7 @@ public static class IconFetch
         return found.OrderByDescending(f => f.Size).Select(f => f.Url).Distinct().Take(6).ToList();
     }
 
-    /// <summary>Одна картинка по адресу (только по явному действию пользователя — «Найти на сайте» в окне закладки).</summary>
+    /// <summary>Одна картинка по адресу («Найти на сайте» в окне закладки, иконки, объявленные страницей приложения).</summary>
     public static Task<Result?> FetchOneAsync(string url) => TryAsync(url);
 
     /// <summary>Картинка из файла (своя иконка закладки): самый крупный кадр, не больше 128 px, PNG.</summary>

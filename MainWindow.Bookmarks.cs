@@ -139,6 +139,7 @@ public sealed partial class MainWindow
         SyncHub.Changed += UpdateSyncButton;
         Closed += (_, _) => SyncHub.Changed -= UpdateSyncButton;
         UpdateSyncButton();
+        BookmarkIconFetch.Start();
         // Автоимпорт из другого браузера — один на программу (основное окно).
         if (!_isPrimary) return;
         _bookmarkSyncTimer = DispatcherQueue.CreateTimer();
@@ -269,8 +270,7 @@ public sealed partial class MainWindow
     };
 
     /// <summary>
-    /// Значок закладки — значок сайта, который сохранила открытая вами страница (адреса закладок программа сама не запрашивает:
-    /// за адресом может быть действие). Пока значка нет — глобус.
+    /// Значок закладки — значок сайта, который сохранила открытая вами страница или нашёл в фоне <see cref="BookmarkIconFetch"/>. Пока значка нет — глобус.
     /// </summary>
     private static FrameworkElement SiteIcon(string url, double size)
     {
@@ -584,7 +584,7 @@ public sealed partial class MainWindow
         """;
 
     /// <summary>
-    /// Варианты иконки для окна «Изменить» (как GatherIconChoicesAsync WPF-версии, но без фоновых запросов). Сразу, без сети:
+    /// Варианты иконки для окна «Изменить» (как GatherIconChoicesAsync WPF-версии, ). Сразу, без сети:
     /// нынешняя, иконка приложения этого сайта, значок открытых страниц сайта (вкладки и приложения). По кнопке «Найти на сайте» —
     /// иконки, объявленные открытыми страницами сайта, и /favicon.ico, /apple-touch-icon.png сайта. Сам адрес закладки не запрашивается.
     /// </summary>
@@ -593,15 +593,18 @@ public sealed partial class MainWindow
         var host = UrlUtil.HostOf(url);
         var pinned = BookmarkIcons.IsPinned(url);
 
+        bool IsOurs(string? page) => !string.IsNullOrEmpty(page) && (UrlUtil.HostOf(page) == host || BookmarkStore.SamePage(page, url));
+
         List<Microsoft.Web.WebView2.Core.CoreWebView2> OpenPages()
         {
             var pages = new List<Microsoft.Web.WebView2.Core.CoreWebView2>();
             foreach (var w in All)
                 foreach (var t in w._strip.Tabs)
-                    if (!t.Removed && UrlUtil.HostOf(t.Url) == host && t.View.CoreWebView2 is { } cw) pages.Add(cw);
+                    if (!t.Removed && IsOurs(t.Url) && t.View.CoreWebView2 is { } cw) pages.Add(cw);
             foreach (var site in Apps.All)
-                if (site.View?.CoreWebView2 is { } cw && UrlUtil.HostOf(cw.Source) == host) pages.Add(cw);
-            return pages;
+                if (site.View?.CoreWebView2 is { } cw && IsOurs(cw.Source)) pages.Add(cw);
+            // Сама страница закладки — первой, за ней остальные страницы сайта.
+            return pages.OrderByDescending(p => BookmarkStore.SamePage(p.Source, url)).ToList();
         }
 
         return new IconPicker

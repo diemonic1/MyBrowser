@@ -116,6 +116,17 @@ public sealed class BookmarkStore
         return found == null ? null : AllLinks().FirstOrDefault(n => Key(n.Url!) == key);
     }
 
+    /// <summary>Адреса закладок на эту страницу: тот же адрес, а у Notion — та же страница по любому её адресу (<see cref="UrlUtil.NotionPageId"/>).</summary>
+    public List<string> UrlsOfPage(string url)
+    {
+        if (UrlUtil.NotionPageId(url) == null) return FindByUrl(url)?.Url is { } one ? [one] : [];
+        return AllLinks().Select(n => n.Url!).Where(u => SamePage(u, url)).DistinctBy(Key).ToList();
+    }
+
+    /// <summary>Два адреса ведут на одну страницу.</summary>
+    public static bool SamePage(string a, string b) =>
+        Key(a) == Key(b) || (UrlUtil.NotionPageId(a) is { } id && id == UrlUtil.NotionPageId(b));
+
     /// <summary>Ключ адреса: без #якоря и «/» в конце, в нижнем регистре (им же ключуются иконки закладок).</summary>
     public static string Key(string url)
     {

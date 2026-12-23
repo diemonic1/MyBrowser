@@ -769,6 +769,51 @@ public static class UrlUtil
         return h.StartsWith("www.") ? h[4..] : h;
     }
 
+    private static readonly string[] LocalSuffixes = [".local", ".localhost", ".lan", ".home", ".internal", ".intranet", ".corp", ".arpa", ".test"];
+
+    /// <summary>
+    /// Адрес из локальной сети: этот компьютер, частный IP (192.168.…, 10.…), имя без точки или с «домашним» окончанием.
+    /// Обычное имя, которое ведёт на частный IP, отсюда не видно — для него <see cref="IsLocalAddress"/> после поиска в DNS.
+    /// </summary>
+    public static bool IsLocalNetwork(Uri u)
+    {
+        if (u.IsLoopback) return true;
+        var host = u.DnsSafeHost.TrimEnd('.');
+        if (System.Net.IPAddress.TryParse(host, out var ip)) return IsLocalAddress(ip);
+        return !host.Contains('.') || LocalSuffixes.Any(s => host.EndsWith(s, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// IP из локальной сети. Диапазоны 198.18.0.0/15 и fc00::/18 сюда не входят нарочно: их выдают вместо настоящих адресов
+    /// программы-прокси (sing-box, Clash), и любой сайт казался бы локальным.
+    /// </summary>
+    public static bool IsLocalAddress(System.Net.IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (System.Net.IPAddress.IsLoopback(ip)) return true;
+        var b = ip.GetAddressBytes();
+        if (b.Length == 16) return ip.IsIPv6LinkLocal || b[0] == 0xFD || ip.Equals(System.Net.IPAddress.IPv6Any);
+        return b[0] is 0 or 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168)
+            || (b[0] == 169 && b[1] == 254) || (b[0] == 100 && b[1] is >= 64 and <= 127);
+    }
+
+    /// <summary>
+    /// Номер страницы Notion (32 знака в конце пути) или null. Одна и та же страница открывается по разным адресам:
+    /// www.notion.so/команда/Имя-номер сайт переадресует на app.notion.com/p/команда/Имя-номер?…, имя в адресе тоже меняется.
+    /// </summary>
+    public static string? NotionPageId(string? url)
+    {
+        if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out var u)) return null;
+        if (!new[] { "notion.so", "notion.com", "notion.site" }.Any(d =>
+                u.Host.Equals(d, StringComparison.OrdinalIgnoreCase) || u.Host.EndsWith("." + d, StringComparison.OrdinalIgnoreCase))) return null;
+        // ?p=… — поверх этой страницы открыта другая.
+        if (u.Query.Contains("?p=") || u.Query.Contains("&p=")) return null;
+        var last = u.AbsolutePath.TrimEnd('/').Split('/')[^1].Replace("-", "");
+        if (last.Length < 32) return null;
+        var id = last[^32..].ToLowerInvariant();
+        return id.All(char.IsAsciiHexDigit) ? id : null;
+    }
+
     /// <summary>Приводит ввод к адресу сайта; null, если это не похоже на адрес.</summary>
     public static string? TryNormalizeSite(string text)
     {

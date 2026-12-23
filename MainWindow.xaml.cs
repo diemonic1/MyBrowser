@@ -728,7 +728,8 @@ public sealed partial class MainWindow : Window
                     if (tab.Removed) return;
                     TabIcons.Save(files, url, png);
                     // Страница-закладка — значок и за её адресом: у страниц одного сайта он бывает свой.
-                    if (Session.Bookmarks.FindByUrl(url) != null) BookmarkIcons.SavePage(files, url, png);
+                    // Адрес закладки может отличаться от адреса вкладки (Notion переадресует на другой домен) — пишем за адресом закладки.
+                    foreach (var saved in Session.Bookmarks.UrlsOfPage(url)) BookmarkIcons.SavePage(files, saved, png);
                 }
                 catch (Exception ex) { Journal.Log(ex); }
             };
