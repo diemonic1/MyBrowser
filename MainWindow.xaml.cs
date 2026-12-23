@@ -158,7 +158,8 @@ public sealed partial class MainWindow : Window
         _profileButton.VerticalAlignment = VerticalAlignment.Center;
         _profileButton.Visibility = Visibility.Collapsed;
         Hint.Attach(_profileButton, () => "Профиль: " + Session.Profile?.Name
-            + (Session.Config.Profiles.Count > 1 ? "" : " (профили создаются в настройках)"), this, () => HintSide.Below);
+            + (Session.Config.Profiles.Count > 1 ? "" : " (профили создаются в настройках)")
+            + (SyncRingShown ? ". Синхронизация: " + SyncTitle().ToLowerInvariant() : ""), this, () => HintSide.Below);
         cornerGrid.Children.Add(_profileButton);
         Root.Children.Add(cornerGrid);
 
@@ -297,8 +298,8 @@ public sealed partial class MainWindow : Window
         _corner.Children.Clear();
         _sideButtons.Children.Clear();
         _titleButtons.Children.Clear();
-        // Сверху вниз на панели. Три кнопки можно убрать настройкой — они остаются в меню профиля (ShowProfileMenu).
-        Grid[] buttons = quick ? [_syncButton, _gearButton, _bellButton, _historyButton] : [_syncButton];
+        // Сверху вниз на панели. Все четыре можно убрать настройкой — они остаются в меню профиля (ShowProfileMenu).
+        Grid[] buttons = quick ? [_syncButton, _gearButton, _bellButton, _historyButton] : [];
         foreach (var b in buttons) (b.Width, b.Height) = side ? (38, 34) : (34, 30);
         _profileButton.Margin = new Thickness(0, side ? 3 : 0, 0, 0);
         if (side) _corner.Children.Add(_profileButton);
@@ -314,6 +315,7 @@ public sealed partial class MainWindow : Window
             });
         }
         _titleButtons.Visibility = side ? Visibility.Collapsed : Visibility.Visible;
+        UpdateSyncButton(); // кнопки убрали или вернули — кольцо вокруг значка профиля
     }
 
     private void AddWindowButton(Panel panel, FrameworkElement button, string tip)

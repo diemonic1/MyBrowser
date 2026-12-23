@@ -7,15 +7,26 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Значок синхронизации между устройствами на боковой панели (виден, только когда она включена) и его окно: состояние,
-// устройства, вкладки с других устройств. Зелёный — всё синхронизировано, белый — идёт, красный — ошибка.
+// Значок синхронизации между устройствами на боковой панели и его окно: состояние, устройства, вкладки с других устройств.
+// Зелёный — всё синхронизировано, жёлтый — идёт, красный — ошибка, серый — выключена (щелчок ведёт в её настройки).
+// Кнопки убраны (ShowQuickButtons) — тем же цветом рисуется кольцо вокруг значка профиля. В меню профиля пункт есть всегда.
 // Сама синхронизация — SyncHub.cs и Core/Sync.
 public sealed partial class MainWindow
 {
     private static readonly Color SyncOk = Color.FromArgb(255, 0x5B, 0xC4, 0x6A);
     private static readonly Color SyncBad = Color.FromArgb(255, 0xFF, 0x57, 0x57);
 
+    private static readonly Color SyncBusy = Color.FromArgb(255, 0xF2, 0xC1, 0x4E);
+
     private Grid _syncButton = null!;
+    /// <summary>Значок пункта «Синхронизация» в меню профиля: пока меню открыто, цвет меняется вместе с состоянием.</summary>
+    private FontIcon? _syncMenuGlyph;
+    /// <summary>Кольцо состояния вокруг значка профиля (значок 22, между ними — зазор).</summary>
+    private readonly Microsoft.UI.Xaml.Shapes.Ellipse _syncRing = new()
+    {
+        Width = 28, Height = 28, StrokeThickness = 1.5, IsHitTestVisible = false, Visibility = Visibility.Collapsed,
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+    };
     private FontIcon _syncGlyph = null!;
     private Flyout? _syncFlyout;
     private StackPanel? _syncBody;
@@ -25,7 +36,8 @@ public sealed partial class MainWindow
     {
         SyncPhase.Synced => SyncOk,
         SyncPhase.Error => SyncBad,
-        _ => Look.Text,
+        SyncPhase.Off => Look.Muted,
+        _ => SyncBusy,
     };
 
     /// <summary>Кнопка над приложениями боковой панели; зовётся из BuildSidebar.</summary>
@@ -34,7 +46,6 @@ public sealed partial class MainWindow
         _syncButton = Look.IconButton("", 38, 34, 15, "", ToggleSyncPopup);
         _syncGlyph = (FontIcon)_syncButton.Children[^1];
         _syncButton.HorizontalAlignment = HorizontalAlignment.Center;
-        _syncButton.Visibility = Visibility.Collapsed;
         Hint.Attach(_syncButton, () => "Синхронизация: " + SyncTitle().ToLowerInvariant(), this, () => SideHint);
         return _syncButton;
     }
@@ -42,16 +53,27 @@ public sealed partial class MainWindow
     private void UpdateSyncButton()
     {
         var phase = SyncHub.Phase;
-        var visible = phase != SyncPhase.Off;
-        var was = _syncButton.Visibility == Visibility.Visible;
-        if (was != visible) _syncButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        if (!visible)
+        var color = SyncColor(phase);
+        _syncGlyph.Foreground = new SolidColorBrush(color);
+        if (_syncMenuGlyph != null) _syncMenuGlyph.Foreground = new SolidColorBrush(color);
+        _syncRing.Stroke = new SolidColorBrush(color);
+        _syncRing.Visibility = SyncRingShown ? Visibility.Visible : Visibility.Collapsed;
+        if (phase == SyncPhase.Off) _syncFlyout?.Hide();
+        else if (_syncBody != null) FillSyncPopup();
+    }
+
+    /// <summary>Кнопки синхронизации нет — её состояние показывает кольцо вокруг значка профиля.</summary>
+    private bool SyncRingShown => !_ui.ShowQuickButtons && SyncHub.Phase != SyncPhase.Off;
+
+    /// <summary>Пункт меню профиля: стрелочки цвета состояния.</summary>
+    private Look.MenuItem SyncMenuItem(Action click)
+    {
+        _syncMenuGlyph = new FontIcon
         {
-            _syncFlyout?.Hide();
-            return;
-        }
-        _syncGlyph.Foreground = new SolidColorBrush(SyncColor(phase));
-        if (_syncBody != null) FillSyncPopup();
+            Glyph = _syncGlyph.Glyph, FontFamily = Look.IconFont, FontSize = 13, Foreground = new SolidColorBrush(SyncColor(SyncHub.Phase)),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+        return new("Синхронизация", false, click) { Icon = _syncMenuGlyph, Tip = SyncTitle() };
     }
 
     private static string SyncTitle() => SyncHub.Phase switch
@@ -68,10 +90,18 @@ public sealed partial class MainWindow
     private void ToggleSyncPopup()
     {
         Hint.HideNow();
+        if (SyncHub.Phase == SyncPhase.Off)
+        {
+            OpenSettings("Синхронизация"); // показывать нечего — там её включают
+            return;
+        }
+        var anchor = _ui.ShowQuickButtons ? _syncButton : _profileButton;
         _syncBody = new StackPanel { Width = 364, Margin = new Thickness(18, 14, 18, 16) };
         var flyout = new Flyout
         {
-            Placement = _ui.ShowSidebarPanel ? FlyoutPlacementMode.RightEdgeAlignedTop : FlyoutPlacementMode.BottomEdgeAlignedRight, AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = false,
+            Placement = !_ui.ShowSidebarPanel ? FlyoutPlacementMode.BottomEdgeAlignedRight
+                : anchor == _syncButton ? FlyoutPlacementMode.RightEdgeAlignedTop : FlyoutPlacementMode.BottomEdgeAlignedLeft,
+            AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = false,
             Content = _syncBody,
         };
         var style = new Style(typeof(FlyoutPresenter));
@@ -91,7 +121,7 @@ public sealed partial class MainWindow
             _syncTabs = null;
         };
         _syncFlyout = flyout;
-        flyout.ShowAt(_syncButton);
+        flyout.ShowAt(anchor);
         _ = LoadSyncTabsAsync();
     }
 
