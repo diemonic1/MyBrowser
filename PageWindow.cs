@@ -16,10 +16,11 @@ internal sealed class PictureHint
 {
     private const string Script = """
         (function () {
-          if (window.top !== window || !window.DocumentPictureInPicture) return;
+          if (!window.DocumentPictureInPicture) return;
+          // Во вложенном кадре — свой экземпляр функции, страница может вызвать и его; чужому сайту window.top недоступен.
           var P = DocumentPictureInPicture.prototype, request = P.requestWindow;
           P.requestWindow = function (o) {
-            try { window.chrome.webview.postMessage('pip|' + (o && o.width | 0) + '|' + (o && o.height | 0)); } catch (e) {}
+            try { window.top.chrome.webview.postMessage('pip|' + ((o && o.width) | 0) + '|' + ((o && o.height) | 0)); } catch (e) {}
             return request.apply(this, arguments);
           };
         })();
@@ -36,8 +37,8 @@ internal sealed class PictureHint
             try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
             if (m == null || !m.StartsWith("pip|", StringComparison.Ordinal)) return;
             var p = m.Split('|');
-            if (p.Length != 3 || !int.TryParse(p[1], out var w) || !int.TryParse(p[2], out var h)) return;
-            _size = (w, h);
+            // Размер необязателен (Google Meet его не указывает): само сообщение важнее чисел.
+            _size = (p.Length > 1 && int.TryParse(p[1], out var w) ? w : 0, p.Length > 2 && int.TryParse(p[2], out var h) ? h : 0);
             _at = Environment.TickCount64;
         };
         _ = AddAsync(cw);
@@ -192,7 +193,7 @@ public sealed class PageWindow : Window
         var k = m.Scale;
         var work = m.Work;
         int workW = work.Right - work.Left, workH = work.Bottom - work.Top;
-        var (w, h) = IsPicture ? (width > 0 ? width : 400, height > 0 ? height : 300) : (width > 0 ? width : 1000, height > 0 ? height : 720);
+        var (w, h) = IsPicture ? (width > 0 ? width : 400, height > 0 ? height : 400) : (width > 0 ? width : 1000, height > 0 ? height : 720);
         var pw = Math.Min((int)(Math.Max(w, IsPicture ? 240 : 360) * k), IsPicture ? workW * 8 / 10 : workW);
         var ph = Math.Min((int)((Math.Max(h, IsPicture ? 120 : 260) + HeaderHeight) * k), IsPicture ? workH * 8 / 10 : workH);
         int x, y;

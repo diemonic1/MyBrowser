@@ -401,7 +401,7 @@
     открываются окном `PageWindow`, обычные ссылки — вкладкой. Пробы (движок 157):
     - всплывающее окно узнаётся по `WindowFeatures.ShouldDisplayToolbar == false`; `HasSize` бывает `false` (`popup` без размера);
     - `documentPictureInPicture.requestWindow` (Google Meet открывает его при демонстрации) приходит в `NewWindowRequested` как пустая вкладка: `about:blank`, без имени и размера.
-      Поэтому скрипт `PictureHint` заранее шлёт `pip|ширина|высота`; сообщение приходит раньше `NewWindowRequested`;
+      Поэтому скрипт `PictureHint` заранее шлёт `pip|ширина|высота`; сообщение приходит раньше `NewWindowRequested`. Размер сайт может не указать (0) — в 2.0.93 из-за этого окно Meet осталось вкладкой;
     - закрытие `WebView2` такого окна страница видит как обычное (`pagehide`, `closed === true`). Когда уходит открывшая страница, движок о закрытии не сообщает —
       `PageWindow.ClosePictureOf` (по `ContentLoading`, закрытию вкладки и выгрузке приложения);
     - `window.close()` приходит в `WindowCloseRequested`, без обработчика ничего не происходит (вкладки после входа оставались открытыми).
