@@ -52,6 +52,26 @@ internal static class PageHost
             if (owner.TryGetTarget(out var v) && v == view && IsWindow(host)) { Reparent(host, window); return; }
     }
 
+    /// <summary>Окна движка, которые сейчас стоят в окне программы (снимок до создания страницы — для <see cref="Claim"/>).</summary>
+    public static HashSet<nint> HostsIn(nint window)
+    {
+        var found = new HashSet<nint>();
+        for (nint bridge = 0; (bridge = FindWindowExW(window, bridge, "Microsoft.UI.Content.DesktopChildSiteBridge", null)) != 0;)
+            for (nint host = 0; (host = FindWindowExW(bridge, host, "Chrome_WidgetWin_0", null)) != 0;) found.Add(host);
+        return found;
+    }
+
+    /// <summary>
+    /// Страницу только что создали в окне <paramref name="window"/>: новое окно движка — её. Нужно странице, которую переносят раньше первого
+    /// фокуса. Появилось не одно (одновременно создавалась другая страница) — чьё какое, неизвестно, остаётся <see cref="Learn"/>.
+    /// </summary>
+    public static void Claim(WebView2 view, nint window, HashSet<nint> before)
+    {
+        var fresh = HostsIn(window);
+        fresh.ExceptWith(before);
+        if (fresh.Count == 1 && !Owners.ContainsKey(fresh.First())) Owners[fresh.First()] = new(view);
+    }
+
     private static void Reparent(nint host, nint window)
     {
         if (GetAncestor(host, 2 /* GA_ROOT */) == window) return;

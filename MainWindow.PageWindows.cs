@@ -1,4 +1,5 @@
 using System.IO;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 
@@ -18,7 +19,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Открывает окно сайта отдельным окном, если это всплывающее окно или «картинка в картинке». false — это обычная ссылка, её место — вкладка.
+    /// Открывает окно сайта отдельным окном, если это всплывающее окно или «картинка в картинке». Пустое окно тоже забирает:
+    /// что это, выяснится после открытия (<see cref="OpenBlankAsync"/>). false — обычная ссылка, её место — вкладка.
     /// </summary>
     /// <param name="opener">Страница, которая открывает окно.</param>
     /// <param name="near">Окно, рядом с которым его показать.</param>
@@ -26,9 +28,105 @@ public sealed partial class MainWindow
     private bool TryOpenPageWindow(CoreWebView2NewWindowRequestedEventArgs e, PictureHint? hint, WebView2? opener, nint near, Action? back)
     {
         var picture = hint?.Take(e);
+        DebugLog.Write($"NEWWINDOW '{UrlUtil.HostOf(e.Uri ?? "")}' name='{e.Name}' user={e.IsUserInitiated} toolbar={e.WindowFeatures.ShouldDisplayToolbar} picture={picture}");
+        if (picture == null && opener != null && !WantsWindow(e) && IsBlankTab(e))
+        {
+            _ = OpenBlankAsync(e, opener, near, back);
+            return true;
+        }
         if (picture == null && (!WantsWindow(e) || IsSettingsLink(e.Uri))) return false;
         _ = OpenPageWindowAsync(e, picture, opener, near, back);
         return true;
+    }
+
+    /// <summary>Пустое окно без имени и размера: так движок сообщает и о window.open(""), и о «картинке в картинке».</summary>
+    private static bool IsBlankTab(CoreWebView2NewWindowRequestedEventArgs e) =>
+        (e.Uri is null or "" or "about:blank") && string.IsNullOrEmpty(e.Name);
+
+    /// <summary>
+    /// Вкладка или «картинка в картинке» — заранее не узнать (Google Meet зовёт её в обход <see cref="PictureHint"/>), а пока окно
+    /// не отдано движку, открывшая страница стоит. Поэтому страница создаётся без места на экране, и сразу после этого
+    /// открывшая отвечает, её ли это «картинка».
+    /// </summary>
+    private async Task OpenBlankAsync(CoreWebView2NewWindowRequestedEventArgs e, WebView2 opener, nint near, Action? back)
+    {
+        var byUser = e.IsUserInitiated;
+        var after = _active;
+        var deferral = e.GetDeferral();
+        var view = new PageView { Visibility = Visibility.Collapsed };
+        var given = false;
+        try
+        {
+            _pages.Children.Add(view);
+            var hosts = PageHost.HostsIn(_hwnd);
+            await Engine.AttachAsync(view);
+            PageHost.Claim(view, _hwnd, hosts);
+            e.NewWindow = view.CoreWebView2;
+            given = true;
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        finally
+        {
+            e.Handled = true;
+            deferral.Complete();
+        }
+        PageWindow? window = null;
+        try
+        {
+            var picture = given && await HasPictureAsync(opener);
+            DebugLog.Write($"BLANK window: picture={picture} given={given}");
+            if (_closed || !given) { DropView(view); return; }
+            if (picture)
+            {
+                _pages.Children.Remove(view);
+                window = new PageWindow(true, 0, 0, near, opener, SiteOf(opener), ++_extWindowSeq, back, view);
+                if (await window.StartAsync()) AttachPageWindow(window, view.CoreWebView2);
+                return;
+            }
+            var tab = OpenTab(null, activate: byUser, after: after, hold: !byUser, view: view);
+            if (tab.Loaded != null) await tab.Loaded;
+            // Открывшая страница могла уже заполнить вкладку или отправить на адрес — до того, как к ней подключились обработчики.
+            if (tab.Removed || TryCore(view) is not { } cw) return;
+            var w = Host(tab);
+            if (cw.Source is { Length: > 0 } url && url != "about:blank") tab.Url = url;
+            if (cw.DocumentTitle is { Length: > 0 } title && title != "about:blank") tab.Title = title;
+            tab.Loading = false; // загрузка ещё идёт — о её конце сообщит NavigationCompleted
+            w._strip.Refresh(tab);
+            if (w._active != tab) return;
+            w.UpdateReloadGlyph();
+            w.ShowAddress();
+            w.Title = TitleOf(tab);
+        }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            if (window == null) DropView(view);
+            else try { window.Close(); } catch { /* уже закрыто */ }
+        }
+    }
+
+    private void DropView(PageView view)
+    {
+        _pages.Children.Remove(view);
+        try { view.Close(); } catch { /* уже закрыта */ }
+    }
+
+    /// <summary>У страницы сейчас открыта «картинка в картинке».</summary>
+    private static async Task<bool> HasPictureAsync(WebView2 opener)
+    {
+        for (var i = 0; i < 2; i++)
+        {
+            if (TryCore(opener) is not { } cw) return false;
+            if (await cw.ExecuteScriptAsync("!!(window.documentPictureInPicture && documentPictureInPicture.window)") == "true") return true;
+            await Task.Delay(40);
+        }
+        return false;
+    }
+
+    private static string SiteOf(WebView2? page)
+    {
+        try { return UrlUtil.HostOf(page?.CoreWebView2?.Source ?? ""); }
+        catch { return ""; } // страницу закрыли
     }
 
     private async Task OpenPageWindowAsync(CoreWebView2NewWindowRequestedEventArgs e, (int Width, int Height)? picture, WebView2? opener, nint near, Action? back)
@@ -39,9 +137,7 @@ public sealed partial class MainWindow
         {
             var (width, height) = picture ?? (0, 0);
             if (picture == null && e.WindowFeatures is { HasSize: true } f) (width, height) = ((int)f.Width, (int)f.Height);
-            var site = "";
-            try { site = UrlUtil.HostOf(opener?.CoreWebView2?.Source ?? ""); } catch { /* страницу закрыли */ }
-            window = new PageWindow(picture != null, width, height, near, opener, site, ++_extWindowSeq, back);
+            window = new PageWindow(picture != null, width, height, near, opener, SiteOf(opener), ++_extWindowSeq, back);
             window.ShowTitle(e.Uri, null);
             if (await window.StartAsync() && TryCore(window.View) is { } cw)
             {

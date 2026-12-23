@@ -566,10 +566,13 @@ public sealed partial class MainWindow : Window
     /// Открывает вкладку. <paramref name="url"/> — null: страница подключается к движку, но никуда не переходит
     /// (дальше с ней работает вызвавший — например, отправляет картинку в поиск); ждать — <see cref="BrowserTab.Loaded"/>.
     /// </summary>
-    private BrowserTab OpenTab(string? url, bool activate, BrowserTab? after = null, bool hold = false)
+    private BrowserTab OpenTab(string? url, bool activate, BrowserTab? after = null, bool hold = false, PageView? view = null)
     {
-        var tab = new BrowserTab { Url = url ?? "", Loading = true, Owner = this, Held = hold && !activate };
-        _pages.Children.Add(tab.View);
+        // view — страница, которую уже создали и поставили в окно (OpenBlankAsync).
+        var tab = view == null
+            ? new BrowserTab { Url = url ?? "", Loading = true, Owner = this, Held = hold && !activate }
+            : new BrowserTab { Url = url ?? "", Loading = true, Owner = this, Held = hold && !activate, View = view };
+        if (view == null) _pages.Children.Add(tab.View);
         var anchor = after ?? _active;
         var index = anchor != null ? _strip.Tabs.ToList().IndexOf(anchor) + 1 : _strip.Tabs.Count;
         _strip.Add(tab, index);

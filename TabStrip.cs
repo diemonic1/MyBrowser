@@ -16,7 +16,7 @@ namespace MyBrowser.Next;
 /// <summary>Вкладка браузера: своя страница и её «таблетка» в полосе вкладок (как BrowserTab в WPF-версии).</summary>
 public sealed class BrowserTab
 {
-    public readonly WebView2 View = new PageView { Visibility = Visibility.Collapsed };
+    public WebView2 View { get; init; } = new PageView { Visibility = Visibility.Collapsed };
     public string Title = "";
     public string Url = "";
     public bool Loading;

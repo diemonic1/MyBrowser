@@ -109,6 +109,9 @@ public static class Engine
     public static async Task AttachAsync(WebView2 view)
     {
         if (_env is not { } opening) throw new InvalidOperationException("Профиль закрыт — страницу открывать негде.");
+        // Уже подключена (OpenBlankAsync отдаёт готовую страницу вкладке или окну): повторное подключение WebView2 считает ошибкой —
+        // параметры каждый раз новый объект, и он говорит «already initialized with different options».
+        if (view.CoreWebView2 != null) return;
         var env = await opening;
         var options = env.CreateCoreWebView2ControllerOptions();
         options.ProfileName = "main";
