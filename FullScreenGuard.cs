@@ -5,7 +5,8 @@ namespace MyBrowser.Next;
 /// <summary>
 /// Полный экран (видео) — своими силами, как в Chromium: у окна убирается рамка, и оно один раз ставится на весь монитор, где стояло.
 /// <c>FullScreenPresenter</c> не используем: на втором мониторе он оставлял рамку и сбрасывал размер окна на стандартный — было видно
-/// панель задач, а видео дёргалось (docs/ARCHITECTURE.md, п. 46). Развёрнутое окно всё это время остаётся развёрнутым.
+/// панель задач, а видео дёргалось (docs/ARCHITECTURE.md, п. 46). Признак «развёрнуто» на это время тоже снимается: развёрнутое окно Windows
+/// тут же возвращает в рабочую область, над панелью задач. При выходе всё возвращается как было.
 /// </summary>
 internal sealed class FullScreenGuard
 {
@@ -33,9 +34,16 @@ internal sealed class FullScreenGuard
         void MarkFullscreenWindow(nint hwnd, [MarshalAs(UnmanagedType.Bool)] bool on);
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WINDOWPLACEMENT { public int Length, Flags, Show; public Native.POINT Min, Max; public Native.RECT Normal; }
+
+    [DllImport("user32.dll")] private static extern bool GetWindowPlacement(nint hwnd, ref WINDOWPLACEMENT p);
+    [DllImport("user32.dll")] private static extern bool SetWindowPlacement(nint hwnd, ref WINDOWPLACEMENT p);
+    [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
+
     private const int GWL_STYLE = -16;
-    private const long Frame = 0x00C00000 /* WS_CAPTION */ | 0x00040000 /* WS_THICKFRAME */;
-    private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20, SWP_NOOWNERZORDER = 0x200;
+    private const long Frame = 0x00C00000 /* WS_CAPTION */ | 0x00040000 /* WS_THICKFRAME */ | 0x01000000 /* WS_MAXIMIZE */;
+    private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20, SWP_NOOWNERZORDER = 0x200, SWP_NOSENDCHANGING = 0x400;
     private const nuint Id = 0x4D43;
 
     /// <summary>Живут, пока живо окно: Windows держит указатель на обработчик.</summary>
@@ -46,8 +54,10 @@ internal sealed class FullScreenGuard
     private readonly SubclassProc _proc;
     private bool _on;
     private long _removed;
+    private int _session;
     private Native.RECT _before;
-    private Native.Monitor? _monitor;
+    private WINDOWPLACEMENT _placement;
+    private Native.Monitor? _monitor, _current;
 
     public FullScreenGuard(nint hwnd)
     {
@@ -60,15 +70,56 @@ internal sealed class FullScreenGuard
     public void Enter()
     {
         if (_on || Native.MonitorOf(_hwnd) is not { } monitor || !Native.GetWindowRect(_hwnd, out _before)) return;
-        _monitor = monitor;
+        _monitor = _current = monitor;
+        _placement = new WINDOWPLACEMENT { Length = Marshal.SizeOf<WINDOWPLACEMENT>() };
+        GetWindowPlacement(_hwnd, ref _placement);
         var style = (long)GetStyle(_hwnd, GWL_STYLE);
         _removed = style & Frame;
         _on = true;
+        var session = ++_session;
         SetStyle(_hwnd, GWL_STYLE, (nint)(style & ~Frame));
         Place(monitor.Bounds);
         MarkFullscreen(true);
-        if (Native.GetWindowRect(_hwnd, out var r))
-            DebugLog.Write($"FULLSCREEN on {_before.Left},{_before.Top} {_before.Width}x{_before.Height} -> {r.Left},{r.Top} {r.Width}x{r.Height}");
+        Verify("on");
+        _ = VerifyLaterAsync(session);
+    }
+
+    private async Task VerifyLaterAsync(int session)
+    {
+        foreach (var wait in new[] { 50, 250 })
+        {
+            await Task.Delay(wait);
+            if (!_on || session != _session) return;
+            Verify("+" + wait);
+        }
+    }
+
+    /// <summary>Окно точно на весь монитор? Нет — обычное восстановление из развёрнутого сразу в эти размеры, затем — место без права его поправить.</summary>
+    private void Verify(string when)
+    {
+        try
+        {
+            if (IsIconic(_hwnd) || Covers(when)) return;
+            if (Native.IsMaximized(_hwnd))
+            {
+                var p = _placement;
+                (p.Flags, p.Show, p.Normal) = (0, 1 /* SW_SHOWNORMAL */, (_current ?? _monitor!).Bounds);
+                SetWindowPlacement(_hwnd, ref p);
+            }
+            Place((_current ?? _monitor!).Bounds, SWP_NOSENDCHANGING);
+            Covers(when + " fixed");
+        }
+        catch (Exception ex) { Journal.Log(ex); } // окно закрывается
+    }
+
+    private bool Covers(string when)
+    {
+        if (!Native.GetWindowRect(_hwnd, out var r)) return true;
+        // Перенесли на другой монитор — сверяемся с ним.
+        if (Native.MonitorOf(_hwnd) is { } now) _current = now;
+        var b = (_current ?? _monitor!).Bounds;
+        DebugLog.Write($"FULLSCREEN {when} {r.Left},{r.Top} {r.Width}x{r.Height} monitor {b.Left},{b.Top} {b.Width}x{b.Height} style {(long)GetStyle(_hwnd, GWL_STYLE):X}");
+        return r.Left == b.Left && r.Top == b.Top && r.Width == b.Width && r.Height == b.Height;
     }
 
     public void Leave()
@@ -76,20 +127,35 @@ internal sealed class FullScreenGuard
         if (!_on) return;
         _on = false;
         MarkFullscreen(false);
-        SetStyle(_hwnd, GWL_STYLE, (nint)((long)GetStyle(_hwnd, GWL_STYLE) | _removed));
-        var r = _before;
+        SetStyle(_hwnd, GWL_STYLE, (nint)((long)GetStyle(_hwnd, GWL_STYLE) | (IsIconic(_hwnd) ? _removed & ~0x01000000L : _removed)));
+        var (r, p) = (_before, _placement);
         // За время просмотра окно перенесли на другой монитор — вернуться там же, где оно теперь.
-        if (_monitor is { } was && Native.MonitorOf(_hwnd) is { } now && now.Handle != was.Handle)
+        if (_monitor is { } was && Native.MonitorOf(_hwnd) is { } now && now.Handle != was.Handle && !IsIconic(_hwnd))
         {
             int dx = now.Work.Left - was.Work.Left, dy = now.Work.Top - was.Work.Top;
-            (r.Left, r.Right, r.Top, r.Bottom) = (r.Left + dx, r.Right + dx, r.Top + dy, r.Bottom + dy);
+            r = Shift(r, dx, dy);
+            p.Normal = Shift(p.Normal, dx, dy);
             if (Native.IsMaximized(_hwnd)) (r.Right, r.Bottom) = (r.Right + now.Work.Width - was.Work.Width, r.Bottom + now.Work.Height - was.Work.Height);
         }
+        if (IsIconic(_hwnd))
+        {
+            // Видео кончилось в свёрнутом окне: вернётся в прежнем виде, когда его откроют.
+            if (p.Show == 3 /* SW_SHOWMAXIMIZED */) p.Flags |= 2 /* WPF_RESTORETOMAXIMIZED */;
+            p.Show = 7; // SW_SHOWMINNOACTIVE
+            SetWindowPlacement(_hwnd, ref p);
+            return;
+        }
         Place(r);
+        // Размер, в который окно свернётся из развёрнутого, — прежний, а не «на весь монитор».
+        if (Native.IsMaximized(_hwnd)) SetWindowPlacement(_hwnd, ref p);
+        if (Native.GetWindowRect(_hwnd, out var end)) DebugLog.Write($"FULLSCREEN off {end.Left},{end.Top} {end.Width}x{end.Height}");
     }
 
-    private void Place(Native.RECT r) =>
-        SetWindowPos(_hwnd, 0, r.Left, r.Top, r.Width, r.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    private static Native.RECT Shift(Native.RECT r, int dx, int dy) =>
+        new() { Left = r.Left + dx, Top = r.Top + dy, Right = r.Right + dx, Bottom = r.Bottom + dy };
+
+    private void Place(Native.RECT r, uint extra = 0) =>
+        SetWindowPos(_hwnd, 0, r.Left, r.Top, r.Width, r.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED | extra);
 
     /// <summary>Сказать панели задач, что окно полноэкранное: она уходит под него.</summary>
     private void MarkFullscreen(bool on)
