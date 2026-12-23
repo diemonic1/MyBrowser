@@ -91,6 +91,7 @@ public static partial class Native
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint hWnd, int attribute, ref uint value, int size);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint hWnd);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(nint hWnd);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(nint hWnd);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(nint hIcon);
     [DllImport("user32.dll")] private static extern nint CreateIconFromResourceEx(byte[] data, uint size, bool icon, uint version, int cx, int cy, uint flags);
 
