@@ -229,14 +229,16 @@ public static class Look
     /// Меню (стиль ContextMenu/MenuItem WPF-версии): фон #1E1E1E, рамка #333333, скругление 10, отступ 4;
     /// пункты — скругление 6, отступы 14,8, ширина от 190, шрифт 13, галочка справа.
     /// Появляется быстро (короткое проявление и сдвиг), а не стандартной анимацией WinUI.
+    /// <para><paramref name="inside"/> — меню внутри окна, а не отдельным окном: только так над пунктами виден курсор-рука
+    /// (docs/ARCHITECTURE.md, п. 38). Годится, когда меню заведомо помещается в окно.</para>
     /// </summary>
-    public static Flyout Menu(IEnumerable<MenuItem> items, Action? closed = null)
+    public static Flyout Menu(IEnumerable<MenuItem> items, Action? closed = null, bool inside = false)
     {
         var flyout = new Flyout
         {
             Placement = FlyoutPlacementMode.BottomEdgeAlignedRight,
             AreOpenCloseAnimationsEnabled = false,
-            ShouldConstrainToRootBounds = false,
+            ShouldConstrainToRootBounds = inside,
         };
         var style = new Style(typeof(FlyoutPresenter));
         style.Setters.Add(new Setter(Control.BackgroundProperty, Brush(MenuBg)));

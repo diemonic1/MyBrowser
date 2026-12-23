@@ -271,14 +271,14 @@ public sealed partial class MainWindow
             Mark = p.HasPassword ? "" : null,
         }).ToList();
         items.Add(Look.MenuItem.Separator);
-        // Синхронизация, настройки, уведомления и история доступны отсюда всегда — даже когда их кнопки убраны (ShowQuickButtons).
+        // Синхронизация (если включена), настройки, уведомления и история доступны отсюда всегда — даже когда их кнопки убраны (ShowQuickButtons).
         // Панель открывается, когда меню уже закрылось: закрываясь, оно возвращает фокус прежнему элементу.
         Action Later(Action open) => () => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => open());
-        items.Add(SyncMenuItem(Later(ToggleSyncPopup)));
+        if (SyncHub.Phase != SyncPhase.Off) items.Add(SyncMenuItem(Later(ToggleSyncPopup)));
         items.Add(new("Настройки", false, () => OpenSettings()) { Glyph = "\uE713" });
         items.Add(new("Уведомления", false, Later(ToggleNotifyPanel)) { Glyph = _bellGlyph.Glyph, Tip = DndStatus() });
         items.Add(new("История", false, Later(ToggleHistory)) { Glyph = "\uE81C", Keys = "Ctrl+H" });
-        Look.Menu(items, closed: () => _syncMenuGlyph = null).ShowAt(_profileButton, new FlyoutShowOptions
+        Look.Menu(items, closed: () => _syncMenuGlyph = null, inside: true).ShowAt(_profileButton, new FlyoutShowOptions
         {
             Placement = _ui.ShowSidebarPanel ? FlyoutPlacementMode.BottomEdgeAlignedLeft : FlyoutPlacementMode.BottomEdgeAlignedRight,
         });

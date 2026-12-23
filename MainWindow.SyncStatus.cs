@@ -8,8 +8,8 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 // Значок синхронизации между устройствами на боковой панели и его окно: состояние, устройства, вкладки с других устройств.
-// Зелёный — всё синхронизировано, жёлтый — идёт, красный — ошибка, серый — выключена (щелчок ведёт в её настройки).
-// Кнопки убраны (ShowQuickButtons) — тем же цветом рисуется кольцо вокруг значка профиля. В меню профиля пункт есть всегда.
+// Зелёный — всё синхронизировано, жёлтый — идёт, красный — ошибка. Синхронизация выключена — ничего этого не видно.
+// Кнопки убраны (ShowQuickButtons) — тем же цветом рисуется кольцо вокруг значка профиля. В меню профиля пункт есть и тогда.
 // Сама синхронизация — SyncHub.cs и Core/Sync.
 public sealed partial class MainWindow
 {
@@ -36,7 +36,6 @@ public sealed partial class MainWindow
     {
         SyncPhase.Synced => SyncOk,
         SyncPhase.Error => SyncBad,
-        SyncPhase.Off => Look.Muted,
         _ => SyncBusy,
     };
 
@@ -54,6 +53,7 @@ public sealed partial class MainWindow
     {
         var phase = SyncHub.Phase;
         var color = SyncColor(phase);
+        _syncButton.Visibility = phase == SyncPhase.Off ? Visibility.Collapsed : Visibility.Visible;
         _syncGlyph.Foreground = new SolidColorBrush(color);
         if (_syncMenuGlyph != null) _syncMenuGlyph.Foreground = new SolidColorBrush(color);
         _syncRing.Stroke = new SolidColorBrush(color);
@@ -90,11 +90,7 @@ public sealed partial class MainWindow
     private void ToggleSyncPopup()
     {
         Hint.HideNow();
-        if (SyncHub.Phase == SyncPhase.Off)
-        {
-            OpenSettings("Синхронизация"); // показывать нечего — там её включают
-            return;
-        }
+        if (SyncHub.Phase == SyncPhase.Off) return; // выключили, пока меню профиля было открыто
         var anchor = _ui.ShowQuickButtons ? _syncButton : _profileButton;
         _syncBody = new StackPanel { Width = 364, Margin = new Thickness(18, 14, 18, 16) };
         var flyout = new Flyout

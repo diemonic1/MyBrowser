@@ -11,16 +11,50 @@ namespace MyBrowser.Next;
 /// <summary>Круглая аватарка профиля: картинка из его папки или буква на цветном кружке (как ProfileBadge в WPF-версии).</summary>
 public static class ProfileBadge
 {
+    /// <summary>Масштаб монитора последнего показанного значка: следующий сразу грузится в нужном размере.</summary>
+    private static double _lastScale = 1;
+
     public static FrameworkElement Create(ProfileInfo p, double size)
     {
         var path = ProfileStore.AvatarPath(p.Id);
         if (File.Exists(path))
         {
-            return new Ellipse
+            var brush = new ImageBrush { Stretch = Stretch.UniformToFill };
+            var circle = new Ellipse { Width = size, Height = size, Fill = brush };
+            var pixels = 0;
+            // Картинка (128×128) раскодируется сразу в тот размер в пикселях, в каком видна: если отдать её целиком,
+            // видеокарта уменьшает в несколько раз без сглаживания, и мелкий значок выходит рваным.
+            void Load(double scale)
             {
-                Width = size, Height = size,
-                Fill = new ImageBrush { ImageSource = new BitmapImage { UriSource = new Uri(path), CreateOptions = BitmapCreateOptions.IgnoreImageCache }, Stretch = Stretch.UniformToFill },
+                var want = (int)Math.Ceiling(size * scale);
+                if (want == pixels) return;
+                pixels = want;
+                brush.ImageSource = new BitmapImage
+                {
+                    CreateOptions = BitmapCreateOptions.IgnoreImageCache,
+                    DecodePixelType = DecodePixelType.Physical, DecodePixelWidth = want, DecodePixelHeight = want,
+                    UriSource = new Uri(path),
+                };
+            }
+            Load(_lastScale);
+            // Масштаб монитора известен, когда значок попал в окно; окно могут перенести на другой монитор.
+            XamlRoot? root = null;
+            void ScaleChanged(XamlRoot r, XamlRootChangedEventArgs e) => Load(_lastScale = r.RasterizationScale);
+            circle.Loaded += (_, _) =>
+            {
+                if (root != null) root.Changed -= ScaleChanged;
+                root = circle.XamlRoot;
+                if (root == null) return;
+                Load(_lastScale = root.RasterizationScale);
+                root.Changed += ScaleChanged;
             };
+            circle.Unloaded += (_, _) =>
+            {
+                if (circle.IsLoaded || root == null) return; // переставили в другое место окна
+                root.Changed -= ScaleChanged;
+                root = null;
+            };
+            return circle;
         }
         var name = p.Name.Trim();
         return new Border
