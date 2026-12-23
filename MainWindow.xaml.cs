@@ -69,7 +69,7 @@ public sealed partial class MainWindow : Window
         _presenter.PreferredMinimumHeight = (int)(480 * scale);
         AppWindow.SetPresenter(_presenter);
         // Окно перенесли на монитор с другим масштабом: наименьший размер — по его масштабу (раньше считался один раз).
-        DpiGuard.Attach(_hwnd, () => null, k => UiThread.Post(() =>
+        DpiGuard.Attach(_hwnd, () => _placingRect, k => UiThread.Post(() =>
         {
             _presenter.PreferredMinimumWidth = (int)(760 * k);
             _presenter.PreferredMinimumHeight = (int)(480 * k);
@@ -78,7 +78,11 @@ public sealed partial class MainWindow : Window
         try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); }
         catch (Exception ex) { Journal.Log(ex); }
 
-        if (primary) PlaceAtStartup();
+        if (primary)
+        {
+            _closedAway = StartsHidden && !StartsInTray;
+            PlaceAtStartup();
+        }
 
         _strip = new TabStrip(this, ui);
         Build();
@@ -98,6 +102,7 @@ public sealed partial class MainWindow : Window
         if (primary)
         {
             Session.Tabs = CollectAllTabs;
+            Session.Windows = CollectWindows;
             Closed += (_, _) => App.ExitApp();
         }
         else Closed += (_, _) => OnSecondaryClosed();
@@ -437,7 +442,7 @@ public sealed partial class MainWindow : Window
         BuildSites(sites);
         _ = StartHomeAsync();
         _ = LoadFrameCacheAsync();
-        RestoreTabs();
+        RestoreSession();
         if (_reopenSettings) { _reopenSettings = false; OpenSettings(); }
         _ = StartExtensionsAsync();
         // Автоимпорт закладок — сразу при открытии профиля (раньше первая проверка была через 10 минут и при коротких запусках не случалась).

@@ -32,6 +32,8 @@ public static class Session
 
     /// <summary>Открытые вкладки окна и номер открытой (-1 — стартовая страница) — спрашиваются при каждом сохранении.</summary>
     public static Func<(List<TabState> Tabs, int Active)>? Tabs { get; set; }
+    /// <summary>Окна браузера со своими вкладками, первое — основное (заодно обновляет в <see cref="Config"/> то, что нужно до открытия профиля).</summary>
+    public static Func<List<WindowState>>? Windows { get; set; }
     /// <summary>История уведомлений открытого профиля (окно отдаёт её при сохранении).</summary>
     public static Func<List<NotificationRecord>>? Notifications { get; set; }
 
@@ -121,6 +123,7 @@ public static class Session
     {
         Timer.Stop();
         if (_readOnly) return;
+        if (Files != null && Profile != null && Windows?.Invoke() is { } windows) Data.Windows = windows;
         Store.SaveLater(Config);
         if (Files == null || Profile == null) return;
         if (Tabs?.Invoke() is { } t)

@@ -45,6 +45,19 @@ public sealed class TabState
     public string Title { get; set; } = "";
 }
 
+/// <summary>Окно браузера, которое вернётся после перезапуска: где стояло и какие в нём были вкладки (по порядку).</summary>
+public sealed class WindowState
+{
+    public WindowPlace? Place { get; set; }
+    public List<TabState> Tabs { get; set; } = new();
+    /// <summary>Номер открытой вкладки в <see cref="Tabs"/>; -1 — стартовая страница.</summary>
+    public int Active { get; set; } = -1;
+    public bool Minimized { get; set; }
+    public bool InTray { get; set; }
+    /// <summary>С этим окном работали последним — оно вернётся поверх остальных.</summary>
+    public bool Front { get; set; }
+}
+
 /// <summary>Расширение в профиле: включено ли, какая копия загружена, скрыто ли («удалено из этого профиля»).</summary>
 public sealed class ExtensionProfileState
 {
@@ -62,6 +75,8 @@ public sealed class ProfileData
     public List<NotificationRecord> Notifications { get; set; } = new();
     public List<TabState> Tabs { get; set; } = new();
     public int ActiveTab { get; set; } = -1;
+    /// <summary>Окна со своими вкладками, первое — основное. <see cref="Tabs"/> — те же вкладки одним списком (синхронизация, данные прежних версий).</summary>
+    public List<WindowState> Windows { get; set; } = new();
     public BookmarkSyncInterval BookmarkSync { get; set; } = BookmarkSyncInterval.Off;
     public string? BookmarkSyncFile { get; set; }
     public DateTime? BookmarkLastImportUtc { get; set; }

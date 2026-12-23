@@ -42,8 +42,8 @@ public sealed record LaunchOptions(int? Monitor, bool PerMonitor, bool NewWindow
     public IReadOnlyList<LaunchWindow> Windows { get; init; } = [];
 
     /// <summary>
-    /// Какое окно раскладки займёт основное окно браузера. Прежние вкладки возвращаются в основное, поэтому это первое окно
-    /// с адресами: окна, которые просили пустыми, останутся пустыми. Все пустые — самое первое.
+    /// Какое окно раскладки займёт основное окно браузера: первое с адресами. Программа уже запущена и вся в трее — в основном есть
+    /// свои вкладки, и окна, которые просили пустыми, останутся пустыми. Все пустые — самое первое.
     /// </summary>
     public LaunchWindow? MainWindow => Windows.FirstOrDefault(w => w.Urls.Count > 0) ?? Windows.FirstOrDefault();
 
@@ -127,4 +127,11 @@ public sealed record LaunchOptions(int? Monitor, bool PerMonitor, bool NewWindow
 
     /// <summary>Аргументы этого запуска.</summary>
     public static LaunchOptions Current { get; } = Parse(Clean(Environment.GetCommandLineArgs().Skip(1).ToList()));
+
+    /// <summary>
+    /// Этот запуск возвращает прошлые окна и вкладки. Со своими аргументами — нет: открывается только то, что просили.
+    /// Ссылка от Windows («--open») и пункт «Новое окно» на панели задач — обычный запуск, пользователь аргументов не писал.
+    /// </summary>
+    public static bool RestoresSession { get; } = !Current.ForcesShow
+        || Environment.GetCommandLineArgs().ElementAtOrDefault(1)?.Equals("--open", StringComparison.OrdinalIgnoreCase) == true;
 }

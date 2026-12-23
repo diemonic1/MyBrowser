@@ -23,6 +23,10 @@ public sealed partial class MainWindow
     /// <summary>Запуск свёрнутым в трей: по настройке, если аргументы запуска (--monitor, --window, --window-per-monitor, адреса) не просят окно сразу.</summary>
     internal static bool StartsInTray => Session.Ui.StartInTray && !LaunchOptions.Current.ForcesShow;
 
+    /// <summary>Основное окно при запуске не показывается: старт в трей или его закрыли крестиком, оставив другие окна (они вернутся без него).</summary>
+    internal static bool StartsHidden => StartsInTray
+        || (Session.Config is { MainWindowAway: true, SeveralWindows: true } && LaunchOptions.RestoresSession && !LaunchOptions.Current.ForcesShow);
+
     /// <summary>Монитор по номеру из настроек и «--monitor N»: 1 — самый левый, 0 — основной; такого нет — null.</summary>
     internal static Native.Monitor? MonitorByNumber(int number)
     {
@@ -33,7 +37,7 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// Куда поставить основное окно при запуске: аргумент --monitor или своё окно раскладки --window (--window-per-monitor — основной монитор), иначе настройка
-    /// «Где открывать окно браузера»; обычно — развёрнутым на основном мониторе. Запуск в трей на это не влияет:
+    /// «Где открывать окно браузера»; обычно — развёрнутым на основном мониторе. Возвращаются несколько окон — туда, где стояло. Запуск в трей на это не влияет:
     /// рамка окна уже стоит на нужном мониторе, и из трея окно развернётся там же.
     /// </summary>
     private void PlaceAtStartup()
@@ -48,14 +52,10 @@ public sealed partial class MainWindow
             var launch = LaunchOptions.Current;
             if ((launch.MainWindow?.Monitor ?? launch.Monitor) is { } n) target = MonitorByNumber(n);
             else if (launch.PerMonitor) target = MonitorByNumber(0);
-            else if (_ui.WindowMonitor == WindowMonitorMode.Remember && Session.Config.MainWindow is { } place)
+            else if (Session.Config.MainWindow is { } place
+                     && (_ui.WindowMonitor == WindowMonitorMode.Remember || (Session.Config.SeveralWindows && LaunchOptions.RestoresSession)))
             {
-                // Оконный размер возвращается как был, если тот монитор всё ещё подключён.
-                if (place is { Maximized: false, Width: > 200, Height: > 150 } && At(place.Left + 40, place.Top + 20) != null)
-                {
-                    AppWindow.MoveAndResize(new RectInt32(place.Left, place.Top, place.Width, place.Height));
-                    return;
-                }
+                if (PlaceNormal(place)) return;
                 target = At(place.MonitorX, place.MonitorY);
             }
             else if (_ui.WindowMonitor == WindowMonitorMode.Specific)
@@ -68,20 +68,38 @@ public sealed partial class MainWindow
                 AppWindow.MoveAndResize(new RectInt32(work.Left + (work.Width - w) / 2, work.Top + (work.Height - h) / 2, w, h));
             }
             // Разворачивание само показывает окно: при запуске в трей на экране мелькало пустое чёрное окно. Тогда развернём при первом показе.
-            if (StartsInTray) _maximizeOnShow = true;
+            if (StartsHidden) _maximizeOnShow = true;
             else _presenter.Maximize();
         }
         finally { _placing = false; }
     }
 
+    /// <summary>Рамка, в которую окно ставится сейчас: на мониторе с другим масштабом Windows меняет её размер, и её нужно вернуть (DpiGuard).</summary>
+    private Native.RECT? _placingRect;
+
+    /// <summary>Оконное окно — туда, где стояло, того же размера; false — оно было развёрнуто или тот монитор отключён.</summary>
+    private bool PlaceNormal(WindowPlace place)
+    {
+        if (place is not { Maximized: false, Width: > 200, Height: > 150 }) return false;
+        var corner = new Native.POINT { X = place.Left + 40, Y = place.Top + 20 };
+        if (!Native.Monitors().Any(m => m.Work.Contains(corner))) return false;
+        _placingRect = new Native.RECT { Left = place.Left, Top = place.Top, Right = place.Left + place.Width, Bottom = place.Top + place.Height };
+        try { AppWindow.MoveAndResize(new RectInt32(place.Left, place.Top, place.Width, place.Height)); }
+        finally { _placingRect = null; }
+        return true;
+    }
+
+    /// <summary>Место дополнительного окна; основного — в общих настройках (нужно до открытия профиля).</summary>
+    private WindowPlace? _place;
+
     /// <summary>Запоминает, где окно: монитор, развёрнуто ли, а оконное — ещё и рамку.</summary>
     private void RememberPlace()
     {
-        // Место помнит только основное окно: дополнительные не должны перезаписывать «там, где закрыли».
-        if (!_isPrimary || _placing || !AppWindow.IsVisible || _presenter.State == OverlappedPresenterState.Minimized) return;
+        // Видео во весь экран — не место окна; ещё не показанное из трея окно стоит не так, как будет стоять.
+        if (_closed || _placing || _pageFullScreen || _maximizeOnShow || !AppWindow.IsVisible || _presenter.State == OverlappedPresenterState.Minimized) return;
         var (pos, size) = (AppWindow.Position, AppWindow.Size);
         if (size.Width <= 0 || size.Height <= 0 || pos.X <= -30000) return;
-        var place = Session.Config.MainWindow ??= new WindowPlace();
+        var place = _isPrimary ? Session.Config.MainWindow ??= new WindowPlace() : _place ??= new WindowPlace();
         place.Maximized = _presenter.State == OverlappedPresenterState.Maximized;
         place.MonitorX = pos.X + size.Width / 2;
         place.MonitorY = pos.Y + size.Height / 2;
@@ -94,16 +112,43 @@ public sealed partial class MainWindow
     private static bool IsSaved(BrowserTab tab) => IsSaved(tab.Url);
     private static bool IsSaved(string url) => url.StartsWith("http", StringComparison.OrdinalIgnoreCase) || UrlUtil.IsFile(url);
 
+    /// <summary>Дополнительные окна, которые осталось вернуть вслед за основным (<see cref="RestoreWindows"/>).</summary>
+    private static List<WindowState> _windowsToRestore = new();
+
     /// <summary>
-    /// Возвращает вкладки профиля. Сразу загружается только та, что была открыта; остальные — когда их откроют:
+    /// Открыли профиль: вкладки основного окна; остальные окна — следом. Запуск со своими аргументами прошлое не возвращает,
+    /// но и не теряет: последние вкладки можно открыть через Ctrl+Shift+T.
+    /// </summary>
+    private void RestoreSession()
+    {
+        var data = Session.Data;
+        // Значки сайтов нужны вкладкам, записям истории и закладкам (иначе иконка закладки пропадала, если сайта нет во вкладках и истории).
+        TabIcons.Cleanup(Session.Files, data.Tabs.Where(t => t.Url != UrlUtil.SettingsUrl).Select(t => t.Url).Concat(Session.History.Items.Select(h => h.Url))
+            .Concat(Session.Bookmarks.AllLinks().Select(n => n.Url ?? "")));
+        _windowsToRestore = new();
+        if (!_launchReady && !LaunchOptions.RestoresSession)
+        {
+            _closedTabs.AddRange(data.Tabs.Select(t => t.Url).Where(IsSaved).TakeLast(25));
+            RestoreTabs([], -1);
+        }
+        else if (data.Windows.Count > 0)
+        {
+            _windowsToRestore = data.Windows.Skip(1).ToList();
+            RestoreTabs(data.Windows[0].Tabs, data.Windows[0].Active);
+        }
+        else RestoreTabs(data.Tabs, data.ActiveTab); // данные прежней версии: вкладки всех окон одним списком
+    }
+
+    /// <summary>
+    /// Возвращает вкладки окна. Сразу загружается только та, что была открыта; остальные — когда их откроют:
     /// запуск не ждёт двадцати страниц, а сайты не получают запросов, которых пользователь не делал.
     /// </summary>
-    private void RestoreTabs()
+    private void RestoreTabs(List<TabState> tabs, int activeIndex)
     {
         var files = Session.Files;
         BrowserTab? active = null;
-        var saved = Session.Data.Tabs.Where(t => IsSaved(t.Url) || t.Url == UrlUtil.SettingsUrl).ToList();
-        var activeState = Session.Data.Tabs.ElementAtOrDefault(Session.Data.ActiveTab);
+        var saved = tabs.Where(t => IsSaved(t.Url) || t.Url == UrlUtil.SettingsUrl).ToList();
+        var activeState = tabs.ElementAtOrDefault(activeIndex);
         foreach (var state in saved)
         {
             if (state.Url == UrlUtil.SettingsUrl)
@@ -119,9 +164,6 @@ public sealed partial class MainWindow
             if (state == activeState) active = tab;
             _ = RestoreIconAsync(tab, files);
         }
-        // Значки сайтов нужны вкладкам, записям истории и закладкам (иначе иконка закладки пропадала, если сайта нет во вкладках и истории).
-        TabIcons.Cleanup(files, saved.Where(t => t.Url != UrlUtil.SettingsUrl).Select(t => t.Url).Concat(Session.History.Items.Select(h => h.Url))
-            .Concat(Session.Bookmarks.AllLinks().Select(n => n.Url ?? "")));
         // «Сколько угодно» стартовых: единственной стартовой страницы на экране нет — открыта вкладка (последняя или новая стартовая).
         if (active == null && _ui.StartMode == StartTabMode.Multiple)
         {

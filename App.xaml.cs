@@ -120,7 +120,7 @@ public partial class App : Application
             }
             // «Запускаться свёрнутым в трей»: окно строится (страницам нужен хозяин), но на экран не выходит.
             // «--monitor N», «--window», «--window-per-monitor» и адреса показывают окно всё равно.
-            if (MainWindow.StartsInTray) _main.ActivateHidden(); else _main.Activate();
+            if (MainWindow.StartsHidden) _main.ActivateHidden(); else _main.Activate();
             _edge = new EdgeController(Session.Ui, url => (MainWindow.Focused ?? _main).OpenUrl(url), () => (MainWindow.Focused ?? _main).BringToFront());
             Apps.Edge = _edge;
             MainWindow.SetEdge(_edge);
@@ -165,6 +165,7 @@ public partial class App : Application
         Apps.Load(Session.Files!, Session.Data.Sites);
         _main!.OpenProfile(profile, Apps.All);
         _edge!.SetSites(Apps.All);
+        MainWindow.RestoreWindows();
         SyncHub.ProfileChanged(profile.Id);
     }
 

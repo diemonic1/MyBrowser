@@ -128,6 +128,10 @@ public sealed class AppConfig
 
     /// <summary>Где было основное окно браузера при закрытии (для «открывать там, где закрыли»).</summary>
     public WindowPlace? MainWindow { get; set; }
+    /// <summary>Окон браузера было несколько: основное вернётся туда, где стояло, а не по настройке «Где открывать окно браузера».</summary>
+    public bool SeveralWindows { get; set; }
+    /// <summary>Основное окно закрыли крестиком, а другие остались: после перезапуска оно тоже не показывается.</summary>
+    public bool MainWindowAway { get; set; }
 }
 
 /// <summary>Уведомление в истории.</summary>

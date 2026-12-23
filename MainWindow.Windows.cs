@@ -8,7 +8,7 @@ namespace MyBrowser.Next;
 // приложения, трей, уведомления, загрузки, движок расширений и синхронизацию закладок; крестиком только прячется, если
 // открыты другие окна. Дополнительные (Ctrl+N, chrome.windows.create) — со своими вкладками, стартовой, строкой адреса,
 // закладками, закреплёнными расширениями и боковой панелью; крестик их закрывает вместе с вкладками.
-// Вкладки всех окон сохраняются одним списком (как в WPF-версии) и после перезапуска открываются в основном окне.
+// После перезапуска возвращаются все окна: где стояли и со своими вкладками (CollectWindows, RestoreWindows).
 public sealed partial class MainWindow
 {
     /// <summary>Все открытые окна браузера; основное — первое.</summary>
@@ -224,6 +224,8 @@ public sealed partial class MainWindow
     /// <summary>Основное окно запущено и профиль открыт: раскладка «--window», адреса, «--window-per-monitor» — окна на остальных мониторах.</summary>
     public static void ApplyLaunchArgsAfterStart()
     {
+        // Основное окно было закрыто крестиком, а другие вернуть не удалось — браузер не должен остаться без окон.
+        if (StartsHidden && !StartsInTray && AllHidden) Primary?.BringToFront();
         ApplyOwnLaunchArgs();
         _launchReady = true;
         foreach (var early in _earlyLaunches) HandleLaunch(early);
@@ -241,7 +243,7 @@ public sealed partial class MainWindow
             OpenLayout(o, starting: true);
             return;
         }
-        Primary?.OpenUrls(o.Urls, reuse: true);
+        Primary?.OpenLaunchUrls(o.Urls);
         if (o.PerMonitor) OpenWindowsOnFreeMonitors();
     }
 
@@ -250,10 +252,7 @@ public sealed partial class MainWindow
     /// раскладки новые. Запуск программы или всё в трее — одно из окон раскладки (<see cref="LaunchOptions.MainWindow"/>) занимает основное.
     /// «--on-monitor N» — вкладки в окно, которое уже есть на мониторе N (<see cref="WindowOn"/>), новое — только если его там нет.
     /// </summary>
-    /// <param name="starting">
-    /// Программа только запустилась: основное окно уже стоит на своём мониторе, а в нём — вкладки всех окон прошлого раза. Те, что
-    /// раскладка открывает в других окнах, из основного убираются — иначе с каждым запуском по ярлыку копились бы одинаковые.
-    /// </param>
+    /// <param name="starting">Программа только запустилась: основное окно уже стоит на своём мониторе, прошлых вкладок в нём нет.</param>
     private static void OpenLayout(LaunchOptions o, bool starting)
     {
         if (Primary is not { } primary || Session.Profile == null) return;
@@ -270,7 +269,8 @@ public sealed partial class MainWindow
                 primary.BringToFront();
                 if (LayoutMonitor(mine) is { } m && Native.MonitorOf(primary._hwnd)?.Handle != m.Handle) primary.MoveToMonitor(m);
             }
-            if (mine.Urls.Count > 0) primary.OpenUrls(mine.Urls, reuse: true, showLast: mine.Existing);
+            if (mine.Urls.Count > 0 && starting) primary.OpenLaunchUrls(mine.Urls, showLast: mine.Existing);
+            else if (mine.Urls.Count > 0) primary.OpenUrls(mine.Urls, reuse: true, showLast: mine.Existing);
             else primary.ShowStart();
         }
         foreach (var item in o.Windows)
@@ -281,16 +281,13 @@ public sealed partial class MainWindow
             {
                 host.BringToFront();
                 host.OpenUrls(item.Urls, reuse: starting, showLast: true);
-                if (starting && host != primary) primary.DropRestored(item.Urls);
                 if (first != null && first != host) first.BringToFront(); // работать дальше — в первом окне раскладки
                 first ??= host;
                 continue;
             }
             var opened = OpenWindow(first ?? Focused, item.Urls, focused: first == null, monitor: monitor,
                 maximized: monitor != null ? true : null, showLast: item.Existing);
-            if (opened == null) continue;
             first ??= opened;
-            if (starting) primary.DropRestored(item.Urls);
         }
         if (o.PerMonitor) OpenWindowsOnFreeMonitors();
     }
@@ -339,18 +336,16 @@ public sealed partial class MainWindow
         _strip.Tabs.FirstOrDefault(t => t != _active && !t.IsSettings && UrlUtil.IsStartPage(t.Url, _ui.StartUrl));
 
     /// <summary>
-    /// Убирает из основного окна вернувшиеся вкладки, которые раскладка открыла в другом окне: с адресами <paramref name="urls"/>,
-    /// а у пустого окна — одну стартовую (в режиме «сколько угодно» она сохраняется как вкладка). Открытую вкладку не трогает.
+    /// Адреса из аргументов запуска — в основном окне. Прошлые вкладки не вернулись, а стартовых может быть сколько угодно — окно открылось
+    /// с одной стартовой вкладкой: рядом с тем, что просили, она лишняя.
     /// </summary>
-    private void DropRestored(IReadOnlyList<string> urls)
+    private void OpenLaunchUrls(IReadOnlyList<string> urls, bool showLast = false)
     {
-        var tabs = urls.Select(url => _strip.Tabs.FirstOrDefault(t => t != _active && SameAddress(t.Url, url))).ToList();
-        if (urls.Count == 0 && _ui.StartMode == StartTabMode.Multiple) tabs.Add(RestoredStart());
-        foreach (var tab in tabs.OfType<BrowserTab>().Distinct())
-        {
-            _recent.Remove(tab);
-            RemoveTab(tab);
-        }
+        var start = LaunchOptions.RestoresSession || urls.Count == 0 ? null : _active;
+        OpenUrls(urls, reuse: true, showLast: showLast);
+        if (start == null || start == _active || urls.Any(u => SameAddress(u, start.Url))) return;
+        _recent.Remove(start);
+        RemoveTab(start);
     }
 
     private static bool SameAddress(string a, string b) =>
@@ -397,13 +392,21 @@ public sealed partial class MainWindow
         foreach (var w in All.Where(w => !w._isPrimary && w._inTray && !w._closed).ToList())
         {
             w._inTray = false;
-            try { w.AppWindow.Show(false); }
+            try
+            {
+                if (w._maximizeOnShow)
+                {
+                    w._maximizeOnShow = false;
+                    w._presenter.Maximize(); // вернулось после перезапуска сразу в трей: показывается впервые
+                }
+                else w.AppWindow.Show(false);
+            }
             catch (Exception ex) { Journal.Log(ex); }
         }
     }
 
     /// <summary>Запуск дополнительного окна: движок, приложения и расширения уже работают у основного.</summary>
-    private void StartSecondary(IReadOnlyList<string>? urls, BrowserTab? adopt = null, bool showLast = false)
+    private void StartSecondary(IReadOnlyList<string>? urls, BrowserTab? adopt = null, bool showLast = false, WindowState? restore = null)
     {
         if (Session.Profile is { } profile) ShowProfileBadge(profile);
         _sites = Apps.All;
@@ -418,6 +421,11 @@ public sealed partial class MainWindow
         if (adopt != null)
         {
             AdoptTab(adopt);
+            return;
+        }
+        if (restore != null)
+        {
+            RestoreTabs(restore.Tabs, restore.Active);
             return;
         }
         var list = urls?.Where(u => !string.IsNullOrWhiteSpace(u)).ToList() ?? [];
@@ -529,6 +537,103 @@ public sealed partial class MainWindow
             }
         }
         return (states, active);
+    }
+
+    /// <summary>Окна для сохранения: где стоят и свои вкладки по порядку; первое — основное.</summary>
+    private static List<WindowState> CollectWindows()
+    {
+        var states = new List<WindowState>();
+        foreach (var w in All.Where(w => !w._closed).OrderBy(w => w._isPrimary ? 0 : 1))
+        {
+            var state = new WindowState { InTray = w._inTray, Front = w == _lastActive };
+            try
+            {
+                w.RememberPlace();
+                state.Minimized = w._presenter.State == OverlappedPresenterState.Minimized;
+            }
+            catch (Exception ex) { Journal.Log(ex); } // окно уже закрывается — остаётся последнее известное место
+            state.Place = w._isPrimary ? Session.Config.MainWindow : w._place;
+            foreach (var t in w._strip.Tabs.Where(t => IsSaved(t) || t.IsSettings))
+            {
+                if (t == w._active) state.Active = state.Tabs.Count;
+                state.Tabs.Add(new TabState { Url = t.Url, Title = t.Title });
+            }
+            states.Add(state);
+        }
+        Session.Config.SeveralWindows = states.Count > 1;
+        Session.Config.MainWindowAway = states.Count > 1 && Primary is { _closedAway: true };
+        return states;
+    }
+
+    /// <summary>
+    /// Возвращает дополнительные окна открытого профиля — туда, где стояли, со своими вкладками (после перезапуска, смены профиля, падения движка).
+    /// При запуске в трей они тоже ждут в трее и появятся вместе с основным.
+    /// </summary>
+    public static void RestoreWindows()
+    {
+        var saved = _windowsToRestore;
+        _windowsToRestore = new();
+        MainWindow? front = null;
+        foreach (var state in saved)
+        {
+            try
+            {
+                var hidden = _launchReady ? state.InTray && AllHidden : StartsInTray;
+                var w = new MainWindow(Session.Ui, primary: false);
+                w.Reopen(state, hidden);
+                if (state.Front && w.Shown) front = w;
+            }
+            catch (Exception ex) { Journal.Log(ex); }
+        }
+        if (saved.Count == 0) return;
+        // Поверх остальных — окно, с которым работали последним.
+        front ??= Primary is { Shown: true } p ? p : null;
+        if (front == null) return;
+        front.Activate();
+        Native.SetForegroundWindow(front._hwnd);
+    }
+
+    private void Reopen(WindowState state, bool hidden)
+    {
+        _place = state.Place;
+        var max = true;
+        _placing = true;
+        try
+        {
+            if (state.Place is { } place)
+            {
+                max = !PlaceNormal(place);
+                if (max)
+                {
+                    var center = new Native.POINT { X = place.MonitorX, Y = place.MonitorY };
+                    var monitors = Native.Monitors();
+                    // Того монитора больше нет — на основном.
+                    if ((monitors.FirstOrDefault(m => m.Bounds.Contains(center)) ?? monitors.FirstOrDefault(m => m.IsPrimary)) is { } monitor) CenterOn(monitor);
+                    max = place.Maximized;
+                }
+            }
+        }
+        finally { _placing = false; }
+        if (hidden)
+        {
+            _inTray = true;
+            _maximizeOnShow = max;
+            ActivateHidden();
+        }
+        else if (state.Minimized)
+        {
+            Native.Cloak(_hwnd, true); // не мелькнуть на экране по пути на панель задач
+            Activate();
+            if (max) _presenter.Maximize();
+            _presenter.Minimize();
+            Native.Cloak(_hwnd, false);
+        }
+        else
+        {
+            if (max) _presenter.Maximize();
+            Activate();
+        }
+        StartSecondary(null, restore: state);
     }
 
     // ───────────────────────────── перенос вкладок между окнами (этап 10) ─────────────────────────────

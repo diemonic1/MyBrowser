@@ -47,7 +47,7 @@ public partial class PageView : WebView2
 
     /// <summary>
     /// Пока поверх окна открыт системный диалог (выбор файла, печать), окно отключено, и передать фокус движку нельзя: WebView2 из WinUI
-    /// получает от него E_INVALIDARG и роняет всю программу (docs/ARCHITECTURE.md, п. 34). Такой переход отменяется, а страница
+    /// получает от него E_INVALIDARG и роняет всю программу (docs/ARCHITECTURE.md, п. 36). Такой переход отменяется, а страница
     /// получает фокус, когда окно снова включится, — если его за это время никуда больше не перевели.
     /// </summary>
     private void OnGettingFocus(UIElement sender, GettingFocusEventArgs e)
