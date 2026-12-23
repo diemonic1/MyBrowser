@@ -35,7 +35,7 @@ public sealed partial class MainWindow
         _syncGlyph = (FontIcon)_syncButton.Children[^1];
         _syncButton.HorizontalAlignment = HorizontalAlignment.Center;
         _syncButton.Visibility = Visibility.Collapsed;
-        Hint.Attach(_syncButton, () => "Синхронизация: " + SyncTitle().ToLowerInvariant(), this, () => HintSide.Right);
+        Hint.Attach(_syncButton, () => "Синхронизация: " + SyncTitle().ToLowerInvariant(), this, () => SideHint);
         return _syncButton;
     }
 
@@ -71,7 +71,7 @@ public sealed partial class MainWindow
         _syncBody = new StackPanel { Width = 364, Margin = new Thickness(18, 14, 18, 16) };
         var flyout = new Flyout
         {
-            Placement = FlyoutPlacementMode.RightEdgeAlignedTop, AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = false,
+            Placement = _ui.ShowSidebarPanel ? FlyoutPlacementMode.RightEdgeAlignedTop : FlyoutPlacementMode.BottomEdgeAlignedRight, AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = false,
             Content = _syncBody,
         };
         var style = new Style(typeof(FlyoutPresenter));

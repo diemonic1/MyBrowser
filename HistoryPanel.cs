@@ -198,9 +198,14 @@ public sealed class HistoryPanel : Grid
     // ───────────────────────────── показ и скрытие ─────────────────────────────
 
     /// <summary>Открывает панель: поиск с чистого листа, список — с самых новых записей. Курсор сразу в поиске.</summary>
+    /// <summary>Панель у правого края страницы (кнопка истории — в шапке справа), а не у боковой панели.</summary>
+    public bool AtRight { get; set; }
+
     public void Show()
     {
         if (IsOpen) return;
+        _stage.HorizontalAlignment = AtRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        _stage.Margin = AtRight ? new Thickness(0, 8, 12, 8) : new Thickness(6, 8, 0, 8);
         IsOpen = true;
         _version++;
         _calendar.Visibility = Visibility.Collapsed;
@@ -212,7 +217,7 @@ public sealed class HistoryPanel : Grid
         Fill(null);
         Visibility = Visibility.Visible;
         Motion.SetOpacity(_stage, 0);
-        Motion.SetTranslation(_stage, new Vector3(-12, 0, 0));
+        Motion.SetTranslation(_stage, new Vector3(AtRight ? 12 : -12, 0, 0));
         Motion.Fade(_stage, 1, Motion.Show);
         Motion.Translate(_stage, Vector3.Zero, Motion.Show);
         DispatcherQueue.TryEnqueue(() => _search.Focus(FocusState.Programmatic));

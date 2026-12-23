@@ -58,7 +58,7 @@ public sealed partial class MainWindow
         _bellButton = Look.IconButton("", 38, 34, 15, "", ToggleNotifyPanel);
         _bellGlyph = (FontIcon)_bellButton.Children[^1];
         _bellButton.HorizontalAlignment = HorizontalAlignment.Center;
-        Hint.Attach(_bellButton, () => "Уведомления. " + DndStatus(), this, () => HintSide.Right);
+        Hint.Attach(_bellButton, () => "Уведомления. " + DndStatus(), this, () => SideHint);
         return _bellButton;
     }
 
@@ -185,6 +185,7 @@ public sealed partial class MainWindow
         }
         CloseOverlays();
         _notifyPanel.Anchor = _bellButton;
+        _notifyPanel.AtRight = !_ui.ShowSidebarPanel;
         _notifyPanel.Show();
     }
 

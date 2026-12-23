@@ -17,6 +17,9 @@ namespace MyBrowser.Next;
 //                          окна там нет — открывается новое. На экране — последний адрес. Повторяется и сочетается с --window.
 //   адрес…                 Просто адреса — открыть их вкладками (вместе с --monitor N — в окне на мониторе N,
 //                          с --new-window — в новом окне).
+//   файл.html              Страница с диска (.html, .htm) — так же, как адрес.
+//   --open адрес|файл      Так программу запускает Windows, когда MyBrowser — браузер по умолчанию (DefaultBrowser.cs): открывается только
+//                          этот адрес, всё после него не читается — чужая ссылка не может подсунуть программе свои аргументы.
 //   --exit                 Штатно закрыть запущенную программу (страницы успевают сохранить данные). См. Program.cs.
 //   --export путь          Сохранить все данные в архив. --import путь — загрузить их из архива. См. DataTransfer.cs.
 //
@@ -69,7 +72,7 @@ public sealed record LaunchOptions(int? Monitor, bool PerMonitor, bool NewWindow
             }
             else if (lower.StartsWith("--window=")) AddWindow(ParseMonitor(a["--window=".Length..]), existing: false);
             else if (lower.StartsWith("--on-monitor=")) AddWindow(ParseMonitor(a["--on-monitor=".Length..]), existing: true);
-            else if (!a.StartsWith('-') && UrlUtil.TryNormalizeSite(a) is { } url) target.Add(url);
+            else if (!a.StartsWith('-') && AddressOf(a) is { } url) target.Add(url);
         }
         // «--monitor 1 адрес --window 2»: то, что до первого «--window», — тоже окно раскладки.
         if (windows.Count > 0 && (monitor != null || urls.Count > 0))
@@ -78,6 +81,35 @@ public sealed record LaunchOptions(int? Monitor, bool PerMonitor, bool NewWindow
             (monitor, urls) = (null, []);
         }
         return new LaunchOptions(monitor, perMonitor, newWindow) { Urls = urls, Windows = windows };
+    }
+
+    /// <summary>
+    /// Аргументы до разбора: «--open» — только один адрес, файлы страниц — полным путём (запущенная копия работает в другой папке).
+    /// </summary>
+    public static string[] Clean(IReadOnlyList<string> args)
+    {
+        if (args.Count > 0 && args[0].Equals("--open", StringComparison.OrdinalIgnoreCase))
+            args = args.Skip(1).Take(1).Where(a => !a.TrimStart().StartsWith('-')).ToList();
+        return args.Select(a => PagePath(a) ?? a).ToArray();
+    }
+
+    /// <summary>Полный путь к файлу страницы на диске; null — это не он.</summary>
+    private static string? PagePath(string arg)
+    {
+        try
+        {
+            if (UrlUtil.IsFile(arg) && Uri.TryCreate(arg.Trim(), UriKind.Absolute, out var u)) arg = u.LocalPath;
+            return Path.GetExtension(arg).ToLowerInvariant() is ".html" or ".htm" && File.Exists(arg) ? Path.GetFullPath(arg) : null;
+        }
+        catch { return null; } // не путь
+    }
+
+    private static string? AddressOf(string arg)
+    {
+        if (PagePath(arg) is { } path) return new Uri(path).AbsoluteUri;
+        // Готовый адрес — как есть: разбор через ToString раскодировал бы в нём часть символов.
+        if (Uri.TryCreate(arg, UriKind.Absolute, out var u) && u.Scheme is ("http" or "https")) return u.AbsoluteUri;
+        return UrlUtil.TryNormalizeSite(arg);
     }
 
     private static int? ParseMonitor(string value)
@@ -94,5 +126,5 @@ public sealed record LaunchOptions(int? Monitor, bool PerMonitor, bool NewWindow
     public bool ForcesShow => Monitor != null || PerMonitor || Urls.Count > 0 || Windows.Count > 0;
 
     /// <summary>Аргументы этого запуска.</summary>
-    public static LaunchOptions Current { get; } = Parse(Environment.GetCommandLineArgs().Skip(1).ToList());
+    public static LaunchOptions Current { get; } = Parse(Clean(Environment.GetCommandLineArgs().Skip(1).ToList()));
 }

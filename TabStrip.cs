@@ -252,7 +252,12 @@ public sealed class TabStrip : Grid
     {
         tab.TitleText.Text = TitleOf(tab);
         // Под курсором название светлеет (как в WPF-версии)
-        tab.TitleText.Foreground = new SolidColorBrush(tab.IsActive ? Colors.White : tab.Pointed ? Look.Text : TabTextColor);
+        var dark = tab.IsActive && ActiveIsLight;
+        tab.TitleText.Foreground = new SolidColorBrush(dark ? DarkText : tab.IsActive ? Colors.White : tab.Pointed ? Look.Text : TabTextColor);
+        if (tab.Pill.Background is SolidColorBrush pill && pill.Color != ActiveColor) pill.Color = ActiveColor;
+        tab.Gear.Foreground = tab.Spinner.Foreground = new SolidColorBrush(dark ? DarkText : Look.Text);
+        PaintButton(tab, tab.Close, Look.Muted, false);
+        PaintButton(tab, tab.Speaker, Look.Text, false);
         tab.TitleText.FontSize = Math.Clamp(_s.TabTextSize, 9, 18);
         tab.Icon.Visibility = tab.Loading || tab.IsSettings ? Visibility.Collapsed : Visibility.Visible;
         tab.Gear.Visibility = tab.IsSettings && !tab.Loading ? Visibility.Visible : Visibility.Collapsed;
@@ -301,6 +306,37 @@ public sealed class TabStrip : Grid
 
     private Color TabTextColor => ColorText.Parse(_s.TabTextColor, Color.FromArgb(255, 0xDD, 0xDD, 0xDD));
 
+    private static readonly Color DarkText = Color.FromArgb(255, 0x1A, 0x1A, 0x1A);
+
+    /// <summary>«Цвет фона открытой вкладки» из настроек.</summary>
+    private Color ActiveColor => ColorText.Parse(_s.TabActiveColor, Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
+
+    /// <summary>Открытая вкладка светлая (с учётом прозрачности — поверх цвета шапки): белое название на ней не видно, нужно тёмное.</summary>
+    private bool ActiveIsLight
+    {
+        get
+        {
+            Color c = ActiveColor, back = ColorText.Parse(_s.FrameColor, Look.Bar);
+            var a = c.A / 255.0;
+            double Mix(byte over, byte under) => over * a + under * (1 - a);
+            return 0.299 * Mix(c.R, back.R) + 0.587 * Mix(c.G, back.G) + 0.114 * Mix(c.B, back.B) > 150;
+        }
+    }
+
+    /// <summary>Крестик и динамик: на светлой открытой вкладке — тёмные, и под курсором тоже.</summary>
+    private void PaintButton(BrowserTab tab, Grid button, Color normal, bool hover)
+    {
+        if (button?.Children[^1] is FontIcon icon)
+            icon.Foreground = new SolidColorBrush(tab.IsActive && ActiveIsLight ? DarkText : hover ? Look.Text : normal);
+    }
+
+    private void WirePaint(BrowserTab tab, Grid button, Color normal)
+    {
+        // После обработчиков самой кнопки: они ставят светлый значок.
+        button.AddHandler(PointerEnteredEvent, new PointerEventHandler((_, _) => PaintButton(tab, button, normal, true)), true);
+        button.AddHandler(PointerExitedEvent, new PointerEventHandler((_, _) => PaintButton(tab, button, normal, false)), true);
+    }
+
     private void Build(BrowserTab tab)
     {
         var cell = tab.Cell;
@@ -310,7 +346,7 @@ public sealed class TabStrip : Grid
         tab.EndDivider.Fill = line;
         tab.Divider.Visibility = tab.EndDivider.Visibility = Visibility.Collapsed;
         tab.Hover.Background = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-        tab.Pill.Background = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
+        tab.Pill.Background = new SolidColorBrush(ActiveColor);
         Motion.SetOpacity(tab.Pill, 0);
         cell.Children.Add(tab.Divider);
         cell.Children.Add(tab.EndDivider);
@@ -359,6 +395,7 @@ public sealed class TabStrip : Grid
         }), true);
         Hint.Attach(tab.Speaker, () => (tab.IsMuted ? "Включить звук вкладки" : "Выключить звук вкладки") + " (Ctrl+M). Правой кнопкой — отключить насовсем",
             _owner, () => HintSide.Below);
+        WirePaint(tab, tab.Speaker, Look.Text);
         SetColumn(tab.Speaker, 2);
         row.Children.Add(tab.Speaker);
 
@@ -367,6 +404,7 @@ public sealed class TabStrip : Grid
         tab.Close.VerticalAlignment = VerticalAlignment.Center;
         Hint.Attach(tab.Close, "Закрыть вкладку (Ctrl+W)", _owner, HintSide.Below);
         Motion.SetOpacity(tab.Close, 0);
+        WirePaint(tab, tab.Close, Look.Muted);
         SetColumn(tab.Close, 3);
         row.Children.Add(tab.Close);
         cell.Children.Add(row);

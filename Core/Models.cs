@@ -347,7 +347,9 @@ public sealed class UiSettings
     /// <summary>Не показывать значок в трее: программа работает в фоне без значка (вернуть окно — запустить её снова).</summary>
     public bool HideTrayIcon { get; set; }
 
-    /// <summary>Боковая панель с приложениями в окне браузера включена.</summary>
+    /// <summary>Боковая панель в окне браузера есть. Нет — страница от самого края, а кнопки панели стоят в шапке справа.</summary>
+    public bool ShowSidebarPanel { get; set; } = true;
+    /// <summary>На боковой панели видны приложения (выключено — остаются только кнопки).</summary>
     public bool ShowSidebar { get; set; } = true;
 
     /// <summary>Где открываются ссылки из приложения, открытого с боковой панели (или в самом браузере).</summary>
@@ -524,6 +526,8 @@ public sealed class UiSettings
     /// <summary>Вкладки: размер названия и его цвет у неоткрытой вкладки (у открытой — белый).</summary>
     public double TabTextSize { get; set; } = 13;
     public string TabTextColor { get; set; } = "#DDDDDD";
+    /// <summary>Фон открытой вкладки (#RRGGBB или #AARRGGBB с прозрачностью).</summary>
+    public string TabActiveColor { get; set; } = "#33FFFFFF";
     /// <summary>Ширина вкладки, пока они помещаются в полосу (при переполнении вкладки сжимаются).</summary>
     public double TabWidth { get; set; } = 220;
     /// <summary>Закругление углов вкладки (подсветки открытой и под курсором).</summary>
@@ -772,6 +776,9 @@ public static class UrlUtil
             : null;
     }
 
+    /// <summary>Адрес файла на диске (file:///C:/…).</summary>
+    public static bool IsFile(string? url) => url != null && url.TrimStart().StartsWith("file:", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Адрес вкладки настроек: его можно открыть из строки адреса и добавить в закладки.</summary>
     public const string SettingsUrl = "mybrowser://settings";
 
@@ -807,6 +814,7 @@ public static class UrlUtil
     public static string NormalizeAddress(string text, SearchEngine engine = SearchEngine.Google) =>
         IsSiteData(text) ? SiteDataUrl : IsSettings(text) ? SettingsUrl
         : text.Trim().StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) ? text.Trim() // страницы расширений
+        : IsFile(text) ? text.Trim() // страница с диска
         : TryNormalizeSite(text) ?? SearchUrl(engine, text);
 
     /// <summary>Адрес поиска текста выбранной поисковой системой.</summary>

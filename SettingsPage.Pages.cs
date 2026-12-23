@@ -16,6 +16,7 @@ public sealed partial class SettingsPage
     private static readonly string[] FrameColors = { "#242630", "#111111", "#000000", "#1B1B1F", "#202124", "#1A2233", "#24182E", "#132620", "#2B2B2B" };
     private static readonly string[] BadgeColors = { "#E5484D", "#FF8A00", "#30A46C", "#3E8BFF", "#8E4EC6", "#FFFFFF" };
     private static readonly string[] TabTextColors = { "#DDDDDD", "#FFFFFF", "#BBBBBB", "#A0A0A0", "#888888", "#6E6E6E" };
+    private static readonly string[] TabActiveColors = { "#33FFFFFF", "#1AFFFFFF", "#59FFFFFF", "#3E8BFF", "#30A46C", "#8E4EC6", "#E5484D", "#FFD6F0", "#FFFFFF" };
     private static readonly string[] AccentPresets = { "#FFD6F0", "#C8FF57", "#7C6AFF", "#FF57C8", "#FF9F43", "#57B8FF", "#FF5757", "#57FFD4", "#FFFFFF", "#FFEC57", "#888888" };
 
     // ───────────────────────────── Общие ─────────────────────────────
@@ -23,6 +24,7 @@ public sealed partial class SettingsPage
     private void BuildGeneral()
     {
         var s = _settings;
+        DefaultBrowserRow();
         Switch("Запускаться свёрнутым в трей", "При запуске окно браузера не открывается: остаются значок в трее и всплывающая панель.",
             s.StartInTray, v => s.StartInTray = v);
         Chips("Крестик окна браузера", "Что делает кнопка «×» в правом верхнем углу окна. Закрыть программу совсем можно и из меню значка в трее.",
@@ -51,8 +53,8 @@ public sealed partial class SettingsPage
         }
 
         Group("Панели");
-        Switch("Боковая панель", "Полоса с приложениями слева в окне браузера. Выключена — остаются только кнопки настроек и уведомлений.",
-            s.ShowSidebar, v => s.ShowSidebar = v);
+        Switch("Боковая панель", "Полоса слева в окне браузера. Выключена — скрыта целиком, а её кнопки стоят справа вверху, рядом с кнопками окна.",
+            s.ShowSidebarPanel, v => s.ShowSidebarPanel = v);
         Switch("Всплывающая панель", "Панель с приложениями у края экрана. Когда именно она работает — в разделе «Всплывающая панель».",
             s.EdgeMode != EdgeMode.Off, v => s.EdgeMode = v ? EdgeMode.Always : EdgeMode.Off);
 
@@ -61,7 +63,7 @@ public sealed partial class SettingsPage
             s.SidebarLinks, v => s.SidebarLinks = v,
             (LinkTarget.Internal, "В этом браузере"), (LinkTarget.External, "Во внешнем браузере"));
         Chips("Приложение со всплывающей панели", "Где открываются ссылки из приложения, открытого со всплывающей панели. " +
-            "Внешний браузер — тот, что выбран по умолчанию в Windows. Окна входа в аккаунт всегда открываются здесь.",
+            "Внешний браузер — тот, что выбран по умолчанию в Windows (если это MyBrowser, ссылки откроются здесь). Окна входа в аккаунт всегда открываются здесь.",
             s.EdgeLinks, v => s.EdgeLinks = v,
             (LinkTarget.Internal, "В этом браузере"), (LinkTarget.External, "Во внешнем браузере"));
 
@@ -117,6 +119,35 @@ public sealed partial class SettingsPage
             Line(Button("Экспорт…", () => Host?.ExportData()), Button("Импорт…", () => Host?.ImportData())), "Экспорт Импорт");
         ButtonRow("Папка с данными", "Настройки, иконки приложений и журнал ошибок.", "Открыть", () => Host?.OpenDataFolder());
         ButtonRow("Перезагрузить все приложения", "Обновляет страницы всех загруженных приложений.", "Перезагрузить", () => Host?.ReloadAllApps());
+    }
+
+    private bool _watchDefault;
+
+    /// <summary>«Браузер по умолчанию»: назначает его сам пользователь на странице Windows, мы её открываем и показываем, что получилось.</summary>
+    private void DefaultBrowserRow()
+    {
+        var missing = DefaultBrowser.Missing();
+        var hint = missing.Count == 0
+            ? "MyBrowser открывает ссылки из других программ и файлы .html и .htm."
+            : "Ссылки из других программ и файлы .html и .htm будут открываться в MyBrowser. Назначить браузер Windows разрешает только вам: " +
+              "откроется её страница MyBrowser — нажмите на ней «По умолчанию»." +
+              (missing.Count < DefaultBrowser.All.Count ? " Пока открывает другая программа: " + string.Join(", ", missing) + "." : "");
+        ButtonRow("Браузер по умолчанию", hint, missing.Count == 0 ? "Настройки Windows…" : "Сделать браузером по умолчанию", () =>
+        {
+            DefaultBrowser.Ask();
+            if (_watchDefault || Host?.Owner is not { } owner) return;
+            // Вернулись из параметров Windows — показать, что получилось.
+            _watchDefault = true;
+            var shown = string.Join(",", missing);
+            owner.Activated += (_, e) =>
+            {
+                if (e.WindowActivationState == WindowActivationState.Deactivated) return;
+                var now = string.Join(",", DefaultBrowser.Missing());
+                if (now == shown) return;
+                shown = now;
+                RefreshPage();
+            };
+        });
     }
 
     // ───────────────────────────── Оформление ─────────────────────────────
@@ -309,7 +340,10 @@ public sealed partial class SettingsPage
     private void BuildSidebar()
     {
         var s = _settings;
-        Switch("Показывать боковую панель", "Выключена — в окне браузера слева остаются только кнопки настроек и уведомлений.",
+        Switch("Показывать боковую панель", "Выключена — панель скрыта целиком, а профиль, синхронизация, настройки, уведомления и история " +
+            "стоят справа вверху, рядом с кнопками окна.",
+            s.ShowSidebarPanel, v => s.ShowSidebarPanel = v);
+        Switch("Показывать приложения на боковой панели", "Выключено — на боковой панели остаются только кнопки: профиль, настройки, уведомления, история.",
             s.ShowSidebar, v => s.ShowSidebar = v);
         Slider("Масштаб боковой панели", "Размер боковой панели вместе с иконками.",
             50, 300, 1, s.SidebarScale * 100, v => s.SidebarScale = v / 100, v => $"{v:0}%");
@@ -535,6 +569,8 @@ public sealed partial class SettingsPage
         Slider("Размер текста", "Названия страниц на вкладках.", 9, 18, 0.5, s.TabTextSize, v => s.TabTextSize = v, v => v.ToString("0.#"));
         ColorRow("Цвет текста неоткрытой вкладки", "Цвет названий фоновых вкладок. У открытой вкладки и под курсором название светлое.",
             TabTextColors, () => s.TabTextColor, v => s.TabTextColor = v);
+        ColorRow("Цвет фона открытой вкладки", "Подсветка вкладки, которая сейчас открыта. На светлом фоне название становится тёмным.",
+            TabActiveColors, () => s.TabActiveColor, v => s.TabActiveColor = v);
         Slider("Ширина вкладок", "Пока вкладки помещаются в полосу. Когда их много, они сжимаются, чтобы поместиться все.",
             100, 400, 10, s.TabWidth, v => s.TabWidth = v, v => v.ToString("0"));
         Slider("Закругление углов", "Скругление подсветки открытой вкладки и вкладки под курсором. 0 — прямые углы.",

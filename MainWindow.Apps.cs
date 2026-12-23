@@ -157,7 +157,7 @@ public sealed partial class MainWindow
     // ───────────────────────────── для всплывающих окон: где «⋯», что под файлами ─────────────────────────────
 
     private bool SidebarVisible =>
-        _ui.ShowSidebar && !_pageFullScreen && AppWindow.IsVisible && _presenter.State != OverlappedPresenterState.Minimized && _sidebar.XamlRoot != null;
+        SidebarHasApps && !_pageFullScreen && AppWindow.IsVisible && _presenter.State != OverlappedPresenterState.Minimized && _sidebar.XamlRoot != null;
 
     /// <summary>Кнопка «⋯» боковой панели на экране — под ней открывается список дополнительных приложений.</summary>
     private MoreAnchor? SidebarMoreAnchor()

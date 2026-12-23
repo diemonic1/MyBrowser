@@ -134,6 +134,7 @@ public partial class App : Application
             MainWindow.ApplyLaunchArgsAfterStart(); // «--window …», адреса, «--window-per-monitor»
             // Пункт «Новое окно» у значка на панели задач (ставится и после запуска движка — он ставит свой список).
             AppIdentity.SetJumpList();
+            _ = Task.Run(DefaultBrowser.Refresh);
             AppIdentity.ReapplyJumpListLater(DispatcherQueue.GetForCurrentThread());
             // Файл настроек был испорчен и восстановлен — сказать, чтобы пропажа чего-то не была загадкой.
             if (Store.LoadProblem is { } problem)

@@ -126,13 +126,14 @@ public sealed partial class MainWindow : Window
         BuildTopLayers(); // над всем: копия закладки при перетаскивании и окна вопросов
         BuildKeys();
         BuildCaptionMenu();
+        PlaceSideButtons();
         UpdateBookmarksBar();
     }
 
     /// <summary>Левый верхний угол (профиль) и боковая панель с приложениями.</summary>
     private void BuildSidebar()
     {
-        var width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) * Math.Clamp(_ui.SidebarScale, 0.5, 3) : 44;
+        var width = SidebarHasApps ? Math.Clamp(_ui.SidebarWidth, 44, 120) * Math.Clamp(_ui.SidebarScale, 0.5, 3) : 44;
 
         // Угол над боковой панелью: аватарка профиля. За угол, как и за шапку, окно перетаскивают.
         var cornerGrid = _corner = new Grid { Width = width, Background = new SolidColorBrush(Colors.Transparent) };
@@ -152,30 +153,25 @@ public sealed partial class MainWindow : Window
         _sidebar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _sidebar.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        // Кнопки над приложениями (в WPF-версии: синхронизация, настройки, уведомления, история). Пока — история;
-        // остальные появятся на своих этапах плана.
-        var top = new StackPanel();
+        // Кнопки над приложениями. Боковая панель скрыта — они стоят в шапке справа (PlaceSideButtons).
+        var top = _sideButtons = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
         _historyButton = Look.IconButton("", 38, 34, 15, "", ToggleHistory);
         _historyButton.HorizontalAlignment = HorizontalAlignment.Center;
-        Hint.Attach(_historyButton, "История (Ctrl+H)", this, HintSide.Right);
+        Hint.Attach(_historyButton, () => "История (Ctrl+H)", this, () => SideHint);
         top.Children.Add(BuildSyncButton());
-        var gear = Look.IconButton("\uE713", 38, 34, 15, "", () => OpenSettings());
+        var gear = _gearButton = Look.IconButton("\uE713", 38, 34, 15, "", () => OpenSettings());
         gear.HorizontalAlignment = HorizontalAlignment.Center;
-        Hint.Attach(gear, "Настройки", this, HintSide.Right);
+        Hint.Attach(gear, () => "Настройки", this, () => SideHint);
         top.Children.Add(gear);
         top.Children.Add(BuildBellButton());
         top.Children.Add(_historyButton);
-        top.Children.Add(new Border
-        {
-            Height = 1, Width = 26, Margin = new Thickness(0, 6, 0, 4), Background = new SolidColorBrush(Look.Line),
-        });
         _sidebar.Children.Add(top);
 
         var scroll = _sidebarScroll = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Visibility = _ui.ShowSidebar ? Visibility.Visible : Visibility.Collapsed,
+            Visibility = SidebarHasApps ? Visibility.Visible : Visibility.Collapsed,
         };
         _sitesPanel = new StackPanel
         {
@@ -243,8 +239,55 @@ public sealed partial class MainWindow : Window
         // Кнопки — в 4 px от верха и 6 px от правого края; крестик нажимается и на этих отступах, до самого угла.
         foreach (var b in buttons.Children.OfType<FrameworkElement>()) b.VerticalAlignment = VerticalAlignment.Bottom;
         Look.ExtendToCorner((Grid)buttons.Children[^1], top: 4, right: 6);
+        // Кнопки боковой панели, когда она скрыта, — левее «Свернуть в трей».
+        _titleButtons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 6, 0),
+            Visibility = Visibility.Collapsed,
+        };
+        buttons.Children.Insert(0, _titleButtons);
+        // Кнопок стало больше или меньше (значок синхронизации появляется сам) — пересчитать, за что в шапке тянуть окно.
+        buttons.SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateCaption);
         bar.Children.Add(buttons);
         Root.Children.Add(bar);
+    }
+
+    private StackPanel _sideButtons = null!, _titleButtons = null!;
+    private Grid _gearButton = null!;
+    private bool _buttonsInTitle;
+
+    /// <summary>Видны ли приложения на боковой панели (панель есть, и приложения на ней не выключены).</summary>
+    private bool SidebarHasApps => _ui.ShowSidebarPanel && _ui.ShowSidebar;
+
+    /// <summary>Подсказки кнопок боковой панели: справа от панели, а когда они в шапке — под ними.</summary>
+    private HintSide SideHint => _ui.ShowSidebarPanel ? HintSide.Right : HintSide.Below;
+
+    /// <summary>
+    /// Боковая панель есть — кнопки на ней (профиль — в углу над ней), скруглён левый верхний угол страницы. Панели нет — убираются
+    /// и она, и скругление, а кнопки стоят в шапке: справа налево профиль, синхронизация, настройки, уведомления, история.
+    /// </summary>
+    private void PlaceSideButtons()
+    {
+        if (_pageFullScreen) return; // панели спрятаны; встанут по местам при выходе из полного экрана
+        var side = _ui.ShowSidebarPanel;
+        _corner.Visibility = _sidebar.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
+        _contentBg.CornerRadius = _contentClip.CornerRadius = new CornerRadius(side ? 10 : 0, 0, 0, 0);
+        if (_buttonsInTitle == !side) return;
+        _buttonsInTitle = !side;
+        Hint.HideNow();
+        _syncFlyout?.Hide();
+        _history?.Hide();
+        _notifyPanel?.Hide();
+        _corner.Children.Clear();
+        _sideButtons.Children.Clear();
+        _titleButtons.Children.Clear();
+        Grid[] buttons = [_syncButton, _gearButton, _bellButton, _historyButton]; // сверху вниз на панели
+        foreach (var b in buttons) (b.Width, b.Height) = side ? (38, 34) : (34, 30);
+        _profileButton.Margin = new Thickness(0, side ? 3 : 0, 0, 0);
+        if (side) _corner.Children.Add(_profileButton);
+        foreach (var b in side ? buttons : buttons.Reverse()) (side ? _sideButtons : _titleButtons).Children.Add(b);
+        if (!side) _titleButtons.Children.Add(_profileButton);
+        _titleButtons.Visibility = side ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void AddWindowButton(Panel panel, FrameworkElement button, string tip)
@@ -411,7 +454,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Где боковая панель на экране — от неё открывается попап; null, если окна не видно.</summary>
     private PopupAnchor? SidebarAnchor()
     {
-        if (!_ui.ShowSidebar || !AppWindow.IsVisible || _presenter.State == OverlappedPresenterState.Minimized) return null;
+        if (!SidebarHasApps || !AppWindow.IsVisible || _presenter.State == OverlappedPresenterState.Minimized) return null;
         if (_sidebar.XamlRoot == null || Native.MonitorOf(_hwnd) is not { } m) return null;
         return new PopupAnchor(PopupSource.Sidebar, m, Native.ElementRect(_sidebar, _hwnd), EdgeSide.Left);
     }
@@ -1166,7 +1209,7 @@ public sealed partial class MainWindow : Window
             _hiddenByFullScreen.Clear();
             Grid.SetRow(_content, 3); Grid.SetColumn(_content, 1);
             Grid.SetRowSpan(_content, 1); Grid.SetColumnSpan(_content, 1);
-            _contentBg.CornerRadius = _contentClip.CornerRadius = new CornerRadius(10, 0, 0, 0);
+            PlaceSideButtons();
         }
     }
 

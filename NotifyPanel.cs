@@ -114,6 +114,9 @@ public sealed class NotifyPanel : Grid
     /// <summary>Колокольчик, у которого открывается панель: она встаёт вровень с ним (как в WPF-версии), а не в верхнем углу страницы.</summary>
     public FrameworkElement? Anchor { get; set; }
 
+    /// <summary>Панель у правого края страницы (колокольчик — в шапке справа), а не у боковой панели.</summary>
+    public bool AtRight { get; set; }
+
     public void Show()
     {
         Visibility = Visibility.Visible;
@@ -121,7 +124,7 @@ public sealed class NotifyPanel : Grid
         PlaceAtAnchor();
         _notifier.History.CollectionChanged += HistoryChanged;
         Motion.SetOpacity(_card, 0);
-        Motion.SetTranslation(_card, new System.Numerics.Vector3(-8, 0, 0));
+        Motion.SetTranslation(_card, new System.Numerics.Vector3(AtRight ? 8 : -8, 0, 0));
         Motion.Fade(_card, 1, Motion.Show);
         Motion.Translate(_card, System.Numerics.Vector3.Zero, Motion.Show);
     }
@@ -140,7 +143,8 @@ public sealed class NotifyPanel : Grid
             }
         }
         catch (Exception ex) { Journal.Log(ex); }
-        _host.Margin = new Thickness(6, top, 0, 14);
+        _host.HorizontalAlignment = AtRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        _host.Margin = AtRight ? new Thickness(0, top, 12, 14) : new Thickness(6, top, 0, 14);
     }
 
     public void Hide()

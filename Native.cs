@@ -81,6 +81,13 @@ public static partial class Native
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern nint SetWindowLongPtr(nint hWnd, int index, nint value);
     [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(nint hWnd);
+    [DllImport("kernel32.dll")] private static extern int GetCurrentPackageFullName(ref int length, nint name);
+    /// <summary>Процесс запущен внутри чужого пакета MSIX (у самой программы пакета нет): AppData и реестр для него подменены.</summary>
+    public static bool InsidePackage()
+    {
+        var length = 0;
+        return GetCurrentPackageFullName(ref length, 0) != 15700; // APPMODEL_ERROR_NO_PACKAGE
+    }
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint hWnd, int attribute, ref uint value, int size);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint hWnd);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(nint hWnd);

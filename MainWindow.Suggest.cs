@@ -119,7 +119,7 @@ public sealed partial class MainWindow
         _suggestBookmarks.Clear();
         _suggestBookmarks.AddRange(MatchBookmarks(q));
         // Адрес сайта — не поисковый запрос: подсказки поисковика не нужны (закладки — нужны).
-        if (q.Length < 2 || UrlUtil.IsSettings(q) || UrlUtil.TryNormalizeSite(q) != null) _suggestWeb.Clear();
+        if (q.Length < 2 || UrlUtil.IsSettings(q) || UrlUtil.IsFile(q) || UrlUtil.TryNormalizeSite(q) != null) _suggestWeb.Clear();
         ShowSuggestions(q);
         _suggestTimer.Stop();
         _suggestTimer.Start();
@@ -182,7 +182,7 @@ public sealed partial class MainWindow
     {
         var q = _address.Text.Trim();
         _suggestCts?.Cancel();
-        if (q.Length < 2 || UrlUtil.IsSettings(q) || UrlUtil.TryNormalizeSite(q) != null) return;
+        if (q.Length < 2 || UrlUtil.IsSettings(q) || UrlUtil.IsFile(q) || UrlUtil.TryNormalizeSite(q) != null) return;
         var cts = _suggestCts = new CancellationTokenSource();
         try
         {

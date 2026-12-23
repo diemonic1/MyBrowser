@@ -176,6 +176,12 @@ public sealed partial class MainWindow
     /// </summary>
     public static void HandleLaunch(LaunchOptions o)
     {
+        if (!_launchReady)
+        {
+            // Ссылку прислали, пока программа ещё запускается, — откроется, когда профиль будет готов.
+            _earlyLaunches.Add(o);
+            return;
+        }
         if (Primary is not { } primary || App.IsExiting || App.IsSwitching) return;
         if (o.Windows.Count > 0)
         {
@@ -217,6 +223,17 @@ public sealed partial class MainWindow
 
     /// <summary>Основное окно запущено и профиль открыт: раскладка «--window», адреса, «--window-per-monitor» — окна на остальных мониторах.</summary>
     public static void ApplyLaunchArgsAfterStart()
+    {
+        ApplyOwnLaunchArgs();
+        _launchReady = true;
+        foreach (var early in _earlyLaunches) HandleLaunch(early);
+        _earlyLaunches.Clear();
+    }
+
+    private static bool _launchReady;
+    private static readonly List<LaunchOptions> _earlyLaunches = new();
+
+    private static void ApplyOwnLaunchArgs()
     {
         var o = LaunchOptions.Current;
         if (o.Windows.Count > 0)

@@ -15,10 +15,13 @@ public static class Program
     private const string ExitEventName = @"Local\MyBrowser.Exit";
     private const string NewWindowEventName = @"Local\MyBrowser.NewWindow";
 
+    private const string RelaunchName = @"Local\MyBrowser.Relaunch";
+
     [STAThread]
     private static int Main(string[] args)
     {
         WinRT.ComWrappersSupport.InitializeComWrappers();
+        args = LaunchOptions.Clean(args);
         var exit = args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase));
         if (args.Length >= 3 && args[0] == "--guard")
         {
@@ -39,6 +42,8 @@ public static class Program
             return 0;
         }
 
+        var relaunched = Mutex.TryOpenExisting(RelaunchName, out var mark);
+        mark?.Dispose();
         using var single = new Mutex(true, MutexName, out var first);
         if (!first)
         {
@@ -61,6 +66,15 @@ public static class Program
             single.ReleaseMutex();
             return 0;
         }
+        if (!relaunched && Native.InsidePackage())
+        {
+            // Ссылку открыли из программы в песочнице Windows (MSIX, например Claude): запущенный ею процесс видит не настоящий AppData,
+            // а копию. Программу запускает Проводник, а ссылка передаётся ей по каналу.
+            single.ReleaseMutex();
+            single.Dispose();
+            RelaunchOutside(args);
+            return 0;
+        }
 
         Application.Start(_p =>
         {
@@ -71,6 +85,21 @@ public static class Program
 
         try { single.ReleaseMutex(); } catch (ApplicationException) { /* не наш */ }
         return 0;
+    }
+
+    private static void RelaunchOutside(string[] args)
+    {
+        if (Environment.ProcessPath is not { } exe) return;
+        using var mark = new Mutex(false, RelaunchName); // новая копия по нему видит, что её уже перезапустили, — без круга
+        System.Diagnostics.Process.Start("explorer.exe", $"\"{exe}\"");
+        if (LaunchOptions.Current.HasWindowRequest) { SendToRunning(args, 30000); return; }
+        for (var i = 0; i < 100; i++)
+        {
+            Thread.Sleep(100);
+            if (!Mutex.TryOpenExisting(MutexName, out var running)) continue;
+            running.Dispose();
+            return;
+        }
     }
 
     /// <summary>Файл с итогом экспорта или импорта: новый запуск показывает его окном и удаляет.</summary>
@@ -132,12 +161,12 @@ public static class Program
     /// <summary>Канал, по которому повторный запуск передаёт аргументы окна (свой у пользователя и сеанса Windows).</summary>
     private static string PipeName => $"MyBrowser.Launch.{Environment.UserName}.{System.Diagnostics.Process.GetCurrentProcess().SessionId}";
 
-    private static bool SendToRunning(string[] args)
+    private static bool SendToRunning(string[] args, int timeout = 3000)
     {
         try
         {
             using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", PipeName, System.IO.Pipes.PipeDirection.Out, System.IO.Pipes.PipeOptions.CurrentUserOnly);
-            pipe.Connect(3000);
+            pipe.Connect(timeout);
             using var writer = new StreamWriter(pipe);
             writer.Write(string.Join('\n', args));
             writer.Flush();

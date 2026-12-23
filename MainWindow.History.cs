@@ -96,6 +96,7 @@ public sealed partial class MainWindow
             return;
         }
         CloseOverlays();
+        _history.AtRight = !_ui.ShowSidebarPanel;
         _history.Show();
     }
 

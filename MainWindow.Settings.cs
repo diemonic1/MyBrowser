@@ -194,7 +194,7 @@ public sealed partial class MainWindow
         if (Any(names, "SidebarTint", "FrameColor")) QueueTint();
         if (Any(names, "ShowSidebar", "SidebarWidth", "SidebarScale", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))
             ApplySidebar();
-        if (Any(names, "TabText", "TabWidth", "TabRadius", "BookmarkIconPx")) _strip.RefreshAll();
+        if (Any(names, "TabText", "TabActiveColor", "FrameColor", "TabWidth", "TabRadius", "BookmarkIconPx")) _strip.RefreshAll();
         if (Any(names, "Bookmark"))
         {
             UpdateBookmarksBar();
@@ -213,16 +213,17 @@ public sealed partial class MainWindow
     /// <summary>Ширина, выравнивание и значки боковой панели.</summary>
     private void ApplySidebar()
     {
-        var width = _ui.ShowSidebar ? Math.Clamp(_ui.SidebarWidth, 44, 120) * Math.Clamp(_ui.SidebarScale, 0.5, 3) : 44;
+        var width = SidebarHasApps ? Math.Clamp(_ui.SidebarWidth, 44, 120) * Math.Clamp(_ui.SidebarScale, 0.5, 3) : 44;
         _corner.Width = width;
         _sidebar.Width = width;
-        _sidebarScroll.Visibility = _ui.ShowSidebar ? Visibility.Visible : Visibility.Collapsed;
+        _sidebarScroll.Visibility = SidebarHasApps ? Visibility.Visible : Visibility.Collapsed;
         _sitesPanel.VerticalAlignment = _ui.SidebarAlign switch
         {
             SidebarAlign.Top => VerticalAlignment.Top,
             SidebarAlign.Center => VerticalAlignment.Center,
             _ => VerticalAlignment.Bottom,
         };
+        PlaceSideButtons();
         RebuildSidebar();
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateCaption);
     }

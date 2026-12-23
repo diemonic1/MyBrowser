@@ -91,7 +91,8 @@ public sealed partial class MainWindow
 
     // ───────────────────────────── вкладки между запусками ─────────────────────────────
 
-    private static bool IsSaved(BrowserTab tab) => tab.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase);
+    private static bool IsSaved(BrowserTab tab) => IsSaved(tab.Url);
+    private static bool IsSaved(string url) => url.StartsWith("http", StringComparison.OrdinalIgnoreCase) || UrlUtil.IsFile(url);
 
     /// <summary>
     /// Возвращает вкладки профиля. Сразу загружается только та, что была открыта; остальные — когда их откроют:
@@ -101,7 +102,7 @@ public sealed partial class MainWindow
     {
         var files = Session.Files;
         BrowserTab? active = null;
-        var saved = Session.Data.Tabs.Where(t => t.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase) || t.Url == UrlUtil.SettingsUrl).ToList();
+        var saved = Session.Data.Tabs.Where(t => IsSaved(t.Url) || t.Url == UrlUtil.SettingsUrl).ToList();
         var activeState = Session.Data.Tabs.ElementAtOrDefault(Session.Data.ActiveTab);
         foreach (var state in saved)
         {
@@ -228,7 +229,10 @@ public sealed partial class MainWindow
         }).ToList();
         items.Add(Look.MenuItem.Separator);
         items.Add(new("Управление профилями…", false, () => { OpenSettings(); _settingsPage?.ShowProfilesPage(); }) { Glyph = "\uE713" });
-        Look.Menu(items).ShowAt(_profileButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
+        Look.Menu(items).ShowAt(_profileButton, new FlyoutShowOptions
+        {
+            Placement = _ui.ShowSidebarPanel ? FlyoutPlacementMode.BottomEdgeAlignedLeft : FlyoutPlacementMode.BottomEdgeAlignedRight,
+        });
     }
 
     /// <summary>Уходим из профиля: все его страницы закрываются. Вкладки к этому моменту уже сохранены (Session.Close).</summary>
