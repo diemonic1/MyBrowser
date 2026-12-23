@@ -990,7 +990,7 @@ public sealed partial class SettingsPage
     private void BuildSearch()
     {
         var s = _settings;
-        Chips("Поисковая система", "Ею ищется текст, набранный в строке адреса, и от неё же подсказки под строкой.",
+        Chips("Поисковая система", "Ею ищется текст, набранный в строке адреса и в поиске на стартовой странице, и от неё же подсказки.",
             s.SearchEngine, v => s.SearchEngine = v,
             (SearchEngine.Google, "Google"), (SearchEngine.Yandex, "Яндекс"));
 
@@ -1001,7 +1001,7 @@ public sealed partial class SettingsPage
             s.SuggestAnimationFade, v => s.SuggestAnimationFade = v);
 
         Group("Кнопки в строке адреса");
-        Note("Кнопки справа в строке адреса ищут набранный текст на своём сайте. Видны, только пока курсор в строке адреса. " +
+        Note("Кнопки справа в строке адреса и в поиске на стартовой странице ищут набранный текст на своём сайте. Видны, только пока курсор в строке. " +
              "Ctrl или колёсико — открыть в новой вкладке.");
         var list = s.SearchButtons ??= SearchButton.Defaults();
         void Commit() { Notify(); Rebuild(); }

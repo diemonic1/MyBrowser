@@ -83,6 +83,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .search-container:focus-within .sbtn.ext{width:var(--s);opacity:1;visibility:visible;overflow:visible}
 .sbtn:hover{background:rgba(0,0,0,.08);transform:scale(1.08)}
 .sbtn img{width:58%;height:58%;object-fit:contain;pointer-events:none}
+.sbtn .letter{width:58%;height:58%;display:flex;align-items:center;justify-content:center;border-radius:50%;background:#4a4a52;color:#fff;font-size:13px;font-weight:600}
 .sbtn .sbtn-svg{display:flex;opacity:.65}
 .sbtn:hover .sbtn-svg{opacity:1}
 .sbtn::after{
@@ -96,12 +97,6 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .sbtn:hover::after{opacity:1;transform:translate(-50%,0);transition-delay:.25s}
 .sbtn[data-tip=""]::after{display:none}
 
-.sb-sw{display:flex;align-items:center;justify-content:center;background:#fff;color:#222;border-radius:50%}
-.sb-sw img,.sb-sw .fav{width:70%;height:70%;object-fit:contain}
-.sbtn .fav{width:58%;height:58%}
-.sb-sw .letter,.sbtn .letter{width:70%;height:70%;font-size:11px}
-.sb-sw .sbtn-svg svg{width:15px;height:15px}
-.sb-prev{width:30px;height:30px;flex:none}
 .bm-item .switch{transform:scale(.8)}
 
 .suggestions{

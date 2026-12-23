@@ -222,7 +222,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Подсказки для запроса от поисковика строки адреса. Оба отвечают в одном виде: ["запрос", ["подсказка", …]].</summary>
-    private static async Task<List<string>> FetchSuggestionsAsync(SearchEngine engine, string q, CancellationToken ct)
+    internal static async Task<List<string>> FetchSuggestionsAsync(SearchEngine engine, string q, CancellationToken ct)
     {
         var url = (engine == SearchEngine.Yandex
             ? "https://suggest.yandex.ru/suggest-ff.cgi?uil=ru&part="

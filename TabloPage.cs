@@ -151,7 +151,25 @@ public static class TabloPage
     {
         ["settings"] = Data()?.Settings?.DeepClone(),
         ["wallpaper"] = Data()?.Version is { } v ? WallpaperPath + "?v=" + v : null,
+        ["search"] = SearchJson(),
     };
+
+    /// <summary>Поисковик и кнопки поиска — из настроек браузера, своих у табло нет: те же, что в строке адреса.</summary>
+    private static JsonObject SearchJson() => new()
+    {
+        ["url"] = UrlUtil.SearchUrl(Session.Ui.SearchEngine, ""),
+        ["buttons"] = new JsonArray((Session.Ui.SearchButtons ?? SearchButton.Defaults()).Where(b => b.On).Select(b => (JsonNode)new JsonObject
+        {
+            ["builtin"] = b.Builtin,
+            ["name"] = b.Name,
+            ["hint"] = b.Hint,
+            ["url"] = b.Url,
+            ["icon"] = b.Icon?.StartsWith("res:") == true ? $"icons/btn-{b.Icon[4..]}.png" : b.Icon is { Length: > 0 } own ? own : null,
+        }).ToArray()),
+    };
+
+    /// <summary>В настройках браузера сменили поисковик или кнопки поиска.</summary>
+    public static void SearchChanged() => Broadcast(null);
 
     /// <summary>
     /// Данные для страницы. Обои — сразу стилем: они рисуются первым же кадром, не дожидаясь скрипта.
@@ -219,6 +237,7 @@ public static class TabloPage
                 asked.Query = m["q"]?.ToString() ?? "";
                 _ = FindAsync(cw, asked.Query);
                 _ = FindServicesAsync(cw, asked.Query, asked);
+                _ = FindWebAsync(cw, asked.Query, asked);
                 break;
             case "open" when m["url"]?.ToString() is { } url:
                 // Только адреса закладок: остальное страница открывает обычным переходом.
@@ -248,6 +267,19 @@ public static class TabloPage
             });
         }
         catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    /// <summary>Подсказки поисковика, выбранного в настройках браузера, — те же, что под строкой адреса.</summary>
+    private static async Task FindWebAsync(CoreWebView2 cw, string q, Asked asked)
+    {
+        await Task.Delay(120);
+        if (asked.Query != q) return;
+        List<string> found = [];
+        if (SiteSuggest.IsQuery(q.Trim()))
+            try { found = await MainWindow.FetchSuggestionsAsync(Session.Ui.SearchEngine, q.Trim(), CancellationToken.None); }
+            catch { /* нет сети — без подсказок поисковика */ }
+        if (asked.Query != q) return;
+        Post(cw, new JsonObject { ["op"] = "web", ["q"] = q, ["list"] = new JsonArray(found.Select(t => (JsonNode)t).ToArray()) });
     }
 
     private static JsonObject Row(string title, string url, string host, byte[]? icon) => new()

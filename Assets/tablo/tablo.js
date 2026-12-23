@@ -88,7 +88,7 @@ const idb = {
 ========================================================= */
 
 const host = window.chrome && window.chrome.webview;
-let stored = { settings: null, wallpaper: null };
+let stored = { settings: null, wallpaper: null, search: null };
 try { stored = JSON.parse($("#mb-data").textContent); } catch {}
 
 function tell(message) { if (host) host.postMessage("mb:tablo|" + JSON.stringify(message)); }
@@ -97,6 +97,7 @@ if (host) host.addEventListener("message", e => {
   const m = JSON.parse(e.data.slice(9));
   if (m.op === "found") showBookmarks(m);
   else if (m.op === "services") showServices(m);
+  else if (m.op === "web") showWeb(m);
   else if (m.op === "data") takeData(m);
 });
 
@@ -110,10 +111,12 @@ const toBase64 = blob => new Promise((res, rej) => {
 // настройки изменились в другом окне или на другом устройстве
 let waiting = null;
 function takeData(m) {
+  // поисковик и кнопки здесь не правят — ждать нечего
+  if (JSON.stringify(m.search) !== JSON.stringify(stored.search)) { stored.search = m.search; renderSearchButtons(); }
   // открыта правка плитки или только что что-то поменяли здесь — подождёт: своя правка новее
   if (saveTimer || dlg.classList.contains("open")) { waiting = m; return; }
   waiting = null;
-  stored = { settings: m.settings, wallpaper: m.wallpaper };
+  stored = { settings: m.settings, wallpaper: m.wallpaper, search: m.search };
   if (m.settings && JSON.stringify(m.settings) !== JSON.stringify(S)) {
     if (openFolderId) closeFolder(true);
     loadSettings(); applySettings(); updateClock(); renderMain(); renderTab();
@@ -230,8 +233,7 @@ const DEFAULTS = {
   layout: { anchor: "flow", align: "center", top: 200, offsetX: 0, offsetY: -79 },
   backing: { enabled: false, color: "#000000", opacity: 0.2, blur: 0, radius: 24, padX: 40, padY: 14 },
   search: { show: true, width: 1060, height: 48, radius: 30, marginTop: 40, fontSize: 18, font: "Segoe UI", weight: 400,
-            bg: "#f5f5f5", bgOpacity: 1, color: "#000000", blur: 0, shadow: true, engine: "google",
-            buttons: null },
+            bg: "#f5f5f5", bgOpacity: 1, color: "#000000", blur: 0, shadow: true },
   tiles:  { width: 230, height: 145, gap: 10, radius: 14, marginTop: 50, align: "center",
             labelSize: 14, perRow: 4, folderOpacity: 0.15, folderCols: 4 },
   wallpaper: { custom: false, dim: 7, blur: 0 },
@@ -241,22 +243,14 @@ const DEFAULTS = {
 
 const LS_KEY = "tablo.settings.v2";
 let S;
-// кнопки справа в строке поиска; {q} в адресе заменяется на запрос
-function defaultButtons() {
-  return [
-    { id: "search", builtin: true, on: true, name: "Поиск", hint: "Найти", icon: "search" },
-    { id: "claude", on: true, name: "Claude", hint: "Спросить у Claude", url: "https://claude.ai/new?q={q}", icon: "icons/btn-claude.png" },
-    { id: "chatgpt", on: true, name: "ChatGPT", hint: "Спросить ChatGPT", url: "https://chatgpt.com/?prompt={q}", icon: "icons/btn-chatgpt.png" },
-    { id: "youtube", on: true, name: "YouTube", hint: "Поиск на YouTube", url: "https://www.youtube.com/results?search_query={q}", icon: "icons/btn-ytsearch.png" },
-  ];
-}
-
 function loadSettings() {
   let saved = stored.settings;
   if (!saved) try { saved = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch {}
   S = deepMerge(clone(DEFAULTS), saved || {});
   if (!Array.isArray(S.items)) S.items = defaultItems();
-  if (!Array.isArray(S.search.buttons)) S.search.buttons = defaultButtons();
+  // раньше поисковик и кнопки у табло были свои
+  delete S.search.engine;
+  delete S.search.buttons;
   // старые сохранённые названия шрифтов переводим на встроенные Tablo Sans
   for (const key of ["clock.font", "date.font", "search.font"]) {
     const v = getPath(S, key);
@@ -1360,7 +1354,6 @@ const TABS = {
   ],
   "Поиск": () => [
     cSwitch("Показывать", "search.show"),
-    cSelect("Поисковик", "search.engine", [["yandex", "Яндекс"], ["google", "Google"], ["duck", "DuckDuckGo"], ["bing", "Bing"]]),
     section("Плашка"),
     cRange("Ширина", "search.width", 300, 1600, 10, "px"),
     cRange("Высота", "search.height", 30, 100, 1, "px"),
@@ -1374,21 +1367,10 @@ const TABS = {
     cRange("Размытие фона", "search.blur", 0, 40, 1, "px"),
     cColor("Цвет текста", "search.color"),
     cSwitch("Тень", "search.shadow"),
-    section("Кнопки справа в строке поиска"),
-    el("div", "sb-list"),
-    (() => {
-      const r = el("div", "btn-row");
-      const b = el("button", "btn primary", "+ Своя кнопка");
-      b.onclick = () => openButtonDialog(null);
-      const rs = el("button", "btn", "Стандартные кнопки");
-      rs.onclick = () => { S.search.buttons = defaultButtons(); save(); applySettings(); renderButtonList(); };
-      r.append(b, rs);
-      return r;
-    })(),
     (() => {
       const d = el("div");
       d.style.cssText = "color:#999;font-size:12px;line-height:1.5;margin-top:4px";
-      d.textContent = "В адресе своей кнопки {q} заменяется на запрос, например https://www.google.com/search?q={q}. Ctrl+клик по кнопке открывает в новой вкладке.";
+      d.textContent = "Поисковик и кнопки справа — те же, что в строке адреса: они задаются в настройках браузера, раздел «Поиск».";
       return d;
     })(),
   ],
@@ -1511,7 +1493,6 @@ function renderTab() {
   body.innerHTML = "";
   TABS[curTab]().forEach(n => body.appendChild(n));
   renderBookmarkList();
-  renderButtonList();
   body.scrollTop = 0;
 }
 
@@ -1551,12 +1532,8 @@ function renderBookmarkList() {
    ПОИСК
 ========================================================= */
 
-const ENGINES = {
-  yandex: "https://yandex.ru/search/?text=",
-  google: "https://www.google.com/search?q=",
-  duck: "https://duckduckgo.com/?q=",
-  bing: "https://www.bing.com/search?q=",
-};
+// Поисковик и кнопки справа — из настроек браузера: { url: "https://…?q=", buttons: [{ builtin, name, hint, url, icon }] }
+const searchUrl = q => ((stored.search && stored.search.url) || "https://www.google.com/search?q=") + encodeURIComponent(q);
 const input = $("#search");
 const suggestions = $("#suggestions");
 let sugActive = -1;
@@ -1603,7 +1580,7 @@ function go(q) {
   if (!q) return;
   const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(q) || /^(localhost(:\d+)?|[\w-]+(\.[\w-]+)*\.[a-zа-яё]{2,}(:\d+)?)(\/\S*)?$/i.test(q)
     ? normUrl(q)
-    : (ENGINES[S.search.engine] || ENGINES.yandex) + encodeURIComponent(q);
+    : searchUrl(q);
   clearSearch();
   location.href = url;
 }
@@ -1613,7 +1590,7 @@ function go(q) {
 const SEARCH_SVG = '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.41 1.41-5.4-5.39A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>';
 
 function buttonIcon(b) {
-  if (b.icon === "search") {
+  if (b.builtin) {
     const sp = el("span", "sbtn-svg");
     sp.innerHTML = SEARCH_SVG;
     return sp;
@@ -1621,8 +1598,8 @@ function buttonIcon(b) {
   if (b.icon) {
     const img = el("img"); img.src = b.icon; img.alt = ""; return img;
   }
-  // своя кнопка без картинки — иконка сайта
-  return favEl({ url: (b.url || "").replace("{q}", ""), title: b.name || "?" });
+  // своя кнопка без картинки — буква, как в строке адреса
+  return el("div", "letter", (b.name || hostOf(b.url) || "?")[0].toUpperCase());
 }
 
 function buttonUrl(b, q) {
@@ -1634,7 +1611,7 @@ function runButton(b, newTab) {
   const q = input.value.trim();
   if (b.builtin) {
     if (!q) { input.focus(); return; }
-    if (newTab) { window.open((ENGINES[S.search.engine] || ENGINES.yandex) + encodeURIComponent(q), "_blank"); clearSearch(); }
+    if (newTab) { window.open(searchUrl(q), "_blank"); clearSearch(); }
     else go(q);
     return;
   }
@@ -1649,7 +1626,7 @@ function renderSearchButtons() {
   box.innerHTML = "";
   const s = S.search;
   const size = Math.round(s.height * 0.72);
-  const list = (s.buttons || []).filter(b => b.on);
+  const list = (stored.search && stored.search.buttons) || [];
   list.forEach(b => {
     const btn = el("button", b.builtin ? "sbtn" : "sbtn ext");
     btn.type = "button";
@@ -1665,73 +1642,6 @@ function renderSearchButtons() {
   });
   box.style.right = Math.round((s.height - size) / 2 + 4) + "px";
   $("#search").style.paddingRight = (list.length ? list.length * (size + 2) + 24 : 24) + "px";
-}
-
-function renderButtonList() {
-  const box = $(".sb-list", settingsEl);
-  if (!box) return;
-  box.innerHTML = "";
-  const list = S.search.buttons;
-  const commit = () => { save(); applySettings(); renderButtonList(); };
-  list.forEach((b, i) => {
-    const r = el("div", "bm-item");
-    const sw = el("div", "sw sb-sw");
-    sw.appendChild(buttonIcon(b));
-    r.appendChild(sw);
-    r.appendChild(el("div", "nm", (b.hint || b.name) + (b.builtin ? " (поисковик)" : "")));
-    const tg = switchInput(b.on);
-    tg.title = "Показывать";
-    tg.input.onchange = () => { b.on = tg.input.checked; commit(); };
-    r.appendChild(tg);
-    const btn = (txt, title, fn, dis) => {
-      const x = el("button", null, txt); x.title = title; x.disabled = !!dis; x.onclick = fn; r.appendChild(x);
-    };
-    btn("↑", "Левее", () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; commit(); }, i === 0);
-    btn("↓", "Правее", () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; commit(); }, i === list.length - 1);
-    btn("✎", "Изменить", () => openButtonDialog(b.id));
-    btn("✕", "Удалить", () => { list.splice(i, 1); commit(); }, b.builtin);
-    box.appendChild(r);
-  });
-}
-
-function openButtonDialog(id) {
-  const orig = id ? S.search.buttons.find(b => b.id === id) : null;
-  const b = orig ? clone(orig) : { id: uid(), on: true, name: "", hint: "", url: "" };
-  openDialog(box => {
-    box.appendChild(el("h3", null, orig ? "Кнопка поиска" : "Новая кнопка поиска"));
-    const fName = textInput(b.name, "Название");
-    const fHint = textInput(b.hint, "Подсказка при наведении");
-    const fUrl = textInput(b.url, "https://site.com/search?q={q}");
-    const prev = el("div", "sw sb-sw sb-prev");
-    const up = el("button", "btn", "Своя картинка…");
-    const auto = el("button", "btn", "Иконка сайта");
-    const redraw = () => { prev.innerHTML = ""; prev.appendChild(buttonIcon({ ...b, url: fUrl.value })); };
-    up.onclick = async () => { const d = await readImageFile(128); if (d) { b.icon = d; redraw(); } };
-    auto.onclick = () => { b.icon = undefined; redraw(); };
-    fUrl.addEventListener("change", redraw);
-    box.append(row("Название", fName), row("Подсказка", fHint));
-    if (!b.builtin) box.append(row("Адрес", fUrl), row("Иконка", prev, up, auto));
-    redraw();
-    const foot = el("div", "dlg-footer");
-    foot.appendChild(el("div", "sp"));
-    const cancel = el("button", "btn", "Отмена"); cancel.onclick = closeDialog;
-    const ok = el("button", "btn primary", "Сохранить");
-    ok.onclick = () => {
-      b.name = fName.value.trim();
-      b.hint = fHint.value.trim();
-      if (!b.builtin) {
-        if (!fUrl.value.trim()) { fUrl.focus(); fUrl.style.borderColor = "#ff6b6b"; return; }
-        b.url = normUrl(fUrl.value);
-        if (!b.name) b.name = hostOf(b.url);
-      }
-      if (!b.hint) b.hint = b.name;
-      if (orig) Object.assign(orig, b); else S.search.buttons.push(b);
-      closeDialog(); save(); applySettings(); renderButtonList();
-    };
-    foot.append(cancel, ok);
-    box.appendChild(foot);
-    box.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.tagName === "INPUT") ok.click(); });
-  });
 }
 
 input.addEventListener("keydown", e => {
@@ -1752,26 +1662,19 @@ input.addEventListener("keydown", e => {
   }
 });
 
-let sugScript;
 input.addEventListener("input", () => {
   const q = input.value.trim();
   sugActive = -1;
   sugTyped = input.value;
-  if (sugScript) sugScript.remove();
-  sugScript = null;
   if (!q) { tell({ op: "find", q }); sugBookmarks = []; sugServices = []; sugWeb = []; setSuggestions(false); return; }
   tell({ op: "find", q });
   if (q.length < 2) { sugServices = []; sugWeb = []; drawSuggestions(); return; }
-  sugScript = document.createElement("script");
-  sugScript.src = `https://suggest.yandex.ru/suggest-ya.cgi?part=${encodeURIComponent(q)}&callback=suggest`;
-  document.body.appendChild(sugScript);
 });
 
-window.suggest = { apply: data => showSuggestions(data) };
-
-function showSuggestions(data) {
-  if (input.value.trim().length < 2) return;
-  sugWeb = ((data && data[1]) || []).slice(0, 6).map(s => Array.isArray(s) ? s[1] || s[0] : s);
+// подсказки поисковика, выбранного в браузере
+function showWeb(m) {
+  if (m.q !== input.value.trim()) return;
+  sugWeb = m.list;
   drawSuggestions();
 }
 
