@@ -877,13 +877,17 @@ public sealed partial class MainWindow : Window
         else shown.Focus(FocusState.Programmatic);
     }
 
-    /// <summary>Заголовок окна (панель задач, Alt+Tab) — заголовок страницы, без него — её сайт (как в WPF-версии).</summary>
+    /// <summary>Заголовок окна (панель задач, Alt+Tab) — заголовок страницы, без него — её сайт (как в WPF-версии).
+    /// В конце — « - MyBrowser»: панель задач Windows 11 отрезает от заголовка всё после последнего « - », считая это
+    /// названием программы, и без него пропадал бы кусок названия страницы. Стартовая — просто «MyBrowser».</summary>
     private static string TitleOf(BrowserTab tab)
     {
-        if (!string.IsNullOrWhiteSpace(tab.Title)) return tab.Title.Trim();
+        if (!string.IsNullOrWhiteSpace(tab.Title)) return tab.Title.Trim() + TitleSuffix;
         var host = UrlUtil.HostOf(tab.Url);
-        return host.Length > 0 ? host : "MyBrowser";
+        return host.Length > 0 ? host + TitleSuffix : "MyBrowser";
     }
+
+    private const string TitleSuffix = " - MyBrowser";
 
     private void CloseTab(BrowserTab tab)
     {
