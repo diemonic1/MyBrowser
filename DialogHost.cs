@@ -233,7 +233,16 @@ public sealed partial class DialogHost : Grid
     /// <summary>Вопрос с кнопками; возвращает номер нажатой (-1 — закрыли без выбора). Первая кнопка — главная.</summary>
     public Task<int> Choose(string heading, string text, params string[] buttons) => ChooseCore(false, heading, text, buttons);
 
-    private Task<int> ChooseCore(bool info, string heading, string text, params string[] buttons)
+    /// <summary>Вопрос только со своими кнопками, без «Отмена» (-1 — закрыли Esc). <paramref name="width"/> — ширина карточки.</summary>
+    public Task<int> Ask(string heading, string text, double width, params string[] buttons)
+    {
+        _nextWidth = width;
+        return ChooseCore(false, heading, text, buttons, cancel: false);
+    }
+
+    private Task<int> ChooseCore(bool info, string heading, string text, params string[] buttons) => ChooseCore(info, heading, text, buttons, !info);
+
+    private Task<int> ChooseCore(bool info, string heading, string text, string[] buttons, bool cancel)
     {
         var stack = new StackPanel { Spacing = 0 };
         stack.Children.Add(Heading(heading));
@@ -243,12 +252,12 @@ public sealed partial class DialogHost : Grid
             Margin = new Thickness(0, 0, 0, 18),
         });
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
-        var texts = info ? buttons : [.. buttons, "Отмена"];
+        string[] texts = cancel ? [.. buttons, "Отмена"] : buttons;
         TaskCompletionSource<object?>? tcs = null;
         for (var i = 0; i < texts.Length; i++)
         {
             var index = i;
-            var cancelButton = !info && i == texts.Length - 1;
+            var cancelButton = cancel && i == texts.Length - 1;
             row.Children.Add(ButtonOf(texts[i], i == 0, () => Finish(cancelButton ? -1 : index)));
         }
         stack.Children.Add(row);

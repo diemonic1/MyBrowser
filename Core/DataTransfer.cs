@@ -33,6 +33,7 @@ public static class DataTransfer
         "Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "GraphiteDawnCache", "DawnCache",
         "DawnGraphiteCache", "DawnWebGPUCache", "GPUPersistentCache", "Crashpad", "component_crx_cache",
         "extensions_crx_cache", "Local Traces", "Safe Browsing", "optimization_guide_model_store",
+        "ErrorReports", // неотправленные отчёты об ошибках этого компьютера
         "ScriptCache", // скомпилированный код сервис-воркеров — пересобирается сам
     };
 

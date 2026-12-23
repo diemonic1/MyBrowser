@@ -126,7 +126,9 @@ public static class Engine
                     UiThread.Post(() =>
                     {
                         if (_env != opening) return; // профиль закрыли — так и должно быть
-                        Journal.Log(new Exception("Браузерный движок завершился при открытом профиле: " + kind));
+                        var died = new Exception("Браузерный движок завершился при открытом профиле: " + kind);
+                        Journal.Log(died);
+                        if (kind == CoreWebView2BrowserProcessExitKind.Failed) ErrorReports.Report(died, kind: "EngineDied");
                         Died?.Invoke();
                     });
                 };

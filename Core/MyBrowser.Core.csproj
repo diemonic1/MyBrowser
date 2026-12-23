@@ -16,6 +16,8 @@
   <ItemGroup>
     <!-- Ключи cookie движка зашифрованы средствами Windows (DPAPI) — см. CookieKey -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.*" />
+    <!-- Журнал Windows: падения программы, которые .NET не ловит (ErrorReports) -->
+    <PackageReference Include="System.Diagnostics.EventLog" Version="9.0.*" />
     <!-- Чтение QR-кодов на странице (QrReader) -->
     <PackageReference Include="ZXingCpp" Version="0.5.6" />
   </ItemGroup>

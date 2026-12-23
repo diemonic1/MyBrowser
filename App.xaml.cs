@@ -16,13 +16,20 @@ public partial class App : Application
         UnhandledException += (_, e) =>
         {
             Journal.Log(e.Exception);
+            ErrorReports.Report(e.Exception);
             e.Handled = true;
         };
         // Ошибки фоновых потоков и забытых задач — тоже в журнал (иначе программа может пропасть без записи).
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Journal.Log(e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject?.ToString()));
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            var ex = e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject?.ToString());
+            Journal.Log(ex);
+            ErrorReports.Report(ex, fatal: e.IsTerminating);
+        };
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
             Journal.Log(e.Exception);
+            ErrorReports.Report(e.Exception);
             e.SetObserved();
         };
     }
@@ -107,6 +114,7 @@ public partial class App : Application
             await Task.Run(ProfileRecovery.SealOrphans);
             if (_exiting) return;
             Session.Load();
+            if (Session.Config.ErrorReports == true) ErrorReports.Allow(ErrorConsent.Version);
             Engine.HardwareAcceleration = Session.Ui.HardwareAcceleration;
 
             UiThread.Init();
@@ -115,6 +123,7 @@ public partial class App : Application
             catch (Exception ex)
             {
                 Journal.Log(ex);
+                ErrorReports.Report(ex, fatal: true);
                 await FailStartAsync("MyBrowser не смог запуститься", ex.Message + "\n\nПодробности — в errors.log в папке данных.");
                 return;
             }
@@ -143,8 +152,13 @@ public partial class App : Application
                 DispatcherQueue.GetForCurrentThread().TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = Notice.Info("Настройки не прочитались",
                     "Файл настроек занят другой программой (антивирус, синхронизация облака) или недоступен. Чтобы не затереть его, " +
                     "изменения за этот запуск не сохранятся. Выйдите из MyBrowser через трей и запустите снова.\n\nПодробности — в errors.log."));
+            else if (Session.Config.ErrorReports == null) ErrorConsent.AskWhenVisible();
         }
-        catch (Exception ex) { Journal.Log(ex); }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            ErrorReports.Report(ex);
+        }
     }
 
     /// <summary>Окна-вопросы — в окне браузера, с которым сейчас работают.</summary>
@@ -156,6 +170,7 @@ public partial class App : Application
     /// <summary>Открывает профиль: его данные, свой движок, приложения на панелях и вкладки.</summary>
     private static void OpenProfile(ProfileInfo profile, ProfileFiles? files = null, string? webFolder = null)
     {
+        ErrorReports.Paused = files is VaultFiles;
         Session.Open(profile, files);
         // Ошибки, пока открыт профиль с паролем, пишутся в его зашифрованные файлы, а не в общий журнал.
         Journal.Sink = Session.Files is VaultFiles vault

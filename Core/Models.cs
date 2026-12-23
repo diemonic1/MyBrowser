@@ -120,6 +120,9 @@ public sealed class AppConfig
     /// <summary>До какого момента (UTC) включён режим «не беспокоить».</summary>
     public DateTime? DndUntilUtc { get; set; }
 
+    /// <summary>Отправлять анонимные отчёты об ошибках (<see cref="ErrorReports"/>): null — ещё не спрашивали. Не синхронизируется: согласие — на каждом устройстве.</summary>
+    public bool? ErrorReports { get; set; }
+
     public UiSettings Ui { get; set; } = new();
 
     /// <summary>Уведомления из версии без профилей (переезжают в профиль «Основной»).</summary>
