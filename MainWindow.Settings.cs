@@ -194,7 +194,11 @@ public sealed partial class MainWindow
         if (Any(names, "SidebarTint", "FrameColor")) QueueTint();
         if (Any(names, "ShowSidebar", "ShowQuickButtons", "SidebarWidth", "SidebarScale", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))
             ApplySidebar();
-        if (Any(names, "TabText", "TabActiveColor", "FrameColor", "TabWidth", "TabRadius", "BookmarkIconPx")) _strip.RefreshAll();
+        if (Any(names, "TabText", "TabActiveColor", "FrameColor", "TabWidth", "TabHeight", "TabRadius", "BookmarkIconPx"))
+        {
+            Root.RowDefinitions[0].Height = new GridLength(_strip.RowHeight); // высокие вкладки раздвигают шапку
+            _strip.RefreshAll();
+        }
         if (Any(names, "Bookmark"))
         {
             UpdateBookmarksBar();

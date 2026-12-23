@@ -39,6 +39,7 @@ public sealed class BrowserTab
     // «Таблетка» вкладки (шаблон вкладки старого MainWindow.xaml). Вкладка переехала в другое окно — таблетка там строится заново (NewCell).
     internal Grid Cell = null!;
     internal Border Hover = null!, Pill = null!;
+    internal Grid Row = null!;
     internal Rectangle Divider = null!, EndDivider = null!;
     internal Image Icon = null!;
     internal Grid? IconBox;
@@ -80,10 +81,10 @@ public sealed class BrowserTab
     {
         var icon = Icon?.Source;
         Cell = new() { Background = new SolidColorBrush(Colors.Transparent) };
-        Hover = new() { Margin = new Thickness(3, TabStrip.TabTop, 3, 0), CornerRadius = new CornerRadius(8) };
-        Pill = new() { Margin = new Thickness(3, TabStrip.TabTop, 3, 0), CornerRadius = new CornerRadius(8) };
-        Divider = new() { Width = 1, Height = 16, Margin = new Thickness(0, TabStrip.TabTop, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
-        EndDivider = new() { Width = 1, Height = 16, Margin = new Thickness(0, TabStrip.TabTop, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        Hover = new() { CornerRadius = new CornerRadius(8) };
+        Pill = new() { CornerRadius = new CornerRadius(8) };
+        Divider = new() { Width = 1, Height = 16, HorizontalAlignment = HorizontalAlignment.Left };
+        EndDivider = new() { Width = 1, Height = 16, HorizontalAlignment = HorizontalAlignment.Right };
         Icon = new() { Width = 16, Height = 16, Source = icon };
         Spinner = new() { Glyph = "", FontSize = 13 };
         TitleText = new()
@@ -102,8 +103,8 @@ public sealed class BrowserTab
 /// </summary>
 public sealed class TabStrip : Grid
 {
-    /// <summary>Отступ вкладки от верха окна. Снизу своего отступа нет: до строки адреса столько же (5) уже даёт её строка (поле 32 в строке 42).</summary>
-    internal const double TabTop = 5;
+    /// <summary>Наименьшая высота строки вкладок (под ней — кнопки окна) и зазор от неё до поля адреса (поле 32 в строке 42).</summary>
+    private const double MinRowHeight = 38, AddressGap = 5;
     private const double MinTabWidth = 44, Left = 2;
     private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(160);
 
@@ -286,12 +287,31 @@ public sealed class TabStrip : Grid
     /// <summary>Перерисовать все вкладки (изменились размер или цвет текста).</summary>
     public void RefreshAll()
     {
-        foreach (var t in _tabs) { SizeIcon(t); Refresh(t); }
-        Layout(animate: false); // могла смениться «Ширина вкладок»
+        foreach (var t in _tabs) { SizeIcon(t); SizeHeight(t); Refresh(t); }
+        Layout(animate: false); // могли смениться «Ширина вкладок» и «Высота вкладок»
     }
 
     /// <summary>«Ширина вкладок» из настроек — пока вкладки помещаются в полосу.</summary>
     private double MaxTabWidth => Math.Clamp(_s.TabWidth, 100, 400);
+
+    /// <summary>«Высота вкладок» из настроек.</summary>
+    private double TabHeight => Math.Clamp(_s.TabHeight, 23, 41);
+
+    /// <summary>Высота строки вкладок: обычная, а под высокие вкладки — больше.</summary>
+    internal double RowHeight => Math.Max(MinRowHeight, TabHeight + AddressGap);
+
+    /// <summary>Отступ вкладки от верха окна — такой же, как от её низа до поля адреса.</summary>
+    private double TabTop => (RowHeight + AddressGap - TabHeight) / 2;
+
+    /// <summary>Ставит вкладку и всё, что на ней, по высоте из настроек.</summary>
+    private void SizeHeight(BrowserTab tab)
+    {
+        double top = TabTop, bottom = RowHeight - top - TabHeight;
+        tab.Cell.Height = RowHeight;
+        tab.Pill.Margin = tab.Hover.Margin = new Thickness(3, top, 3, bottom);
+        tab.Divider.Margin = tab.EndDivider.Margin = new Thickness(0, top, 0, bottom);
+        tab.Row.Margin = new Thickness(13, top, 7, bottom);
+    }
 
     /// <summary>«Закругление углов» вкладки — у подсветки открытой и под курсором.</summary>
     internal CornerRadius TabCorner => new(Math.Clamp(_s.TabRadius, 0, 14));
@@ -342,7 +362,6 @@ public sealed class TabStrip : Grid
     private void Build(BrowserTab tab)
     {
         var cell = tab.Cell;
-        cell.Height = 38;
         var line = new SolidColorBrush(Color.FromArgb(0x4D, 0xFF, 0xFF, 0xFF));
         tab.Divider.Fill = line;
         tab.EndDivider.Fill = line;
@@ -355,7 +374,8 @@ public sealed class TabStrip : Grid
         cell.Children.Add(tab.Hover);
         cell.Children.Add(tab.Pill);
 
-        var row = new Grid { Margin = new Thickness(13, TabTop, 7, 0) };
+        var row = tab.Row = new Grid();
+        SizeHeight(tab);
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -460,7 +480,7 @@ public sealed class TabStrip : Grid
             if (t == _dragged) continue;
             MoveTo(t.Cell, SlotX(i, _tabWidth), animate);
         }
-        Canvas.SetTop(_newTab, TabTop + (38 - TabTop - 26) / 2); // по середине вкладки
+        Canvas.SetTop(_newTab, TabTop + (TabHeight - 26) / 2); // по середине вкладки
         MoveTo(_newTab, SlotX(_tabs.Count, _tabWidth) + 2, animate);
         UpdateDividers();
         LayoutChanged?.Invoke();

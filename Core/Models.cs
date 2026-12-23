@@ -322,7 +322,7 @@ public sealed class UiSettings
 
     /// <summary>Крестик окна браузера: false — закрывает программу, true — сворачивает её в трей.</summary>
     public bool CloseToTray { get; set; }
-    public const string DefaultStartUrl = "https://www.google.com/";
+    public const string DefaultStartUrl = "https://bodaiot.github.io/TabloPage/TabloPage.html";
     /// <summary>Адрес стартовой вкладки.</summary>
     public string StartUrl { get; set; } = DefaultStartUrl;
     public StartTabMode StartMode { get; set; } = StartTabMode.Single;
@@ -542,6 +542,8 @@ public sealed class UiSettings
     public string TabActiveColor { get; set; } = "#26FFFFFF";
     /// <summary>Ширина вкладки, пока они помещаются в полосу (при переполнении вкладки сжимаются).</summary>
     public double TabWidth { get; set; } = 220;
+    /// <summary>Высота вкладки. Нечётная — чтобы отступы над ней и под ней были целыми и равными (TabStrip.TabTop).</summary>
+    public double TabHeight { get; set; } = 29;
     /// <summary>Закругление углов вкладки (подсветки открытой и под курсором).</summary>
     public double TabRadius { get; set; } = 9;
     /// <summary>Когда видна кнопка менеджера загрузок у строки адреса.</summary>

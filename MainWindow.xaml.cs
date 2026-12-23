@@ -125,7 +125,7 @@ public sealed partial class MainWindow : Window
         Root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(38) });
+        Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(_strip.RowHeight) });
         Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(42) });
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // панель закладок
         Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -1174,10 +1174,10 @@ public sealed partial class MainWindow : Window
             double x = 0;
             foreach (var (l, r) in busy)
             {
-                if (l > x + 1) caption.Add(R(new Windows.Foundation.Rect(x, 0, l - x, 38)));
+                if (l > x + 1) caption.Add(R(new Windows.Foundation.Rect(x, 0, l - x, _strip.RowHeight)));
                 x = Math.Max(x, r);
             }
-            if (Root.ActualWidth > x + 1) caption.Add(R(new Windows.Foundation.Rect(x, 0, Root.ActualWidth - x, 38)));
+            if (Root.ActualWidth > x + 1) caption.Add(R(new Windows.Foundation.Rect(x, 0, Root.ActualWidth - x, _strip.RowHeight)));
             var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
             source.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption, caption.ToArray());
             DebugLog.Write($"CAPTION busy(dip)={string.Join(",", busy.Select(b => $"[{b.L:0}-{b.R:0}]"))} caption(px)={string.Join(",", caption.Select(c => $"[{c.X}+{c.Width}]"))} scale={k}");
@@ -1218,7 +1218,7 @@ public sealed partial class MainWindow : Window
         {
             var scale = Root.XamlRoot?.RasterizationScale ?? 1;
             ShowCaptionMenu(x / scale, y / scale);
-        }), () => DispatcherQueue.TryEnqueue(() => ShowCaptionMenu(6, 38)));
+        }), () => DispatcherQueue.TryEnqueue(() => ShowCaptionMenu(6, _strip.RowHeight)));
     }
 
     private DateTime _captionMenuAt;
