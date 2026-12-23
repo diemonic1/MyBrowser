@@ -431,7 +431,7 @@ public sealed partial class MainWindow
         var list = urls?.Where(u => !string.IsNullOrWhiteSpace(u)).ToList() ?? [];
         if (list.Count == 0)
         {
-            OpenStart();
+            OpenStart(focusAddress: false);
             return;
         }
         OpenUrls(list, showLast: showLast);

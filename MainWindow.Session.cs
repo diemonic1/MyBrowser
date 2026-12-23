@@ -167,7 +167,7 @@ public sealed partial class MainWindow
         // «Сколько угодно» стартовых: единственной стартовой страницы на экране нет — открыта вкладка (последняя или новая стартовая).
         if (active == null && _ui.StartMode == StartTabMode.Multiple)
         {
-            if (_strip.Tabs.Count == 0) { OpenStart(); return; }
+            if (_strip.Tabs.Count == 0) { OpenStart(focusAddress: false); return; }
             active = _strip.Tabs[^1];
         }
         Activate(active);

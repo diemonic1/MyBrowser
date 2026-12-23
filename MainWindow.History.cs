@@ -40,6 +40,8 @@ public sealed partial class MainWindow
         Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
         {
             if (e.OriginalSource is not DependencyObject source || _dialogs is { IsOpen: true }) return; // окно-вопрос поверх панели её не закрывает
+            // Кнопки, папки закладок и пустые места фокус не берут, строка адреса его не теряет — подсказки закрываем по самому нажатию.
+            if (_suggestShown && !IsInside(source, _suggestHost) && !IsInside(source, _addressFrame)) HideSuggestions();
             if (_history is { IsOpen: true } panel && !IsInside(source, panel) && !IsInside(source, _historyButton)) panel.Hide();
             if (_notifyPanel is { IsOpen: true } n && !IsInside(source, n) && !IsInside(source, _bellButton)) n.Hide();
             if (_downloadsPanel is { IsOpen: true } d && !IsInside(source, d) && !IsInside(source, _downloadsButton)) d.Hide();

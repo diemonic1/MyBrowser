@@ -364,8 +364,10 @@ public sealed partial class MainWindow : Window
         };
         Look.BareTextBox(_address);
         _address.KeyDown += Address_KeyDown;
+        GuardAddressFocus();
         _address.GotFocus += (_, _) =>
         {
+            if (!_addressAllowed) { RejectAddressFocus(); return; }
             ShowAddress();
             UpdateSearchButtonsVisibility();
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
@@ -841,7 +843,7 @@ public sealed partial class MainWindow : Window
         if (old != tab) Session.SaveSoon();
         if (CurrentView is not { } view) return; // профиль закрывается — показывать нечего
         // Фокус уходит с прежней страницы (или из строки адреса) до того, как её спрячут, — см. _focusHolder.
-        if (focusAddress) _address.Focus(FocusState.Keyboard);
+        if (focusAddress) TakeAddressFocus();
         else _focusHolder.Focus(FocusState.Programmatic);
         // Сначала показать новую страницу, потом спрятать прежнюю — между ними не мелькает пустота.
         UIElement shown = tab?.Page ?? view;
@@ -969,9 +971,62 @@ public sealed partial class MainWindow : Window
 
     private void FocusAddress()
     {
-        _address.Focus(FocusState.Keyboard);
+        TakeAddressFocus();
         _address.SelectAll();
     }
+
+    /// <summary>Программа сама ставит курсор в строку адреса — только по действию человека (новая вкладка, сочетание клавиш).</summary>
+    private void TakeAddressFocus()
+    {
+        _addressWanted = true;
+        try { _address.Focus(FocusState.Keyboard); }
+        finally { _addressWanted = false; }
+    }
+
+    /// <summary>_addressWanted — фокус просит программа по действию человека; _addressAllowed — строка получила фокус законно и ещё не отдала его.</summary>
+    private bool _addressWanted, _addressAllowed, _pointerOverAddress;
+
+    /// <summary>
+    /// Строка адреса берёт фокус только от человека: щелчок, Tab или <see cref="TakeAddressFocus"/>. Сам WinUI отдаёт его первому
+    /// подходящему элементу окна — например, при запуске, — и в строке выделялся полный адрес (docs/ARCHITECTURE.md, п. 37).
+    /// </summary>
+    private void GuardAddressFocus()
+    {
+        static bool Down(VirtualKey k) =>
+            Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        _address.PointerEntered += (_, _) => _pointerOverAddress = true;
+        _address.PointerExited += (_, _) => _pointerOverAddress = false;
+        _address.GettingFocus += (_, e) =>
+        {
+            // Уже разрешённый фокус возвращается сам: закрылось меню строки, окно снова стало активным.
+            if (_addressAllowed || _addressWanted || _pointerOverAddress && e.FocusState == FocusState.Pointer
+                || Down(VirtualKey.Tab) && !Down(VirtualKey.Menu) && !Down(VirtualKey.Control))
+            {
+                _addressAllowed = true;
+                return;
+            }
+            // Не вышло перенаправить — фокус вернёт GotFocus.
+            if (e.TrySetNewFocusedElement(_focusHolder) || e.TryCancel()) PassFocusToPage();
+        };
+        Root.GotFocus += (_, _) =>
+        {
+            if (!AddressFocused) _addressAllowed = false; // фокус взял другой элемент окна
+        };
+    }
+
+    private void RejectAddressFocus()
+    {
+        _focusHolder.Focus(FocusState.Programmatic);
+        PassFocusToPage();
+    }
+
+    /// <summary>Фокус, который не взяла строка адреса, — открытой странице (если она ещё подключается, его отдаст FocusAttachedPage).</summary>
+    private void PassFocusToPage() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+    {
+        if (_closed || _focusHolder.FocusState == FocusState.Unfocused) return;
+        if (_active?.Page is { } page) page.Focus(FocusState.Programmatic);
+        else if (CurrentView is { } view && TryCore(view) != null) view.Focus(FocusState.Programmatic);
+    });
 
     private void Address_KeyDown(object sender, KeyRoutedEventArgs e)
     {

@@ -294,7 +294,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            if (await Icons.ForUrlAsync(url) is not { } icon) return;
+            if (await Icons.ForBookmarkAsync(url) is not { } icon) return;
             image.Source = icon;
             holder.Children.RemoveAt(0); // глобус — только у записи без значка: иначе он просвечивает сквозь прозрачные места значка
         }
