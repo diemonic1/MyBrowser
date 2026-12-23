@@ -322,6 +322,7 @@ public sealed class UiSettings
 
     /// <summary>Крестик окна браузера: false — закрывает программу, true — сворачивает её в трей.</summary>
     public bool CloseToTray { get; set; }
+    /// <summary>Встроенное табло: по этому адресу страницу отдаёт сама программа (TabloPage), сайт не запрашивается.</summary>
     public const string DefaultStartUrl = "https://bodaiot.github.io/TabloPage/TabloPage.html";
     /// <summary>Адрес стартовой вкладки.</summary>
     public string StartUrl { get; set; } = DefaultStartUrl;

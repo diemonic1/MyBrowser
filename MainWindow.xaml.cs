@@ -520,6 +520,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task StartHomeAsync()
     {
+        TabloPage.Warm();
         var home = new PageView();
         _home = home;
         _homeReady = false;
@@ -799,6 +800,11 @@ public sealed partial class MainWindow : Window
         WireDownloads(cw, tab);
         WireTabNotifications(cw, tab);
         AttachPageExtras(cw, tab, null);
+        TabloPage.Attach(cw, (url, newTab) => DispatcherQueue.TryEnqueue(() =>
+        {
+            var w = Host(tab);
+            if (tab == w._active) w.OpenFromAddress(url, newTab); // страница, на которой щёлкнули, — та, что на экране
+        }));
         cw.ContainsFullScreenElementChanged += (_, _) => DispatcherQueue.TryEnqueue(() => Host(tab).SetPageFullScreen(view, cw.ContainsFullScreenElement));
         cw.StatusBarTextChanged += (_, _) => { if (Host(tab) is var w && view == w.CurrentView) w.ShowLinkStatus(cw.StatusBarText); };
         cw.HistoryChanged += (_, _) => { if (Host(tab) is var w && view == w.CurrentView) w.UpdateNavButtons(); };

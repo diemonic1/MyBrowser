@@ -972,10 +972,11 @@ public sealed partial class SettingsPage : Grid
     }
 
     /// <summary>Текстовое поле: Enter или уход из поля — применить (если <paramref name="commit"/> принял значение), Esc — отменить.</summary>
-    private void TextField(string title, string hint, string value, string reset, Func<string, bool> commit)
+    private void TextField(string title, string hint, string value, string reset, Func<string, bool> commit, string placeholder = "")
     {
         var page = _buildPage;
         var box = Box(value, 300);
+        box.PlaceholderText = placeholder;
         var current = value;
         void Paint(bool ok)
         {

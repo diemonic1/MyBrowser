@@ -93,14 +93,15 @@ public sealed partial class SettingsPage
             (true, "Развёрнутыми"), (false, "Оконными"));
 
         Group("Стартовая вкладка");
-        TextField("Адрес стартовой вкладки", "Страница, которая открывается по «+» и Ctrl+T. По умолчанию — TabloPage.",
-            s.StartUrl, UiSettings.DefaultStartUrl, v =>
+        TextField("Адрес стартовой вкладки", "Страница, которая открывается по «+» и Ctrl+T. Пусто — встроенное табло: часы, поиск и плитки.",
+            s.StartUrl == UiSettings.DefaultStartUrl ? "" : s.StartUrl, "", v =>
             {
+                if (v.Length == 0) { s.StartUrl = UiSettings.DefaultStartUrl; return true; }
                 var url = UrlUtil.TryNormalizeSite(v);
                 if (url == null) return false;
                 s.StartUrl = url;
                 return true;
-            });
+            }, "Встроенное табло");
         Chips("Сколько стартовых вкладок", "«Одна» — стартовая страница всегда в памяти и не рисуется как вкладка. «Сколько угодно» — как в Chrome: " +
             "«+» и Ctrl+T открывают новую стартовую вкладку, переход по ссылке идёт в ней же.",
             s.StartMode, v => s.StartMode = v,

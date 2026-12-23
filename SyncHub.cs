@@ -670,6 +670,8 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
     public void FilesChanged(ProfileInfo p, IReadOnlyList<string> paths)
     {
         if (p != Session.Profile) return;
+        if (paths.Any(f => f.StartsWith(SyncState.TabloDir, StringComparison.Ordinal))) TabloPage.Synced();
+        if (paths.All(f => f.StartsWith(SyncState.TabloDir, StringComparison.Ordinal))) return;
         MainWindow.IconsSynced();
         foreach (var site in Apps.All.Where(s => paths.Contains(Store.IconFile(s.Id))).ToList()) _ = Apps.ReloadIconAsync(site);
     }

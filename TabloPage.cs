@@ -1,0 +1,251 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Web.WebView2.Core;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Встроенная стартовая страница «Табло» (Assets/tablo): часы, поиск, плитки, обои. Живёт по прежнему адресу
+/// <see cref="UiSettings.DefaultStartUrl"/>, но сайт не запрашивается: ответы отдаёт программа из памяти — страница
+/// открывается сразу и без сети. Адрес оставлен прежним нарочно: у страницы там уже лежат плитки и обои пользователя
+/// (localStorage), откуда они один раз переезжают в файлы профиля, и StartUrl у других устройств синхронизации значит то же самое.
+///
+/// Настройки табло — файлы профиля tablo/settings.json и tablo/wallpaper: так они сами попадают в общий экспорт и в синхронизацию.
+/// В страницу они вписываются прямо в HTML (не отдельным скриптом: скрипт мог бы подключить и прочитать любой сайт).
+///
+/// Обмен со страницей — строки «mb:tablo|{json}» (Assets/tablo/tablo.js, раздел «Связь с браузером»).
+/// </summary>
+public static class TabloPage
+{
+    public const string SettingsFile = SyncState.TabloDir + "settings.json";
+    public const string WallpaperFile = SyncState.TabloDir + "wallpaper";
+
+    private const string Origin = "https://bodaiot.github.io";
+    private const string Folder = "/TabloPage/";
+    private const string Page = "TabloPage.html";
+    private const string WallpaperPath = "mb-wallpaper";
+    private const string DataMark = "<!--mb-data-->";
+    private const string Prefix = "mb:tablo|";
+
+    // ───────────────────────────── файлы страницы ─────────────────────────────
+
+    /// <summary>Файлы страницы: читаются один раз, в фоне — к первому запросу они уже в памяти.</summary>
+    private static readonly Task<Dictionary<string, byte[]>> Assets = Task.Run(() =>
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "Assets", "tablo");
+        return Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+            .ToDictionary(f => Path.GetRelativePath(root, f).Replace('\\', '/'), File.ReadAllBytes, StringComparer.OrdinalIgnoreCase);
+    });
+
+    /// <summary>Начать читать файлы страницы, пока подключается движок.</summary>
+    public static void Warm() => _ = Assets;
+
+    private static string Mime(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".html" => "text/html; charset=utf-8",
+        ".css" => "text/css; charset=utf-8",
+        ".js" => "text/javascript; charset=utf-8",
+        ".png" => "image/png",
+        ".jpg" => "image/jpeg",
+        ".woff2" => "font/woff2",
+        ".ttf" => "font/ttf",
+        _ => "application/octet-stream",
+    };
+
+    /// <summary>Файл страницы по адресу запроса; null — адрес не наш.</summary>
+    private static string? FileOf(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.GetLeftPart(UriPartial.Authority).Equals(Origin, StringComparison.OrdinalIgnoreCase)
+        && u.AbsolutePath.StartsWith(Folder, StringComparison.OrdinalIgnoreCase) ? u.AbsolutePath[Folder.Length..] : null;
+
+    private static bool IsPage(string? url) => string.Equals(FileOf(url), Page, StringComparison.OrdinalIgnoreCase);
+
+    // ───────────────────────────── подключение к странице ─────────────────────────────
+
+    /// <summary>Страницы, в которых табло может быть открыто: им рассылаются изменения из другого окна и с других устройств.</summary>
+    private static readonly List<WeakReference<CoreWebView2>> Pages = new();
+
+    /// <summary>Подключает табло к вкладке или стартовой странице. <paramref name="open"/> — открыть адрес закладки (адрес, в новой вкладке).</summary>
+    public static void Attach(CoreWebView2 cw, Action<string, bool> open)
+    {
+        Pages.RemoveAll(p => !p.TryGetTarget(out _));
+        Pages.Add(new WeakReference<CoreWebView2>(cw));
+        cw.AddWebResourceRequestedFilter(Origin + Folder + "*", CoreWebView2WebResourceContext.All);
+        cw.WebResourceRequested += (_, e) =>
+        {
+            try
+            {
+                if (FileOf(e.Request.Uri) is not { } file) return;
+                if (Content(file) is not var (bytes, mime)) return;
+                e.Response = cw.Environment.CreateWebResourceResponse(new MemoryStream(bytes, writable: false).AsRandomAccessStream(), 200, "OK",
+                    "Content-Type: " + mime + "\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff");
+            }
+            catch (Exception ex) { Journal.Log(ex); }
+        };
+        cw.WebMessageReceived += (_, e) =>
+        {
+            string? message;
+            try { message = e.TryGetWebMessageAsString(); } catch { return; /* не строка */ }
+            if (message == null || !message.StartsWith(Prefix, StringComparison.Ordinal) || !IsPage(e.Source)) return;
+            try { OnMessage(cw, message[Prefix.Length..], open); }
+            catch (Exception ex) { Journal.Log(ex); }
+        };
+    }
+
+    private static (byte[] Bytes, string Mime)? Content(string file)
+    {
+        var assets = Assets.GetAwaiter().GetResult();
+        if (file.Equals(WallpaperPath, StringComparison.OrdinalIgnoreCase))
+            return Data()?.Wallpaper is { } image ? (image, ImageMime(image)) : null;
+        if (!assets.TryGetValue(file, out var bytes)) return null;
+        if (!file.Equals(Page, StringComparison.OrdinalIgnoreCase)) return (bytes, Mime(file));
+        var html = Encoding.UTF8.GetString(bytes).Replace(DataMark, DataHtml());
+        return (Encoding.UTF8.GetBytes(html), Mime(file));
+    }
+
+    private static string ImageMime(byte[] b) => b switch
+    {
+        [0x89, 0x50, ..] => "image/png",
+        [0xFF, 0xD8, ..] => "image/jpeg",
+        [0x47, 0x49, 0x46, ..] => "image/gif",
+        [0x42, 0x4D, ..] => "image/bmp",
+        [0x52, 0x49, 0x46, 0x46, _, _, _, _, 0x57, 0x45, 0x42, 0x50, ..] => "image/webp",
+        [_, _, _, _, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66, ..] => "image/avif",
+        _ => "application/octet-stream",
+    };
+
+    // ───────────────────────────── настройки табло ─────────────────────────────
+
+    private sealed class Stored
+    {
+        public required ProfileFiles Files;
+        public JsonObject? Settings;
+        public byte[]? Wallpaper;
+        /// <summary>Меняется вместе с картинкой: по нему страница узнаёт, что обои новые.</summary>
+        public string? Version;
+
+        public void SetWallpaper(byte[]? image)
+        {
+            Wallpaper = image is { Length: > 0 } ? image : null;
+            Version = Wallpaper == null ? null : Convert.ToHexString(SHA1.HashData(Wallpaper))[..12].ToLowerInvariant();
+        }
+    }
+
+    private static Stored? _data;
+
+    /// <summary>Настройки табло открытого профиля (null — профиль закрыт). Только в потоке интерфейса.</summary>
+    private static Stored? Data()
+    {
+        if (Session.Files is not { } files) return _data = null;
+        if (_data?.Files == files) return _data;
+        var data = new Stored { Files = files, Settings = files.ReadJson<JsonObject>(SettingsFile, JsonSerializerOptions.Default) };
+        data.SetWallpaper(files.Read(WallpaperFile));
+        return _data = data;
+    }
+
+    private static JsonObject DataJson() => new()
+    {
+        ["settings"] = Data()?.Settings?.DeepClone(),
+        ["wallpaper"] = Data()?.Version is { } v ? WallpaperPath + "?v=" + v : null,
+    };
+
+    /// <summary>
+    /// Данные для страницы. Обои — сразу стилем: они рисуются первым же кадром, не дожидаясь скрипта.
+    /// Знаки &lt; &gt; &amp; в JSON экранирует сам сериализатор — закрыть тег script текст из настроек не может.
+    /// </summary>
+    private static string DataHtml()
+    {
+        var data = DataJson();
+        var custom = data["settings"]?["wallpaper"] is JsonObject w && w["custom"] is JsonValue c && c.TryGetValue<bool>(out var on) && on;
+        var image = custom && data["wallpaper"] is { } own ? own.ToString() : "back1.jpg";
+        return "<style>#bg{background-image:url(\"" + image + "\")}</style>\n"
+            + "<script type=\"application/json\" id=\"mb-data\">" + data.ToJsonString(Safe) + "</script>";
+    }
+
+    private static readonly JsonSerializerOptions Safe = new() { Encoder = JavaScriptEncoder.Default };
+
+    private static void Save(ProfileFiles files, string path, byte[]? bytes) =>
+        SaveQueue.Enqueue(SaveQueue.Take("tablo:" + Session.Profile?.Id + ":" + path, () =>
+        {
+            if (bytes == null) files.Delete(path);
+            else files.Write(path, bytes);
+            UiThread.Post(SyncHub.Touch);
+        }));
+
+    /// <summary>Файлы табло пришли с другого устройства — открытые страницы перерисовываются.</summary>
+    public static void Synced()
+    {
+        _data = null;
+        Broadcast(null);
+    }
+
+    private static void Broadcast(CoreWebView2? except)
+    {
+        var message = DataJson();
+        message["op"] = "data";
+        foreach (var page in Pages.ToList())
+            if (page.TryGetTarget(out var cw) && cw != except) Post(cw, message);
+    }
+
+    private static void Post(CoreWebView2 cw, JsonObject message)
+    {
+        try { if (IsPage(cw.Source)) cw.PostWebMessageAsString(Prefix + message.ToJsonString()); }
+        catch { /* страница закрылась */ }
+    }
+
+    // ───────────────────────────── сообщения страницы ─────────────────────────────
+
+    private static void OnMessage(CoreWebView2 cw, string json, Action<string, bool> open)
+    {
+        if (JsonNode.Parse(json) is not JsonObject m) return;
+        switch (m["op"]?.ToString())
+        {
+            case "save" when m["settings"] is JsonObject settings && Data() is { } data:
+                if (JsonNode.DeepEquals(settings, data.Settings)) return;
+                data.Settings = (JsonObject)settings.DeepClone();
+                Save(data.Files, SettingsFile, Encoding.UTF8.GetBytes(data.Settings.ToJsonString()));
+                Broadcast(cw);
+                break;
+            case "wallpaper" when Data() is { } data:
+                data.SetWallpaper(m["image"]?.ToString() is { Length: > 0 } image ? Convert.FromBase64String(image) : null);
+                Save(data.Files, WallpaperFile, data.Wallpaper);
+                Broadcast(null); // и самой странице: ей нужен адрес новой картинки
+                break;
+            case "find":
+                _ = FindAsync(cw, m["q"]?.ToString() ?? "");
+                break;
+            case "open" when m["url"]?.ToString() is { } url:
+                // Только адреса закладок: остальное страница открывает обычным переходом.
+                if (Session.Bookmarks.AllLinks().Any(n => n.Url == url)) open(url, m["newTab"]?.GetValue<bool>() == true);
+                break;
+        }
+    }
+
+    /// <summary>Закладки для строки поиска табло — те же, что под строкой адреса, вместе с иконками.</summary>
+    private static async Task FindAsync(CoreWebView2 cw, string q)
+    {
+        try
+        {
+            var files = Session.Files;
+            var found = q.Trim().Length == 0 ? [] : MainWindow.MatchBookmarks(q.Trim()).Select(n => (n.Title, Url: n.Url!)).ToList();
+            var icons = await Task.Run(() => found.Select(n => BookmarkIcons.CurrentBytes(files, n.Url, false)).ToList());
+            if (Session.Files != files) return; // профиль сменили
+            Post(cw, new JsonObject
+            {
+                ["op"] = "found",
+                ["q"] = q,
+                ["list"] = new JsonArray(found.Select((n, i) => (JsonNode)new JsonObject
+                {
+                    ["title"] = n.Title.Length > 0 ? n.Title : n.Url,
+                    ["url"] = n.Url,
+                    ["host"] = MainWindow.BookmarkHost(n.Url),
+                    ["icon"] = icons[i] is { } png ? "data:image/png;base64," + Convert.ToBase64String(png) : null,
+                }).ToArray()),
+            });
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+}

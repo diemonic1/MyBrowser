@@ -141,7 +141,7 @@ public sealed partial class MainWindow
     /// До пяти закладок, которые лучше всего подходят к набранному: по названию и адресу, и так же — набранное
     /// в другой раскладке («ghbdtn» найдёт «привет», «куьфлу» — «remake»).
     /// </summary>
-    private static List<BookmarkNode> MatchBookmarks(string q)
+    internal static List<BookmarkNode> MatchBookmarks(string q)
     {
         var variants = new[] { q.ToLowerInvariant(), KeyboardLayout.ToRussian(q), KeyboardLayout.ToEnglish(q) }
             .Distinct().Select(v => v.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Where(w => w.Length > 0).ToList();
@@ -333,7 +333,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Сайт закладки для строки подсказки: без «https://» и «www.».</summary>
-    private static string BookmarkHost(string url)
+    internal static string BookmarkHost(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || string.IsNullOrEmpty(uri.Host)) return url;
         var host = uri.Host;

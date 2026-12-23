@@ -66,28 +66,43 @@ public sealed class SyncState
     /// <summary>Записи, пропажа которых здесь не значит «удалить везде» (значки чистит сама программа).</summary>
     private static bool KeepsWhenGone(string key) => key.StartsWith("f/tab-icons/", StringComparison.Ordinal);
 
+    /// <summary>Папка профиля с настройками встроенной стартовой страницы (табло).</summary>
+    public const string TabloDir = "tablo/";
+    private static bool IsTablo(string key) => key.StartsWith("f/" + TabloDir, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Табло с другого устройства здесь ещё не применено: записи не удаляли, а файла нет. Так бывает и без P —
+    /// запись приняла версия программы, которая этих файлов не знала.
+    /// </summary>
+    private static bool TabloWaits(string key, SyncItem it) => it is { HasL: true, L: null, X: false } && IsTablo(key);
+
     /// <summary>
     /// Находит, что изменилось на устройстве с прошлого раза. <paramref name="join"/> — первая синхронизация с уже
     /// заполненным облаком: здешнее считается самым старым, облачное главнее.
     /// </summary>
     public void Diff(IReadOnlyDictionary<string, string> local, long now, string device, bool join)
     {
+        // Настройки табло каждое устройство один раз переносит из страницы (TabloPage): впервые появившиеся — самые старые (S = 0),
+        // иначе устройство, которое обновили последним, затёрло бы ими настройки остальных.
         foreach (var (key, value) in local)
         {
             if (!Items.TryGetValue(key, out var it))
             {
-                Items[key] = new SyncItem { V = value, S = join ? 0 : now, D = device };
+                Items[key] = new SyncItem { V = value, S = join || IsTablo(key) ? 0 : now, D = device };
                 continue;
             }
             if (value == it.Expected) continue;
             if (!it.X && value == it.V) { Settle(it); continue; }
             // Настройка появилась после обновления программы, а её значение уже ждало с другого устройства — это не правка.
             if (it is { P: true, HasL: true, L: null } && key.StartsWith("ui/", StringComparison.Ordinal)) { it.L = value; continue; }
+            if (TabloWaits(key, it)) { it.L = value; it.P = true; continue; }
             Change(it, value, now, device);
         }
         foreach (var (key, it) in Items)
         {
-            if (local.ContainsKey(key) || it.Expected == null) continue;
+            if (local.ContainsKey(key)) continue;
+            if (TabloWaits(key, it)) it.P = true;
+            if (it.Expected == null) continue;
             if (it.X) Settle(it);
             else if (KeepsWhenGone(key)) { it.HasL = true; it.L = null; it.P = false; }
             else Change(it, null, now, device);

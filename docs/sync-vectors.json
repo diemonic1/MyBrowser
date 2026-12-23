@@ -299,6 +299,50 @@
           "d": "me"
         }
       }
+    },
+    {
+      "name": "табло появилось впервые: s=0",
+      "now": 1766430000000,
+      "device": "me",
+      "join": false,
+      "state": {},
+      "local": {
+        "f/tablo/settings.json": "b:2"
+      },
+      "result": {
+        "f/tablo/settings.json": {
+          "v": "b:2",
+          "s": 0,
+          "d": "me"
+        }
+      }
+    },
+    {
+      "name": "табло с другого устройства ещё не применено, здесь своё старое — не правка",
+      "now": 1766430000000,
+      "device": "me",
+      "join": false,
+      "state": {
+        "f/tablo/settings.json": {
+          "v": "b:1",
+          "s": 9,
+          "d": "other",
+          "hl": true
+        }
+      },
+      "local": {
+        "f/tablo/settings.json": "b:2"
+      },
+      "result": {
+        "f/tablo/settings.json": {
+          "v": "b:1",
+          "s": 9,
+          "d": "other",
+          "l": "b:2",
+          "hl": true,
+          "p": true
+        }
+      }
     }
   ],
   "merge": [

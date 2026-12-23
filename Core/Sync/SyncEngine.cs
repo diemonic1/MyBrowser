@@ -318,6 +318,8 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     private readonly ConditionalWeakTable<ProfileFiles, SyncState[]> _states = new();
     /// <summary>Файлы профиля, которые синхронизируются: значки приложений, вкладок и закладок.</summary>
     private static readonly string[] FileDirs = ["icons/", "bookmark-icons/", "tab-icons/"];
+    /// <summary>Встроенная стартовая страница: её настройки и свои обои. По именам, а не папкой: рядом лежат резервные копии (.bak).</summary>
+    private static readonly string[] TabloFiles = [SyncState.TabloDir + "settings.json", SyncState.TabloDir + "wallpaper"];
 
     private async Task SyncProfileAsync(ProfileInfo p, Dictionary<string, Outgoing> output, CancellationToken ct)
     {
@@ -472,7 +474,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     private void CaptureFiles(ProfileFiles files, Dictionary<string, string> map, Dictionary<string, Func<byte[]?>> blobs)
     {
         var cache = _hashes.GetOrCreateValue(files);
-        foreach (var path in FileDirs.SelectMany(files.List).ToList())
+        foreach (var path in FileDirs.SelectMany(files.List).Concat(files.List(SyncState.TabloDir).Where(TabloFiles.Contains)).ToList())
         {
             if (path.EndsWith(".tmp", StringComparison.Ordinal)) continue;
             string hash;
@@ -510,7 +512,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         {
             var path = k[2..];
             // Имя пришло из облака: только известные папки и без выхода наружу.
-            if (!FileDirs.Any(d => path.StartsWith(d, StringComparison.Ordinal)) || path.Contains("..") || path.IndexOfAny(['\\', ':']) >= 0) { state.Items[k].P = false; continue; }
+            if (!FileDirs.Any(d => path.StartsWith(d, StringComparison.Ordinal)) && !TabloFiles.Contains(path) || path.Contains("..") || path.IndexOfAny(['\\', ':']) >= 0) { state.Items[k].P = false; continue; }
             if (value == null) files.Delete(path);
             else
             {
