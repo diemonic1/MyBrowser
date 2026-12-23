@@ -17,7 +17,7 @@ namespace MyBrowser.Next;
 /// список подсказок той же поисковой системы, которой ищет строка (Google или Яндекс). Сверху — до пяти подходящих
 /// закладок (сразу, без сети; с учётом другой раскладки), под тонкой чертой — подсказки поисковика, когда придут.
 /// Стрелки выбирают подсказку и подставляют её в строку, Enter — искать, Esc — закрыть список, щелчок — искать выбранное.
-/// Запросы к поисковику уходят только из набранного вами текста.
+/// Между ними — популярные сервисы (SiteSuggest). Запросы к поисковикам уходят только из набранного вами текста.
 ///
 /// Справа в строке — кнопки поиска (как на стартовой): обычный поиск, Claude, ChatGPT, YouTube и свои. Видны, только пока
 /// курсор в строке адреса.
@@ -48,6 +48,8 @@ public sealed partial class MainWindow
     private readonly List<BookmarkNode> _suggestBookmarks = new();
     /// <summary>Подсказки поисковика — под чертой. Остаются от прошлой буквы, пока не придут новые (без мигания).</summary>
     private readonly List<string> _suggestWeb = new();
+    /// <summary>Популярные сервисы (SiteSuggest) — под закладками, над чертой.</summary>
+    private readonly List<SiteSuggest.Service> _suggestSites = new();
 
     private bool _suggestShown;
     private int _suggestVersion;
@@ -119,7 +121,7 @@ public sealed partial class MainWindow
         _suggestBookmarks.Clear();
         _suggestBookmarks.AddRange(MatchBookmarks(q));
         // Адрес сайта — не поисковый запрос: подсказки поисковика не нужны (закладки — нужны).
-        if (q.Length < 2 || UrlUtil.IsSettings(q) || UrlUtil.IsFile(q) || UrlUtil.TryNormalizeSite(q) != null) _suggestWeb.Clear();
+        if (!SiteSuggest.IsQuery(q)) { _suggestWeb.Clear(); _suggestSites.Clear(); }
         ShowSuggestions(q);
         _suggestTimer.Stop();
         _suggestTimer.Start();
@@ -131,6 +133,7 @@ public sealed partial class MainWindow
         _suggestCts?.Cancel();
         _suggestActive = -1;
         _suggestBookmarks.Clear();
+        _suggestSites.Clear();
         _suggestWeb.Clear();
         CloseSuggestHost();
     }
@@ -143,6 +146,7 @@ public sealed partial class MainWindow
     /// </summary>
     internal static List<BookmarkNode> MatchBookmarks(string q)
     {
+        if (!Session.Ui.SuggestBookmarks) return [];
         var variants = new[] { q.ToLowerInvariant(), KeyboardLayout.ToRussian(q), KeyboardLayout.ToEnglish(q) }
             .Distinct().Select(v => v.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Where(w => w.Length > 0).ToList();
         var seen = new HashSet<string>();
@@ -182,8 +186,9 @@ public sealed partial class MainWindow
     {
         var q = _address.Text.Trim();
         _suggestCts?.Cancel();
-        if (q.Length < 2 || UrlUtil.IsSettings(q) || UrlUtil.IsFile(q) || UrlUtil.TryNormalizeSite(q) != null) return;
+        if (!SiteSuggest.IsQuery(q)) return;
         var cts = _suggestCts = new CancellationTokenSource();
+        _ = LoadSitesAsync(q, cts.Token);
         try
         {
             var list = await FetchSuggestionsAsync(_ui.SearchEngine, q, cts.Token);
@@ -200,6 +205,20 @@ public sealed partial class MainWindow
             _suggestWeb.Clear();
             ShowSuggestions(q);
         }
+    }
+
+    private async Task LoadSitesAsync(string q, CancellationToken ct)
+    {
+        try
+        {
+            var sites = await SiteSuggest.FindAsync(q, ct);
+            if (ct.IsCancellationRequested || !AddressFocused || _address.Text.Trim() != q || sites.SequenceEqual(_suggestSites)) return;
+            _suggestSites.Clear();
+            _suggestSites.AddRange(sites);
+            ShowSuggestions(q);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Подсказки для запроса от поисковика строки адреса. Оба отвечают в одном виде: ["запрос", ["подсказка", …]].</summary>
@@ -232,7 +251,8 @@ public sealed partial class MainWindow
         _suggestRows.Clear();
         _suggestFill.Clear();
         _suggestList.Children.Clear();
-        if (_suggestBookmarks.Count + _suggestWeb.Count == 0)
+        var sites = SiteSuggest.Without(_suggestSites, _suggestBookmarks.Select(n => n.Url!)).ToList();
+        if (_suggestBookmarks.Count + sites.Count + _suggestWeb.Count == 0)
         {
             CloseSuggestHost();
             return;
@@ -241,14 +261,16 @@ public sealed partial class MainWindow
         var text = new SolidColorBrush(Look.Text);
         var muted = new SolidColorBrush(Look.Muted);
         foreach (var node in _suggestBookmarks)
+            AddSite(SiteIcon(node.Url!), node.Title.Length > 0 ? node.Title : node.Url!, node.Url!);
+        foreach (var site in sites) AddSite(ServiceIcon(site), site.Title, site.Url);
+        void AddSite(FrameworkElement icon, string title, string url)
         {
-            var url = node.Url!;
             var body = new Grid();
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             body.Children.Add(new TextBlock
             {
-                Text = node.Title.Length > 0 ? node.Title : url, FontSize = 14, Foreground = text,
+                Text = title, FontSize = 14, Foreground = text,
                 TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
             });
             var host = new TextBlock
@@ -258,9 +280,9 @@ public sealed partial class MainWindow
             };
             Grid.SetColumn(host, 1);
             body.Children.Add(host);
-            AddSuggestRow(SiteIcon(url), body, url);
+            AddSuggestRow(icon, body, url);
         }
-        if (_suggestBookmarks.Count > 0 && _suggestWeb.Count > 0)
+        if (_suggestRows.Count > 0 && _suggestWeb.Count > 0)
             _suggestList.Children.Add(new Border
             {
                 Height = 1, Background = new SolidColorBrush(Color.FromArgb(0x4D, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(10, 4, 10, 4),
@@ -279,22 +301,27 @@ public sealed partial class MainWindow
     };
 
     /// <summary>Значок сайта закладки: сохранённый значок страницы, пока его нет — глобус.</summary>
-    private FrameworkElement SiteIcon(string url)
+    private FrameworkElement SiteIcon(string url) => IconHolder(async () => await Icons.ForBookmarkAsync(url));
+
+    private FrameworkElement ServiceIcon(SiteSuggest.Service site) =>
+        IconHolder(async () => await SiteSuggest.IconAsync(site) is { } bytes ? await TabIcons.DecodeAsync(bytes) : null);
+
+    private FrameworkElement IconHolder(Func<Task<BitmapImage?>> load)
     {
         var holder = new Grid();
         holder.Children.Add(Glyph(""));
         var size = Math.Clamp(_ui.BookmarkIconPx, 12, 28); // «Размер иконок сайтов», как в WPF-версии
         var image = new Image { Width = size, Height = size };
         holder.Children.Add(image);
-        _ = FillIconAsync(image, holder, url);
+        _ = FillIconAsync(image, holder, load);
         return holder;
     }
 
-    private async Task FillIconAsync(Image image, Grid holder, string url)
+    private async Task FillIconAsync(Image image, Grid holder, Func<Task<BitmapImage?>> load)
     {
         try
         {
-            if (await Icons.ForBookmarkAsync(url) is not { } icon) return;
+            if (await load() is not { } icon) return;
             image.Source = icon;
             holder.Children.RemoveAt(0); // глобус — только у записи без значка: иначе он просвечивает сквозь прозрачные места значка
         }

@@ -96,6 +96,7 @@ if (host) host.addEventListener("message", e => {
   if (typeof e.data !== "string" || !e.data.startsWith("mb:tablo|")) return;
   const m = JSON.parse(e.data.slice(9));
   if (m.op === "found") showBookmarks(m);
+  else if (m.op === "services") showServices(m);
   else if (m.op === "data") takeData(m);
 });
 
@@ -1560,7 +1561,7 @@ const input = $("#search");
 const suggestions = $("#suggestions");
 let sugActive = -1;
 // закладки и подсказки поисковика, строки списка и то, что набрано руками
-let sugBookmarks = [], sugWeb = [], sugRows = [], sugTyped = "";
+let sugBookmarks = [], sugServices = [], sugWeb = [], sugRows = [], sugTyped = "";
 let sugOpen = false, sugAnim = null;
 
 // показ/скрытие подсказок: окно выезжает по высоте из строки поиска
@@ -1592,7 +1593,7 @@ function clearSearch() {
   sugActive = -1;
   setSuggestions(false, true);
   suggestions.innerHTML = "";
-  sugBookmarks = []; sugWeb = []; sugRows = [];
+  sugBookmarks = []; sugServices = []; sugWeb = []; sugRows = [];
 }
 // при возврате кнопкой «Назад» браузер может восстановить старый текст
 window.addEventListener("pageshow", clearSearch);
@@ -1758,9 +1759,9 @@ input.addEventListener("input", () => {
   sugTyped = input.value;
   if (sugScript) sugScript.remove();
   sugScript = null;
-  if (!q) { sugBookmarks = []; sugWeb = []; setSuggestions(false); return; }
+  if (!q) { tell({ op: "find", q }); sugBookmarks = []; sugServices = []; sugWeb = []; setSuggestions(false); return; }
   tell({ op: "find", q });
-  if (q.length < 2) { sugWeb = []; drawSuggestions(); return; }
+  if (q.length < 2) { sugServices = []; sugWeb = []; drawSuggestions(); return; }
   sugScript = document.createElement("script");
   sugScript.src = `https://suggest.yandex.ru/suggest-ya.cgi?part=${encodeURIComponent(q)}&callback=suggest`;
   document.body.appendChild(sugScript);
@@ -1781,6 +1782,14 @@ function showBookmarks(m) {
   drawSuggestions();
 }
 
+// популярные сервисы: их ссылки присылают поисковики
+function showServices(m) {
+  if (m.q !== input.value.trim()) return;
+  if (!m.list.length && !sugServices.length) return;
+  sugServices = m.list;
+  drawSuggestions();
+}
+
 function openBookmark(url, newTab) {
   clearSearch();
   tell({ op: "open", url, newTab: !!newTab });
@@ -1788,7 +1797,7 @@ function openBookmark(url, newTab) {
 
 const GLOBE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></svg>';
 
-// сверху закладки, под чертой — подсказки поисковика
+// сверху закладки и популярные сервисы, под чертой — подсказки поисковика
 function drawSuggestions() {
   // список перерисовали, пока ходили по нему стрелками, — выбор остаётся на той же строке
   const chosen = sugActive >= 0 && sugRows[sugActive] ? sugRows[sugActive].fill : null;
@@ -1806,12 +1815,16 @@ function drawSuggestions() {
     sugRows.push({ node, fill, bookmark });
   };
   const svg = code => { const s = el("span", "sug-svg"); s.innerHTML = code; return s; };
-  sugBookmarks.forEach(b => {
+  const same = u => u.replace(/^https?:\/\/(www\.)?|\/$/g, "").toLowerCase();
+  const services = sugServices.filter(s => !sugBookmarks.some(b => same(b.url) === same(s.url)));
+  const site = (b, bookmark) => {
     let icon = svg(GLOBE_SVG);
     if (b.icon) { icon = el("img"); icon.src = b.icon; icon.alt = ""; }
-    add(b.url, true, icon, el("span", "sug-text", b.title), el("span", "sug-host", b.host));
-  });
-  if (sugBookmarks.length && sugWeb.length) suggestions.appendChild(el("div", "sug-line"));
+    add(b.url, bookmark, icon, el("span", "sug-text", b.title), el("span", "sug-host", b.host));
+  };
+  sugBookmarks.forEach(b => site(b, true));
+  services.forEach(s => site(s, false));
+  if (sugRows.length && sugWeb.length) suggestions.appendChild(el("div", "sug-line"));
   sugWeb.forEach(text => add(text, false, svg(SEARCH_SVG), el("span", "sug-text", text)));
   sugActive = chosen == null ? -1 : sugRows.findIndex(r => r.fill === chosen);
   if (sugActive >= 0) sugRows[sugActive].node.classList.add("active");

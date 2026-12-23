@@ -85,12 +85,13 @@ public static class TabloPage
             }
             catch (Exception ex) { Journal.Log(ex); }
         };
+        var asked = new Asked();
         cw.WebMessageReceived += (_, e) =>
         {
             string? message;
             try { message = e.TryGetWebMessageAsString(); } catch { return; /* не строка */ }
             if (message == null || !message.StartsWith(Prefix, StringComparison.Ordinal) || !IsPage(e.Source)) return;
-            try { OnMessage(cw, message[Prefix.Length..], open); }
+            try { OnMessage(cw, message[Prefix.Length..], open, asked); }
             catch (Exception ex) { Journal.Log(ex); }
         };
     }
@@ -198,7 +199,7 @@ public static class TabloPage
 
     // ───────────────────────────── сообщения страницы ─────────────────────────────
 
-    private static void OnMessage(CoreWebView2 cw, string json, Action<string, bool> open)
+    private static void OnMessage(CoreWebView2 cw, string json, Action<string, bool> open, Asked asked)
     {
         if (JsonNode.Parse(json) is not JsonObject m) return;
         switch (m["op"]?.ToString())
@@ -215,7 +216,9 @@ public static class TabloPage
                 Broadcast(null); // и самой странице: ей нужен адрес новой картинки
                 break;
             case "find":
-                _ = FindAsync(cw, m["q"]?.ToString() ?? "");
+                asked.Query = m["q"]?.ToString() ?? "";
+                _ = FindAsync(cw, asked.Query);
+                _ = FindServicesAsync(cw, asked.Query, asked);
                 break;
             case "open" when m["url"]?.ToString() is { } url:
                 // Только адреса закладок: остальное страница открывает обычным переходом.
@@ -223,6 +226,37 @@ public static class TabloPage
                 break;
         }
     }
+
+    /// <summary>Что в строке поиска страницы набрано последним.</summary>
+    private sealed class Asked { public string Query = ""; }
+
+    /// <summary>Популярные сервисы для строки поиска табло. Спрашиваем, когда набор на миг остановился, а не на каждую букву.</summary>
+    private static async Task FindServicesAsync(CoreWebView2 cw, string q, Asked asked)
+    {
+        try
+        {
+            await Task.Delay(120);
+            if (asked.Query != q) return;
+            var found = await SiteSuggest.FindAsync(q.Trim());
+            if (asked.Query != q) return;
+            var icons = await Task.WhenAll(found.Select(SiteSuggest.IconAsync));
+            Post(cw, new JsonObject
+            {
+                ["op"] = "services",
+                ["q"] = q,
+                ["list"] = new JsonArray(found.Select((s, i) => (JsonNode)Row(s.Title, s.Url, s.Host, icons[i])).ToArray()),
+            });
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    private static JsonObject Row(string title, string url, string host, byte[]? icon) => new()
+    {
+        ["title"] = title,
+        ["url"] = url,
+        ["host"] = host,
+        ["icon"] = icon != null ? "data:image/png;base64," + Convert.ToBase64String(icon) : null,
+    };
 
     /// <summary>Закладки для строки поиска табло — те же, что под строкой адреса, вместе с иконками.</summary>
     private static async Task FindAsync(CoreWebView2 cw, string q)
@@ -237,13 +271,8 @@ public static class TabloPage
             {
                 ["op"] = "found",
                 ["q"] = q,
-                ["list"] = new JsonArray(found.Select((n, i) => (JsonNode)new JsonObject
-                {
-                    ["title"] = n.Title.Length > 0 ? n.Title : n.Url,
-                    ["url"] = n.Url,
-                    ["host"] = MainWindow.BookmarkHost(n.Url),
-                    ["icon"] = icons[i] is { } png ? "data:image/png;base64," + Convert.ToBase64String(png) : null,
-                }).ToArray()),
+                ["list"] = new JsonArray(found.Select((n, i) => (JsonNode)Row(n.Title.Length > 0 ? n.Title : n.Url, n.Url,
+                    MainWindow.BookmarkHost(n.Url), icons[i])).ToArray()),
             });
         }
         catch (Exception ex) { Journal.Log(ex); }

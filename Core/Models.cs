@@ -399,6 +399,8 @@ public sealed class UiSettings
     /// <summary>Пока экран транслируют или показывают в звонке — уведомления не показывать и не звучать.</summary>
     public bool QuietWhileSharing { get; set; } = true;
 
+    /// <summary>Закладки в подсказках: и под строкой адреса, и в поиске табло.</summary>
+    public bool SuggestBookmarks { get; set; } = true;
     public BookmarksBarMode BookmarksBar { get; set; } = BookmarksBarMode.StartPage;
     public SearchEngine SearchEngine { get; set; } = SearchEngine.Google;
     /// <summary>Сколько длится выезд списка подсказок из-под строки адреса (мс); 0 — появляется сразу.</summary>
