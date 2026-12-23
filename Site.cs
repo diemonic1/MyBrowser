@@ -264,6 +264,8 @@ public sealed class Site
     public static event Action<Site, CoreWebView2NewWindowRequestedEventArgs>? NewWindowRequested;
     /// <summary>Страница приложения закрывается (выгрузили из памяти).</summary>
     public static event Action<Site, CoreWebView2>? PageClosing;
+    /// <summary>Обещанная страницей «картинка в картинке» (звонок в приложении).</summary>
+    internal PictureHint? Picture { get; private set; }
 
     /// <summary>Страница сейчас загружается.</summary>
     public bool IsLoading { get; private set; }
@@ -342,6 +344,8 @@ public sealed class Site
             if (View != view) return;
             var cw = view.CoreWebView2;
             PageReady?.Invoke(this, cw);
+            Picture = new PictureHint(cw);
+            cw.ContentLoading += (_, _) => PageWindow.ClosePictureOf(view);
             cw.NewWindowRequested += (_, e) => NewWindowRequested?.Invoke(this, e);
             cw.NavigationStarting += (_, _) => IsLoading = true;
             cw.NavigationCompleted += (_, e) =>
@@ -413,6 +417,7 @@ public sealed class Site
     {
         if (View is not { } view) return;
         View = null;
+        PageWindow.ClosePictureOf(view);
         if (view.Parent is Panel p) p.Children.Remove(view);
         try { if (view.CoreWebView2 is { } closing) PageClosing?.Invoke(this, closing); } catch { /* страница уже закрыта */ }
         IsLoading = LoadFailed = false;

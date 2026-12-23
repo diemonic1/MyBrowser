@@ -223,7 +223,7 @@ public sealed partial class MainWindow
         try
         {
             var f = e.WindowFeatures;
-            if (f.HasSize || f.HasPosition) return false;
+            if (f.HasSize || f.HasPosition || !f.ShouldDisplayToolbar) return false;
         }
         catch { /* признаков окна нет */ }
         var target = _edge?.SourceOf(app) == PopupSource.Edge ? _ui.EdgeLinks : _ui.SidebarLinks;
@@ -237,6 +237,14 @@ public sealed partial class MainWindow
     private void OnAppNewWindow(Site app, CoreWebView2NewWindowRequestedEventArgs e)
     {
         var url = e.Uri;
+        var near = app.View?.XamlRoot?.ContentIslandEnvironment is { } island ? Microsoft.UI.Win32Interop.GetWindowFromWindowId(island.AppWindowId) : 0;
+        if (near == 0 || !Native.IsWindowVisible(near)) near = (Focused ?? this)._hwnd;
+        // «Картинка в картинке» попап не заслоняет; всплывающее окно (вход) открылось бы под ним — попап убирается.
+        if (TryOpenPageWindow(e, app.Picture, app.View, near, null))
+        {
+            if (PageWindow.All.LastOrDefault() is { IsPicture: false }) _edge?.ClosePopup();
+            return;
+        }
         if (OpensExternally(app, e))
         {
             e.Handled = true;

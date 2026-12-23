@@ -504,6 +504,7 @@ public sealed partial class MainWindow
     public static void ShutdownAll()
     {
         TabGhost.Close();
+        PageWindow.CloseAll();
         foreach (var w in All.Where(w => !w._isPrimary).ToList())
         {
             try { w.Close(); } // страницы закрывает OnSecondaryClosed
@@ -515,6 +516,7 @@ public sealed partial class MainWindow
     /// <summary>Прячет все окна браузера (выход с профилем с паролем: окна уходят сразу, профиль запечатывается после).</summary>
     public static void HideAll()
     {
+        PageWindow.HideAll();
         foreach (var w in All.ToList())
             try { w.AppWindow.Hide(); } catch (Exception ex) { Journal.Log(ex); }
     }

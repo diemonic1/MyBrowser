@@ -16,7 +16,7 @@ public static class AppIdentity
 
     /// <summary>
     /// AppUserModelID: по нему Windows находит имя и значок (ярлык в меню «Пуск» с этим ID и запись в реестре).
-    /// Задаётся только скрытому окну медиапанели — окна браузера на панели задач группируются как раньше.
+    /// Задаётся только скрытому окну медиапанели и окнам движка (<see cref="EngineWindows"/>) — окна браузера на панели задач группируются как раньше.
     /// </summary>
     public const string AppId = "MyBrowser.Browser";
 
@@ -73,7 +73,7 @@ public static class AppIdentity
         catch { return null; }
     }
 
-    /// <summary>Окну — свой AppUserModelID (у остальных окон программы его нет).</summary>
+    /// <summary>Окну — свой AppUserModelID: окну медиапанели и окнам движка на панели задач (у остальных окон программы его нет).</summary>
     public static void SetWindowAppId(IntPtr hwnd)
     {
         var iid = typeof(IPropertyStore).GUID;

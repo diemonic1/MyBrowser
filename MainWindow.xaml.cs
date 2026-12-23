@@ -702,6 +702,8 @@ public sealed partial class MainWindow : Window
             AttachImageMenu(cw, () => tab.View, address => Host(tab).OpenTab(address, activate: true, after: tab), fromApp: false, tab);
             WireTabAudio(tab, cw);
             WireTranslation(tab, cw);
+            // Страница закрывает себя сама (window.close() после входа): движок спрашивает только о том, что ей закрывать можно.
+            cw.WindowCloseRequested += (_, _) => DispatcherQueue.TryEnqueue(() => { if (!tab.Removed) Host(tab).CloseTab(tab); });
             cw.NavigationStarting += (_, _) => { var w = Host(tab); tab.Loading = true; w._strip.Refresh(tab); w.UpdateReloadGlyph(); };
             cw.NavigationCompleted += (_, e) =>
             {
@@ -797,13 +799,21 @@ public sealed partial class MainWindow : Window
         cw.ContainsFullScreenElementChanged += (_, _) => DispatcherQueue.TryEnqueue(() => Host(tab).SetPageFullScreen(view, cw.ContainsFullScreenElement));
         cw.StatusBarTextChanged += (_, _) => { if (Host(tab) is var w && view == w.CurrentView) w.ShowLinkStatus(cw.StatusBarText); };
         cw.HistoryChanged += (_, _) => { if (Host(tab) is var w && view == w.CurrentView) w.UpdateNavButtons(); };
-        // Ссылки «в новом окне» — новой вкладкой рядом с этой.
+        var hint = new PictureHint(cw);
+        cw.ContentLoading += (_, _) => PageWindow.ClosePictureOf(view); // перешли на другую страницу
+        // Ссылки «в новом окне» — новой вкладкой рядом с этой, всплывающие окна сайтов — окном (PageWindow).
         cw.NewWindowRequested += (sender, e) =>
         {
             var w = Host(tab);
             // Средняя кнопка и Ctrl+щелчок — вкладка в фоне, открытая остаётся на месте (скрипт клавиш шлёт «bgopen» заранее).
             // Это обычный переход по адресу: связь с открывшей страницей ему не нужна.
             if (w.TryOpenInBackground(tab, e.Uri)) { e.Handled = true; return; }
+            if (w.TryOpenPageWindow(e, hint, view, w._hwnd, () =>
+                {
+                    var now = Host(tab);
+                    now.BringToFront();
+                    if (tab is { Removed: false } && now._active != tab) now.Activate(tab);
+                })) return;
             _ = w.OpenLinkedTabAsync(e, after: tab);
         };
     }
@@ -974,6 +984,7 @@ public sealed partial class MainWindow : Window
     private void RemoveTab(BrowserTab tab)
     {
         UnregisterExtTab(tab);
+        PageWindow.ClosePictureOf(tab.View);
         _strip.Remove(tab);
         _pages.Children.Remove(tab.View);
         if (tab.AutoReloadSeconds > 0) { tab.AutoReloadSeconds = 0; UpdateAutoReloadLabel(); }

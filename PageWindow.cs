@@ -1,0 +1,328 @@
+using Microsoft.UI;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.Web.WebView2.Core;
+using Windows.Graphics;
+using Color = Windows.UI.Color;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Страница собирается открыть «картинку в картинке» (documentPictureInPicture — маленькое окно звонка Google Meet). Движок сообщает
+/// о нём как о пустой вкладке без размера, поэтому скрипт страницы заранее присылает «pip|ширина|высота».
+/// </summary>
+internal sealed class PictureHint
+{
+    private const string Script = """
+        (function () {
+          if (window.top !== window || !window.DocumentPictureInPicture) return;
+          var P = DocumentPictureInPicture.prototype, request = P.requestWindow;
+          P.requestWindow = function (o) {
+            try { window.chrome.webview.postMessage('pip|' + (o && o.width | 0) + '|' + (o && o.height | 0)); } catch (e) {}
+            return request.apply(this, arguments);
+          };
+        })();
+        """;
+
+    private (int Width, int Height) _size;
+    private long _at;
+
+    public PictureHint(CoreWebView2 cw)
+    {
+        cw.WebMessageReceived += (_, e) =>
+        {
+            string? m = null;
+            try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+            if (m == null || !m.StartsWith("pip|", StringComparison.Ordinal)) return;
+            var p = m.Split('|');
+            if (p.Length != 3 || !int.TryParse(p[1], out var w) || !int.TryParse(p[2], out var h)) return;
+            _size = (w, h);
+            _at = Environment.TickCount64;
+        };
+        _ = AddAsync(cw);
+    }
+
+    private static async Task AddAsync(CoreWebView2 cw)
+    {
+        try { await cw.AddScriptToExecuteOnDocumentCreatedAsync(Script); }
+        catch { /* страницу закрыли */ }
+    }
+
+    /// <summary>Это окно — обещанная «картинка в картинке»: её размер (0 — страница не указала). Обещание действует один раз.</summary>
+    public (int Width, int Height)? Take(CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        if (_at == 0 || Environment.TickCount64 - _at > 2000 || e.Uri is { Length: > 0 } url && url != "about:blank" || e.Name is { Length: > 0 }) return null;
+        _at = 0;
+        return _size;
+    }
+}
+
+/// <summary>
+/// Окно, которое открыл сайт: всплывающее (вход через Google, оплата — window.open с размером или «popup») или «картинка в картинке»
+/// (<see cref="IsPicture"/>: поверх всех, в углу экрана, без фокуса). Как в Chrome, адрес в нём не поменять, но сайт в шапке виден всегда.
+/// Закрывается крестиком или самой страницей (window.close()).
+/// </summary>
+public sealed class PageWindow : Window
+{
+    private const double HeaderHeight = 34;
+    private static readonly List<PageWindow> Open = new();
+    /// <summary>Где и какого размера «картинку в картинке» оставили в прошлый раз (пока работает программа).</summary>
+    private static RectInt32? _pictureRect;
+
+    private readonly OverlappedPresenter _presenter;
+    private readonly Grid _root = new() { Background = Look.Brush(Look.ContentBg) };
+    private readonly Grid _header = new() { Background = Look.Brush(Look.Bar) };
+    private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+    private readonly TextBlock _site = Label(Look.Text), _title = Label(Look.Muted);
+    private readonly string _openerSite;
+    private readonly TaskCompletionSource<bool> _loaded = new();
+    private FontIcon? _maxGlyph;
+    private Native.RECT? _placing;
+    private nint _taskbarIcon;
+    private bool _fullScreen;
+
+    public PageView View { get; } = new();
+    public DialogHost Dialogs { get; } = new();
+    /// <summary>Место страницы (для плашки с адресом ссылки).</summary>
+    public Grid Host { get; } = new() { Background = Look.Brush(Look.ContentBg) };
+    public nint Hwnd { get; }
+    public bool IsPicture { get; }
+    public bool IsClosed { get; private set; }
+    public bool IsActive { get; private set; }
+    /// <summary>Элемент страницы, открывшей окно: с ней «картинка в картинке» закрывается.</summary>
+    public WebView2? Opener { get; }
+    /// <summary>Номера для расширений: окно движка этой страницы и номер окна в chrome.windows.</summary>
+    public int EngineWindow { get; set; }
+    public int Vw { get; }
+
+    public event Action? ActiveChanged;
+
+    public static IReadOnlyList<PageWindow> All => Open;
+
+    /// <param name="near">Окно, рядом с которым открыть.</param>
+    /// <param name="back">«Вернуться на вкладку» — кнопка «картинки в картинке»; null — возвращаться некуда.</param>
+    public PageWindow(bool picture, int width, int height, nint near, WebView2? opener, string openerSite, int vw, Action? back)
+    {
+        IsPicture = picture;
+        Opener = opener;
+        Vw = vw;
+        _openerSite = openerSite;
+        Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        _presenter = OverlappedPresenter.Create();
+        _presenter.SetBorderAndTitleBar(true, false);
+        _presenter.IsAlwaysOnTop = picture;
+        _presenter.IsMinimizable = _presenter.IsMaximizable = !picture;
+        AppWindow.SetPresenter(_presenter);
+        DpiGuard.Attach(Hwnd, () => _placing);
+        Native.DarkFrame(Hwnd, 0x00333333);
+        try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); }
+        catch (Exception ex) { Journal.Log(ex); }
+
+        BuildHeader(back);
+        _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _root.Children.Add(_header);
+        Grid.SetRow(Host, 1);
+        _root.Children.Add(Host);
+        Grid.SetRow(Dialogs, 1);
+        _root.Children.Add(Dialogs);
+        Content = _root;
+        ShowTitle(null, null);
+        MainWindow.AttachProfileHotkey(_root);
+
+        _root.SizeChanged += (_, _) => UpdateCaption();
+        _root.Loaded += (_, _) => { UpdateCaption(); _loaded.TrySetResult(true); };
+        Activated += (_, e) =>
+        {
+            IsActive = e.WindowActivationState != WindowActivationState.Deactivated;
+            ActiveChanged?.Invoke();
+        };
+        AppWindow.Changed += (_, e) =>
+        {
+            if (_maxGlyph != null && (e.DidSizeChange || e.DidPresenterChange))
+                _maxGlyph.Glyph = _presenter.State == OverlappedPresenterState.Maximized ? "\uE923" : "\uE922";
+            if (IsPicture && _placing == null && !_fullScreen && (e.DidPositionChange || e.DidSizeChange) && AppWindow.IsVisible)
+                _pictureRect = new RectInt32(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
+        };
+        Closed += (_, _) =>
+        {
+            IsClosed = true;
+            Open.Remove(this);
+            _loaded.TrySetResult(false);
+            try { View.Close(); } catch (Exception ex) { Journal.Log(ex); }
+            if (_taskbarIcon != 0) Native.DestroyIcon(_taskbarIcon);
+        };
+        Open.Add(this);
+        Place(width, height, near);
+    }
+
+    private static TextBlock Label(Color color) => new()
+    {
+        FontSize = 12.5, FontFamily = Look.UiFont, Foreground = Look.Brush(color),
+        VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+    };
+
+    /// <summary>Показывает окно и подключает страницу к движку. false — окно успели закрыть.</summary>
+    public async Task<bool> StartAsync()
+    {
+        if (IsPicture) AppWindow.Show(false); // звонок не отбирает клавиатуру у того, с чем работают
+        else
+        {
+            Activate();
+            Native.ForceForeground(Hwnd);
+        }
+        // Пока содержимое окна не загружено, WebView2 в него не добавляется (0x800F1000).
+        if (!await _loaded.Task) return false;
+        Host.Children.Add(View);
+        await Engine.AttachAsync(View);
+        if (!IsClosed && !IsPicture) View.Focus(FocusState.Programmatic);
+        return !IsClosed;
+    }
+
+    // ───────────────────────────── место ─────────────────────────────
+
+    /// <summary>
+    /// Размер — какой просит сайт (это размер самой страницы, в точках), не больше рабочей области. Всплывающее встаёт по центру
+    /// открывшего окна, «картинка в картинке» — в правом нижнем углу его монитора или где её оставили в прошлый раз.
+    /// </summary>
+    private void Place(int width, int height, nint near)
+    {
+        if (Native.MonitorOf(near) is not { } m) return;
+        var k = m.Scale;
+        var work = m.Work;
+        int workW = work.Right - work.Left, workH = work.Bottom - work.Top;
+        var (w, h) = IsPicture ? (width > 0 ? width : 400, height > 0 ? height : 300) : (width > 0 ? width : 1000, height > 0 ? height : 720);
+        var pw = Math.Min((int)(Math.Max(w, IsPicture ? 240 : 360) * k), IsPicture ? workW * 8 / 10 : workW);
+        var ph = Math.Min((int)((Math.Max(h, IsPicture ? 120 : 260) + HeaderHeight) * k), IsPicture ? workH * 8 / 10 : workH);
+        int x, y;
+        var restored = false;
+        if (IsPicture)
+        {
+            var gap = (int)(16 * k);
+            (x, y) = (work.Right - pw - gap, work.Bottom - ph - gap);
+            if (_pictureRect is { } last && Native.Monitors().Any(o => o.Work.Contains(new Native.POINT { X = last.X + last.Width / 2, Y = last.Y + 10 })))
+                (x, y, pw, ph, restored) = (last.X, last.Y, last.Width, last.Height, true);
+        }
+        else
+        {
+            var over = Native.GetWindowRect(near, out var r) && r.Right - r.Left > 0 ? r : work;
+            x = Math.Clamp(over.Left + (over.Right - over.Left - pw) / 2, work.Left, work.Right - pw);
+            y = Math.Clamp(over.Top + (over.Bottom - over.Top - ph) / 2, work.Top, work.Bottom - ph);
+        }
+        _placing = new Native.RECT { Left = x, Top = y, Right = x + pw, Bottom = y + ph };
+        AppWindow.MoveAndResize(new RectInt32(x, y, pw, ph));
+        // У окна есть невидимые поля (за них тянут размер): страница должна получить столько места, сколько просила.
+        int fx = AppWindow.Size.Width - AppWindow.ClientSize.Width, fy = AppWindow.Size.Height - AppWindow.ClientSize.Height;
+        if (!restored && (fx > 0 || fy > 0))
+        {
+            _placing = new Native.RECT { Left = x - fx / 2, Top = y, Right = x + pw + fx - fx / 2, Bottom = y + ph + fy };
+            AppWindow.MoveAndResize(new RectInt32(x - fx / 2, y, pw + fx, ph + fy));
+        }
+        _placing = null;
+    }
+
+    // ───────────────────────────── шапка ─────────────────────────────
+
+    private void BuildHeader(Action? back)
+    {
+        _header.Height = HeaderHeight;
+        _header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _site.Margin = new Thickness(12, 0, 8, 0);
+        _header.Children.Add(_site);
+        Grid.SetColumn(_title, 1);
+        _header.Children.Add(_title);
+
+        void Add(string glyph, double size, string tip, Action click) => _buttons.Children.Add(Look.IconButton(glyph, 34, HeaderHeight, size, tip, click, Look.Muted));
+        if (IsPicture)
+        {
+            if (back != null) Add("\uE8A7", 12, "Вернуться на вкладку", () => { Close(); back(); });
+        }
+        else
+        {
+            Add("\uE72C", 12, "Обновить", () => { try { View.CoreWebView2?.Reload(); } catch (Exception ex) { Journal.Log(ex); } });
+            Add("\uE921", 10, "Свернуть", () => _presenter.Minimize());
+            Add("\uE922", 10, "Развернуть", () => { if (_presenter.State == OverlappedPresenterState.Maximized) _presenter.Restore(); else _presenter.Maximize(); });
+            _maxGlyph = ((Grid)_buttons.Children[^1]).Children.OfType<FontIcon>().LastOrDefault();
+        }
+        _buttons.Children.Add(Look.IconButton("\uE8BB", 38, HeaderHeight, 10, "Закрыть", Close, Look.Muted,
+            Color.FromArgb(0x4D, 0xFF, 0x57, 0x57), Color.FromArgb(255, 0xFF, 0x8A, 0x8A)));
+        foreach (var b in _buttons.Children.OfType<Grid>()) Hint.Attach(b, (string)b.Tag, this, HintSide.Below);
+        Grid.SetColumn(_buttons, 2);
+        _header.Children.Add(_buttons);
+    }
+
+    /// <summary>Шапка левее кнопок — заголовок окна: перетаскивание и двойной щелчок делает Windows.</summary>
+    private void UpdateCaption()
+    {
+        if (IsClosed || _root.XamlRoot is not { } xr || _buttons.ActualWidth <= 0) return;
+        try
+        {
+            var k = xr.RasterizationScale;
+            var left = Math.Max(0, _root.ActualWidth - _buttons.ActualWidth);
+            _site.MaxWidth = Math.Max(0, left - 20); // сайт важнее названия: оно обрезается первым
+            RectInt32[] zones = _fullScreen ? [] : [new RectInt32(0, 0, (int)Math.Round(left * k), (int)Math.Round(HeaderHeight * k))];
+            Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id)
+                .SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption, zones);
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    /// <summary>Сайт и название в шапке и на панели задач. Пустая страница (её заполняет открывшая) — сайт открывшей.</summary>
+    public void ShowTitle(string? url, string? title)
+    {
+        var host = IsPicture ? "" : UrlUtil.HostOf(url ?? "");
+        _site.Text = host.Length > 0 ? host : _openerSite;
+        var named = !string.IsNullOrWhiteSpace(title) && !title.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase);
+        _title.Text = named ? title!.Trim() : "";
+        Title = (named ? title!.Trim() : _site.Text) + " - MyBrowser";
+    }
+
+    /// <summary>Значок сайта — на панели задач и в Alt+Tab.</summary>
+    public void ShowIcon(byte[] png)
+    {
+        if (IsClosed || Native.IconFromPng(png) is not (var icon and not 0)) return;
+        AppWindow.SetIcon(Win32Interop.GetIconIdFromIcon(icon));
+        if (_taskbarIcon != 0) Native.DestroyIcon(_taskbarIcon);
+        _taskbarIcon = icon;
+    }
+
+    /// <summary>Видео на весь экран: шапка прячется, окно — на весь монитор.</summary>
+    public void SetFullScreen(bool on)
+    {
+        if (IsClosed || on == _fullScreen) return;
+        _fullScreen = on;
+        _header.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        AppWindow.SetPresenter(on ? FullScreenPresenter.Create() : _presenter);
+        UpdateCaption();
+    }
+
+    /// <summary>Вопрос страницы (alert, confirm) — окно должно быть видно.</summary>
+    public void Reveal()
+    {
+        if (!IsClosed && _presenter.State == OverlappedPresenterState.Minimized) _presenter.Restore();
+    }
+
+    // ───────────────────────────── вместе с программой ─────────────────────────────
+
+    /// <summary>Открывшая страница закрывается или уходит на другую: её «картинка в картинке» закрывается, как в Chrome.</summary>
+    public static void ClosePictureOf(WebView2 opener)
+    {
+        foreach (var w in Open.Where(w => w.IsPicture && w.Opener == opener).ToList()) w.Close();
+    }
+
+    /// <summary>Профиль закрывается: его страниц остаться не должно.</summary>
+    public static void CloseAll()
+    {
+        foreach (var w in Open.ToList())
+            try { w.Close(); } catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    public static void HideAll()
+    {
+        foreach (var w in Open.ToList())
+            try { w.AppWindow.Hide(); } catch (Exception ex) { Journal.Log(ex); }
+    }
+}

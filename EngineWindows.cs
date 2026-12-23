@@ -51,6 +51,12 @@ internal static class EngineWindows
     {
         try
         {
+            if (Native.IsEngineTaskbarWindow(hwnd))
+            {
+                // Иначе на панели задач — значок Microsoft Edge WebView2.
+                Native.SetProgramIcon(hwnd);
+                AppIdentity.SetWindowAppId(hwnd);
+            }
             if (Seen.ContainsKey(hwnd) || !Native.IsStandalonePageWindow(hwnd)) return;
             Seen[hwnd] = false;
             var watcher = _watcher;

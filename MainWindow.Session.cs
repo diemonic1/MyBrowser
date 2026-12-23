@@ -300,6 +300,7 @@ public sealed partial class MainWindow
         _notifier?.CloseAll();
         _notifier?.LoadHistory([]);
         _dialogs?.Dismiss();
+        if (_isPrimary) PageWindow.CloseAll();
         CloseSiteDataView();
         StopExtensions();
         Icons.Reset();

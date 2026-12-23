@@ -625,6 +625,14 @@ public sealed partial class MainWindow
                     if (w._extWindows.ContainsKey(owner)) st.Tabs[ew] = (owner, true, 0);
                 }
             }
+            foreach (var win in PageWindow.All)
+            {
+                if (win.IsPicture || win.EngineWindow == 0) continue;
+                st.Tabs[win.EngineWindow] = (win.Vw, true, 0);
+                var p = win.AppWindow.Position;
+                var s = win.AppWindow.Size;
+                st.Windows.Add((win.Vw, win.IsActive, "popup", p.X, p.Y, s.Width, s.Height));
+            }
             foreach (var (vw, win) in w._extWindows)
             {
                 var p = win.AppWindow.Position;
@@ -632,6 +640,7 @@ public sealed partial class MainWindow
                 st.Windows.Add((vw, win.IsActive, "popup", p.X, p.Y, s.Width, s.Height));
             }
             st.Focused = w._extWindows.FirstOrDefault(x => x.Value.IsActive).Key is var active and > 0 ? active
+                : PageWindow.All.FirstOrDefault(x => x.IsActive && !x.IsPicture && x.EngineWindow != 0) is { } page ? page.Vw
                 : All.FirstOrDefault(x => x._extActive)?._vw ?? Focused?._vw ?? ExtVw;
             return st;
         }
@@ -651,12 +660,14 @@ public sealed partial class MainWindow
             foreach (var id in windows)
                 if (FindTab(id) is { } found) found.Window.CloseTab(found.Tab);
                 else if (ExtWindowOf(id) is { } own) own.Close();
+                else if (PageWindow.All.FirstOrDefault(x => x.EngineWindow == id) is { } page) page.Close();
             ExtensionsHub.Runtime?.StateChanged();
         }
 
         public void ActivateTab(int window)
         {
             if (FindTab(window) is { } found) { if (found.Window._active != found.Tab) found.Window.Activate(found.Tab); }
+            else if (PageWindow.All.FirstOrDefault(x => x.EngineWindow == window) is { } page) page.Activate();
             else ExtWindowOf(window)?.Activate();
         }
 
@@ -701,12 +712,14 @@ public sealed partial class MainWindow
         public void CloseWindow(int vw)
         {
             if (w._extWindows.TryGetValue(vw, out var win)) win.Close();
+            else if (PageWindow.All.FirstOrDefault(x => x.Vw == vw) is { } page) page.Close();
             else if (WindowByVw(vw) is { _isPrimary: false } browser) browser.Close(); // основное окно расширение не закрывает
         }
 
         public void FocusWindow(int? vw)
         {
             if (vw is { } v && w._extWindows.TryGetValue(v, out var win)) win.Activate();
+            else if (vw != null && PageWindow.All.FirstOrDefault(x => x.Vw == vw) is { } page) page.Activate();
             else Target(vw, w).BringToFront();
         }
 

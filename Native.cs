@@ -150,12 +150,28 @@ public static partial class Native
         var ex = (long)GetWindowLongPtr(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED | WS_EX_TOOLWINDOW;
         if (noActivate) ex |= WS_EX_NOACTIVATE;
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)ex);
+        // Служебные окна (панели у края экрана, подсказки, уведомления) — с владельцем: в списке «Чем поделиться» при демонстрации
+        // экрана таких окон нет ни в браузерах, ни в звонках. Попап приложения (noActivate: false) показать можно.
+        if (noActivate) SetWindowLongPtr(hwnd, -8 /* GWLP_HWNDPARENT */, HiddenOwner());
         SetLayeredWindowAttributes(hwnd, 0, 255, 2 /* LWA_ALPHA */);
         uint off = 1 /* DWMNCRP_DISABLED */, corner = 1 /* DWMWCP_DONOTROUND */, border = 0xFFFFFFFE /* DWMWA_COLOR_NONE */;
         DwmSetWindowAttribute(hwnd, 2 /* DWMWA_NCRENDERING_POLICY */, ref off, 4);
         DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref corner, 4);
         DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, ref border, 4);
         SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | 0x4 /* NOZORDER */ | SWP_NOACTIVATE | 0x20 /* FRAMECHANGED */);
+    }
+
+    [DllImport("user32.dll", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode)]
+    private static extern nint CreateWindowEx(uint ex, string cls, string name, uint style, int x, int y, int w, int h, nint parent, nint menu, nint inst, nint param);
+    private static nint _hiddenOwner;
+
+    /// <summary>Невидимое окно — владелец служебных окон. Живёт, пока работает программа (вместе с ним закрылись бы и они).</summary>
+    private static nint HiddenOwner()
+    {
+        if (_hiddenOwner != 0) return _hiddenOwner;
+        _hiddenOwner = CreateWindowEx((uint)(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE), "Static", "MyBrowser — служебное", 0x80000000 /* WS_POPUP */, 0, 0, 0, 0, 0, 0, 0, 0);
+        SetWindowPos(_hiddenOwner, 1 /* HWND_BOTTOM */, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        return _hiddenOwner;
     }
 
     /// <summary>Окно целиком пропускает мышь насквозь (к тому, что под ним) или снова ловит её.</summary>
@@ -245,8 +261,14 @@ public static partial class Native
     }
 
     /// <summary>Окно — это <paramref name="owner"/> или принадлежит ему (диалоги страницы: выбор файла, печать).</summary>
-    public static bool BelongsTo(nint hwnd, nint owner) =>
-        hwnd != 0 && (hwnd == owner || GetAncestor(hwnd, 3 /* GA_ROOTOWNER */) == owner);
+    public static bool BelongsTo(nint hwnd, nint owner)
+    {
+        // По цепочке владельцев, а не GA_ROOTOWNER: у служебных окон есть свой владелец (HiddenOwner), и самым верхним был бы он.
+        for (var h = hwnd == 0 ? 0 : GetAncestor(hwnd, 2 /* GA_ROOT */); h != 0; h = GetWindow(h, 4 /* GW_OWNER */))
+            if (h == owner) return true;
+        return hwnd != 0 && hwnd == owner;
+    }
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
 
     public static uint ProcessId(nint hwnd)
     {
@@ -350,6 +372,27 @@ public static partial class Native
         if (!IsWindowVisible(hwnd) || ClassName(hwnd) != "Chrome_WidgetWin_1") return false;
         var style = (long)GetWindowLongPtr(hwnd, GWL_STYLE);
         return (style & WsCaption) == WsCaption && (style & WsChild) == 0 && GetAncestor(hwnd, 3 /* GA_ROOTOWNER */) == hwnd;
+    }
+
+    /// <summary>Окно Chromium, у которого есть кнопка на панели задач («…предоставляет доступ к вашему экрану», инструменты разработчика).</summary>
+    public static bool IsEngineTaskbarWindow(nint hwnd) =>
+        IsWindowVisible(hwnd) && ClassName(hwnd) == "Chrome_WidgetWin_1" && GetWindow(hwnd, 4 /* GW_OWNER */) == 0
+        && ((long)GetWindowLongPtr(hwnd, GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) == 0 && GetAncestor(hwnd, 2 /* GA_ROOT */) == hwnd;
+
+    [DllImport("user32.dll", EntryPoint = "LoadImageW", CharSet = CharSet.Unicode)] private static extern nint LoadImage(nint inst, string name, uint type, int cx, int cy, uint flags);
+    private static nint _bigIcon, _smallIcon;
+
+    /// <summary>Значок программы — чужому окну (окнам движка). Сообщения не ждут ответа: движок может быть занят.</summary>
+    public static void SetProgramIcon(nint hwnd)
+    {
+        if (_bigIcon == 0)
+        {
+            var file = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+            _bigIcon = LoadImage(0, file, 1 /* IMAGE_ICON */, GetSystemMetrics(11 /* SM_CXICON */), GetSystemMetrics(12), 0x10 /* LR_LOADFROMFILE */);
+            _smallIcon = LoadImage(0, file, 1, GetSystemMetrics(49 /* SM_CXSMICON */), GetSystemMetrics(50), 0x10);
+        }
+        PostMessage(hwnd, 0x0080 /* WM_SETICON */, 1 /* ICON_BIG */, _bigIcon);
+        PostMessage(hwnd, 0x0080, 0 /* ICON_SMALL */, _smallIcon);
     }
 
     public static string ProcessName(nint hwnd)
