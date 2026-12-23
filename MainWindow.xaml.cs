@@ -26,6 +26,7 @@ public sealed partial class MainWindow : Window
     private readonly UiSettings _ui;
     private readonly nint _hwnd;
     private readonly OverlappedPresenter _presenter;
+    private readonly FullScreenGuard _fullScreenGuard;
 
     private readonly TabStrip _strip;
     private readonly Grid _pages = new();
@@ -78,6 +79,7 @@ public sealed partial class MainWindow : Window
         _presenter.PreferredMinimumWidth = (int)(760 * scale);
         _presenter.PreferredMinimumHeight = (int)(480 * scale);
         AppWindow.SetPresenter(_presenter);
+        _fullScreenGuard = new FullScreenGuard(AppWindow, _hwnd);
         // Окно перенесли на монитор с другим масштабом: наименьший размер — по его масштабу (раньше считался один раз).
         DpiGuard.Attach(_hwnd, () => _placingRect, k => UiThread.Post(() =>
         {
@@ -1344,11 +1346,11 @@ public sealed partial class MainWindow : Window
             Grid.SetRow(_content, 0); Grid.SetColumn(_content, 0);
             Grid.SetRowSpan(_content, 4); Grid.SetColumnSpan(_content, 2);
             _contentBg.CornerRadius = _contentClip.CornerRadius = new CornerRadius(0);
-            AppWindow.SetPresenter(Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen);
+            _fullScreenGuard.Enter();
         }
         else
         {
-            AppWindow.SetPresenter(_presenter);
+            _fullScreenGuard.Leave(_presenter);
             foreach (var child in _hiddenByFullScreen) child.Visibility = Visibility.Visible;
             _hiddenByFullScreen.Clear();
             Grid.SetRow(_content, 3); Grid.SetColumn(_content, 1);

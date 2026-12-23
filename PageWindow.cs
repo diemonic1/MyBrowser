@@ -72,6 +72,7 @@ public sealed class PageWindow : Window
     private static RectInt32? _pictureRect;
 
     private readonly OverlappedPresenter _presenter;
+    private readonly FullScreenGuard _fullScreenGuard;
     private readonly Grid _root = new() { Background = Look.Brush(Look.ContentBg) };
     private readonly Grid _header = new() { Background = Look.Brush(Look.Bar) };
     private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
@@ -117,6 +118,7 @@ public sealed class PageWindow : Window
         _presenter.IsAlwaysOnTop = picture;
         _presenter.IsMinimizable = _presenter.IsMaximizable = !picture;
         AppWindow.SetPresenter(_presenter);
+        _fullScreenGuard = new FullScreenGuard(AppWindow, Hwnd);
         DpiGuard.Attach(Hwnd, () => _placing);
         Native.DarkFrame(Hwnd, 0x00333333);
         try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); }
@@ -300,7 +302,7 @@ public sealed class PageWindow : Window
         if (IsClosed || on == _fullScreen) return;
         _fullScreen = on;
         _header.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
-        AppWindow.SetPresenter(on ? FullScreenPresenter.Create() : _presenter);
+        if (on) _fullScreenGuard.Enter(); else _fullScreenGuard.Leave(_presenter);
         UpdateCaption();
     }
 
