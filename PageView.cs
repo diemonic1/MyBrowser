@@ -27,9 +27,10 @@ public partial class PageView : WebView2
         AllowDrop = true;
         GettingFocus += OnGettingFocus;
         PageHost.Attach(this);
-        DragEnter += (_, e) => _started = Environment.TickCount64;
+        DragEnter += (_, e) => { if (!RefuseOwn(e)) _started = Environment.TickCount64; };
         DragOver += (_, e) =>
         {
+            if (RefuseOwn(e)) return;
             var now = Environment.TickCount64;
             if (now - _lastOver < OverEveryMs)
             {
@@ -40,8 +41,19 @@ public partial class PageView : WebView2
             _lastOver = now;
             _started = now;
         };
-        DragLeave += (_, _) => _started = Environment.TickCount64;
-        Drop += (_, _) => _started = Environment.TickCount64;
+        DragLeave += (_, e) => { if (!RefuseOwn(e)) _started = Environment.TickCount64; };
+        Drop += (_, e) => { if (!RefuseOwn(e)) _started = Environment.TickCount64; };
+    }
+
+    /// <summary>Страница, из которой сейчас тянут картинку (<see cref="ImageDrag"/>): на саму себя она её не принимает, иначе открыла бы файл вместо сайта.</summary>
+    internal static object? DragSource;
+
+    private bool RefuseOwn(DragEventArgs e)
+    {
+        if (!ReferenceEquals(DragSource, this)) return false;
+        e.AcceptedOperation = DataPackageOperation.None;
+        e.Handled = true; // до движка не доходит
+        return true;
     }
 
     private bool _focusLater;

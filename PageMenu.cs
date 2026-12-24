@@ -18,6 +18,22 @@ public static class PageMenu
     /// <summary>Меню открыто: щелчок по нему не «мимо» попапа приложения.</summary>
     public static bool IsOpen { get; private set; }
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CoreWebView2, List<CoreWebView2ContextMenuItem>> Items = new();
+
+    /// <summary>Страница просит меню: прежние свои пункты больше не нужны. Вызывать раньше всех, кто пункты добавляет.</summary>
+    public static void Begin(CoreWebView2 cw) => Items.GetOrCreateValue(cw).Clear();
+
+    /// <summary>
+    /// Свой пункт меню. Создавать только так: пункт, на который в программе никто не ссылается, сборщик мусора убирает вместе с его
+    /// CustomItemSelected, хотя в меню он остаётся, — и нажатие на него иногда ничего не делало (docs/ARCHITECTURE.md, п. 52).
+    /// </summary>
+    public static CoreWebView2ContextMenuItem Item(CoreWebView2 cw, string label, CoreWebView2ContextMenuItemKind kind)
+    {
+        var item = cw.Environment.CreateContextMenuItem(label, null, kind);
+        Items.GetOrCreateValue(cw).Add(item);
+        return item;
+    }
+
     /// <param name="ready">Пункты, которые дописываются не сразу (адрес картинки): меню ждёт их.</param>
     public static async Task ShowAsync(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, FrameworkElement? view,
         Task ready, Action<string> openUrl, Action<string> copy)

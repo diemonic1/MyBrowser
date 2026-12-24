@@ -136,6 +136,7 @@ public partial class App : Application
             MainWindow.SetEdge(_edge);
             if (Session.StartProfile() is { } profile) OpenProfile(profile);
             SyncHub.Start();
+            _ = Task.Run(() => ImageDrag.CleanUp(TimeSpan.Zero)); // картинки, которые перетаскивали в прошлый раз
             // Первый запуск: у готовых приложений — логотипы с их сайтов (как при добавлении из каталога).
             if (Session.FirstRun) foreach (var site in Apps.All.ToList()) _ = Apps.FetchIconAsync(site);
             // Уведомления других профилей — чуть позже, чтобы не замедлять запуск открытого.

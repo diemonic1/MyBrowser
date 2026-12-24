@@ -222,8 +222,10 @@ public sealed partial class MainWindow
     {
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(ContextImageScript);
         TrackFrames(cw);
+        ImageDrag.Attach(cw, view);
         cw.ContextMenuRequested += (sender, e) =>
         {
+            PageMenu.Begin(cw);
             if (!fromApp && Host(tab).TryShowTabloMenu(cw, e, view())) return;
             try { AddSearchItem(cw, e, openUrl); }
             catch (Exception ex) { Journal.Log(ex); }
@@ -243,10 +245,10 @@ public sealed partial class MainWindow
         if (text.Length == 0) return;
         var shown = text.Length > 32 ? text[..32].TrimEnd() + "…" : text;
         var engine = _ui.SearchEngine == SearchEngine.Yandex ? "Яндексе" : "Google";
-        var item = cw.Environment.CreateContextMenuItem($"Искать «{shown.Replace("&", "&&")}» в {engine}", null, CoreWebView2ContextMenuItemKind.Command);
+        var item = PageMenu.Item(cw, $"Искать «{shown.Replace("&", "&&")}» в {engine}", CoreWebView2ContextMenuItemKind.Command);
         var url = UrlUtil.SearchUrl(_ui.SearchEngine, text);
         item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => openUrl(url));
-        e.MenuItems.Insert(0, cw.Environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
+        e.MenuItems.Insert(0, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
         e.MenuItems.Insert(0, item);
     }
 
@@ -380,20 +382,20 @@ public sealed partial class MainWindow
 
         if (web)
         {
-            var open = cw.Environment.CreateContextMenuItem("Открыть картинку в новой вкладке", null, CoreWebView2ContextMenuItemKind.Command);
+            var open = PageMenu.Item(cw, "Открыть картинку в новой вкладке", CoreWebView2ContextMenuItemKind.Command);
             open.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => openUrl(src));
             items.Insert(at++, open);
         }
 
         var engine = _ui.ImageSearchEngine == ImageSearchEngine.Google ? "Google" : "Яндекс Картинках";
-        var search = cw.Environment.CreateContextMenuItem($"Найти по картинке в {engine}", null, CoreWebView2ContextMenuItemKind.Command);
+        var search = PageMenu.Item(cw, $"Найти по картинке в {engine}", CoreWebView2ContextMenuItemKind.Command);
         search.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() =>
         {
             if (fromApp) BringToFront();
             _ = SearchImageFromPageAsync(src, page);
         });
         items.Insert(at++, search);
-        items.Insert(at, cw.Environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
+        items.Insert(at, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
     }
 
     /// <summary>

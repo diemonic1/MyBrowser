@@ -130,7 +130,7 @@ public static class ExtensionMenus
                     var type = item["type"]?.ToString();
                     if (type == "separator")
                     {
-                        list.Add(cw.Environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
+                        list.Add(PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
                         continue;
                     }
                     var title = (item["title"]?.ToString() ?? "").Replace("%s", selection.Length > 32 ? selection[..32] + "…" : selection).Replace("&", "&&");
@@ -139,7 +139,7 @@ public static class ExtensionMenus
                         : type == "checkbox" ? CoreWebView2ContextMenuItemKind.CheckBox
                         : type == "radio" ? CoreWebView2ContextMenuItemKind.Radio
                         : CoreWebView2ContextMenuItemKind.Command;
-                    var m = cw.Environment.CreateContextMenuItem(title, null, kind);
+                    var m = PageMenu.Item(cw, title, kind);
                     m.IsEnabled = Enabled(item);
                     if (kind is CoreWebView2ContextMenuItemKind.CheckBox or CoreWebView2ContextMenuItemKind.Radio)
                         m.IsChecked = item["checked"]?.GetValueKind() == JsonValueKind.True;
@@ -160,7 +160,7 @@ public static class ExtensionMenus
             if (top.Count == 0) continue;
             if (top.Count == 1) { blocks.Add(top[0]); continue; }
             // Несколько пунктов одного расширения — подменю с его именем, как в Chrome.
-            var group = cw.Environment.CreateContextMenuItem(ExtensionsHub.DisplayName(e2).Replace("&", "&&"), null, CoreWebView2ContextMenuItemKind.Submenu);
+            var group = PageMenu.Item(cw, ExtensionsHub.DisplayName(e2).Replace("&", "&&"), CoreWebView2ContextMenuItemKind.Submenu);
             foreach (var x in top) group.Children.Add(x);
             blocks.Add(group);
         }
@@ -172,10 +172,10 @@ public static class ExtensionMenus
             if (items[i].Name == "inspectElement") { at = i; break; }
         // Разделитель перед пунктами расширений (если перед ними что-то есть и это не разделитель).
         if (at > 0 && items[at - 1].Kind != CoreWebView2ContextMenuItemKind.Separator)
-            items.Insert(at++, cw.Environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
+            items.Insert(at++, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
         foreach (var b in blocks) items.Insert(at++, b);
         if (at < items.Count && items[at].Kind != CoreWebView2ContextMenuItemKind.Separator)
-            items.Insert(at, cw.Environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
+            items.Insert(at, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
     }
 
     // ───────────────────────────── шаблоны адресов ─────────────────────────────
