@@ -101,6 +101,7 @@ if (host) host.addEventListener("message", e => {
   else if (m.op === "data") takeData(m);
   else if (m.op === "weather") takeWeather(m);
   else if (m.op === "cities") showCities(m);
+  else if (m.op === "show") showAsked(m);
 });
 
 const toBase64 = blob => new Promise((res, rej) => {
@@ -193,56 +194,10 @@ function brandFor(url) {
    НАСТРОЙКИ ПО УМОЛЧАНИЮ
 ========================================================= */
 
-const L = (title, url, extra = {}) => ({ type: "link", id: uid(), title, url, ...extra });
-
-function defaultItems() {
-  return [
-    L("ВКонтакте", "https://vk.com/", { label: "hide", bg: "#2562a7", logoScale: 95 }),
-    L("YouTube", "https://www.youtube.com/", { label: "hide", bg: "#c52020", logoScale: 110 }),
-    { type: "folder", id: uid(), title: "Магазины", items: [
-      L("М.Видео", "https://www.mvideo.ru/", { logoMode: "custom", logoData: "icons/logo-mvideo.png", logoScale: 115 }),
-      L("Избранное — OZON", "https://www.ozon.ru/my/favorites", { label: "hide" }),
-      L("Wildberries", "https://www.wildberries.ru/", { logoMode: "custom", logoData: "icons/logo-wildberries.png", label: "hide", logoScale: 120 }),
-      L("Я. Маркет", "https://market.yandex.ru/", { logoMode: "custom", logoData: "icons/logo-ymarket.png", label: "hide", bg: "#ff4112", logoScale: 135 }),
-      L("Megamarket", "https://megamarket.ru/", { logoMode: "custom", logoData: "icons/logo-megamarket.png", bg: "#f5f5f5" }),
-      L("AliExpress", "https://aliexpress.ru/", { logoMode: "custom", logoData: "icons/logo-aliexpress.png", logoScale: 120 }),
-      L("lamoda", "https://www.lamoda.ru/", { logoMode: "custom", logoData: "icons/logo-lamoda.png", logoScale: 115 }),
-      L("DNS", "https://www.dns-shop.ru/", { logoMode: "custom", logoData: "icons/logo-dns.png", bg: "#ea7e23", logoScale: 105 }),
-    ]},
-    { type: "folder", id: uid(), title: "Яндекс", items: [
-      L("Картинки", "https://yandex.ru/images/"),
-      L("Карты", "https://yandex.ru/maps/"),
-      L("Погода", "https://yandex.ru/pogoda/"),
-      L("Переводчик", "https://translate.yandex.ru/"),
-      L("Почта", "https://mail.yandex.ru/"),
-      L("Диск", "https://disk.yandex.ru/"),
-      L("Такси", "https://taxi.yandex.ru/"),
-      L("Авто.ру", "https://auto.ru/"),
-      L("Яндекс", "https://ya.ru/"),
-      L("Музыка", "https://music.yandex.ru/"),
-      L("Еда", "https://eda.yandex.ru/"),
-      L("Маркет", "https://market.yandex.ru/"),
-    ]},
-  ];
-}
-
-const DEFAULTS = {
-  clock: { show: true, font: "Special Sans", weight: 100, size: 90, height: 100, color: "#ffffff", spacing: 0,
-           seconds: false, shadowColor: "#000000", shadowOpacity: 0.5, shadowX: 4, shadowY: 5, shadowBlur: 4 },
-  date:  { show: true, font: "Roboto", weight: 300, size: 20, color: "#ffffff", opacity: 0.85,
-           shadowColor: "#000000", shadowOpacity: 0.6, shadowX: 3, shadowY: 2, shadowBlur: 2,
-           position: "below", gap: -9, format: "long" },
-  weather: { show: false, city: null, unit: "c", icon: "color", scale: 100, site: "yandex", siteUrl: "" }, // city: { name, region, lat, lon }
-  layout: { anchor: "flow", align: "center", top: 200, offsetX: 0, offsetY: -79 },
-  backing: { enabled: false, color: "#000000", opacity: 0.2, blur: 0, radius: 24, padX: 40, padY: 14 },
-  search: { show: true, width: 1060, height: 48, radius: 30, marginTop: 40, fontSize: 18, font: "Segoe UI", weight: 400,
-            bg: "#f5f5f5", bgOpacity: 1, color: "#000000", blur: 0, shadow: true },
-  tiles:  { width: 230, height: 145, gap: 10, radius: 14, marginTop: 50, align: "center",
-            labelSize: 14, perRow: 4, folderOpacity: 0.15, folderCols: 4 },
-  wallpaper: { custom: false, dim: 7, blur: 0 },
-  anim: { type: "zoom", duration: 420, stagger: true, suggest: 160 },
-  items: null,
-};
+// сами значения и стандартные плитки — в panel.js
+const DEFAULTS = PANEL.defaults;
+const withId = it => ({ ...it, id: uid(), ...(it.items && { items: it.items.map(withId) }) });
+const defaultItems = () => PANEL.items.map(withId);
 
 const LS_KEY = "tablo.settings.v2";
 let S;
@@ -1054,17 +1009,6 @@ function renderFolderGrid() {
 
 /* ---------- анимация папки ---------- */
 
-const FOLDER_ANIMS = [
-  ["zoom", "Из плитки (как в Яндексе)"],
-  ["pop", "Пружина из центра"],
-  ["fade", "Растворение"],
-  ["slide", "Выезд снизу"],
-  ["drop", "Падение сверху"],
-  ["flip", "3D-поворот"],
-  ["blur", "Из размытия"],
-  ["none", "Без анимации"],
-];
-
 function tileTransform(tr, pr) {
   return `translate(${tr.left - pr.left}px,${tr.top - pr.top}px) scale(${tr.width / pr.width},${tr.height / pr.height})`;
 }
@@ -1505,176 +1449,55 @@ function cFont(label, path) {
   const hint = el("div", "font-hint", "Шрифт не установлен на этом компьютере. Установите его файлы .ttf и обновите страницу.");
   hint.dataset.path = path;
   hint.style.display = missingFonts.has(getPath(S, path)) ? "" : "none";
-  const r = cSelect(label, path, FONTS.map(f => [f.name, f.name + (f.g !== undefined ? "  (Google)" : "")]));
+  const r = cSelect(label, path, PANEL.fonts);
   r.addEventListener("input", updateFontHints);
   const wrap = el("div");
   wrap.append(r, hint);
   return wrap;
 }
 const section = t => el("div", "st-section", t);
-const WEIGHTS = [[100, "100 — тонкий"], [200, "200"], [300, "300 — светлый"], [400, "400 — обычный"],
-  [500, "500"], [600, "600"], [700, "700 — жирный"], [800, "800"], [900, "900"]].map(([v, l]) => [String(v), l]);
-
-function textBlockControls(p) {
-  return [
-    cFont("Шрифт", p + ".font"),
-    cSelect("Толщина", p + ".weight", WEIGHTS, true),
-    cColor("Цвет", p + ".color"),
-    section("Тень"),
-    cColor("Цвет тени", p + ".shadowColor"),
-    cRange("Прозрачность", p + ".shadowOpacity", 0, 1, 0.05),
-    cRange("Смещение X", p + ".shadowX", -20, 20, 1, "px"),
-    cRange("Смещение Y", p + ".shadowY", -20, 20, 1, "px"),
-    cRange("Размытие", p + ".shadowBlur", 0, 40, 1, "px"),
-  ];
-}
-
-const TABS = {
-  "Часы": () => [
-    cSwitch("Показывать", "clock.show"),
-    cSwitch("Секунды", "clock.seconds"),
-    cRange("Размер", "clock.size", 20, 300, 1, "px"),
-    cRange("Высота шрифта", "clock.height", 50, 100, 1, "%"),
-    cRange("Межбуквенный", "clock.spacing", -10, 30, 1, "px"),
-    ...textBlockControls("clock"),
-    section("Положение"),
-    cSelect("Где", "layout.anchor", [["flow", "Над поиском"], ["center", "По центру экрана"],
-      ["top-left", "Слева сверху"], ["top-right", "Справа сверху"],
-      ["bottom-left", "Слева снизу"], ["bottom-right", "Справа снизу"]]),
-    cSelect("Выравнивание", "layout.align", [["left", "Слева"], ["center", "По центру"], ["right", "Справа"]]),
-    cRange("Отступ сверху", "layout.top", 0, 600, 1, "px"),
-    cRange("Сдвиг X", "layout.offsetX", -800, 800, 1, "px"),
-    cRange("Сдвиг Y", "layout.offsetY", -400, 400, 1, "px"),
-    section("Подложка под часами и датой"),
-    cSwitch("Включить", "backing.enabled"),
-    cColor("Цвет", "backing.color"),
-    cRange("Прозрачность", "backing.opacity", 0, 1, 0.05),
-    cRange("Размытие фона", "backing.blur", 0, 40, 1, "px"),
-    cRange("Скругление", "backing.radius", 0, 100, 1, "px"),
-    cRange("Отступ гориз.", "backing.padX", 0, 120, 1, "px"),
-    cRange("Отступ верт.", "backing.padY", 0, 80, 1, "px"),
-  ],
-  "Дата": () => [
-    cSwitch("Показывать", "date.show"),
-    cSelect("Формат", "date.format", [["long", "четверг, 10 декабря"], ["full", "четверг, 10 декабря 2026 г."],
-      ["short", "10 декабря"], ["num", "10.12.2026"]]),
-    cSelect("Положение", "date.position", [["below", "Под часами"], ["above", "Над часами"], ["right", "Справа от часов"]]),
-    cRange("Отступ от часов", "date.gap", -40, 80, 1, "px"),
-    cRange("Размер", "date.size", 8, 120, 1, "px"),
-    cRange("Непрозрачность", "date.opacity", 0.1, 1, 0.05),
-    ...textBlockControls("date"),
-  ],
-  "Погода": () => {
+// Вкладки описаны в panel.js, здесь — только то, что одной строкой настройки не описать.
+const CUSTOM = {
+  city: () => {
     const find = textInput("", "Найти город");
     find.classList.add("wt-search");
     find.addEventListener("input", () => searchCity(find.value));
-    const service = cSelect("Открывать", "weather.site", [["yandex", "Яндекс Погода"], ["gismeteo", "Gismeteo, Санкт-Петербург"], ["other", "Другой сайт"]]);
-    const address = textInput(S.weather.siteUrl, "https://example.com");
-    bind(address, "weather.siteUrl");
-    const own = row("Адрес", address);
-    const showOwn = () => { own.style.display = S.weather.site === "other" ? "" : "none"; };
-    service.addEventListener("input", showOwn);
-    showOwn();
+    setTimeout(() => { renderWeatherCard(); keepWeather(); });
+    return [row("Город", find), el("div", "wt-found"), el("div", "wt-card")];
+  },
+  source: () => {
     const link = (text, url) => { const a = el("a", null, text); a.href = url; a.target = "_blank"; a.rel = "noopener"; return a; };
     const source = el("div", "wt-note");
     source.append("Данные о погоде: ", link("Open-Meteo.com", "https://open-meteo.com/"), " (лицензия ", link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
       "), список городов: ", link("GeoNames", "https://www.geonames.org/"), ". Температура округлена до целых градусов, обновляется раз в полчаса. "
       + "Open-Meteo получает только название при поиске и координаты выбранного города.");
-    setTimeout(() => { renderWeatherCard(); keepWeather(); });
-    return [
-      cSwitch("Показывать", "weather.show"),
-      row("Город", find),
-      el("div", "wt-found"),
-      el("div", "wt-card"),
-      cRange("Размер", "weather.scale", 50, 150, 5, "%"),
-      cSelect("Температура", "weather.unit", [["c", "°C, по Цельсию"], ["f", "°F, по Фаренгейту"]]),
-      cSelect("Значок", "weather.icon", [["color", "Цветной"], ["mono", "Одноцветный"]]),
-      section("По нажатию на погоду"),
-      service, own,
-      section("Источник"),
-      source,
-    ];
+    return [source];
   },
-  "Поиск": () => [
-    cSwitch("Показывать", "search.show"),
-    section("Плашка"),
-    cRange("Ширина", "search.width", 300, 1600, 10, "px"),
-    cRange("Высота", "search.height", 30, 100, 1, "px"),
-    cRange("Скругление", "search.radius", 0, 50, 1, "px"),
-    cRange("Отступ сверху", "search.marginTop", 0, 300, 1, "px"),
-    cFont("Шрифт", "search.font"),
-    cSelect("Толщина", "search.weight", WEIGHTS, true),
-    cRange("Размер текста", "search.fontSize", 10, 32, 1, "px"),
-    cColor("Цвет фона", "search.bg"),
-    cRange("Непрозрачность", "search.bgOpacity", 0, 1, 0.05),
-    cRange("Размытие фона", "search.blur", 0, 40, 1, "px"),
-    cColor("Цвет текста", "search.color"),
-    cSwitch("Тень", "search.shadow"),
-    (() => {
-      const d = el("div");
-      d.style.cssText = "color:#999;font-size:12px;line-height:1.5;margin-top:4px";
-      d.textContent = "Поисковик и кнопки справа — те же, что в строке адреса: они задаются в настройках браузера, раздел «Поиск».";
-      return d;
-    })(),
-  ],
-  "Закладки": () => {
-    const out = [
-      el("div", "btn-row"),
-      section("Плитки"),
-      cRange("Ширина", "tiles.width", 80, 400, 1, "px"),
-      cRange("Высота", "tiles.height", 60, 300, 1, "px"),
-      cRange("Промежуток", "tiles.gap", 0, 40, 1, "px"),
-      cRange("Скругление", "tiles.radius", 0, 40, 1, "px"),
-      cRange("Отступ сверху", "tiles.marginTop", 0, 300, 1, "px"),
-      cRange("Размер подписи", "tiles.labelSize", 9, 24, 1, "px"),
-      cSelect("Выравнивание", "tiles.align", [["left", "Слева"], ["center", "По центру"], ["right", "Справа"]]),
-      cRange("Фон папок", "tiles.folderOpacity", 0, 1, 0.05),
-      cRange("Колонок в папке", "tiles.folderCols", 1, 8, 1),
-      cRange("Плиток в ряду", "tiles.perRow", 1, 10, 1),
-      section("Список (порядок, папки)"),
-      el("div", "bm-list"),
-      el("div", "btn-row"),
-    ];
-    const mk = () => {
-      const b1 = el("button", "btn primary", "+ Сайт"); b1.onclick = () => openLinkDialog(null, null);
-      const b2 = el("button", "btn", "+ Папка"); b2.onclick = () => openFolderDialog(null);
-      return [b1, b2];
-    };
-    out[0].append(...mk());
+  tilesAdd: () => {
+    const box = el("div", "btn-row");
+    const b1 = el("button", "btn primary", "+ Сайт"); b1.onclick = () => openLinkDialog(null, null);
+    const b2 = el("button", "btn", "+ Папка"); b2.onclick = () => openFolderDialog(null);
+    box.append(b1, b2);
+    return [box];
+  },
+  tilesList: () => {
+    const box = el("div", "btn-row");
     const rst = el("button", "btn danger", "Сбросить закладки к стандартным");
     rst.onclick = () => {
       if (!confirm("Вернуть стандартные закладки? Текущие будут удалены.")) return;
       if (openFolderId) closeFolder(true);
       S.items = defaultItems(); rerender();
     };
-    out[out.length - 1].appendChild(rst);
-    out.push(el("div", "st-hint"));
-    out[out.length - 1].style.cssText = "color:#999;font-size:12px;margin-top:6px;line-height:1.5";
-    out[out.length - 1].textContent = "Плитки можно перетаскивать мышью прямо на странице. Перетащите сайт на середину папки — он попадёт внутрь; из открытой папки — за её пределы, чтобы вынуть. Правый клик по плитке — редактирование.";
-    return out;
+    box.appendChild(rst);
+    return [el("div", "bm-list"), box, noteEl("Плитки можно перетаскивать мышью прямо на странице. Перетащите сайт на середину папки — он попадёт внутрь; из открытой папки — за её пределы, чтобы вынуть. Правый клик по плитке — редактирование.")];
   },
-  "Анимация": () => {
+  tryFolder: () => {
     const test = el("button", "btn primary", "Посмотреть на первой папке");
-    test.onclick = () => {
-      const f = folders()[0];
-      if (!f) return alert("Нет ни одной папки");
-      closeSettings();
-      setTimeout(() => openFolder(f.id), 380);
-    };
+    test.onclick = tryFolder;
     const r = el("div", "btn-row"); r.appendChild(test);
-    return [
-      section("Открытие и закрытие папки"),
-      cSelect("Тип", "anim.type", FOLDER_ANIMS),
-      cRange("Длительность", "anim.duration", 0, 1500, 10, "мс"),
-      (() => { const d = el("div"); d.style.cssText = "color:#999;font-size:12px;margin:-2px 0 6px 130px"; d.textContent = "меньше — быстрее; закрытие чуть быстрее открытия"; return d; })(),
-      cSwitch("Плитки по очереди", "anim.stagger"),
-      r,
-      section("Подсказки поиска"),
-      cRange("Длительность", "anim.suggest", 0, 600, 10, "мс"),
-      (() => { const d = el("div"); d.style.cssText = "color:#999;font-size:12px;margin:-2px 0 6px 130px"; d.textContent = "выезд окна с подсказками из строки поиска; 0 — без анимации"; return d; })(),
-    ];
+    return [r];
   },
-  "Обои": () => {
+  wallpaper: () => {
     const pv = el("div", "wp-preview");
     const up = el("button", "btn primary", "Загрузить свои обои…");
     up.onclick = async () => {
@@ -1695,15 +1518,9 @@ const TABS = {
     };
     const br = el("div", "btn-row"); br.append(up, rs);
     setTimeout(loadWallpaper);
-    return [
-      pv, br,
-      section("Затемнение / осветление"),
-      cRange("Затемнение", "wallpaper.dim", -100, 100, 1, "%"),
-      (() => { const d = el("div"); d.style.cssText = "color:#999;font-size:12px;margin:-2px 0 6px 130px"; d.textContent = "< 0 — светлее, > 0 — темнее"; return d; })(),
-      cRange("Размытие", "wallpaper.blur", 0, 30, 1, "px"),
-    ];
+    return [pv, br];
   },
-  "Ещё": () => {
+  reset: () => {
     const rs = el("button", "btn danger", "Сбросить всё");
     rs.onclick = async () => {
       if (!confirm("Сбросить все настройки, закладки и обои к стандартным?")) return;
@@ -1714,18 +1531,69 @@ const TABS = {
       loadSettings(); save(); flushSave(); tell({ op: "wallpaper", image: null }); applySettings(); updateClock(); renderMain(); loadWallpaper(); renderTab();
     };
     const r2 = el("div", "btn-row"); r2.append(rs);
-    const note = el("div");
-    note.style.cssText = "color:#999;font-size:12px;margin-top:10px;line-height:1.5";
-    note.textContent = "Настройки табло, плитки, папки и свои обои хранит браузер: они входят в его общий экспорт и импорт и в синхронизацию между компьютерами.";
-    return [section("Сброс"), r2, note];
+    return [r2];
   },
 };
+
+function noteEl(text) {
+  const d = el("div", null, text);
+  d.style.cssText = "color:#999;font-size:12px;margin-top:8px;line-height:1.5";
+  return d;
+}
+
+// в настройках браузера нажали «Вид плитки» или «Посмотреть анимацию»
+function showAsked(m) {
+  if (m.what === "folder") tryFolder();
+  else if (m.what === "tile" && locate(m.id)) {
+    closeSettings();
+    if (locate(m.id).item.type === "folder") openFolderDialog(m.id); else openLinkDialog(m.id);
+  }
+}
+
+function tryFolder() {
+  const f = folders()[0];
+  if (!f) return alert("Нет ни одной папки");
+  closeSettings();
+  setTimeout(() => openFolder(f.id), 380);
+}
+
+function controlFor(r) {
+  if (r.type === "section") return [section(r.label)];
+  if (r.type === "note") return [noteEl(r.label)];
+  if (r.type === "custom") return CUSTOM[r.name]();
+  if (r.type === "switch") return [cSwitch(r.label, r.path)];
+  if (r.type === "color") return [cColor(r.label, r.path)];
+  if (r.type === "font") return [cFont(r.label, r.path)];
+  if (r.type === "weight") return [cSelect(r.label, r.path, PANEL.weights, true)];
+  if (r.type === "select") return [cSelect(r.label, r.path, r.options)];
+  if (r.type === "url") {
+    const i = textInput(getPath(S, r.path), r.placeholder);
+    bind(i, r.path);
+    return [row(r.label, i)];
+  }
+  const out = [cRange(r.label, r.path, r.min, r.max, r.step, r.unit)];
+  if (r.hint) { const d = noteEl(r.hint); d.style.margin = "-2px 0 6px 130px"; out.push(d); }
+  return out;
+}
+
+function tabControls(name) {
+  const out = [], checks = [];
+  for (const r of PANEL.tabs.find(t => t.name === name).rows) {
+    const nodes = controlFor(r);
+    if (r.when) checks.push(() => nodes.forEach(n => { n.style.display = getPath(S, r.when[0]) === r.when[1] ? "" : "none"; }));
+    out.push(...nodes);
+  }
+  const check = () => checks.forEach(c => c());
+  if (checks.length) out.forEach(n => n.addEventListener("input", check));
+  check();
+  return out;
+}
 
 let curTab = "Часы";
 function renderTabs() {
   const box = $("#stTabs");
   box.innerHTML = "";
-  for (const name of Object.keys(TABS)) {
+  for (const { name } of PANEL.tabs) {
     const b = el("button", "st-tab" + (name === curTab ? " active" : ""), name);
     b.onclick = () => { curTab = name; renderTabs(); renderTab(); };
     box.appendChild(b);
@@ -1734,7 +1602,7 @@ function renderTabs() {
 function renderTab() {
   const body = $("#stBody");
   body.innerHTML = "";
-  TABS[curTab]().forEach(n => body.appendChild(n));
+  tabControls(curTab).forEach(n => body.appendChild(n));
   renderBookmarkList();
   body.scrollTop = 0;
 }
@@ -2024,3 +1892,4 @@ renderTabs();
 renderTab();
 loadWallpaper();
 moveOldSettings();
+if (stored.show) showAsked(stored.show);

@@ -28,6 +28,8 @@ public interface ISettingsHost
     void ResetPopups();
     void ReloadAllApps();
     void OpenDataFolder();
+    /// <summary>Открыть табло и показать на нём правку плитки или анимацию папки (<see cref="TabloPage.Show"/>).</summary>
+    void ShowOnTablo(System.Text.Json.Nodes.JsonObject show);
     void ExportData();
     void ImportData();
     DateTime? DndUntil { get; }
@@ -143,10 +145,16 @@ public sealed partial class SettingsPage : Grid
         IsTabStop = true;
         _pages =
         [
-            new("", "Общие", "Запуск браузера и стартовая вкладка.", false, BuildGeneral),
+            new("", "Общие", "Запуск программы, браузер по умолчанию, ссылки из приложений и данные.", false, BuildGeneral),
             new("", "Профили", "У каждого профиля свои приложения, входы в аккаунты, закладки, вкладки, уведомления и история. Настройки интерфейса и панелей — общие.", false, BuildProfiles),
             new("\uE895", "Синхронизация", "Одни и те же профили, приложения, закладки, история и настройки на всех ваших устройствах — через ваше S3-хранилище.", false, BuildSync),
             new("", "Оформление", "Акцентный цвет, окрашивание панелей и вид загруженных приложений.", false, BuildLook),
+            new("\uE737", "Окно браузера", "На каком мониторе и какого размера открываются окна.", false, BuildWindow),
+            new("\uE80F", "Стартовая вкладка", "Что открывается по «+» и Ctrl+T, и весь вид встроенного табло: часы, дата, погода, поиск, плитки и обои. То же самое — под шестерёнкой на самом табло.", false, BuildStart),
+            new("", "Вкладки", "Что открывается после закрытия вкладки и вид вкладок вверху окна.", false, BuildTabs),
+            new("", "Закладки", "Панель закладок под строкой адреса: когда она видна, импорт из других браузеров и экспорт.", false, BuildBookmarks),
+            new("", "Поиск", "Чем ищет строка адреса и кнопки поиска справа в ней — как на стартовой странице.", false, BuildSearch),
+            new("\uE8CB", "Прокрутка", "Плавная прокрутка страниц колесом мыши.", false, BuildScroll),
             new("", "Приложения", "Сайты, закреплённые на боковой и всплывающей панелях. Дополнительные приложения спрятаны за кнопкой «⋯».", false, BuildApps),
             new("", "Боковая панель", "Полоса с приложениями слева в окне браузера.", false, BuildSidebar),
             new("", "Попап приложения", "Окно, в котором открывается приложение по щелчку на боковой или всплывающей панели.", false, BuildPopups),
@@ -154,11 +162,8 @@ public sealed partial class SettingsPage : Grid
             new("", "Вид всплывающей панели", "Цвет, форма, анимация и тень всплывающей панели.", true, BuildEdgeLook),
             new("", "Иконки приложений", "Размер иконок и счётчики непрочитанных — одинаково на боковой и всплывающей панелях.", true, BuildIcons),
             new("", "Уведомления", "Уведомления сайтов: «не беспокоить», звук и сколько они видны на экране.", false, BuildNotifications),
-            new("", "Закладки", "Панель закладок под строкой адреса: когда она видна, импорт из других браузеров и экспорт.", false, BuildBookmarks),
-            new("", "Вкладки", "Вид вкладок вверху окна: иконки сайтов и названия.", false, BuildTabs),
             new("", "Загрузки", "Менеджер загрузок: кнопка у строки адреса, папка для файлов и список скачанного.", false, BuildDownloads),
             new("", "Расширения", "Расширения Chrome: менеджер у строки адреса, установка из Chrome Web Store, распакованные (dev) и импорт из других браузеров.", false, BuildExtensions),
-            new("", "Поиск", "Чем ищет строка адреса и кнопки поиска справа в ней — как на стартовой странице.", false, BuildSearch),
             new("", "Сочетания клавиш", "Сочетания клавиш браузера — как в Chrome, Edge и Яндексе.", false, BuildShortcuts),
             new("\uEDA2", "Данные сайтов", "Cookie и хранилища сайтов текущего профиля: сколько и чего сохранено. Удаление сайта выходит из его аккаунтов.", false, BuildSiteData),
         ];
@@ -247,7 +252,6 @@ public sealed partial class SettingsPage : Grid
         dock.Children.Add(frame);
 
         var list = new StackPanel();
-        Grid.SetRow(list, 2);
         for (var i = 0; i < _pages.Length; i++)
         {
             var index = i;
@@ -277,7 +281,10 @@ public sealed partial class SettingsPage : Grid
             Foreground = Look.Brush(Color.FromArgb(255, 0x55, 0x55, 0x55)), Margin = new Thickness(12, 14, 0, 0), FontFamily = Look.UiFont,
         };
         list.Children.Add(version);
-        dock.Children.Add(list);
+        // Разделов много: в невысоком окне список прокручивается, а кнопка под ним остаётся на месте.
+        var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 0, -10, 10), Padding = new Thickness(0, 0, 10, 0) };
+        Grid.SetRow(scroll, 2);
+        dock.Children.Add(scroll);
 
         var reset = DialogHost.ButtonOf("Вернуть всё по умолчанию", false, ResetAll);
         reset.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -506,7 +513,8 @@ public sealed partial class SettingsPage : Grid
                 kept.Add(item);
             }
             if (kept.Count == 0 && !pageMatch) continue;
-            result.Add(SearchSectionHeader(i));
+            // «Стартовая вкладка» разбита на части — открыть ту, где нашлось.
+            result.Add(SearchSectionHeader(i, kept.FirstOrDefault()?.El.Tag as string));
             result.AddRange(kept.Select(k => k.El));
             found += kept.Count(k => !k.IsGroup);
             if (kept.Count == 0) found++;
@@ -517,7 +525,7 @@ public sealed partial class SettingsPage : Grid
         UpdateNav();
     }
 
-    private FrameworkElement SearchSectionHeader(int index)
+    private FrameworkElement SearchSectionHeader(int index, string? part = null)
     {
         var page = _pages[index];
         var accent = Look.Brush(Look.Accent);
@@ -530,6 +538,7 @@ public sealed partial class SettingsPage : Grid
         header.Tapped += (_, _) =>
         {
             ClearSearch();
+            if (part != null) _startPart = part;
             _page = index;
             ShowPage(index);
         };
@@ -614,7 +623,7 @@ public sealed partial class SettingsPage : Grid
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 24, 0) };
         text.Children.Add(RowTitle(title));
-        text.Children.Add(RowHint(hint));
+        if (hint.Length > 0) text.Children.Add(RowHint(hint));
         grid.Children.Add(text);
         control.VerticalAlignment = VerticalAlignment.Center;
         SetColumn(control, 1);

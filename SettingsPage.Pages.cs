@@ -39,30 +39,6 @@ public sealed partial class SettingsPage
         Switch("Отправлять анонимные отчёты об ошибках", "Помогают разработчикам находить и исправлять сбои. " + ErrorConsent.What,
             Session.Config.ErrorReports == true, ErrorConsent.Set);
 
-        Group("Прокрутка");
-        Switch("Плавная прокрутка колесом", "Страница едет к цели плавно и замедляясь. Прокрутка при этом ждёт скрипты " +
-            "страницы, поэтому на тяжёлых сайтах рывков может быть больше. Выключено — обычная " +
-            "прокрутка движка. Тачпад и колёса с плавным шагом прокручиваются как обычно.",
-            s.SmoothScroll, v => { s.SmoothScroll = v; Rebuild(); });
-        if (s.SmoothScroll)
-        {
-            Slider("Плавность", "Сколько длится доводка страницы после шага колеса. Меньше — резче, больше — мягче.",
-                100, 700, 10, s.SmoothScrollMs, v => s.SmoothScrollMs = v, v => $"{v:0} мс");
-            Slider("Длина шага", "Насколько страница сдвигается за один щелчок колеса — относительно обычной прокрутки Windows.",
-                0.5, 3, 0.1, s.SmoothScrollStep, v => s.SmoothScrollStep = v, v => $"×{v:0.0}");
-            Switch("Гасить рывки страницы", "Если страница на миг подвисла, прокрутка продолжается плавно с того же места, а не прыгает на пропущенное расстояние.",
-                s.SmoothScrollDamp, v => s.SmoothScrollDamp = v);
-        }
-
-        Group("Панели");
-        Switch("Боковая панель", "Полоса слева в окне браузера. Выключена — скрыта целиком, а её кнопки стоят справа вверху, рядом с кнопками окна.",
-            s.ShowSidebarPanel, v => s.ShowSidebarPanel = v);
-        Switch("Кнопки синхронизации, настроек, уведомлений и истории", "Стоят на боковой панели (или справа вверху, если она скрыта). Выключены — остаётся только значок профиля: " +
-            "всё это всегда есть в его меню, а состояние синхронизации показывает цветное кольцо вокруг него.",
-            s.ShowQuickButtons, v => s.ShowQuickButtons = v);
-        Switch("Всплывающая панель", "Панель с приложениями у края экрана. Когда именно она работает — в разделе «Всплывающая панель».",
-            s.EdgeMode != EdgeMode.Off, v => s.EdgeMode = v ? EdgeMode.Always : EdgeMode.Off);
-
         Group("Ссылки из приложений");
         Chips("Приложение с боковой панели", "Где открываются ссылки, по которым щёлкнули в приложении, открытом с боковой панели.",
             s.SidebarLinks, v => s.SidebarLinks = v,
@@ -71,52 +47,6 @@ public sealed partial class SettingsPage
             "Внешний браузер — тот, что выбран по умолчанию в Windows (если это MyBrowser, ссылки откроются здесь). Окна входа в аккаунт всегда открываются здесь.",
             s.EdgeLinks, v => s.EdgeLinks = v,
             (LinkTarget.Internal, "В этом браузере"), (LinkTarget.External, "Во внешнем браузере"));
-
-        Group("Окно браузера");
-        Chips("Где открывать окно браузера", "При запуске программы и при открытии из трея. «Там, где закрыли» — на том же мониторе " +
-            "и того же размера, что было в прошлый раз. Если окон было несколько, после перезапуска все вернутся на свои места, а не по этой настройке. Запуск свёрнутым в трей на это не влияет. " +
-            "Монитор можно указать и в команде запуска: MyBrowser.exe --monitor 2. Несколько окон сразу, со ссылками и пустые: " +
-            "MyBrowser.exe --window 1 https://ya.ru --window 2.",
-            s.WindowMonitor, v => { s.WindowMonitor = v; Rebuild(); },
-            (WindowMonitorMode.Primary, "На основном мониторе"), (WindowMonitorMode.Remember, "Там, где закрыли"),
-            (WindowMonitorMode.Specific, "На выбранном мониторе"));
-        if (s.WindowMonitor == WindowMonitorMode.Specific)
-        {
-            var monitors = MainWindow.NumberedMonitors();
-            var options = monitors.Select((m, i) => (i + 1, $"{i + 1}: {m.Bounds.Width}×{m.Bounds.Height}" + (m.IsPrimary ? ", основной" : ""))).ToList();
-            if (s.WindowMonitorNumber > monitors.Count) options.Add((s.WindowMonitorNumber, $"{s.WindowMonitorNumber}: не подключён"));
-            Chips("Монитор", "Мониторы пронумерованы слева направо. Если выбранный монитор отключён, окно откроется на основном.",
-                s.WindowMonitorNumber, v => s.WindowMonitorNumber = v, options.ToArray());
-        }
-        Chips("Как открываются новые окна", "Окно вынесенной вкладки и «Новое окно»: развёрнутое или обычного размера.",
-            s.NewWindowsMaximized, v => s.NewWindowsMaximized = v,
-            (true, "Развёрнутыми"), (false, "Оконными"));
-
-        Group("Стартовая вкладка");
-        TextField("Адрес стартовой вкладки", "Страница, которая открывается по «+» и Ctrl+T. Пусто — встроенное табло: часы, поиск и плитки.",
-            s.StartUrl == UiSettings.DefaultStartUrl ? "" : s.StartUrl, "", v =>
-            {
-                if (v.Length == 0) { s.StartUrl = UiSettings.DefaultStartUrl; return true; }
-                var url = UrlUtil.TryNormalizeSite(v);
-                if (url == null) return false;
-                s.StartUrl = url;
-                return true;
-            }, "Встроенное табло");
-        Chips("Сколько стартовых вкладок", "«Одна» — стартовая страница всегда в памяти и не рисуется как вкладка. «Сколько угодно» — как в Chrome: " +
-            "«+» и Ctrl+T открывают новую стартовую вкладку, переход по ссылке идёт в ней же.",
-            s.StartMode, v => s.StartMode = v,
-            (StartTabMode.Single, "Одна"), (StartTabMode.Multiple, "Сколько угодно"));
-        Switch("Поиск по картинке из буфера", "Ctrl+V на стартовой вкладке, когда в буфере обмена картинка (скриншот, " +
-            "скопированное изображение или файл-картинка), открывает поиск по картинке в новой вкладке и сразу ищет по ней. " +
-            "Выключено — картинка вставляется в стартовую страницу как обычно.", s.PasteImageSearch, v => s.PasteImageSearch = v);
-        Chips("Где искать по картинке", "Сайт для поиска по картинке: из буфера на стартовой вкладке и пункт «Найти по картинке» " +
-            "в меню правой кнопки у картинки на странице.", s.ImageSearchEngine, v => s.ImageSearchEngine = v,
-            (ImageSearchEngine.Yandex, "Яндекс Картинки"), (ImageSearchEngine.Google, "Google"));
-
-        Group("Вкладки");
-        Chips("После закрытия вкладки", "Какая вкладка открывается, когда закрыли открытую.",
-            s.TabCloseTarget, v => s.TabCloseTarget = v,
-            (TabCloseTarget.Previous, "Предыдущая открытая"), (TabCloseTarget.Rightmost, "Самая правая"), (TabCloseTarget.NewTab, "Новая вкладка"));
 
         Group("Ссылки на приложения");
         Note("Сайт может попросить открыть приложение компьютера (tg:, mailto:, videoplayer:). Браузер спрашивает, а выбравшие «Всегда открывать» — здесь.");
@@ -169,6 +99,77 @@ public sealed partial class SettingsPage
                 RefreshPage();
             };
         });
+    }
+
+    // ───────────────────────────── Окно браузера ─────────────────────────────
+
+    private void BuildWindow()
+    {
+        var s = _settings;
+        Chips("Где открывать окно браузера", "При запуске программы и при открытии из трея. «Там, где закрыли» — на том же мониторе " +
+            "и того же размера, что было в прошлый раз. Если окон было несколько, после перезапуска все вернутся на свои места, а не по этой настройке. Запуск свёрнутым в трей на это не влияет. " +
+            "Монитор можно указать и в команде запуска: MyBrowser.exe --monitor 2. Несколько окон сразу, со ссылками и пустые: " +
+            "MyBrowser.exe --window 1 https://ya.ru --window 2.",
+            s.WindowMonitor, v => { s.WindowMonitor = v; Rebuild(); },
+            (WindowMonitorMode.Primary, "На основном мониторе"), (WindowMonitorMode.Remember, "Там, где закрыли"),
+            (WindowMonitorMode.Specific, "На выбранном мониторе"));
+        if (s.WindowMonitor == WindowMonitorMode.Specific)
+        {
+            var monitors = MainWindow.NumberedMonitors();
+            var options = monitors.Select((m, i) => (i + 1, $"{i + 1}: {m.Bounds.Width}×{m.Bounds.Height}" + (m.IsPrimary ? ", основной" : ""))).ToList();
+            if (s.WindowMonitorNumber > monitors.Count) options.Add((s.WindowMonitorNumber, $"{s.WindowMonitorNumber}: не подключён"));
+            Chips("Монитор", "Мониторы пронумерованы слева направо. Если выбранный монитор отключён, окно откроется на основном.",
+                s.WindowMonitorNumber, v => s.WindowMonitorNumber = v, options.ToArray());
+        }
+        Chips("Как открываются новые окна", "Окно вынесенной вкладки и «Новое окно»: развёрнутое или обычного размера.",
+            s.NewWindowsMaximized, v => s.NewWindowsMaximized = v,
+            (true, "Развёрнутыми"), (false, "Оконными"));
+    }
+
+    // ───────────────────────────── Стартовая вкладка (сами настройки табло — SettingsPage.Start.cs) ─────────────────────────────
+
+    private void BuildStartOpen()
+    {
+        var s = _settings;
+        TextField("Адрес стартовой вкладки", "Страница, которая открывается по «+» и Ctrl+T. Пусто — встроенное табло: часы, поиск и плитки.",
+            s.StartUrl == UiSettings.DefaultStartUrl ? "" : s.StartUrl, "", v =>
+            {
+                if (v.Length == 0) { s.StartUrl = UiSettings.DefaultStartUrl; return true; }
+                var url = UrlUtil.TryNormalizeSite(v);
+                if (url == null) return false;
+                s.StartUrl = url;
+                return true;
+            }, "Встроенное табло");
+        Chips("Сколько стартовых вкладок", "«Одна» — стартовая страница всегда в памяти и не рисуется как вкладка. «Сколько угодно» — как в Chrome: " +
+            "«+» и Ctrl+T открывают новую стартовую вкладку, переход по ссылке идёт в ней же.",
+            s.StartMode, v => s.StartMode = v,
+            (StartTabMode.Single, "Одна"), (StartTabMode.Multiple, "Сколько угодно"));
+        Switch("Поиск по картинке из буфера", "Ctrl+V на стартовой вкладке, когда в буфере обмена картинка (скриншот, " +
+            "скопированное изображение или файл-картинка), открывает поиск по картинке в новой вкладке и сразу ищет по ней. " +
+            "Выключено — картинка вставляется в стартовую страницу как обычно.", s.PasteImageSearch, v => s.PasteImageSearch = v);
+        Chips("Где искать по картинке", "Сайт для поиска по картинке: из буфера на стартовой вкладке и пункт «Найти по картинке» " +
+            "в меню правой кнопки у картинки на странице.", s.ImageSearchEngine, v => s.ImageSearchEngine = v,
+            (ImageSearchEngine.Yandex, "Яндекс Картинки"), (ImageSearchEngine.Google, "Google"));
+    }
+
+    // ───────────────────────────── Прокрутка ─────────────────────────────
+
+    private void BuildScroll()
+    {
+        var s = _settings;
+        Switch("Плавная прокрутка колесом", "Страница едет к цели плавно и замедляясь. Прокрутка при этом ждёт скрипты " +
+            "страницы, поэтому на тяжёлых сайтах рывков может быть больше. Выключено — обычная " +
+            "прокрутка движка. Тачпад и колёса с плавным шагом прокручиваются как обычно.",
+            s.SmoothScroll, v => { s.SmoothScroll = v; Rebuild(); });
+        if (s.SmoothScroll)
+        {
+            Slider("Плавность", "Сколько длится доводка страницы после шага колеса. Меньше — резче, больше — мягче.",
+                100, 700, 10, s.SmoothScrollMs, v => s.SmoothScrollMs = v, v => $"{v:0} мс");
+            Slider("Длина шага", "Насколько страница сдвигается за один щелчок колеса — относительно обычной прокрутки Windows.",
+                0.5, 3, 0.1, s.SmoothScrollStep, v => s.SmoothScrollStep = v, v => $"×{v:0.0}");
+            Switch("Гасить рывки страницы", "Если страница на миг подвисла, прокрутка продолжается плавно с того же места, а не прыгает на пропущенное расстояние.",
+                s.SmoothScrollDamp, v => s.SmoothScrollDamp = v);
+        }
     }
 
     // ───────────────────────────── Оформление ─────────────────────────────
@@ -364,6 +365,9 @@ public sealed partial class SettingsPage
         Switch("Показывать боковую панель", "Выключена — панель скрыта целиком, а профиль, синхронизация, настройки, уведомления и история " +
             "стоят справа вверху, рядом с кнопками окна.",
             s.ShowSidebarPanel, v => s.ShowSidebarPanel = v);
+        Switch("Кнопки синхронизации, настроек, уведомлений и истории", "Стоят на боковой панели (или справа вверху, если она скрыта). Выключены — остаётся только значок профиля: " +
+            "всё это всегда есть в его меню, а состояние синхронизации показывает цветное кольцо вокруг него.",
+            s.ShowQuickButtons, v => s.ShowQuickButtons = v);
         Switch("Показывать приложения на боковой панели", "Выключено — на боковой панели остаются только кнопки: профиль, настройки, уведомления, история.",
             s.ShowSidebar, v => s.ShowSidebar = v);
         Slider("Масштаб боковой панели", "Размер боковой панели вместе с иконками.",
@@ -587,6 +591,11 @@ public sealed partial class SettingsPage
     private void BuildTabs()
     {
         var s = _settings;
+        Chips("После закрытия вкладки", "Какая вкладка открывается, когда закрыли открытую.",
+            s.TabCloseTarget, v => s.TabCloseTarget = v,
+            (TabCloseTarget.Previous, "Предыдущая открытая"), (TabCloseTarget.Rightmost, "Самая правая"), (TabCloseTarget.NewTab, "Новая вкладка"));
+
+        Group("Вид");
         Slider("Размер иконок сайтов", "Иконки сайтов на вкладках — общий размер с иконками на панели закладок.",
             12, 28, 1, s.BookmarkIconPx, v => s.BookmarkIconPx = v, v => v.ToString("0"));
         Slider("Размер текста", "Названия страниц на вкладках.", 9, 18, 0.5, s.TabTextSize, v => s.TabTextSize = v, v => v.ToString("0.#"));

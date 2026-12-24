@@ -132,6 +132,8 @@ public static class TabloPage
     {
         public required ProfileFiles Files;
         public JsonObject? Settings;
+        /// <summary>Умолчания, пока настройки не меняли: id плиток должны оставаться теми же.</summary>
+        public JsonObject? Defaults;
         public byte[]? Wallpaper;
         /// <summary>Меняется вместе с картинкой: по нему страница узнаёт, что обои новые.</summary>
         public string? Version;
@@ -187,6 +189,7 @@ public static class TabloPage
     {
         var data = DataJson();
         var custom = data["settings"]?["wallpaper"] is JsonObject w && w["custom"] is JsonValue c && c.TryGetValue<bool>(out var on) && on;
+        if (_show != null) { data["show"] = _show; _show = null; }
         var image = custom && data["wallpaper"] is { } own ? own.ToString() : "back1.jpg";
         return "<style>#bg{background-image:url(\"" + image + "\")}</style>\n"
             + "<script type=\"application/json\" id=\"mb-data\">" + data.ToJsonString(Safe) + "</script>";
@@ -207,6 +210,138 @@ public static class TabloPage
     {
         _data = null;
         Broadcast(null);
+        Changed?.Invoke();
+    }
+
+    // ───────────────────────────── настройки табло из настроек браузера ─────────────────────────────
+
+    /// <summary>Настройки или обои сменились на самой странице или пришли с другого устройства.</summary>
+    public static event Action? Changed;
+
+    private static JsonObject? _panel;
+
+    /// <summary>Описание настроек табло (Assets/tablo/panel.js): вкладки, строки, шрифты, умолчания — общее со страницей.</summary>
+    public static JsonObject Panel
+    {
+        get
+        {
+            if (_panel != null) return _panel;
+            var js = Encoding.UTF8.GetString(Assets.GetAwaiter().GetResult()["panel.js"]);
+            var from = js.IndexOf('{', js.IndexOf("const PANEL", StringComparison.Ordinal));
+            return _panel = (JsonObject)JsonNode.Parse(js[from..(js.LastIndexOf('}') + 1)])!;
+        }
+    }
+
+    /// <summary>
+    /// Настройки, какими их видит страница: сохранённые поверх умолчаний (null — профиль закрыт). Менять — только через <see cref="Edit"/>.
+    /// Пока не меняли ни разу, в <see cref="Stored.Settings"/> остаётся null: по нему страница узнаёт, что пора перенести старые настройки.
+    /// </summary>
+    public static JsonObject? Settings()
+    {
+        if (Data() is not { } data) return null;
+        if (data.Settings is { } saved) return Merge(saved);
+        return data.Defaults ??= Merge(null);
+    }
+
+    private static JsonObject Merge(JsonObject? saved)
+    {
+        var all = (JsonObject)Panel["defaults"]!.DeepClone();
+        if (saved != null) Over(all, saved);
+        if (all["items"] is not JsonArray) all["items"] = DefaultItems();
+        return all;
+    }
+
+    /// <summary>Как deepMerge в tablo.js.</summary>
+    private static void Over(JsonObject target, JsonObject saved)
+    {
+        foreach (var (key, value) in saved)
+            if (target[key] is JsonObject into && value is JsonObject from) Over(into, from);
+            else if (target[key] is not JsonObject) target[key] = value?.DeepClone();
+    }
+
+    private static JsonArray DefaultItems()
+    {
+        var items = (JsonArray)Panel["items"]!.DeepClone();
+        foreach (var item in items.OfType<JsonObject>())
+        {
+            item["id"] = NewId();
+            foreach (var link in (item["items"] as JsonArray)?.OfType<JsonObject>() ?? []) link["id"] = NewId();
+        }
+        return items;
+    }
+
+    public static string NewId() => Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>Меняет настройки; запись и открытые страницы — чуть позже, одним разом: бегунок отдаёт десятки изменений в секунду.</summary>
+    public static void Edit(Action<JsonObject> change)
+    {
+        if (Settings() is not { } settings || Data() is not { } data) return;
+        change(settings);
+        data.Settings = settings;
+        if (_flush == data) return;
+        _flush = data;
+        _ = FlushSoonAsync();
+    }
+
+    private static Stored? _flush;
+
+    private static async Task FlushSoonAsync()
+    {
+        await Task.Delay(100);
+        Flush();
+    }
+
+    private static void Flush()
+    {
+        var data = _flush;
+        _flush = null;
+        if (data?.Settings == null || data != _data || Session.Files != data.Files) return; // профиль сменили или пришли данные с другого устройства
+        Save(data.Files, SettingsFile, Encoding.UTF8.GetBytes(data.Settings.ToJsonString()));
+        Broadcast(null);
+    }
+
+    /// <summary>Все настройки и плитки — по умолчанию, обои — стандартные.</summary>
+    public static void Reset()
+    {
+        Edit(s =>
+        {
+            var fresh = Merge(null);
+            s.Clear();
+            foreach (var (key, value) in fresh) s[key] = value?.DeepClone();
+        });
+        SetWallpaper(null);
+    }
+
+    public static void ResetItems() => Edit(s => s["items"] = DefaultItems());
+
+    /// <summary>Свои обои; null — вернуть стандартные. false — файл не картинка.</summary>
+    public static bool SetWallpaper(byte[]? image)
+    {
+        if (Data() is not { } data || image != null && ImageMime(image) == "application/octet-stream") return false;
+        Edit(s => s["wallpaper"]!["custom"] = image != null);
+        data.SetWallpaper(image);
+        Save(data.Files, WallpaperFile, data.Wallpaper);
+        Flush();
+        return true;
+    }
+
+    /// <summary>Обои, которые сейчас на табло.</summary>
+    public static byte[] Wallpaper() => Data() is { Wallpaper: { } own } && Settings()?["wallpaper"]?["custom"]?.ToJsonString() == "true"
+        ? own : Assets.GetAwaiter().GetResult()["back1.jpg"];
+
+    private static JsonObject? _show;
+
+    /// <summary>Просит страницу показать что-то самой: { what: "tile", id } — окно правки плитки, { what: "folder" } — анимацию. null — та, что сейчас откроется.</summary>
+    public static void Show(CoreWebView2? page, JsonObject show)
+    {
+        Edit(_ => { }); // id стандартных плиток должны быть у страницы те же
+        Flush();
+        if (page != null)
+        {
+            show["op"] = "show";
+            Post(page, show);
+        }
+        else _show = show;
     }
 
     private static void Broadcast(CoreWebView2? except)
@@ -235,11 +370,13 @@ public static class TabloPage
                 data.Settings = (JsonObject)settings.DeepClone();
                 Save(data.Files, SettingsFile, Encoding.UTF8.GetBytes(data.Settings.ToJsonString()));
                 Broadcast(cw);
+                Changed?.Invoke();
                 break;
             case "wallpaper" when Data() is { } data:
                 data.SetWallpaper(m["image"]?.ToString() is { Length: > 0 } image ? Convert.FromBase64String(image) : null);
                 Save(data.Files, WallpaperFile, data.Wallpaper);
                 Broadcast(null); // и самой странице: ей нужен адрес новой картинки
+                Changed?.Invoke();
                 break;
             case "find":
                 asked.Query = m["q"]?.ToString() ?? "";

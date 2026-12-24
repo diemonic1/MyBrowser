@@ -295,6 +295,19 @@ public sealed partial class MainWindow
             Session.SaveSoon();
         }
 
+        public void ShowOnTablo(System.Text.Json.Nodes.JsonObject show)
+        {
+            // Единственная стартовая уже загружена — сообщение ей, иначе просьбу получит страница, которая сейчас откроется.
+            if (w._ui.StartMode == StartTabMode.Single && TabloPage.IsPage(w.StartUrl))
+            {
+                TabloPage.Show(w._homeReady ? w._home?.CoreWebView2 : null, show);
+                w.Activate(null);
+                return;
+            }
+            TabloPage.Show(null, show);
+            w.OpenTab(UiSettings.DefaultStartUrl, activate: true);
+        }
+
         public void ReloadAllApps()
         {
             foreach (var s in Apps.All.Where(s => s.IsAlive)) s.View?.Reload();
