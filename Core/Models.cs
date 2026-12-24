@@ -345,7 +345,7 @@ public sealed class UiSettings
     /// <summary>Плавность: сколько миллисекунд страница тормозит после щелчка колеса.</summary>
     public double WheelGlideMs { get; set; } = 100;
     /// <summary>Длина щелчка колеса относительно обычной (1 — как в Windows).</summary>
-    public double WheelGlideStep { get; set; } = 1.5;
+    public double WheelGlideStep { get; set; } = 1.3;
     /// <summary>Разгон: во сколько раз удлиняется щелчок, когда колесо крутят быстро (1 — выключен).</summary>
     public double WheelGlideAccel { get; set; } = 1;
     /// <summary>Плавно ехать и вбок — Shift и колесо.</summary>
