@@ -674,6 +674,8 @@ public sealed partial class MainWindow
             try { _ = tab.View.CoreWebView2?.ExecuteScriptAsync("document.fullscreenElement && document.exitFullscreen()"); }
             catch { /* страница ещё не подключена */ }
         }
+        tab.Settling = true;
+        tab.SettleVersion++;
         ActivateInsteadOf(tab, leaving: true);
         _retryTabs.Remove(tab);
         if (tab.EngineWindow > 0) _extTabs.Remove(tab.EngineWindow);
@@ -700,10 +702,35 @@ public sealed partial class MainWindow
             _autoReloadTimer ??= CreateAutoReloadTimer();
             if (!_autoReloadTimer.IsRunning) _autoReloadTimer.Start();
         }
+        tab.Settling = true;
         Activate(tab);
+        _ = SettleAsync(tab);
         UpdateAudio(tab);
         ExtensionsHub.Runtime?.StateChanged();
         Session.SaveSoon();
+    }
+
+    /// <summary>
+    /// Показывает перенесённую страницу не сразу, а когда движок успел её спрятать. WebView2 из WinUI передаёт движку «спрячь» с задержкой
+    /// 200 мс; страница, показанная в новом окне раньше, для движка не пряталась вовсе — он не рисовал её в новое место, и окно
+    /// оставалось чёрным до переключения вкладок (docs/ARCHITECTURE.md, п. 49).
+    /// </summary>
+    private async Task SettleAsync(BrowserTab tab)
+    {
+        var version = ++tab.SettleVersion;
+        try
+        {
+            await Task.Delay(260);
+            for (var i = 0; i < 40 && !tab.View.IsLoaded; i++) await Task.Delay(50); // новое окно ещё открывается
+            if (version != tab.SettleVersion || tab.Removed) return; // за это время перенесли ещё раз
+            tab.Settling = false;
+            var w = Host(tab);
+            if (w._closed || w._active != tab) return;
+            tab.View.Visibility = Visibility.Visible;
+            w.FocusAttachedPage(tab.View);
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        finally { if (version == tab.SettleVersion) tab.Settling = false; }
     }
 
     /// <summary>Переносит вкладку в окно <paramref name="to"/> и показывает его.</summary>

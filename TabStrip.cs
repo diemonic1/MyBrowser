@@ -76,6 +76,15 @@ public sealed class BrowserTab
     /// <summary>Окно браузера, в полосе которого вкладка сейчас (вкладку можно перенести в другое окно).</summary>
     internal MainWindow? Owner;
 
+    // Карточка при наведении (TabPreview): последний снимок страницы и адрес, на котором он сделан
+    internal WriteableBitmap? Shot;
+    internal string ShotUrl = "";
+    internal bool Capturing;
+
+    /// <summary>Вкладка переезжает в другое окно: её страница спрятана, пока движок не отпустит прежнее окно (<see cref="MainWindow.SettleAsync"/>).</summary>
+    internal bool Settling;
+    internal int SettleVersion;
+
     public BrowserTab() => NewCell();
 
     /// <summary>Новая «таблетка» (у прежней обработчики полосы прежнего окна); значок вкладки сохраняется.</summary>
@@ -170,6 +179,16 @@ public sealed class TabStrip : Grid
 
     public IReadOnlyList<BrowserTab> Tabs => _tabs;
 
+    /// <summary>Карточка со снимком страницы под вкладкой; ставит окно.</summary>
+    internal TabPreview? Preview;
+    private bool _overButton; // курсор на крестике или динамике: у них своя подсказка на том же месте
+
+    private void HideHints()
+    {
+        Hint.HideNow();
+        Preview?.HideNow();
+    }
+
     public TabStrip(Window owner, UiSettings settings)
     {
         _owner = owner;
@@ -197,7 +216,12 @@ public sealed class TabStrip : Grid
         }), true);
         PointerCanceled += (_, e) => DebugLog.Write($"STRIP canceled at={e.GetCurrentPoint(_canvas).Position}");
         PointerCaptureLost += (_, _) => DebugLog.Write("STRIP capture lost");
-        PointerEntered += (_, _) => Motion.Fade(_newTab, 1, Motion.HoverIn);
+        PointerEntered += (_, _) =>
+        {
+            Motion.Fade(_newTab, 1, Motion.HoverIn);
+            // Скорее всего, сейчас переключат вкладку: снять открытую, пока она ещё на экране.
+            if (_tabs.FirstOrDefault(t => t.IsActive) is { } active) _ = TabPreview.CaptureAsync(active);
+        };
         PointerExited += (_, _) => Motion.Fade(_newTab, 0, Motion.HoverOut);
         SizeChanged += (_, _) => Layout(animate: false);
     }
@@ -226,8 +250,10 @@ public sealed class TabStrip : Grid
         if (!_tabs.Remove(tab)) return;
         DebugLog.Write($"TAB removed '{tab.TitleText.Text}' left={Canvas.GetLeft(tab.Cell):0}");
         tab.Removed = true;
+        _overButton = false; // закрыли крестиком: ухода курсора с него уже не будет
+        tab.Shot = null;
         tab.Cell.IsHitTestVisible = false;
-        Hint.HideNow();
+        HideHints();
         Motion.Scale(tab.Cell, 0.92f, Motion.Hide);
         Motion.Fade(tab.Cell, 0, Motion.Hide, () => _canvas.Children.Remove(tab.Cell));
         Layout(animate: true);
@@ -238,7 +264,7 @@ public sealed class TabStrip : Grid
     {
         if (!_tabs.Remove(tab)) return;
         if (_dragged == tab) { _dragged = null; _dragging = false; _outside = false; }
-        Hint.HideNow();
+        HideHints();
         _canvas.Children.Remove(tab.Cell);
         Layout(animate: true);
     }
@@ -410,7 +436,7 @@ public sealed class TabStrip : Grid
         {
             if (e.GetCurrentPoint(tab.Speaker).Properties.PointerUpdateKind != Microsoft.UI.Input.PointerUpdateKind.RightButtonReleased) return;
             e.Handled = true;
-            Hint.HideNow();
+            HideHints();
             if (!tab.Removed) AudioMenuRequested?.Invoke(tab, tab.Speaker);
         }), true);
         Hint.Attach(tab.Speaker, () => (tab.IsMuted ? "Включить звук вкладки" : "Выключить звук вкладки") + " (Ctrl+M). Правой кнопкой — отключить насовсем",
@@ -430,9 +456,18 @@ public sealed class TabStrip : Grid
         cell.Children.Add(row);
 
         Motion.AttachHover(cell, tab.Hover);
-        cell.PointerEntered += (_, _) => { tab.Pointed = true; Refresh(tab); };
-        cell.PointerExited += (_, _) => { tab.Pointed = false; Refresh(tab); };
-        Hint.Attach(cell, () => tab.TitleText.Text, _owner, () => HintSide.Below);
+        cell.PointerEntered += (_, _) => { tab.Pointed = true; Refresh(tab); if (!_overButton && !_dragging) Preview?.Enter(tab); };
+        cell.PointerExited += (_, _) => { tab.Pointed = false; _overButton = false; Refresh(tab); Preview?.Leave(tab); };
+        cell.PointerCanceled += (_, _) => Preview?.HideNow();
+        foreach (var button in new[] { tab.Speaker, tab.Close })
+        {
+            button.AddHandler(PointerEnteredEvent, new PointerEventHandler((_, _) => { _overButton = true; Preview?.HideNow(); }), true);
+            button.AddHandler(PointerExitedEvent, new PointerEventHandler((_, _) =>
+            {
+                _overButton = false;
+                if (tab.Pointed && !tab.Removed && !_dragging) Preview?.Enter(tab); // с крестика — обратно на саму вкладку
+            }), true);
+        }
         cell.PointerPressed += (_, e) => OnTabPressed(tab, e);
         cell.PointerMoved += (_, e) => OnTabMoved(tab, e);
         cell.PointerReleased += (_, e) => OnTabReleased(tab, e);
@@ -520,6 +555,7 @@ public sealed class TabStrip : Grid
         var props = e.GetCurrentPoint(tab.Cell).Properties;
         DebugLog.Write($"TAB pressed '{tab.TitleText.Text}' kind={props.PointerUpdateKind} L={props.IsLeftButtonPressed} M={props.IsMiddleButtonPressed} R={props.IsRightButtonPressed} at={e.GetCurrentPoint(_canvas).Position} removed={tab.Removed} src={e.OriginalSource?.GetType().Name}");
         e.Handled = true;
+        HideHints();
         if (props.IsMiddleButtonPressed)
         {
             // Закрывается по отпусканию над этой же вкладкой: увёл курсор — передумал
@@ -548,7 +584,7 @@ public sealed class TabStrip : Grid
             _dragged = tab;
             Canvas.SetZIndex(tab.Cell, 10);
             Motion.Fade(tab.Cell, 0.6f, Motion.HoverIn); // перетаскиваемая — полупрозрачная, как в WPF-версии
-            Hint.HideNow();
+            HideHints();
         }
 
         // Утащили вниз от полосы (или в сторону за окно) — вкладку выносят из окна; её место в полосе бледнеет, за курсором едет копия.
@@ -587,7 +623,7 @@ public sealed class TabStrip : Grid
         if (point.Properties.PointerUpdateKind == Microsoft.UI.Input.PointerUpdateKind.RightButtonReleased)
         {
             e.Handled = true;
-            Hint.HideNow();
+            HideHints();
             if (!tab.Removed) MenuRequested?.Invoke(tab, point.Position);
             return;
         }

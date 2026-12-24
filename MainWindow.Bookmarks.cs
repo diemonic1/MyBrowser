@@ -499,6 +499,7 @@ public sealed partial class MainWindow
         {
             Add("Открыть", () => OpenBookmark(node.Url!, newTab: false), opens: true);
             Add("Открыть в новой вкладке", () => OpenBookmark(node.Url!, newTab: true)); // папка остаётся открытой (как в WPF-версии)
+            Add("Копировать ссылку", () => CopyText(node.Url!));
             Sep();
             Add("Изменить…", () => EditBookmark(node));
             Add("Удалить", () => Session.Bookmarks.Remove(node));

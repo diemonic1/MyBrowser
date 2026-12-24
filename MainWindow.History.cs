@@ -87,6 +87,7 @@ public sealed partial class MainWindow
         _extPopup?.Close();
         _syncFlyout?.Hide();
         Hint.HideNow();
+        _strip.Preview?.HideNow();
     }
 
     private void ToggleHistory()

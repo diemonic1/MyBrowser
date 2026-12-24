@@ -216,6 +216,7 @@ public sealed partial class MainWindow : Window
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+        _strip.Preview = new TabPreview(Root);
         _strip.Activated += tab => Activate(tab);
         _strip.CloseRequested += CloseTab;
         _strip.MenuRequested += ShowTabMenu;
@@ -718,6 +719,7 @@ public sealed partial class MainWindow : Window
                 w._strip.Refresh(tab);
                 w.UpdateReloadGlyph();
                 if (e.IsSuccess) w.RecordHistory(tab);
+                CaptureLoaded(tab);
                 DomainIcon.Run(cw, e); // сайт без своего значка — значок основного домена или логотип со страницы
             };
             cw.DocumentTitleChanged += (_, _) =>
@@ -791,6 +793,13 @@ public sealed partial class MainWindow : Window
                 if (tab == w._active) { w.UpdateReloadGlyph(); w.Title = TitleOf(tab); }
             }
         }
+    }
+
+    /// <summary>Страница загрузилась на экране: первый снимок для карточки при наведении — когда она дорисуется.</summary>
+    private async void CaptureLoaded(BrowserTab tab)
+    {
+        await Task.Delay(1500);
+        if (!tab.Removed && !tab.Loading && Host(tab) is { Shown: true } w && w._active == tab) await TabPreview.CaptureAsync(tab);
     }
 
     /// <summary>Общее у стартовой страницы и вкладок: адрес ссылки, новые окна, кнопки «назад» и «вперёд».</summary>
@@ -881,6 +890,8 @@ public sealed partial class MainWindow : Window
     {
         var old = _active;
         DebugLog.Write($"ACTIVATE tab '{tab?.Title}' (was '{old?.Title}') by {DebugLog.Stack(5)}");
+        // Уходят со вкладки — снимок для карточки при наведении: движок спрячет страницу только через 200 мс.
+        if (old != null && old != tab && !_closingTab) _ = TabPreview.CaptureAsync(old);
         _active = tab;
         ShowDevice(null); // открыли свою вкладку — в полосе снова свои
         CloseOverlays(); // перешли на другую страницу — панели над страницей больше не нужны
@@ -898,7 +909,8 @@ public sealed partial class MainWindow : Window
         else _focusHolder.Focus(FocusState.Programmatic);
         // Сначала показать новую страницу, потом спрятать прежнюю — между ними не мелькает пустота.
         UIElement shown = tab?.Page ?? view;
-        shown.Visibility = Visibility.Visible;
+        // Вкладка только что переехала из другого окна — её покажет SettleAsync.
+        shown.Visibility = tab is { Settling: true } ? Visibility.Collapsed : Visibility.Visible;
         foreach (UIElement child in _pages.Children)
             if (child != shown) child.Visibility = Visibility.Collapsed;
         foreach (var t in _strip.Tabs)
