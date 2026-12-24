@@ -49,7 +49,11 @@ internal sealed class WheelGlide
     private readonly List<(double Units, double Length, double Time)> _rest = [];
     /// <summary>Свои шаги, которые ещё не вернулись к нам событием: приходят по порядку, но могут склеиться между собой и с настоящим щелчком.</summary>
     private readonly List<(int Units, long At)> _sent = [];
-    private bool _running, _pageOwns;
+    /// <summary>Щелчки за последние <see cref="SpinMs"/> — по ним видно, что колесо раскрутили.</summary>
+    private readonly List<(int Count, long At)> _recent = [];
+    /// <summary>Раскрученное колесо (без отсечек): 6 щелчков за 0,2 с, то есть 30 в секунду. Пальцем с отсечками столько подолгу не накрутить.</summary>
+    private const int SpinMs = 200, SpinNotches = 6;
+    private bool _running, _pageOwns, _spin;
     private double _ready, _boost = 1;
     private int _direction;
     private long _lastNotch;
@@ -119,13 +123,24 @@ internal sealed class WheelGlide
         var now = Environment.TickCount64;
         var gap = now - _lastNotch;
         var direction = Math.Sign(units);
-        if (direction != _direction) { Clear(); _boost = 1; }
+        if (direction != _direction) { Clear(); _recent.Clear(); _boost = 1; }
         else if (gap < 90) _boost += 0.25;
         else _boost = gap < 200 ? _boost - 0.3 : 1;
         _boost = Math.Clamp(_boost, 1, Math.Clamp(s.WheelGlideAccel, 1, 5));
         _direction = direction;
         _lastNotch = now;
+        _recent.RemoveAll(n => now - n.At > SpinMs);
+        _recent.Add(((int)Math.Abs(units) / 120, now));
+        _spin = _recent.Sum(n => n.Count) >= SpinNotches;
         units *= Math.Clamp(s.WheelGlideStep, 0.3, 5) * _boost;
+        if (_spin)
+        {
+            // Крутят очень быстро: без своего торможения, всё сразу движку — страница идёт за колесом и встаёт вместе с ним.
+            foreach (var r in _rest) _ready += r.Units * (1 - Path(r.Time / r.Length));
+            _rest.Clear();
+            _ready += units;
+            return;
+        }
         var length = Math.Clamp(s.WheelGlideMs, 30, 400);
         var first = FirstPart(length);
         _ready += units * first;
@@ -187,9 +202,10 @@ internal sealed class WheelGlide
                         _ready += total * (Path(next / length) - Path(time / length));
                         if (next >= length) _rest.RemoveAt(i); else _rest[i] = (total, length, next);
                     }
-                    // Не больше этого за кадр: крупный кусок страница проехала бы скачком, а кратный 120 неотличим от щелчка.
-                    var cap = (int)Math.Clamp(6 * step, 37, 113);
-                    units = Math.Clamp((int)Math.Round(_ready), -cap, cap);
+                    // Обычный щелчок раскладываем на несколько кадров. Но очередь копиться не должна: иначе страница отстаёт от колеса
+                    // и едет сама, когда его уже остановили.
+                    var cap = _spin ? 20_000 : Math.Clamp(Math.Max(6 * step, Math.Abs(_ready) / 4), 37, 113);
+                    units = Recognizable((int)Math.Clamp(Math.Round(_ready), -cap, cap));
                     _ready -= units;
                     if (units != 0) _sent.Add((units, Environment.TickCount64));
                     else if (_rest.Count == 0) { _ready = 0; _running = false; return; }
@@ -207,40 +223,47 @@ internal sealed class WheelGlide
     /// <summary>Путь торможения: скорость ровно спадает до нуля, без долгого хвоста по пикселю.</summary>
     private static double Path(double t) => t * (2 - t);
 
-    /// <summary>Сколько в событии настоящих щелчков колеса (0 — ни одного), остальное (<paramref name="own"/>) — свои шаги.</summary>
+    /// <summary>
+    /// Шаг, который не спутать с настоящим щелчком (они кратны 120): у крупных остаток от деления на 120 — от 1 до 37, поэтому и три
+    /// склеившихся подряд не дают кратного. Что срезали, уйдёт следующим кадром.
+    /// </summary>
+    private static int Recognizable(int units)
+    {
+        var size = Math.Abs(units);
+        if (size < 120) return units;
+        var left = size % 120;
+        if (left == 0) size -= 83;
+        else if (left > 37) size -= left - 37;
+        return Math.Sign(units) * size;
+    }
+
+    /// <summary>
+    /// Сколько в событии настоящих щелчков колеса (0 — ни одного), остальное (<paramref name="own"/>) — свои шаги.
+    /// Сомнительное считаем своим: движок просто проедет его как есть. Наоборот нельзя — свои шаги, принятые за щелчки, раскручивали бы прокрутку без конца.
+    /// </summary>
     private int Split(int delta, out int own)
     {
         own = 0;
         lock (_gate)
         {
             var now = Environment.TickCount64;
-            _sent.RemoveAll(s => now - s.At > 500);
-            int sum = 0, best = -1, bestReal = 0, bestSum = 0;
+            _sent.RemoveAll(s => now - s.At > 300);
+            int sum = 0, size = Math.Abs(delta), waiting = 0;
+            var large = false;
             for (var i = 0; i < _sent.Count; i++)
             {
                 sum += _sent[i].Units;
-                var real = delta - sum;
-                if (real % 120 == 0 && (real == 0 || Math.Sign(real) == Math.Sign(delta)) && (best < 0 || Math.Abs(real) < Math.Abs(bestReal)))
-                    (best, bestReal, bestSum) = (i, real, sum);
-                if (real == 0) break;
+                if (sum == delta) { _sent.RemoveRange(0, i + 1); return 0; }
+                waiting += Math.Abs(_sent[i].Units);
+                large |= Math.Abs(_sent[i].Units) >= 120;
             }
-            if (best >= 0)
-            {
-                _sent.RemoveRange(0, best + 1);
-                own = bestSum;
-                return bestReal;
-            }
-            if (delta % 120 == 0) return delta;
+            if (delta % 120 == 0) return size <= 120 * 30 ? delta : 0;
             if (_sent.Count == 0) return 0;
-            // Точно не сошлось (страница подвисала, события склеились): целые щелчки — настоящие, остаток — свой.
-            var whole = delta / 120 * 120;
-            own = delta - whole;
-            for (var left = own; _sent.Count > 0 && left != 0 && Math.Sign(_sent[0].Units) == Math.Sign(left) && Math.Abs(_sent[0].Units) <= Math.Abs(left);)
-            {
-                left -= _sent[0].Units;
-                _sent.RemoveAt(0);
-            }
-            return whole;
+            for (var left = size; _sent.Count > 0 && left > 0; _sent.RemoveAt(0)) left -= Math.Abs(_sent[0].Units);
+            if (size < 120 || size <= waiting || large) return 0;
+            // Мелкий свой шаг склеился с настоящим щелчком (страница подвисала).
+            own = delta % 120;
+            return delta - own;
         }
     }
 
