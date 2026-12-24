@@ -360,7 +360,8 @@ public sealed class EdgeController : IDisposable
         // Тащат файлы: над иконкой приложения — подсказка «Открыть в …», задержка открывает его попап.
         // Начатое перетаскивание идёт, пока зажата кнопка: открывшийся попап становится активным окном, и над панелью
         // курсор — обычный «бросить нельзя», по которому перетаскивание уже не узнать.
-        var dragging = Native.DragInProgress() || (_dragActive && Native.MouseButtonDown());
+        // Картинку со страницы тащит сама программа — об этом известно точно, по курсору такой перенос не узнать.
+        var dragging = Native.DragInProgress() || ((_dragActive || ImageDrag.Active) && Native.MouseButtonDown());
         _dragActive = dragging;
         if (dragging)
         {
@@ -657,6 +658,8 @@ public sealed class EdgeController : IDisposable
         if (fromDrag)
         {
             CloseFlyout();
+            // Картинку тащат из этого же приложения: на себя оно её не примет, а переставлять его страницу посреди переноса нельзя.
+            if (site.View != null && ReferenceEquals(site.View, PageView.DragSource)) return;
             if ((_popup.Site == site && _anchor?.Source == source) || _windows.ContainsKey(site)) return;
         }
         Open(site, anchor);

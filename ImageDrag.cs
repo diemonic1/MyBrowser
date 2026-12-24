@@ -69,6 +69,17 @@ internal static class ImageDrag
 
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = MaxBytes };
     private static bool _busy;
+    private static readonly List<Action> Later = [];
+
+    /// <summary>Картинку сейчас тащат: панели с приложениями выезжают и открывают приложения, как для файлов из Проводника.</summary>
+    public static bool Active { get; private set; }
+
+    /// <summary>Сразу, а если из этой страницы сейчас тащат картинку — когда бросят: страницу, начавшую перенос, до конца не прячем.</summary>
+    public static void WhenFree(object page, Action action)
+    {
+        if (Active && ReferenceEquals(PageView.DragSource, page)) Later.Add(action);
+        else action();
+    }
 
     /// <summary>Последнее положение нажатой левой кнопки над страницей: от него Windows начинает перенос.</summary>
     private sealed class Press { public PointerPoint? Point; }
@@ -144,6 +155,7 @@ internal static class ImageDrag
 
             page.DragStarting += Starting;
             PageView.DragSource = page;
+            Active = true;
             try
             {
                 page.ReleasePointerCaptures();
@@ -151,7 +163,11 @@ internal static class ImageDrag
             }
             finally
             {
+                Active = false;
                 PageView.DragSource = null;
+                var later = Later.ToList();
+                Later.Clear();
+                foreach (var action in later) try { action(); } catch (Exception ex) { Journal.Log(ex); }
                 page.DragStarting -= Starting;
                 press.Point = null;
                 // Отпускание кнопки забрала Windows — без этого страница считала бы её нажатой до следующего щелчка.

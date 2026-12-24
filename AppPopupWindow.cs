@@ -274,7 +274,7 @@ public sealed class AppPopupWindow : Window
             Motion.Fade(view, 1, TimeSpan.FromMilliseconds(120), () =>
             {
                 foreach (var other in _host.Children.OfType<WebView2>())
-                    if (other != Site?.View) other.Visibility = Visibility.Collapsed;
+                    ImageDrag.WhenFree(other, () => { if (other != Site?.View) other.Visibility = Visibility.Collapsed; });
             });
         }
         else
@@ -365,7 +365,7 @@ public sealed class AppPopupWindow : Window
             // Открыт системный диалог попапа («Сохранить как»): Windows спрятала бы его вместе с окном-владельцем. Попап уже прозрачный — ждём ответа.
             if (!Native.IsWindowEnabled(_hwnd)) { _ = Task.Delay(200).ContinueWith(_ => UiThread.Post(Finish)); return; }
             Native.Cloak(_hwnd, true);
-            foreach (var v in _host.Children.OfType<WebView2>()) v.Visibility = Visibility.Collapsed;
+            foreach (var v in _host.Children.OfType<WebView2>()) ImageDrag.WhenFree(v, () => { if (!IsOpen) v.Visibility = Visibility.Collapsed; });
         }
         if (!Animated) { Motion.SetOpacity(_root, 0); Finish(); return; }
         Motion.Translate(_root, slideTo, Motion.Hide);
