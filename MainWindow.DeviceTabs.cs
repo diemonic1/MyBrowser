@@ -8,7 +8,7 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Вкладки других устройств (docs/SYNC.md, 5.4). Слева от вкладок — капсула с названием устройства и стрелкой: она есть, только если
+// Вкладки других устройств (docs/SYNC.md, 5.4). В шапке справа, левее кнопок и аватарки профиля, — капсула с названием устройства и стрелкой: она есть, только если
 // у другого устройства этого профиля есть вкладки. Выбрали другое — на месте своих вкладок стоят его: щелчок открывает копию здесь
 // (и полоса возвращается к своим), крестик закрывает вкладку на том устройстве, «+» — новая вкладка здесь.
 public sealed partial class MainWindow
@@ -25,13 +25,10 @@ public sealed partial class MainWindow
     private string? _device;
     private List<DeviceTabs> _devices = [];
 
-    /// <summary>Капсула и обе полосы вкладок; зовётся из BuildTitleBar.</summary>
+    /// <summary>Обе полосы вкладок и капсула (в шапку справа её ставит сам BuildTitleBar).</summary>
     private Grid BuildTabRow()
     {
         var row = new Grid();
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
         var hover = new Border { Background = new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF)), IsHitTestVisible = false };
         var text = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Padding = new Thickness(11, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(_deviceName);
@@ -40,15 +37,12 @@ public sealed partial class MainWindow
         _deviceButton.Children.Add(_deviceFrame);
         _deviceButton.Children.Add(text);
         _deviceFrame.SizeChanged += (_, e) => _deviceFrame.CornerRadius = hover.CornerRadius = new CornerRadius(e.NewSize.Height / 2);
-        _deviceButton.VerticalAlignment = VerticalAlignment.Top;
+        _deviceButton.VerticalAlignment = VerticalAlignment.Bottom;
         Motion.AttachHover(_deviceButton, hover);
         Motion.AttachPress(_deviceButton);
         Hint.Attach(_deviceButton, () => "Вкладки какого устройства показаны", this, () => HintSide.Below);
         _deviceButton.Tapped += (_, e) => { e.Handled = true; ShowDeviceMenu(); };
-        _deviceButton.SizeChanged += (_, _) => QueueCaption();
-        row.Children.Add(_deviceButton);
 
-        Grid.SetColumn(_strip, 1);
         row.Children.Add(_strip);
         _deviceStrip = new DeviceTabStrip(this, _strip, _ui) { Visibility = Visibility.Collapsed };
         _deviceStrip.Opened += tab => OpenTab(tab.Url, activate: true, after: _strip.Tabs.LastOrDefault());
@@ -56,7 +50,6 @@ public sealed partial class MainWindow
         _deviceStrip.NewTabClicked += () => { ShowDevice(null); OpenStart(); };
         _deviceStrip.SizeChanged += (_, _) => QueueCaption();
         _deviceStrip.LayoutChanged += QueueCaption;
-        Grid.SetColumn(_deviceStrip, 1);
         row.Children.Add(_deviceStrip);
         SizeDeviceButton();
         return row;
@@ -64,11 +57,11 @@ public sealed partial class MainWindow
 
     private void QueueCaption() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateCaption);
 
-    /// <summary>По высоте вкладок из настроек.</summary>
+    /// <summary>По высоте кнопок шапки (она зависит от высоты вкладок из настроек), по их середине.</summary>
     private void SizeDeviceButton()
     {
-        _deviceButton.Height = Math.Min(28, _strip.TabHeight - 2);
-        _deviceButton.Margin = new Thickness(6, TabStrip.TabTop + (_strip.TabHeight - _deviceButton.Height) / 2, 4, 0);
+        _deviceButton.Height = Math.Min(28, TitleButtonHeight - 2);
+        _deviceButton.Margin = new Thickness(0, 0, 6, (TitleButtonHeight - _deviceButton.Height) / 2);
     }
 
     private void ShowDeviceMenu()
@@ -82,7 +75,7 @@ public sealed partial class MainWindow
         {
             Glyph = "\uE772", Tip = $"Вкладок: {d.Tabs.Count}. Отправлены {d.Utc.ToLocalTime():dd.MM HH:mm}",
         }));
-        Look.Menu(items, inside: true).ShowAt(_deviceButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
+        Look.Menu(items, inside: true).ShowAt(_deviceButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight });
     }
 
     private void ShowDevice(string? id)

@@ -265,6 +265,7 @@ public sealed partial class MainWindow : Window
             Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Collapsed,
         };
         buttons.Children.Insert(0, _titleButtons);
+        buttons.Children.Insert(0, _deviceButton); // чьи вкладки показаны — левее всех (MainWindow.DeviceTabs.cs)
         // Кнопок стало больше или меньше (значок синхронизации появляется сам) — пересчитать, за что в шапке тянуть окно.
         buttons.SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateCaption);
         bar.Children.Add(buttons);
@@ -330,7 +331,7 @@ public sealed partial class MainWindow : Window
     private void SizeTitleButtons()
     {
         var height = TitleButtonHeight;
-        var window = _windowButtons.Children.OfType<Grid>().ToList();
+        var window = _windowButtons.Children.OfType<Grid>().Where(b => b != _deviceButton).ToList();
         foreach (var b in window) b.Height = height;
         window[^1].Height = height + 4; // крестик нажимается до самого верха (Look.ExtendToCorner)
         if (_buttonsInTitle) foreach (var b in _titleButtons.Children.OfType<Grid>()) b.Height = height;
@@ -1226,11 +1227,6 @@ public sealed partial class MainWindow : Window
             var busy = new FrameworkElement[] { _profileButton }.Where(e => e.ActualWidth > 0).Append(_windowButtons)
                 .Select(Bounds).Select(r => (L: r.Left, R: r.Right)).ToList();
             // Вкладки и «+» — одним куском по их местам в раскладке (см. TabStrip.InteractiveSpan).
-            if (_deviceButton.Visibility == Visibility.Visible && _deviceButton.ActualWidth > 0)
-            {
-                var r = Bounds(_deviceButton);
-                busy.Add((r.Left, r.Right));
-            }
             if (_device != null)
             {
                 var r = Bounds(_deviceStrip);
