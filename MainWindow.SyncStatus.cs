@@ -31,6 +31,9 @@ public sealed partial class MainWindow
     private Flyout? _syncFlyout;
     private StackPanel? _syncBody;
     private bool _syncLogOpen;
+    /// <summary>«Последняя проверка» и всё остальное, что сейчас нарисовано в окне: пока оно открыто, проходы частые, а журнал не должен прыгать.</summary>
+    private TextBlock? _syncLast;
+    private string _syncShown = "";
 
     private static Color SyncColor(SyncPhase phase) => phase switch
     {
@@ -59,7 +62,11 @@ public sealed partial class MainWindow
         _syncRing.Stroke = new SolidColorBrush(color);
         _syncRing.Visibility = SyncRingShown ? Visibility.Visible : Visibility.Collapsed;
         if (phase == SyncPhase.Off) _syncFlyout?.Hide();
-        else if (_syncBody != null) FillSyncPopup();
+        else if (_syncBody != null)
+        {
+            if (_syncLast != null && SyncShown() == _syncShown) _syncLast.Text = SyncLastText();
+            else FillSyncPopup();
+        }
     }
 
     /// <summary>Кнопки синхронизации нет — её состояние показывает кольцо вокруг значка профиля.</summary>
@@ -114,11 +121,13 @@ public sealed partial class MainWindow
         flyout.Closed += (_, _) =>
         {
             _syncBody = null;
+            _syncLast = null;
             _syncFlyout = null;
+            SyncHub.StopWatching();
         };
         _syncFlyout = flyout;
         flyout.ShowAt(anchor);
-        SyncHub.SyncNow(); // окно открыли — сразу сверяемся, вместе с вкладками и историей
+        SyncHub.Call(); // окно открыли — сразу сверяемся, вместе с вкладками и историей, и зовём другие устройства
     }
 
     private TextBlock SyncText(string text, double size = 13, Color? color = null, bool bold = false, double bottom = 6) => new()
@@ -128,10 +137,18 @@ public sealed partial class MainWindow
         TextWrapping = TextWrapping.Wrap, LineHeight = size * 1.4, Margin = new Thickness(0, 0, 0, bottom),
     };
 
+    private static string SyncLastText() => $"Последняя проверка: {SyncHub.LastUtc?.ToLocalTime():HH:mm:ss}";
+
+    /// <summary>Всё, что показывает окно, кроме времени последней проверки.</summary>
+    private static string SyncShown() => string.Join("\n", SyncHub.Devices.Select(d => $"{d.Name} {d.Utc:O}").Concat(SyncHub.Notes)
+        .Concat([SyncHub.Phase.ToString(), SyncHub.Error ?? "", SyncHub.LogItems.Count.ToString(), SyncHub.LogItems.FirstOrDefault()?.Utc.ToString("O") ?? ""]));
+
     private void FillSyncPopup()
     {
         if (_syncBody is not { } body) return;
         body.Children.Clear();
+        _syncShown = SyncShown();
+        _syncLast = null;
         var phase = SyncHub.Phase;
         var head = new Grid { Margin = new Thickness(0, 0, 0, 8) };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -149,8 +166,7 @@ public sealed partial class MainWindow
         body.Children.Add(head);
         if (SyncHub.Error is { } error)
             body.Children.Add(SyncText(error + " Данные на этом устройстве целы; попробую снова сам.", bottom: 8));
-        if (SyncHub.LastUtc is { } last)
-            body.Children.Add(SyncText($"Последняя проверка: {last.ToLocalTime():HH:mm:ss}", bottom: 3));
+        if (SyncHub.LastUtc != null) body.Children.Add(_syncLast = SyncText(SyncLastText(), bottom: 3));
         foreach (var d in SyncHub.Devices)
             body.Children.Add(SyncText($"«{d.Name}» — отправляло данные {d.Utc.ToLocalTime():dd.MM.yyyy HH:mm}", bottom: 3));
         foreach (var note in SyncHub.Notes) body.Children.Add(SyncText(note, color: SyncBad, bottom: 3));

@@ -81,6 +81,8 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         public readonly Dictionary<string, (string Rev, List<TabState> Tabs)> Tabs = new();
         /// <summary>Версии просьб закрыть вкладки, которые уже выполнены.</summary>
         public readonly Dictionary<string, string> Asked = new();
+        /// <summary>Призыв этого устройства, на который здесь уже ответили.</summary>
+        public string? Answered;
     }
 
     private static readonly TimeSpan ListEvery = TimeSpan.FromMinutes(15), QuietEvery = TimeSpan.FromMinutes(5), ExtensionDataEvery = TimeSpan.FromDays(1);
@@ -103,6 +105,9 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     public ConcurrentDictionary<string, string> Skipped { get; } = new();
     /// <summary>Сколько байт отправлено за всё время работы программы.</summary>
     public long SentBytes => _sentBytes;
+    /// <summary>Призыв к другим устройствам прислать всё сейчас; новое значение уходит с ближайшим проходом. Менять не во время прохода.</summary>
+    public string? Call { get; set; }
+    private string? _sentCall;
     /// <summary>Есть изменения, отправка которых отложена (история и вкладки).</summary>
     public bool Waiting { get; private set; }
     public IReadOnlyList<(string Name, DateTime Utc)> OtherDevices => _remotes.Values.Select(r => (r.Manifest.Name, r.Manifest.Utc)).ToList();
@@ -140,6 +145,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         Report = new();
         LoadPublished();
         await ReadManifestsAsync(force, ct);
+        var calls = _remotes.Values.Where(r => r.Manifest.Call is { } c && c != r.Answered).Select(r => (Remote: r, r.Manifest.Call)).ToList();
         var output = new Dictionary<string, Outgoing>();
         try
         {
@@ -149,7 +155,8 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
                 ct.ThrowIfCancellationRequested();
                 await SyncProfileAsync(p, output, ct);
             }
-            await PublishAsync(output, force, ct);
+            await PublishAsync(output, force || calls.Count > 0, ct); // зовут — вкладки и история уходят сразу
+            foreach (var (remote, call) in calls) remote.Answered = call; // только теперь: оборвалось — ответим в следующий раз
             await CleanPacksAsync(ct);
         }
         finally { _packs.Clear(); }
@@ -664,7 +671,8 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         else _quietSince ??= DateTime.UtcNow;
         Waiting = _quietSince != null && !force && DateTime.UtcNow - _quietSince < QuietEvery;
         if (Waiting) changed.RemoveAll(Quiet);
-        if (changed.Count == 0 && stale.Count == 0 && !_unfinished) return;
+        var call = Call;
+        if (changed.Count == 0 && stale.Count == 0 && !_unfinished && call == _sentCall) return;
 
         _unfinished = true;
         foreach (var (name, file, rev) in changed.OrderBy(x => x.Name.StartsWith("b-", StringComparison.Ordinal)))
@@ -680,11 +688,12 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         foreach (var n in stale) published.Files.Remove(n);
         _newBlobs.Clear();
 
-        var manifest = new SyncManifest { Name = deviceName, Utc = DateTime.UtcNow, Files = new(published.Files), Requests = requests?.Own() };
+        var manifest = new SyncManifest { Name = deviceName, Utc = DateTime.UtcNow, Files = new(published.Files), Requests = requests?.Own(), Call = call };
         var manifestPath = Path(device, "manifest");
         await store.PutAsync(manifestPath, SyncCrypto.Seal(key, manifestPath, Bytes(manifest)), ct);
         WriteLocal("published.json", published);
         _unfinished = false;
+        _sentCall = call;
         if (!Waiting) _quietSince = null;
         foreach (var (name, _, _) in changed)
         {

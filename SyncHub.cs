@@ -17,9 +17,13 @@ public enum SyncPhase { Off, Working, Synced, Waiting, Error }
 public static class SyncHub
 {
     private static readonly TimeSpan Every = TimeSpan.FromMinutes(1), AfterChange = TimeSpan.FromSeconds(5);
+    /// <summary>После призыва ответы ждём чаще, но недолго: остальные видят его в течение минуты.</summary>
+    private static readonly TimeSpan WatchEvery = TimeSpan.FromSeconds(5), WatchFor = TimeSpan.FromMinutes(2);
 
     private static DispatcherQueueTimer? _timer;
-    private static DateTime _next;
+    private static DateTime _next, _watchUntil;
+    /// <summary>Призыв, который ещё не передан проходу.</summary>
+    private static string? _call;
     private static SyncEngine? _engine;
     internal static SyncEngine? Engine => _engine;
     private static SyncHost? _host;
@@ -133,6 +137,18 @@ public static class SyncHub
         _ = RunAsync(true);
     }
 
+    /// <summary>Открыли окно синхронизации: сверяемся сами и зовём остальные устройства прислать всё, что у них есть (SYNC.md, 7).</summary>
+    public static void Call()
+    {
+        if (!IsEnabled) return;
+        _call = DateTime.UtcNow.ToString("O");
+        _watchUntil = DateTime.UtcNow + WatchFor;
+        SyncNow();
+    }
+
+    /// <summary>Окно закрыли — снова раз в минуту.</summary>
+    public static void StopWatching() => _watchUntil = default;
+
     /// <summary>Окно спрятали в трей: вкладки и история уходят сразу.</summary>
     public static void Leave()
     {
@@ -191,7 +207,7 @@ public static class SyncHub
 
     private static async Task RunAsync(bool force)
     {
-        _next = DateTime.UtcNow + Every;
+        _next = DateTime.UtcNow + (DateTime.UtcNow < _watchUntil ? WatchEvery : Every);
         if (!IsEnabled || App.IsExiting || App.IsSwitching || Session.ReadOnly) return;
         if (!await Gate.WaitAsync(0)) { if (force) _again = true; return; }
         var ct = _stop.Token;
@@ -204,6 +220,7 @@ public static class SyncHub
             _host ??= new SyncHost();
             _engine ??= await Task.Run(() => Create(s, s.CreateStore(), _host, false));
             var engine = _engine;
+            if (_call != null) (engine.Call, _call) = (_call, null);
             await Task.Run(() => engine.RunAsync(force, ct), ct);
             _failures = 0;
             LastUtc = DateTime.UtcNow;

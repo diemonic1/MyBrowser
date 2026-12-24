@@ -165,6 +165,8 @@ public sealed class SyncManifest
     public Dictionary<string, string> Files { get; set; } = new();
     /// <summary>Сколько запросов это устройство сделало за месяц; null — старая версия.</summary>
     public RequestCounts? Requests { get; set; }
+    /// <summary>Последний призыв синхронизироваться: у каждого нового — своё значение (время). Сравнивается только на равенство.</summary>
+    public string? Call { get; set; }
 }
 
 /// <summary>Где в пачке лежит картинка или другой файл.</summary>
