@@ -224,6 +224,7 @@ public sealed partial class MainWindow
         TrackFrames(cw);
         cw.ContextMenuRequested += (sender, e) =>
         {
+            if (!fromApp && Host(tab).TryShowTabloMenu(cw, e, view())) return;
             try { AddSearchItem(cw, e, openUrl); }
             catch (Exception ex) { Journal.Log(ex); }
             var images = Task.CompletedTask;

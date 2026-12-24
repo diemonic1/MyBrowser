@@ -61,7 +61,8 @@ public static class TabloPage
         Uri.TryCreate(url, UriKind.Absolute, out var u) && u.GetLeftPart(UriPartial.Authority).Equals(Origin, StringComparison.OrdinalIgnoreCase)
         && u.AbsolutePath.StartsWith(Folder, StringComparison.OrdinalIgnoreCase) ? u.AbsolutePath[Folder.Length..] : null;
 
-    private static bool IsPage(string? url) => string.Equals(FileOf(url), Page, StringComparison.OrdinalIgnoreCase);
+    /// <summary>Адрес — встроенная стартовая страница.</summary>
+    internal static bool IsPage(string? url) => string.Equals(FileOf(url), Page, StringComparison.OrdinalIgnoreCase);
 
     // ───────────────────────────── подключение к странице ─────────────────────────────
 

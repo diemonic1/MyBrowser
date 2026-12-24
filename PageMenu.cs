@@ -239,7 +239,7 @@ public static class PageMenu
     /// Точка меню на странице. Движок отдаёт её в пикселях экрана от угла страницы; если меню вызвали мышью, точнее сам
     /// курсор (меню с клавиатуры открывается у выделения — там курсор далеко).
     /// </summary>
-    private static Windows.Foundation.Point Place(CoreWebView2ContextMenuRequestedEventArgs e, FrameworkElement view)
+    internal static Windows.Foundation.Point Place(CoreWebView2ContextMenuRequestedEventArgs e, FrameworkElement view)
     {
         var k = view.XamlRoot.RasterizationScale;
         var at = new Windows.Foundation.Point(e.Location.X / k, e.Location.Y / k);

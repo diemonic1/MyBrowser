@@ -187,7 +187,8 @@ public sealed partial class MainWindow
         var scroll = new ScrollViewer
         {
             Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            MaxHeight = Math.Max(160, Math.Min(640, _folderLayer.ActualHeight - 20)),
+            // До самого низа страницы (20 — рамка, поля карточки и зазор снизу); прокрутка — только когда место кончилось.
+            MaxHeight = Math.Max(160, _folderLayer.ActualHeight - 20),
         };
         var marker = new Border
         {

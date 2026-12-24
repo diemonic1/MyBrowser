@@ -1,4 +1,5 @@
-﻿using Microsoft.UI.Windowing;
+﻿using Microsoft.Web.WebView2.Core;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Windows.Graphics;
@@ -262,6 +263,48 @@ public sealed partial class MainWindow
     private void ShowProfileMenu()
     {
         Hint.HideNow();
+        Look.Menu(ProfileMenuItems(), closed: () => _syncMenuGlyph = null, inside: true).ShowAt(_profileButton, new FlyoutShowOptions
+        {
+            Placement = _ui.ShowSidebarPanel ? FlyoutPlacementMode.BottomEdgeAlignedLeft : FlyoutPlacementMode.BottomEdgeAlignedRight,
+        });
+    }
+
+    /// <summary>
+    /// Правая кнопка на табло: вместо меню страницы — меню профиля и версия программы. У поля ввода, выделенного текста и
+    /// ссылки остаётся обычное меню (вставить, копировать, открыть). false — меню не наше, его строит <see cref="PageMenu"/>.
+    /// </summary>
+    private bool TryShowTabloMenu(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, FrameworkElement? view)
+    {
+        try
+        {
+            if (view?.XamlRoot == null || !TabloPage.IsPage(cw.Source)) return false;
+            var target = e.ContextMenuTarget;
+            if (target.IsEditable || target.HasSelection || target.HasLinkUri) return false;
+            var at = PageMenu.Place(e, view);
+            e.Handled = true;
+            // Не изнутри события движка: он ждёт ответа.
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (view.XamlRoot == null) return;
+                Hint.HideNow();
+                var items = ProfileMenuItems();
+                items.Add(Look.MenuItem.Separator);
+                items.Add(new("Версия " + ErrorConsent.Version, false, () => { }) { Glyph = "\uE946", Enabled = false });
+                Look.Menu(items, closed: () => _syncMenuGlyph = null, inside: true)
+                    .ShowAt(view, new FlyoutShowOptions { Position = at, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
+            });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            return false;
+        }
+    }
+
+    /// <summary>Профили, синхронизация, настройки, уведомления, история: меню кнопки профиля и меню табло.</summary>
+    private List<Look.MenuItem> ProfileMenuItems()
+    {
         var sealing = ProfileSealing.PendingIds.ToHashSet();
         var items = Session.Config.Profiles.Select(p => new Look.MenuItem(
             sealing.Contains(p.Id) ? p.Name + " — сохраняется…" : p.Name, p == Session.Profile, () => _ = App.SwitchProfileAsync(p))
@@ -279,10 +322,7 @@ public sealed partial class MainWindow
         items.Add(new("Настройки", false, () => OpenSettings()) { Glyph = "\uE713" });
         items.Add(new("Уведомления", false, Later(ToggleNotifyPanel)) { Glyph = _bellGlyph.Glyph, Tip = DndStatus() });
         items.Add(new("История", false, Later(ToggleHistory)) { Glyph = "\uE81C", Keys = "Ctrl+H" });
-        Look.Menu(items, closed: () => _syncMenuGlyph = null, inside: true).ShowAt(_profileButton, new FlyoutShowOptions
-        {
-            Placement = _ui.ShowSidebarPanel ? FlyoutPlacementMode.BottomEdgeAlignedLeft : FlyoutPlacementMode.BottomEdgeAlignedRight,
-        });
+        return items;
     }
 
     /// <summary>Уходим из профиля: все его страницы закрываются. Вкладки к этому моменту уже сохранены (Session.Close).</summary>

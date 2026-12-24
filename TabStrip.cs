@@ -80,6 +80,8 @@ public sealed class BrowserTab
     internal WriteableBitmap? Shot;
     internal string ShotUrl = "";
     internal bool Capturing;
+    /// <summary>Сколько памяти занимала страница при последнем замере, байт; 0 — не измеряли.</summary>
+    internal long Memory;
 
     /// <summary>Вкладка переезжает в другое окно: её страница спрятана, пока движок не отпустит прежнее окно (<see cref="MainWindow.SettleAsync"/>).</summary>
     internal bool Settling;
