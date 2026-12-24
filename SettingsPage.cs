@@ -130,7 +130,7 @@ public sealed partial class SettingsPage : Grid
     private double? _hiddenOffset;
     private readonly PageDef[] _pages;
     private readonly List<(HandGrid Cell, Border Back, FontIcon Icon, TextBlock Label)> _nav = new();
-    private readonly StackPanel _body = new() { Margin = new Thickness(36, 8, 36, 30), MaxWidth = 900, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly StackPanel _body = new() { Margin = new Thickness(36, 8, 36, 30), HorizontalAlignment = HorizontalAlignment.Center };
     private readonly ScrollViewer _scroller = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly TextBlock _title = new() { FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Look.Brush(Look.Text), FontFamily = Look.UiFont };
     private readonly TextBlock _hint = new() { FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Foreground = Look.Brush(Look.Muted), Margin = new Thickness(0, 4, 60, 0), FontFamily = Look.UiFont };
@@ -180,6 +180,8 @@ public sealed partial class SettingsPage : Grid
         head.Children.Add(_hint);
         right.Children.Add(head);
         _scroller.Content = _body;
+        // Ширина — явная: растянутый столбец с MaxWidth WinUI ставит по ширине содержимого, и он прыгал вбок от раздела к разделу.
+        _scroller.SizeChanged += (_, e) => _body.Width = Math.Clamp(e.NewSize.Width - _body.Margin.Left - _body.Margin.Right, 0, 900);
         Grid.SetRow(_scroller, 1);
         right.Children.Add(_scroller);
         SetColumn(right, 1);
