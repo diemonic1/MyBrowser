@@ -157,19 +157,55 @@ public sealed partial class SettingsPage
     private void BuildScroll()
     {
         var s = _settings;
-        Switch("Плавная прокрутка колесом", "Страница едет к цели плавно и замедляясь. Прокрутка при этом ждёт скрипты " +
-            "страницы, поэтому на тяжёлых сайтах рывков может быть больше. Выключено — обычная " +
-            "прокрутка движка. Тачпад и колёса с плавным шагом прокручиваются как обычно.",
-            s.SmoothScroll, v => { s.SmoothScroll = v; Rebuild(); });
-        if (s.SmoothScroll)
+        Switch("Плавная прокрутка колесом", "Страница сразу трогается за колесом и мягко останавливается. Выключено — обычная прокрутка движка. " +
+            "Тачпад и колёса с плавным шагом прокручиваются как обычно, карты и редакторы, которые сами следят за колесом, — тоже.",
+            s.WheelGlide, v => { s.WheelGlide = v; Rebuild(); });
+        if (s.WheelGlide)
         {
-            Slider("Плавность", "Сколько длится доводка страницы после шага колеса. Меньше — резче, больше — мягче.",
-                100, 700, 10, s.SmoothScrollMs, v => s.SmoothScrollMs = v, v => $"{v:0} мс");
+            Slider("Плавность", "Как долго страница тормозит после щелчка колеса. Меньше — резче, больше — мягче.",
+                30, 400, 5, s.WheelGlideMs, v => s.WheelGlideMs = v, v => $"{v:0} мс");
             Slider("Длина шага", "Насколько страница сдвигается за один щелчок колеса — относительно обычной прокрутки Windows.",
-                0.5, 3, 0.1, s.SmoothScrollStep, v => s.SmoothScrollStep = v, v => $"×{v:0.0}");
-            Switch("Гасить рывки страницы", "Если страница на миг подвисла, прокрутка продолжается плавно с того же места, а не прыгает на пропущенное расстояние.",
-                s.SmoothScrollDamp, v => s.SmoothScrollDamp = v);
+                0.5, 5, 0.1, s.WheelGlideStep, v => s.WheelGlideStep = v, v => $"×{v:0.0}");
+            Slider("Разгон", "Чем быстрее крутите колесо, тем длиннее становится каждый щелчок — удобно на длинных страницах. " +
+                "Число — во сколько раз он может вырасти.",
+                1, 5, 0.1, s.WheelGlideAccel, v => s.WheelGlideAccel = v, v => v < 1.05 ? "выкл." : $"до ×{v:0.0}");
+            Switch("Плавно прокручивать вбок", "Shift и колесо двигают страницу вбок так же плавно.",
+                s.WheelGlideHorizontal, v => s.WheelGlideHorizontal = v);
+            WheelSitesRow();
         }
+        ButtonRow("Сбросить настройки прокрутки", "Вернуть по умолчанию всё в этом разделе, вместе со списком сайтов. Остальные настройки браузера не изменятся.",
+            "Сбросить", () =>
+            {
+                _settings.ResetWheelGlide();
+                Rebuild();
+                Notify();
+            });
+    }
+
+    /// <summary>Сайты с обычной прокруткой: адреса через запятую, из вставленной ссылки остаётся сам сайт.</summary>
+    private void WheelSitesRow()
+    {
+        var page = _buildPage;
+        var box = Box(_settings.WheelGlideExcept, 300);
+        box.PlaceholderText = "example.com, maps.example.com";
+        void Apply()
+        {
+            var sites = box.Text.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => Uri.TryCreate(x.Contains("://") ? x : "https://" + x, UriKind.Absolute, out var u) ? u.Host : "")
+                .Select(h => h.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? h[4..] : h)
+                .Where(h => h.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
+            box.Text = string.Join(", ", sites);
+            if (box.Text == _settings.WheelGlideExcept) return;
+            _settings.WheelGlideExcept = box.Text;
+            Notify(page);
+        }
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Windows.System.VirtualKey.Enter) { Apply(); e.Handled = true; }
+            else if (e.Key == Windows.System.VirtualKey.Escape) { box.Text = _settings.WheelGlideExcept; e.Handled = true; }
+        };
+        box.LostFocus += (_, _) => Apply();
+        Row("Сайты с обычной прокруткой", "Где плавная прокрутка мешает, впишите адрес сайта. Несколько — через запятую.", box, "исключения");
     }
 
     // ───────────────────────────── Оформление ─────────────────────────────

@@ -168,7 +168,6 @@ public sealed partial class MainWindow
         WireDownloads(cw, null);
         AttachImageMenu(cw, () => window.View, address => (Focused ?? this).OpenUrl(address), fromApp: true);
         AttachExtensionMenu(cw, () => window.EngineWindow);
-        _ = SmoothScroll.AttachAsync(cw, _ui);
         _ = AddKeyScriptAsync(cw);
         cw.WebMessageReceived += (_, e) =>
         {

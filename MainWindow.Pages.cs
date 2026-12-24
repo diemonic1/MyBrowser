@@ -57,7 +57,6 @@ public sealed partial class MainWindow
             if (tab is { Removed: false } && (cw.Source is null or "" or "about:blank") && !cw.CanGoBack) w.CloseTab(tab);
             w.OpenAppLink(url, from, byUser);
         });
-        _ = SmoothScroll.AttachAsync(cw, _ui); // плавная прокрутка колесом (настройка «Прокрутка»)
         AttachKeys(cw, tab, site);
         _ = SelectionPopup.AttachAsync(cw, text => Host(tab).SearchSelection(text, fromApp: tab == null && site != null), CopyText);
         _ = MediaControls.AttachAsync(new MediaControls.Source(

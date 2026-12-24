@@ -338,19 +338,28 @@ public sealed class UiSettings
     /// </summary>
     public bool HardwareAcceleration { get; set; } = true;
 
-    // ── прокрутка колесом (см. SmoothScroll) ──
-    /// <summary>
-    /// Своя плавная прокрутка колесом скриптом в странице. По умолчанию выключена: колесо тогда ждёт скрипты страницы,
-    /// и на тяжёлых страницах рывков больше. Ключ в config.json новый: в прежней версии она была включена у всех.
-    /// </summary>
-    [System.Text.Json.Serialization.JsonPropertyName("SmoothWheel")]
-    public bool SmoothScroll { get; set; }
-    /// <summary>За сколько миллисекунд прокрутка почти доходит до цели после шага колеса.</summary>
-    public double SmoothScrollMs { get; set; } = 260;
-    /// <summary>Длина шага колеса относительно обычной (1 — как в Windows).</summary>
-    public double SmoothScrollStep { get; set; } = 1;
-    /// <summary>Гасить рывки: после подвисания страницы прокрутка продолжается плавно, без скачка на пропущенное.</summary>
-    public bool SmoothScrollDamp { get; set; } = true;
+    // ── прокрутка колесом (см. WheelGlide) ──
+    // Имена новые: у прежней прокрутки скриптом (SmoothScroll) другие числа, и её «выключено» не должно прийти из файла или с другого устройства.
+    /// <summary>Плавная прокрутка колесом мыши.</summary>
+    public bool WheelGlide { get; set; } = true;
+    /// <summary>Плавность: сколько миллисекунд страница тормозит после щелчка колеса.</summary>
+    public double WheelGlideMs { get; set; } = 100;
+    /// <summary>Длина щелчка колеса относительно обычной (1 — как в Windows).</summary>
+    public double WheelGlideStep { get; set; } = 1.5;
+    /// <summary>Разгон: во сколько раз удлиняется щелчок, когда колесо крутят быстро (1 — выключен).</summary>
+    public double WheelGlideAccel { get; set; } = 1;
+    /// <summary>Плавно ехать и вбок — Shift и колесо.</summary>
+    public bool WheelGlideHorizontal { get; set; } = true;
+    /// <summary>Сайты, на которых прокрутка обычная: через запятую.</summary>
+    public string WheelGlideExcept { get; set; } = "";
+
+    /// <summary>Возвращает по умолчанию только настройки прокрутки.</summary>
+    public void ResetWheelGlide()
+    {
+        var d = new UiSettings();
+        (WheelGlide, WheelGlideMs, WheelGlideStep, WheelGlideAccel, WheelGlideHorizontal, WheelGlideExcept) =
+            (d.WheelGlide, d.WheelGlideMs, d.WheelGlideStep, d.WheelGlideAccel, d.WheelGlideHorizontal, d.WheelGlideExcept);
+    }
 
     /// <summary>Не показывать значок в трее: программа работает в фоне без значка (вернуть окно — запустить её снова).</summary>
     public bool HideTrayIcon { get; set; }

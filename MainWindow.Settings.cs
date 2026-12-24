@@ -114,7 +114,6 @@ public sealed partial class MainWindow
         // Общее для программы — один раз; вид окна — в каждом открытом окне браузера.
         if (names.Contains(nameof(UiSettings.HideTrayIcon))) Primary?._tray?.SetVisible(!_ui.HideTrayIcon);
         if (names.Contains(nameof(UiSettings.HardwareAcceleration))) Engine.HardwareAcceleration = _ui.HardwareAcceleration; // со следующего запуска
-        if (Any(names, "SmoothScroll")) SmoothScroll.Apply(_ui);
         if (Any(names, "SearchEngine", "SearchButtons")) TabloPage.SearchChanged();
         if (names.Contains(nameof(UiSettings.ExtGroups))) ExtensionsHub.RaiseChanged(); // менеджер и список в настройках — по новым группам
         // Автоимпорт закладок включили или сменили браузер — проверить сразу, а не через 10 минут (как в WPF-версии).

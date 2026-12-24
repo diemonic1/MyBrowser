@@ -24,6 +24,7 @@ public partial class PageView : WebView2
     private DataPackageOperation _lastOp;
 
     private readonly FileDrop _drop;
+    private readonly WheelGlide _wheel;
 
     /// <summary>Файлы, которые тащат над страницей.</summary>
     internal FileDrop Files => _drop;
@@ -31,6 +32,7 @@ public partial class PageView : WebView2
     public PageView()
     {
         _drop = new FileDrop(this);
+        _wheel = new WheelGlide(this);
         AllowDrop = true;
         GettingFocus += OnGettingFocus;
         PageHost.Attach(this);
@@ -94,6 +96,7 @@ public partial class PageView : WebView2
     public void TraceAfterAttach()
     {
         _drop.Attach(CoreWebView2);
+        _wheel.Attach(CoreWebView2);
         AddHandler(DragEnterEvent, new DragEventHandler((_, e) => Done("enter", e)), true);
         AddHandler(DragOverEvent, new DragEventHandler((_, e) => { if (Environment.TickCount64 - _lastOver < 1000 && _started == _lastOver) Done("over", e); }), true);
         AddHandler(DragLeaveEvent, new DragEventHandler((_, e) => Done("leave", e)), true);
