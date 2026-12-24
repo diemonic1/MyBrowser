@@ -25,6 +25,9 @@ public partial class PageView : WebView2
 
     private readonly FileDrop _drop;
 
+    /// <summary>Файлы, которые тащат над страницей.</summary>
+    internal FileDrop Files => _drop;
+
     public PageView()
     {
         _drop = new FileDrop(this);

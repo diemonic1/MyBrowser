@@ -537,6 +537,7 @@ public sealed partial class MainWindow : Window
             AttachCommon(home, null);
             AttachImageMenu(cw, () => home, address => OpenTab(address, activate: true), fromApp: false);
             AttachPasteImageSearch(cw);
+            SearchDroppedImage(home, () => this);
             var ownNavigation = true; // самый первый переход — загрузка самой стартовой; дальше любой чужой адрес — ссылка
             cw.NavigationStarting += (_, e) =>
             {
@@ -708,6 +709,7 @@ public sealed partial class MainWindow : Window
             // Вкладку можно перенести в другое окно — обработчики обращаются к окну, где она сейчас (Host), а не к этому.
             AttachCommon(tab.View, tab);
             AttachImageMenu(cw, () => tab.View, address => Host(tab).OpenTab(address, activate: true, after: tab), fromApp: false, tab);
+            if (tab.View is PageView page) SearchDroppedImage(page, () => Host(tab)); // стартовая бывает и обычной вкладкой
             WireTabAudio(tab, cw);
             WireTranslation(tab, cw);
             // Страница закрывает себя сама (window.close() после входа): движок спрашивает только о том, что ей закрывать можно.

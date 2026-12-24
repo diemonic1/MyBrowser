@@ -48,6 +48,10 @@ internal sealed class FileDrop(WebView2 view)
         })();
         """;
 
+    /// <summary>Что сделать с файлами, если странице они не нужны (подпись у курсора и действие); null — открыть файл вместо страницы.</summary>
+    public Func<string[], (string Caption, Action Run)?>? Unwanted { get; set; }
+
+    private (string Caption, Action Run)? _instead;
     private string[]? _files;
     private int _mask;
     private Windows.Foundation.Point _at;
@@ -85,6 +89,7 @@ internal sealed class FileDrop(WebView2 view)
         _files = null;
         if (view.CoreWebView2 == null || !e.AllowedOperations.HasFlag(DataPackageOperation.Copy) || Paths(e.DataView) is not { Length: > 0 } files) return false;
         _files = files;
+        _instead = Unwanted?.Invoke(files);
         _mask = 1 | (e.AllowedOperations.HasFlag(DataPackageOperation.Link) ? 2 : 0) | (e.AllowedOperations.HasFlag(DataPackageOperation.Move) ? 16 : 0);
         _state = "yes"; // пока страница не ответила
         _next = null;
@@ -126,18 +131,49 @@ internal sealed class FileDrop(WebView2 view)
         {
             // Странице файл не нужен — открываем его, как делает любой браузер.
             End();
-            try { view.CoreWebView2?.Navigate(new Uri(files[0]).AbsoluteUri); } catch (Exception ex) { Journal.Log(ex); }
+            try
+            {
+                if (_instead is { } instead) instead.Run();
+                else view.CoreWebView2?.Navigate(new Uri(files[0]).AbsoluteUri);
+            }
+            catch (Exception ex) { Journal.Log(ex); }
         }
         else Send("drop", at);
         _files = null;
         return true;
     }
 
+    /// <summary>Бросает файл в середину страницы сама программа (поиск по картинке). false — страница за 10 секунд так и не согласилась его принять.</summary>
+    public async Task<bool> GiveAsync(string file)
+    {
+        if (view.CoreWebView2 == null || _files != null) return false;
+        _files = [file];
+        _mask = 1;
+        _state = "";
+        try
+        {
+            var at = new Windows.Foundation.Point(Math.Max(1, view.ActualWidth / 2), Math.Max(1, view.ActualHeight / 2));
+            _queue = ZoomAsync(_queue);
+            Send("dragEnter", at);
+            // Сайт мог ещё не подключить приём файлов — повторяем движение, как при настоящем переносе.
+            for (var i = 0; i < 50 && _state != "yes"; i++)
+            {
+                Send("dragOver", at);
+                await _queue;
+                await Task.Delay(200);
+            }
+            if (_state == "yes") Send("drop", at); else End();
+            await _queue;
+            return _state == "yes";
+        }
+        finally { _files = null; }
+    }
+
     private void Answer(DragEventArgs e)
     {
         // Всегда «копировать»: при «переместить» Проводник удалил бы файл у себя.
         e.AcceptedOperation = _state == "no" ? DataPackageOperation.None : DataPackageOperation.Copy;
-        if (_state == "open" && e.DragUIOverride is { } ui) ui.Caption = "Открыть";
+        if (_state == "open" && e.DragUIOverride is { } ui) ui.Caption = _instead?.Caption ?? "Открыть";
         e.Handled = true; // до движка не доходит
     }
 

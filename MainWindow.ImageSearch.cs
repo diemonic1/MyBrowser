@@ -19,6 +19,7 @@ namespace MyBrowser.Next;
 ///    (форма с файлом), и вкладка сразу открывает результаты. Включается настройкой «Поиск по картинке из буфера»
 ///    (<see cref="UiSettings.PasteImageSearch"/>), сайт — <see cref="UiSettings.ImageSearchEngine"/>.
 ///    Вставку «ловит» скрипт в самой странице: у страницы в WinUI нет события «нажата клавиша до движка», как в WPF.
+///    Файл-картинка, брошенный на стартовую из Проводника, ищется так же (<see cref="SearchDroppedImage"/>).
 /// 2. Меню правой кнопки у картинки на любой странице и в приложениях: «Открыть картинку в новой вкладке» и
 ///    «Найти по картинке в …» — над пунктами движка про изображение.
 /// </summary>
@@ -81,6 +82,30 @@ public sealed partial class MainWindow
         catch (Exception ex) { Journal.Log(ex); }
     }
 
+    /// <summary>Картинка, брошенная на стартовую страницу, не открывается вместо неё, а ищется. Сайт на месте стартовой, который сам принимает файлы, получает её себе.</summary>
+    private void SearchDroppedImage(PageView page, Func<MainWindow> owner) => page.Files.Unwanted = files =>
+        _ui.PasteImageSearch && UrlUtil.IsStartPage(page.CoreWebView2?.Source ?? "", _ui.StartUrl)
+        && files.FirstOrDefault(f => ImageExtensions.Contains(Path.GetExtension(f))) is { } image
+            ? ("Найти по картинке", () => _ = owner().SearchImageFileAsync(image))
+            : null;
+
+    private async Task SearchImageFileAsync(string path)
+    {
+        try
+        {
+            if (_ui.ImageSearchEngine == ImageSearchEngine.Google)
+            {
+                using var stream = new InMemoryRandomAccessStream();
+                await stream.WriteAsync((await File.ReadAllBytesAsync(path)).AsBuffer());
+                stream.Seek(0);
+                if (await ScaledPngAsync(stream) is { } image) await SearchImageGoogleAsync(image);
+            }
+            // Файл бросает на сайт сама программа: буфер обмена остаётся каким был.
+            else if (await OpenYandexImagesAsync() is { View: PageView page }) await page.Files.GiveAsync(path);
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
     private async Task SearchImageFromClipboardAsync()
     {
         try
@@ -97,9 +122,19 @@ public sealed partial class MainWindow
     /// <summary>Яндекс Картинки: открываем сайт в новой вкладке и вставляем картинку из буфера настоящей вставкой движка.</summary>
     private async Task SearchImageYandexPasteAsync()
     {
+        if (await OpenYandexImagesAsync() is not { } tab || tab.View.CoreWebView2 is not { } cw) return;
+        // Настоящая вставка движка (команда paste), как от Ctrl+V: страница получает картинку из системного буфера.
+        const string key = "\"modifiers\":2,\"key\":\"v\",\"code\":\"KeyV\",\"windowsVirtualKeyCode\":86,\"nativeVirtualKeyCode\":86";
+        await cw.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", "{\"type\":\"rawKeyDown\"," + key + ",\"commands\":[\"paste\"]}");
+        await cw.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", "{\"type\":\"keyUp\"," + key + "}");
+    }
+
+    /// <summary>Новая вкладка с Яндекс Картинками, готовая принять картинку; null — не загрузилась или её закрыли.</summary>
+    private async Task<BrowserTab?> OpenYandexImagesAsync()
+    {
         var tab = OpenTab(ImageSearchUrl, activate: true, after: _active);
         if (tab.Loaded != null) await tab.Loaded;
-        if (tab.Removed || tab.View.CoreWebView2 is not { } cw) return;
+        if (tab.Removed || tab.View.CoreWebView2 is not { } cw) return null;
 
         // Пока сайт грузится: ждём, пока страница готова и успеет подключить обработчик вставки.
         var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -107,24 +142,21 @@ public sealed partial class MainWindow
         cw.NavigationCompleted += OnLoaded;
         try
         {
-            if (await Task.WhenAny(loaded.Task, Task.Delay(TimeSpan.FromSeconds(20))) != loaded.Task) return;
+            if (await Task.WhenAny(loaded.Task, Task.Delay(TimeSpan.FromSeconds(20))) != loaded.Task) return null;
         }
         finally { cw.NavigationCompleted -= OnLoaded; }
 
         for (var i = 0; i < 50; i++)
         {
-            if (tab.Removed || tab.View.CoreWebView2 == null) return; // вкладку уже закрыли
+            if (tab.Removed || tab.View.CoreWebView2 == null) return null; // вкладку уже закрыли
             if (await cw.ExecuteScriptAsync("document.readyState") == "\"complete\"") break;
             await Task.Delay(200);
         }
         await Task.Delay(600);
-        if (tab.Removed || tab.View.CoreWebView2 == null) return;
+        if (tab.Removed || tab.View.CoreWebView2 == null) return null;
 
         if (_active == tab) tab.View.Focus(FocusState.Programmatic);
-        // Настоящая вставка движка (команда paste), как от Ctrl+V: страница получает картинку из системного буфера.
-        const string key = "\"modifiers\":2,\"key\":\"v\",\"code\":\"KeyV\",\"windowsVirtualKeyCode\":86,\"nativeVirtualKeyCode\":86";
-        await cw.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", "{\"type\":\"rawKeyDown\"," + key + ",\"commands\":[\"paste\"]}");
-        await cw.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", "{\"type\":\"keyUp\"," + key + "}");
+        return tab;
     }
 
     /// <summary>Картинка отправляется в Google Lens формой (как «Найти через Google» в Chrome), новая вкладка открывает результаты.</summary>
