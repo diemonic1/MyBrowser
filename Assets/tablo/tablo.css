@@ -53,7 +53,25 @@ input,textarea{-webkit-user-select:text;user-select:text}
 
 .time{font-weight:300;letter-spacing:3px;line-height:1.1;white-space:nowrap}
 .time span{display:block}
+.datebox{display:flex;flex-direction:column}
 .date{white-space:nowrap}
+
+/* погода под датой */
+.weather{display:none;color:inherit;text-decoration:none;align-items:center;gap:.4em;white-space:nowrap;line-height:1}
+.weather svg{flex:none;width:1.35em;height:1.35em;overflow:visible}
+
+/* выбор города в настройках */
+.wt-search{width:100%}
+.wt-found{margin:4px 0}
+.wt-found button{display:block;width:100%;padding:7px 10px;border:none;border-radius:8px;background:none;color:#fff;font-size:13px;text-align:left;cursor:pointer}
+.wt-found button:hover{background:rgba(255,255,255,.12)}
+.wt-found small{display:block;color:#999;font-size:12px}
+.wt-note{color:#999;font-size:12px;line-height:1.5;margin:6px 0}
+.wt-note a{color:#cfe3ff}
+.wt-card{margin:8px 0;padding:14px 16px;border-radius:12px;background:rgba(255,255,255,.08)}
+.wt-card b{display:block;font-size:15px;font-weight:600}
+.wt-card small{display:block;color:#999;font-size:12px}
+.wt-card .weather{display:flex;margin:10px 0 6px;font-size:26px}
 
 /* ---------- поиск ---------- */
 

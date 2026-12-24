@@ -99,6 +99,8 @@ if (host) host.addEventListener("message", e => {
   else if (m.op === "services") showServices(m);
   else if (m.op === "web") showWeb(m);
   else if (m.op === "data") takeData(m);
+  else if (m.op === "weather") takeWeather(m);
+  else if (m.op === "cities") showCities(m);
 });
 
 const toBase64 = blob => new Promise((res, rej) => {
@@ -230,6 +232,7 @@ const DEFAULTS = {
   date:  { show: true, font: "Roboto", weight: 300, size: 20, color: "#ffffff", opacity: 0.85,
            shadowColor: "#000000", shadowOpacity: 0.6, shadowX: 3, shadowY: 2, shadowBlur: 2,
            position: "below", gap: -9, format: "long" },
+  weather: { show: false, city: null, unit: "c", icon: "color", scale: 100, site: "yandex", siteUrl: "" }, // city: { name, region, lat, lon }
   layout: { anchor: "flow", align: "center", top: 200, offsetX: 0, offsetY: -79 },
   backing: { enabled: false, color: "#000000", opacity: 0.2, blur: 0, radius: 24, padX: 40, padY: 14 },
   search: { show: true, width: 1060, height: 48, radius: 30, marginTop: 40, fontSize: 18, font: "Segoe UI", weight: 400,
@@ -438,7 +441,8 @@ function applySettings() {
   if (d.position === "below") date.style.marginTop = d.gap + "px";
   if (d.position === "above") date.style.marginBottom = d.gap + "px";
   if (d.position === "right") date.style.marginLeft = (d.gap + 10) + "px";
-  cw.style.display = (c.show || d.show) ? "" : "none";
+  renderWeather();
+  keepWeather();
 
   // подложка
   Object.assign(cw.style, bk.enabled ? {
@@ -451,6 +455,7 @@ function applySettings() {
 
   const alignMap = { left: "flex-start", center: "center", right: "flex-end" };
   cw.style.alignItems = d.position === "right" ? "baseline" : alignMap[lay.align];
+  $("#dateBox").style.alignItems = d.position === "right" ? "flex-start" : alignMap[lay.align];
   cw.classList.toggle("fixed", lay.anchor !== "flow");
   cw.style.top = cw.style.bottom = cw.style.left = cw.style.right = "";
   cw.style.transform = "";
@@ -551,6 +556,209 @@ function updateClock() {
     num:   { day: "2-digit", month: "2-digit", year: "numeric" },
   }[S.date.format] || {};
   $("#date").textContent = now.toLocaleDateString("ru-RU", fmt);
+}
+
+/* =========================================================
+   ПОГОДА (Open-Meteo.com)
+   Спрашивает браузер (OpenMeteo.cs), раз в полчаса и только пока погоду видно. То же есть на телефоне: MyBrowserAndroid, docs/agents/WEATHER.md.
+========================================================= */
+
+const WEATHER_KEY = "tablo.weather";
+const FRESH = 30 * 60000, RETRY = 60000, TOO_OLD = 3 * 3600000;
+let weather = null;          // последний ответ: { key, celsius, code, isDay, at }; лежит в localStorage, чтобы новая вкладка показала его сразу
+let weatherAsked = { key: "", at: 0 };
+let weatherFailed = false;
+const cityKey = c => c ? c.lat + "," + c.lon : "";
+
+function skyOf(code) {
+  if (code <= 1) return "clear";
+  if (code === 2) return "partly";
+  if (code === 45 || code === 48) return "fog";
+  if (code >= 51 && code <= 57) return "drizzle";
+  if (code >= 61 && code <= 67 || code >= 80 && code <= 82) return "rain";
+  if (code >= 71 && code <= 77 || code === 85 || code === 86) return "snow";
+  if (code >= 95) return "thunder";
+  return "cloudy";
+}
+const SKY_TEXT = {
+  0: "Ясно", 1: "Почти ясно", 2: "Переменная облачность", 3: "Пасмурно", 45: "Туман", 48: "Туман с изморозью",
+  51: "Морось", 53: "Морось", 55: "Морось", 56: "Ледяная морось", 57: "Ледяная морось",
+  61: "Небольшой дождь", 63: "Дождь", 65: "Сильный дождь", 66: "Ледяной дождь", 67: "Ледяной дождь",
+  71: "Небольшой снег", 73: "Снег", 75: "Сильный снег", 77: "Снежная крупа", 80: "Ливень", 81: "Ливень", 82: "Сильный ливень",
+  85: "Снегопад", 86: "Снегопад", 95: "Гроза", 96: "Гроза с градом", 97: "Гроза", 99: "Гроза с градом",
+};
+function degrees(celsius, unit) {
+  const n = Math.round(unit === "f" ? celsius * 9 / 5 + 32 : celsius);
+  return (n > 0 ? "+" + n : n < 0 ? "\u2212" + -n : "0") + (unit === "f" ? " °F" : " °C");
+}
+
+const CLOUD = "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z";
+const MOON = "M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401";
+// линии Lucide, рисуются цветом даты
+const RAINY = "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242";
+const SKY_LINES = {
+  clear: ["M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41", MOON],
+  partly: ["M12 2v2M4.93 4.93l1.41 1.41M20 12h2M19.07 4.93l-1.41 1.41M15.947 12.65a4 4 0 0 0-5.925-4.128M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z",
+    "M13 16a3 3 0 0 1 0 6H7a5 5 0 1 1 4.9-6zM18.376 14.512a6 6 0 0 0 3.461-4.127c.148-.625-.659-.97-1.248-.714a4 4 0 0 1-5.259-5.26c.255-.589-.09-1.395-.716-1.248a6 6 0 0 0-4.594 5.36"],
+  cloudy: [CLOUD], fog: [RAINY + "M16 17H7M17 21H9"],
+  drizzle: [RAINY + "M8 19v1M8 14v1M16 19v1M16 14v1M12 21v1M12 16v1"], rain: [RAINY + "M16 14v6M8 14v6M12 16v6"],
+  snow: [RAINY + "M8 15h.01M8 19h.01M12 17h.01M12 21h.01M16 15h.01M16 19h.01"],
+  thunder: ["M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973M13 12l-3 5h4l-3 5"],
+};
+let iconCount = 0;
+function weatherIcon(sky, isDay, colored) {
+  const open = '<svg viewBox="0 0 24 24" aria-hidden="true" ';
+  if (!colored) {
+    const [day, night] = SKY_LINES[sky];
+    return open + `fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${isDay ? day : night || day}"/></svg>`;
+  }
+  const id = "sky" + ++iconCount;
+  const gradient = (name, a, b) => `<linearGradient id="${id + name}" gradientUnits="userSpaceOnUse" x1="0" y1="5" x2="0" y2="19"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
+  const cloud = (name, x, y, k) => `<path transform="translate(${x} ${y}) scale(${k})" fill="url(#${id + name})" d="${CLOUD}"/>`;
+  const line = (color, x, y, x2, y2) => `<path stroke="${color}" stroke-width="1.8" stroke-linecap="round" d="M${x} ${y}L${x2} ${y2}"/>`;
+  const light = (x, y, k) => {
+    let s = `<g transform="translate(${x - 12 * k} ${y - 12 * k}) scale(${k})">`;
+    if (!isDay) return s + `<path fill="#f3ce6b" d="${MOON}"/></g>`;
+    s += '<circle cx="12" cy="12" r="5" fill="#ffb81c"/>';
+    for (let i = 0; i < 8; i++) {
+      const dx = Math.cos(i * Math.PI / 4), dy = Math.sin(i * Math.PI / 4);
+      s += line("#ffb81c", ...[12 + dx * 7.8, 12 + dy * 7.8, 12 + dx * 10.3, 12 + dy * 10.3].map(v => v.toFixed(2)));
+    }
+    return s + "</g>";
+  };
+  const draw = {
+    clear: () => light(12, 12, 1),
+    partly: () => light(15.5, 8.5, .72) + cloud("a", 0, 5.2, .82),
+    cloudy: () => cloud("b", 8.5, 1, .62) + cloud("a", 0, 3, .88),
+    fog: () => cloud("a", 1.5, -2.5, .86) + line("#a9bacd", 4, 17.5, 20, 17.5) + line("#a9bacd", 7, 21, 17, 21),
+    drizzle: () => cloud("a", 1.5, -2.5, .86) + [8, 12.5, 17].map(x => line("#3fa2f7", x, 17.5, x - .6, 19.3)).join(""),
+    rain: () => cloud("b", 1.5, -2.5, .86) + [8, 12.5, 17].map((x, i) => line("#3fa2f7", x, 17, x - 1.4, i === 1 ? 22.5 : 21)).join(""),
+    snow: () => cloud("a", 1.5, -2.5, .86) + [[7.5, 17.8], [12, 19], [16.5, 17.8], [9.5, 22], [14.5, 22]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.15" fill="#8ccbfa"/>`).join(""),
+    thunder: () => cloud("b", 1.5, -2.5, .86) + '<path fill="#ffb81c" d="M13.2 12.5L8.8 18h3l-1.3 5 5-6.3h-3.1l1.9-4.2Z"/>',
+  };
+  return open + "><defs>" + gradient("a", "#e6edf5", "#a9bacd") + gradient("b", "#b4c1d0", "#7d8da1") + "</defs>" + draw[sky]() + "</svg>";
+}
+
+/** Погода выбранного города; null — неизвестна или слишком старая. */
+function knownWeather() {
+  const age = weather ? Date.now() - weather.at : -1;
+  return S.weather.city && weather && weather.key === cityKey(S.weather.city) && age >= 0 && age <= TOO_OLD ? weather : null;
+}
+function fillWeather(box, w) {
+  box.innerHTML = weatherIcon(skyOf(w.code), w.isDay, S.weather.icon === "color");
+  box.prepend(el("span", null, degrees(w.celsius, S.weather.unit)));
+}
+
+/** Что открывается по нажатию на погоду. */
+function weatherPage() {
+  const { site, siteUrl, city } = S.weather;
+  if (site === "other") try {
+    const u = new URL(normUrl(siteUrl));
+    if (/^https?:$/.test(u.protocol) && u.hostname.includes(".")) return u.href;
+  } catch {}
+  if (site === "gismeteo") return "https://www.gismeteo.ru/weather-sankt-peterburg-4079/";
+  // и когда своего адреса ещё нет
+  return "https://yandex.ru/pogoda/" + (city ? `?lat=${city.lat.toFixed(2)}&lon=${city.lon.toFixed(2)}` : "");
+}
+
+function renderWeather() {
+  const { clock: c, date: d, layout: lay, weather: o } = S;
+  const box = $("#weather"), w = o.show ? knownWeather() : null;
+  box.style.display = w ? "flex" : "none";
+  $("#clockwrap").style.display = c.show || d.show || w ? "" : "none";
+  if (w) {
+    fillWeather(box, w);
+    box.href = weatherPage();
+    box.title = `${o.city.name}: ${(SKY_TEXT[w.code] || "Облачно").toLowerCase()}`;
+    const size = d.size * 1.26 * o.scale / 100, top = Math.round(d.size * .5), height = Math.round(size * 1.35);
+    // Свободное место между датой и тем, что ниже: пока погода в него помещается, поиск и плитки не сдвигаются.
+    const free = (S.search.show ? S.search.marginTop : S.tiles.marginTop) - lay.offsetY - 16;
+    const inFree = lay.anchor === "flow" && d.position === "below" && !S.backing.enabled ? Math.min(top + height, Math.max(0, free)) : 0;
+    Object.assign(box.style, {
+      height: height + "px", marginTop: top + "px", marginBottom: -inFree + "px", marginLeft: d.position === "right" ? (d.gap + 10) + "px" : "0",
+      fontFamily: fontStack(d.font), fontWeight: fontWeight(d.font, d.weight), fontSize: size + "px",
+      color: d.color, opacity: d.opacity, textShadow: shadowCss(d),
+    });
+    $("svg", box).style.filter = d.shadowOpacity > 0 ? `drop-shadow(${d.shadowX / 2}px ${d.shadowY / 2}px ${d.shadowBlur / 2}px ${hexToRgba(d.shadowColor, d.shadowOpacity * .6)})` : "";
+  }
+  renderWeatherCard();
+}
+
+/** Город, погода в нём и описание — в настройках, чтобы было видно, тот ли это город. */
+function renderWeatherCard() {
+  const card = $(".wt-card", settingsEl);
+  if (!card) return;
+  const city = S.weather.city, w = knownWeather();
+  card.innerHTML = "";
+  if (!city) { card.append(el("small", null, "Город не выбран: введите название и выберите свой город из списка")); return; }
+  card.append(el("b", null, city.name), el("small", null, city.region));
+  if (w) {
+    const line = el("div", "weather");
+    fillWeather(line, w);
+    line.style.fontSize = 26 * S.weather.scale / 100 + "px";
+    card.append(line, el("div", null, SKY_TEXT[w.code] || "Облачно"),
+      el("small", null, "Получено в " + new Date(w.at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })));
+  } else if (weatherFailed) {
+    const again = el("button", "btn", "Повторить");
+    again.onclick = () => { weatherAsked.at = 0; weatherFailed = false; renderWeatherCard(); keepWeather(); };
+    const r = el("div", "btn-row"); r.append(again);
+    card.append(el("div", "wt-note", "Не удалось получить погоду. Проверьте интернет."), r);
+  } else card.append(el("div", "wt-note", "Узнаём погоду…"));
+}
+
+/** Спросить погоду, если пора. */
+function keepWeather() {
+  const city = S.weather.city, key = cityKey(city), now = Date.now();
+  if (!city || document.hidden || !(S.weather.show || curTab === "Погода" && settingsEl.classList.contains("open"))) return;
+  const before = weather;
+  try { // её могла получить другая вкладка
+    const w = JSON.parse(localStorage.getItem(WEATHER_KEY));
+    if (w && w.key === key && !(weather && weather.key === key && weather.at >= w.at)) weather = w;
+  } catch {}
+  if (weather !== before) renderWeather();
+  if (weather && weather.key === key && weather.at <= now && now - weather.at < FRESH) return;
+  if (weatherAsked.key === key && now - weatherAsked.at < RETRY) return;
+  weatherAsked = { key, at: now };
+  tell({ op: "weather", key, lat: city.lat, lon: city.lon });
+}
+function takeWeather(m) {
+  if (m.key !== cityKey(S.weather.city)) return; // город уже сменили
+  weatherFailed = !m.weather;
+  if (m.weather) {
+    weather = { key: m.key, ...m.weather };
+    try { localStorage.setItem(WEATHER_KEY, JSON.stringify(weather)); } catch {}
+  }
+  renderWeather();
+}
+setInterval(() => { renderWeather(); keepWeather(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { renderWeather(); keepWeather(); } });
+
+let citySearched = "", cityTimer;
+function searchCity(name) {
+  citySearched = name.trim();
+  clearTimeout(cityTimer);
+  const box = $(".wt-found", settingsEl);
+  if (citySearched.length < 2) { box.innerHTML = ""; return; } // одна буква ничего не находит
+  cityTimer = setTimeout(() => tell({ op: "cities", q: citySearched }), 400);
+}
+function showCities(m) {
+  const box = $(".wt-found", settingsEl);
+  if (!box || m.q !== citySearched) return;
+  box.innerHTML = "";
+  if (!m.list) box.append(el("div", "wt-note", "Не удалось найти: нет связи с Open-Meteo"));
+  else if (!m.list.length) box.append(el("div", "wt-note", "Такого города не нашлось. Попробуйте полное название"));
+  else for (const c of m.list) {
+    const b = el("button", null, c.name);
+    b.append(el("small", null, c.region));
+    b.onclick = () => {
+      S.weather.city = c;
+      weatherFailed = false;
+      $(".wt-search", settingsEl).value = "";
+      searchCity("");
+      applySettings(); save();
+    };
+    box.append(b);
+  }
 }
 
 /* =========================================================
@@ -1259,7 +1467,7 @@ function openFolderDialog(id) {
 
 const settingsEl = $("#settings");
 const gear = $("#gear");
-function openSettings() { settingsEl.classList.add("open"); gear.classList.add("active"); }
+function openSettings() { settingsEl.classList.add("open"); gear.classList.add("active"); keepWeather(); }
 function closeSettings() { settingsEl.classList.remove("open"); gear.classList.remove("active"); }
 gear.addEventListener("click", () => settingsEl.classList.contains("open") ? closeSettings() : openSettings());
 $(".st-close", settingsEl).addEventListener("click", closeSettings);
@@ -1356,6 +1564,37 @@ const TABS = {
     cRange("Непрозрачность", "date.opacity", 0.1, 1, 0.05),
     ...textBlockControls("date"),
   ],
+  "Погода": () => {
+    const find = textInput("", "Найти город");
+    find.classList.add("wt-search");
+    find.addEventListener("input", () => searchCity(find.value));
+    const service = cSelect("Открывать", "weather.site", [["yandex", "Яндекс Погода"], ["gismeteo", "Gismeteo, Санкт-Петербург"], ["other", "Другой сайт"]]);
+    const address = textInput(S.weather.siteUrl, "https://example.com");
+    bind(address, "weather.siteUrl");
+    const own = row("Адрес", address);
+    const showOwn = () => { own.style.display = S.weather.site === "other" ? "" : "none"; };
+    service.addEventListener("input", showOwn);
+    showOwn();
+    const link = (text, url) => { const a = el("a", null, text); a.href = url; a.target = "_blank"; a.rel = "noopener"; return a; };
+    const source = el("div", "wt-note");
+    source.append("Данные о погоде: ", link("Open-Meteo.com", "https://open-meteo.com/"), " (лицензия ", link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+      "), список городов: ", link("GeoNames", "https://www.geonames.org/"), ". Температура округлена до целых градусов, обновляется раз в полчаса. "
+      + "Open-Meteo получает только название при поиске и координаты выбранного города.");
+    setTimeout(() => { renderWeatherCard(); keepWeather(); });
+    return [
+      cSwitch("Показывать", "weather.show"),
+      row("Город", find),
+      el("div", "wt-found"),
+      el("div", "wt-card"),
+      cRange("Размер", "weather.scale", 50, 150, 5, "%"),
+      cSelect("Температура", "weather.unit", [["c", "°C, по Цельсию"], ["f", "°F, по Фаренгейту"]]),
+      cSelect("Значок", "weather.icon", [["color", "Цветной"], ["mono", "Одноцветный"]]),
+      section("По нажатию на погоду"),
+      service, own,
+      section("Источник"),
+      source,
+    ];
+  },
   "Поиск": () => [
     cSwitch("Показывать", "search.show"),
     section("Плашка"),

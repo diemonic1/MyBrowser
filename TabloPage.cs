@@ -247,11 +247,30 @@ public static class TabloPage
                 _ = FindServicesAsync(cw, asked.Query, asked);
                 _ = FindWebAsync(cw, asked.Query, asked);
                 break;
+            case "weather" when m["lat"] is JsonValue lat && m["lon"] is JsonValue lon:
+                _ = WeatherAsync(cw, m["key"]?.ToString(), lat.GetValue<double>(), lon.GetValue<double>());
+                break;
+            case "cities":
+                _ = CitiesAsync(cw, m["q"]?.ToString() ?? "");
+                break;
             case "open" when m["url"]?.ToString() is { } url:
                 // Только адреса закладок: остальное страница открывает обычным переходом.
                 if (Session.Bookmarks.AllLinks().Any(n => n.Url == url)) open(url, m["newTab"]?.GetValue<bool>() == true);
                 break;
         }
+    }
+
+    /// <summary>Погода в городе, выбранном в настройках табло; нет ответа — null, страница спросит позже.</summary>
+    private static async Task WeatherAsync(CoreWebView2 cw, string? key, double latitude, double longitude)
+    {
+        try { Post(cw, new JsonObject { ["op"] = "weather", ["key"] = key, ["weather"] = await OpenMeteo.WeatherAsync(latitude, longitude) }); }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    private static async Task CitiesAsync(CoreWebView2 cw, string q)
+    {
+        try { Post(cw, new JsonObject { ["op"] = "cities", ["q"] = q, ["list"] = await OpenMeteo.CitiesAsync(q) }); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Что в строке поиска страницы набрано последним.</summary>
