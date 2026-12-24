@@ -14,6 +14,7 @@ namespace MyBrowser.Next;
 /// мышью 100+ в секунду: у движка копилась очередь, страница отвечала на файл через секунды, значок у курсора дёргался.
 /// Его обработчики подписываются при подключении движка (EnsureCoreWebView2Async), наши — раньше, в конструкторе,
 /// поэтому срабатывают первыми: лишнее движение помечаем обработанным (Handled), и до движка оно не доходит.
+/// Файлы с диска до движка не доходят совсем — их передаёт странице <see cref="FileDrop"/>; здесь остаются текст и ссылки.
 /// </para>
 /// </summary>
 public partial class PageView : WebView2
@@ -22,15 +23,18 @@ public partial class PageView : WebView2
     private long _lastOver, _started;
     private DataPackageOperation _lastOp;
 
+    private readonly FileDrop _drop;
+
     public PageView()
     {
+        _drop = new FileDrop(this);
         AllowDrop = true;
         GettingFocus += OnGettingFocus;
         PageHost.Attach(this);
-        DragEnter += (_, e) => { if (!RefuseOwn(e)) _started = Environment.TickCount64; };
+        DragEnter += (_, e) => { if (!RefuseOwn(e) && !_drop.Enter(e)) _started = Environment.TickCount64; };
         DragOver += (_, e) =>
         {
-            if (RefuseOwn(e)) return;
+            if (RefuseOwn(e) || _drop.Over(e)) return;
             var now = Environment.TickCount64;
             if (now - _lastOver < OverEveryMs)
             {
@@ -41,8 +45,8 @@ public partial class PageView : WebView2
             _lastOver = now;
             _started = now;
         };
-        DragLeave += (_, e) => { if (!RefuseOwn(e)) _started = Environment.TickCount64; };
-        Drop += (_, e) => { if (!RefuseOwn(e)) _started = Environment.TickCount64; };
+        DragLeave += (_, e) => { if (!RefuseOwn(e) && !_drop.Leave(e)) _started = Environment.TickCount64; };
+        Drop += (_, e) => { if (!RefuseOwn(e) && !_drop.Drop(e)) _started = Environment.TickCount64; };
     }
 
     /// <summary>Страница, из которой сейчас тянут картинку (<see cref="ImageDrag"/>): на саму себя она её не принимает, иначе открыла бы файл вместо сайта.</summary>
@@ -86,6 +90,7 @@ public partial class PageView : WebView2
     /// <summary>Движок подключён (его обработчики уже подписаны): замер, сколько WebView2 передаёт событие движку.</summary>
     public void TraceAfterAttach()
     {
+        _drop.Attach(CoreWebView2);
         AddHandler(DragEnterEvent, new DragEventHandler((_, e) => Done("enter", e)), true);
         AddHandler(DragOverEvent, new DragEventHandler((_, e) => { if (Environment.TickCount64 - _lastOver < 1000 && _started == _lastOver) Done("over", e); }), true);
         AddHandler(DragLeaveEvent, new DragEventHandler((_, e) => Done("leave", e)), true);
