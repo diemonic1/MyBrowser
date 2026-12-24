@@ -166,7 +166,7 @@ public static partial class Native
     private static nint _hiddenOwner;
 
     /// <summary>Невидимое окно — владелец служебных окон. Живёт, пока работает программа (вместе с ним закрылись бы и они).</summary>
-    private static nint HiddenOwner()
+    internal static nint HiddenOwner()
     {
         if (_hiddenOwner != 0) return _hiddenOwner;
         _hiddenOwner = CreateWindowEx((uint)(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE), "Static", "MyBrowser — служебное", 0x80000000 /* WS_POPUP */, 0, 0, 0, 0, 0, 0, 0, 0);

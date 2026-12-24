@@ -362,6 +362,8 @@ public sealed class AppPopupWindow : Window
         void Finish()
         {
             if (IsOpen) return;
+            // Открыт системный диалог попапа («Сохранить как»): Windows спрятала бы его вместе с окном-владельцем. Попап уже прозрачный — ждём ответа.
+            if (!Native.IsWindowEnabled(_hwnd)) { _ = Task.Delay(200).ContinueWith(_ => UiThread.Post(Finish)); return; }
             Native.Cloak(_hwnd, true);
             foreach (var v in _host.Children.OfType<WebView2>()) v.Visibility = Visibility.Collapsed;
         }

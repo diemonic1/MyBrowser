@@ -131,6 +131,7 @@ public partial class App : Application
             // «--monitor N», «--window», «--window-per-monitor» и адреса показывают окно всё равно.
             if (MainWindow.StartsHidden) _main.ActivateHidden(); else _main.Activate();
             _edge = new EdgeController(Session.Ui, url => (MainWindow.Focused ?? _main).OpenUrl(url), () => (MainWindow.Focused ?? _main).BringToFront());
+            Downloads.OpenPopup = () => _edge?.OpenPopup ?? 0;
             Apps.Edge = _edge;
             MainWindow.SetEdge(_edge);
             if (Session.StartProfile() is { } profile) OpenProfile(profile);

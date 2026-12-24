@@ -9,7 +9,8 @@ namespace MyBrowser.Next;
 /// WebView2 из WinUI ставит его в окно один раз, при создании. Страницу перенесли в другое окно — оно остаётся в прежнем: щелчок по
 /// странице отдавал фокус туда, и прежнее окно выскакивало поверх других программ (docs/ARCHITECTURE.md, п. 42).
 /// Поэтому при переносе окно движка переставляется вслед за страницей (<see cref="MoveTo"/>). Чьё оно, WebView2 не говорит —
-/// запоминаем, когда страница получает фокус: движок в этот момент передаёт его своему окну.
+/// запоминаем при подключении страницы (<see cref="Claim"/>), а не вышло — когда страница получает фокус: движок передаёт его своему окну.
+/// Здесь же защита от вылета: фокус в страницу, чьё окно движка стоит в отключённом или свёрнутом окне, роняет программу (п. 36).
 /// </summary>
 internal static class PageHost
 {
@@ -22,6 +23,7 @@ internal static class PageHost
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern nint SetParent(nint hwnd, nint parent);
     [DllImport("user32.dll")] private static extern bool IsWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowExW(nint parent, nint after, string cls, string? title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(nint hwnd, StringBuilder name, int max);
 
@@ -38,7 +40,7 @@ internal static class PageHost
     public static void Attach(WebView2 view)
     {
         if (_hook == 0) _hook = SetWindowsHookExW(WH_CBT, Proc, 0, GetCurrentThreadId());
-        view.GotFocus += (_, _) => _focused = view;
+        view.GotFocus += (_, _) => { _focused = view; Shelter(view); };
         view.LostFocus += (_, _) => { if (_focused == view) _focused = null; };
     }
 
@@ -52,6 +54,50 @@ internal static class PageHost
             if (owner.TryGetTarget(out var v) && v == view && IsWindow(host)) { Reparent(host, window); return; }
     }
 
+    /// <summary>
+    /// Можно ли отдать странице фокус: ни её окно, ни окно, где стоит её окно движка, не отключены и не свёрнуты. Иначе движок ответит
+    /// E_INVALIDARG, а WebView2 из WinUI уронит программу. Окно движка, оставшееся в чужом окне, заодно возвращается к странице.
+    /// </summary>
+    public static bool CanFocus(WebView2 view)
+    {
+        var window = WindowOf(view);
+        if (window != 0 && !Ready(window)) return false;
+        if (HostOf(view) is not (not 0 and var host)) return true;
+        if (window != 0) Reparent(host, window);
+        return Ready(GetAncestor(host, 2 /* GA_ROOT */));
+    }
+
+    private static bool Ready(nint window) => Native.IsWindowEnabled(window) && !IsIconic(window);
+
+    private static nint HostOf(WebView2 view)
+    {
+        foreach (var (host, owner) in Owners)
+            if (owner.TryGetTarget(out var v) && v == view && IsWindow(host)) return host;
+        return 0;
+    }
+
+    /// <summary>
+    /// GotFocus приходит позже решения о переходе (<see cref="PageView"/>): за это время окно могли отключить или свернуть, а отменить
+    /// переход уже нельзя — следом сработает обработчик WebView2. На время его работы окно движка уходит в невидимое служебное окно.
+    /// </summary>
+    private static void Shelter(WebView2 view)
+    {
+        try
+        {
+            if (CanFocus(view)) return;
+            var host = HostOf(view);
+            if (host == 0) { Journal.Log(new Exception("Фокус в страницу отключённого или свёрнутого окна, а её окно движка неизвестно")); return; }
+            var front = GetForegroundWindow();
+            SetParent(host, Native.HiddenOwner());
+            view.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (IsWindow(host) && WindowOf(view) is not 0 and var window) Reparent(host, window);
+                if (front != 0 && GetForegroundWindow() != front) SetForegroundWindow(front); // клавиатура — диалогу, а не служебному окну
+            });
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
     /// <summary>Окна движка, которые сейчас стоят в окне программы (снимок до создания страницы — для <see cref="Claim"/>).</summary>
     public static HashSet<nint> HostsIn(nint window)
     {
@@ -62,14 +108,15 @@ internal static class PageHost
     }
 
     /// <summary>
-    /// Страницу только что создали в окне <paramref name="window"/>: новое окно движка — её. Нужно странице, которую переносят раньше первого
-    /// фокуса. Появилось не одно (одновременно создавалась другая страница) — чьё какое, неизвестно, остаётся <see cref="Learn"/>.
+    /// Страницу только что создали в окне <paramref name="window"/>: новое окно движка — её. Так надёжнее, чем по фокусу: когда подряд открываются
+    /// два окна, фокус прыгает между ними, и окно движка одной страницы записывалось на другую. Появилось не одно (одновременно создавалась другая страница) — чьё какое, неизвестно, остаётся <see cref="Learn"/>.
     /// </summary>
     public static void Claim(WebView2 view, nint window, HashSet<nint> before)
     {
         var fresh = HostsIn(window);
         fresh.ExceptWith(before);
-        if (fresh.Count == 1 && !Owners.ContainsKey(fresh.First())) Owners[fresh.First()] = new(view);
+        fresh.ExceptWith(Owners.Keys);
+        if (fresh.Count == 1 && HostOf(view) == 0) Owners[fresh.First()] = new(view);
     }
 
     private static void Reparent(nint host, nint window)
@@ -116,7 +163,8 @@ internal static class PageHost
         timer.Start();
     }
 
-    private static nint WindowOf(WebView2 view)
+    /// <summary>Окно программы, где сейчас страница (0 — ни в каком).</summary>
+    public static nint WindowOf(WebView2 view)
     {
         try { return view.XamlRoot?.ContentIslandEnvironment is { } island ? Microsoft.UI.Win32Interop.GetWindowFromWindowId(island.AppWindowId) : 0; }
         catch { return 0; } // окно закрывается

@@ -115,7 +115,15 @@ public static class Engine
         var env = await opening;
         var options = env.CreateCoreWebView2ControllerOptions();
         options.ProfileName = "main";
+        // Чьё окно движка какое — сразу, пока страница ни с кем не делила фокус (PageHost).
+        var window = PageHost.WindowOf(view);
+        var hosts = PageHost.HostsIn(window);
         await view.EnsureCoreWebView2Async(env, options);
+        if (window != 0)
+        {
+            PageHost.Claim(view, window, hosts);
+            if (PageHost.WindowOf(view) is not 0 and var now && now != window) PageHost.MoveTo(view, now); // перенесли, пока подключалась
+        }
         if (view is PageView page) page.TraceAfterAttach();
         if (_env == opening)
         {

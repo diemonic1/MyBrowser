@@ -166,11 +166,11 @@ public sealed partial class MainWindow
     // ───────────────────────────── страницы ─────────────────────────────
 
     /// <summary>Загрузки страницы — в менеджер. Для вкладки, открытой ради «Скачать снова», вкладка закрывается, когда загрузка началась.</summary>
-    private void WireDownloads(CoreWebView2 cw, BrowserTab? tab)
+    private void WireDownloads(CoreWebView2 cw, BrowserTab? tab, Func<nint>? window = null)
     {
         if (tab == null)
         {
-            Downloads.Attach(cw, () => false, () => { });
+            Downloads.Attach(cw, () => false, () => { }, window);
             return;
         }
         Downloads.Attach(cw, () => Host(tab)._retryTabs.Contains(tab), () =>

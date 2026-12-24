@@ -47,26 +47,15 @@ public partial class PageView : WebView2
     private bool _focusLater;
 
     /// <summary>
-    /// Пока поверх окна открыт системный диалог (выбор файла, печать), окно отключено, и передать фокус движку нельзя: WebView2 из WinUI
+    /// Пока поверх окна открыт системный диалог (выбор файла, печать), окно отключено; бывает оно и свёрнуто. Передать фокус движку тогда нельзя: WebView2 из WinUI
     /// получает от него E_INVALIDARG и роняет всю программу (docs/ARCHITECTURE.md, п. 36). Такой переход отменяется, а страница
-    /// получает фокус, когда окно снова включится, — если его за это время никуда больше не перевели.
+    /// получает фокус, когда окно снова включится или развернётся, — если его за это время никуда больше не перевели.
     /// </summary>
     private void OnGettingFocus(UIElement sender, GettingFocusEventArgs e)
     {
-        if (WindowEnabled()) return;
-        if (!e.TryCancel()) Journal.Log(new Exception("Фокус в страницу отключённого окна не отменился"));
+        if (PageHost.CanFocus(this)) return;
+        if (!e.TryCancel()) Journal.Log(new Exception("Фокус в страницу отключённого или свёрнутого окна не отменился"));
         if (!_focusLater) _ = FocusWhenEnabledAsync(e.OldFocusedElement);
-    }
-
-    private bool WindowEnabled()
-    {
-        try
-        {
-            if (XamlRoot?.ContentIslandEnvironment is not { } island) return true;
-            var hwnd = Microsoft.UI.Win32Interop.GetWindowFromWindowId(island.AppWindowId);
-            return hwnd == 0 || Native.IsWindowEnabled(hwnd);
-        }
-        catch { return true; } // окно закрывается
     }
 
     private async Task FocusWhenEnabledAsync(DependencyObject? before)
@@ -74,7 +63,7 @@ public partial class PageView : WebView2
         _focusLater = true;
         try
         {
-            while (!WindowEnabled()) await Task.Delay(200);
+            while (IsLoaded && !PageHost.CanFocus(this)) await Task.Delay(200);
             if (XamlRoot is { } root && Visibility == Visibility.Visible && ReferenceEquals(FocusManager.GetFocusedElement(root), before))
                 Focus(FocusState.Programmatic);
         }

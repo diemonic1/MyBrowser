@@ -143,6 +143,8 @@ public static class Downloads
     public static Action<string> Retry { get; set; } = _ => { };
     /// <summary>Окно, от которого открываются окна выбора файла (задаёт главное окно).</summary>
     public static nint Hwnd { get; set; }
+    /// <summary>Открытый попап приложения (0 — закрыт): он поверх всех, поэтому окно сохранения открывается от него, иначе оказалось бы под ним.</summary>
+    public static Func<nint> OpenPopup { get; set; } = () => 0;
 
     public static void Init(DispatcherQueue ui)
     {
@@ -256,8 +258,9 @@ public static class Downloads
     /// <summary>
     /// Подключает страницу: её загрузки идут в менеджер. <paramref name="retryTab"/> — страница открыта только ради
     /// повторной загрузки; <paramref name="closePage"/> закрывает её, когда загрузка началась.
+    /// <paramref name="window"/> — окно, где сейчас страница (0 — не на экране): от него открывается «Сохранить как».
     /// </summary>
-    public static void Attach(CoreWebView2 cw, Func<bool> retryTab, Action closePage)
+    public static void Attach(CoreWebView2 cw, Func<bool> retryTab, Action closePage, Func<nint>? window = null)
     {
         cw.DownloadStarting += async (_, e) =>
         {
@@ -269,7 +272,7 @@ public static class Downloads
                 var suggested = System.IO.Path.GetFileName(e.ResultFilePath);
                 if (Ui().DownloadAsk)
                 {
-                    var picked = await PickPathAsync(suggested);
+                    var picked = await PickPathAsync(suggested, window?.Invoke() ?? 0);
                     if (picked == null) { e.Cancel = true; if (retryTab()) closePage(); return; }
                     e.ResultFilePath = picked;
                 }
@@ -296,15 +299,17 @@ public static class Downloads
     /// «Спрашивать, куда сохранить»: окно открывается в папке загрузок из настроек, есть «Все файлы» (как в WPF-версии).
     /// Выбор пути — новым окном Windows App SDK; если оно само создало пустой файл, файл убирается, иначе движок сохранил бы «файл (1)».
     /// </summary>
-    internal static async Task<string?> PickPathAsync(string suggested)
+    internal static async Task<string?> PickPathAsync(string suggested, nint owner = 0)
     {
+        if (owner == 0) owner = OpenPopup();
+        if (owner == 0) owner = Hwnd;
         var started = DateTime.Now;
         try
         {
             var ext = System.IO.Path.GetExtension(suggested);
             Microsoft.Windows.Storage.Pickers.FileSavePicker Make(bool allFiles)
             {
-                var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(Hwnd))
+                var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(owner))
                 {
                     SuggestedFileName = System.IO.Path.GetFileNameWithoutExtension(suggested),
                 };

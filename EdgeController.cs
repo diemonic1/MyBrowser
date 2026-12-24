@@ -667,6 +667,9 @@ public sealed class EdgeController : IDisposable
     public PopupSource? SourceOf(Site site) =>
         _windows.TryGetValue(site, out var w) ? w.Source : _popup.IsOpen && _popup.Site == site ? _anchor?.Source : null;
 
+    /// <summary>Окно открытого попапа (0 — закрыт).</summary>
+    public nint OpenPopup => _popup.IsOpen ? _popup.Hwnd : 0;
+
     /// <summary>Попап приложения закрывается (например, ссылка открылась во внешнем браузере — попап не должен его заслонять).</summary>
     public void ClosePopup() => HidePopup();
 
@@ -1041,6 +1044,8 @@ public sealed class EdgeController : IDisposable
     {
         // Меню приложения (правой кнопкой по иконке на любой панели) — его пункт не закрывает открытый попап.
         if (!_popup.IsOpen || _popup.MenuOpen || AppMenu.IsOpen || PageMenu.IsOpen) return;
+        // Из попапа открыт системный диалог («Сохранить как»): он ждёт ответа, попап остаётся под ним.
+        if (!Native.IsWindowEnabled(_popup.Hwnd)) return;
         if (_popup.HitTest(p)) return;
         if (_panel.IsVisible && _panel.ScreenRect.Contains(p)) return;
         if (_extra.HitTest(p)) return;

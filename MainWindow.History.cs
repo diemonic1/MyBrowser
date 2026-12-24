@@ -64,7 +64,7 @@ public sealed partial class MainWindow
             AttachExtensionMenu(cw, () => ExtAppWindow(site));
             _ = RegisterExtAppAsync(site, cw);
             cw.NotificationReceived += (_, e) => OnAppEngineNotification(site, e);
-            WireDownloads(cw, null);
+            WireDownloads(cw, null, () => site is { IsInPopup: true, View: { } page } ? PageHost.WindowOf(page) : 0);
         };
     }
 
