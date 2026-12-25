@@ -254,6 +254,8 @@ public sealed partial class MainWindow
             catch (Exception ex) { Journal.Log(ex); }
             try { if (tab != null) AddTranslateItems(cw, e, tab); }
             catch (Exception ex) { Journal.Log(ex); }
+            try { if (tab != null) AddScreenshotItem(cw, e, tab); }
+            catch (Exception ex) { Journal.Log(ex); }
             var images = Task.CompletedTask;
             try { images = Host(tab).AddImageItemsAsync(cw, e, openUrl, fromApp); }
             catch (Exception ex) { Journal.Log(ex); }
