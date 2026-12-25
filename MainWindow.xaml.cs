@@ -209,9 +209,11 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Шапка: вкладки во всю высоту строки и кнопки окна справа.</summary>
+    private Grid _titleBar = null!;
+
     private void BuildTitleBar()
     {
-        var bar = new Grid();
+        var bar = _titleBar = new Grid();
         Grid.SetColumn(bar, 1);
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -428,7 +430,7 @@ public sealed partial class MainWindow : Window
         BuildTranslateButton(bar);
         BuildExtensionsBar(bar);
         BuildDownloadsButton(bar);
-        Root.Children.Add(bar);
+        Root.Children.Insert(Root.Children.IndexOf(_titleBar), bar); // под шапкой: смайлики вкладок свисают на строку адреса
         Root.Children.Add(_focusHolder);
     }
 

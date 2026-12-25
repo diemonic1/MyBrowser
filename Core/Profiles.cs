@@ -45,6 +45,9 @@ public sealed class TabState
     public string? Id { get; set; }
     public string Url { get; set; } = "";
     public string Title { get; set; } = "";
+    /// <summary>Смайлик-реакция на вкладке. Только в <see cref="WindowState.Tabs"/>: на другие устройства не отправляется.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reaction { get; set; }
 }
 
 /// <summary>Окно браузера, которое вернётся после перезапуска: где стояло и какие в нём были вкладки (по порядку).</summary>

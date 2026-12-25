@@ -125,6 +125,9 @@ public sealed class AppConfig
 
     public UiSettings Ui { get; set; } = new();
 
+    /// <summary>Последние смайлики, выбранные для вкладок, новые первыми (<see cref="EmojiList"/>). Не синхронизируется.</summary>
+    public List<string> RecentEmoji { get; set; } = new();
+
     /// <summary>Уведомления из версии без профилей (переезжают в профиль «Основной»).</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<NotificationRecord>? Notifications { get; set; }
@@ -560,6 +563,8 @@ public sealed class UiSettings
     public double TabHeight { get; set; } = 28;
     /// <summary>Закругление углов вкладки (подсветки открытой и под курсором).</summary>
     public double TabRadius { get; set; } = 9;
+    /// <summary>Смайлики-реакции: строка в меню вкладки и сам смайлик на ней. Выключено — не видны, но не забываются.</summary>
+    public bool TabReactions { get; set; } = true;
     /// <summary>Когда видна кнопка менеджера загрузок у строки адреса.</summary>
     public DownloadButtonMode DownloadButton { get; set; } = DownloadButtonMode.Always;
     /// <summary>Куда скачиваются файлы (null — папка «Загрузки» Windows).</summary>

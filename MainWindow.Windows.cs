@@ -574,7 +574,7 @@ public sealed partial class MainWindow
             foreach (var t in w._strip.Tabs.Where(t => IsSaved(t) || t.IsSettings))
             {
                 if (t == w._active) state.Active = state.Tabs.Count;
-                state.Tabs.Add(new TabState { Id = t.Id, Url = t.Url, Title = t.Title });
+                state.Tabs.Add(new TabState { Id = t.Id, Url = t.Url, Title = t.Title, Reaction = t.Reaction });
             }
             states.Add(state);
         }

@@ -190,6 +190,8 @@ public static class Look
         public string? Tip { get; init; }
         /// <summary>Вложенные пункты: справа стрелка, подменю открывается наведением или щелчком.</summary>
         public IReadOnlyList<MenuItem>? Sub { get; init; }
+        /// <summary>Вместо пункта — своя строка (смайлики вкладки); получает действие «закрыть меню».</summary>
+        public Func<Action, FrameworkElement>? Row { get; init; }
     }
 
     /// <summary>Пункт и все его вложенные: щелчок сначала закрывает меню выше (<paramref name="close"/>).</summary>
@@ -255,6 +257,13 @@ public static class Look
         var subs = new SubState();
         foreach (var item in items)
         {
+            if (item.Row != null)
+            {
+                var own = item.Row(flyout.Hide);
+                own.PointerEntered += (_, _) => { subs.Open?.Hide(); subs.Open = null; };
+                list.Children.Add(own);
+                continue;
+            }
             if (item.Text.Length == 0)
             {
                 list.Children.Add(new Border { Height = 1, Background = Brush(MenuBorder), Margin = new Thickness(8, 4, 8, 4) });

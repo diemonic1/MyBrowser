@@ -194,7 +194,7 @@ public sealed partial class MainWindow
         if (Any(names, "SidebarTint", "FrameColor")) QueueTint();
         if (Any(names, "ShowSidebar", "ShowQuickButtons", "SidebarWidth", "SidebarScale", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))
             ApplySidebar();
-        if (Any(names, "TabText", "TabActiveColor", "FrameColor", "TabWidth", "TabHeight", "TabRadius", "BookmarkIconPx"))
+        if (Any(names, "TabText", "TabActiveColor", "FrameColor", "TabWidth", "TabHeight", "TabRadius", "TabReactions", "BookmarkIconPx"))
         {
             Root.RowDefinitions[0].Height = new GridLength(_strip.RowHeight); // высота шапки — по вкладкам
             SizeTitleButtons();

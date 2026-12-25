@@ -630,6 +630,8 @@ public sealed partial class SettingsPage
         Chips("После закрытия вкладки", "Какая вкладка открывается, когда закрыли открытую.",
             s.TabCloseTarget, v => s.TabCloseTarget = v,
             (TabCloseTarget.Previous, "Предыдущая открытая"), (TabCloseTarget.Rightmost, "Самая правая"), (TabCloseTarget.NewTab, "Новая вкладка"));
+        Switch("Смайлики на вкладках", "Строка со смайликами в меню правой кнопки: выбранный остаётся на вкладке, пока её не закроют. Нажать на него ещё раз — убрать.",
+            s.TabReactions, v => s.TabReactions = v);
 
         Group("Вид");
         Slider("Размер иконок сайтов", "Иконки сайтов на вкладках — общий размер с иконками на панели закладок.",

@@ -73,6 +73,11 @@ public sealed class BrowserTab
     public DateTime AutoReloadAtUtc;
     internal FontIcon Gear = null!;
 
+    /// <summary>Смайлик-реакция на нижнем крае вкладки; null — нет. Держится, пока вкладку не закроют (и после перезапуска).</summary>
+    public string? Reaction;
+    internal Grid ReactionBox = null!;
+    internal TextBlock ReactionText = null!;
+
     /// <summary>Окно браузера, в полосе которого вкладка сейчас (вкладку можно перенести в другое окно).</summary>
     internal MainWindow? Owner;
 
@@ -106,6 +111,11 @@ public sealed class BrowserTab
             TextWrapping = TextWrapping.NoWrap,
         };
         Gear = new() { Glyph = "\uE713", FontSize = 13, Visibility = Visibility.Collapsed };
+        ReactionText = EmojiPicker.Glyph("", 16);
+        ReactionText.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+        ReactionText.RenderTransform = new RotateTransform { Angle = 12 };
+        ReactionBox = new() { Width = 30, Height = 30, Visibility = Visibility.Collapsed };
+        ReactionBox.Children.Add(ReactionText);
         Pointed = false;
     }
 }
@@ -298,11 +308,30 @@ public sealed class TabStrip : Grid
         tab.Pill.CornerRadius = tab.Hover.CornerRadius = TabCorner;
         tab.SpeakerGlyph.Glyph = tab.IsMuted ? "\uE74F" : "\uE767";
         tab.Speaker.Visibility = tab.AudioVisible || tab.IsMuted ? Visibility.Visible : Visibility.Collapsed;
+        ShowReaction(tab);
         if (tab.Loading) Spin(tab.Spinner); else Motion.VisualOf(tab.Spinner).StopAnimation("RotationAngleInDegrees");
         Motion.Fade(tab.Pill, tab.IsActive ? 1 : 0, Motion.HoverIn);
         Motion.Fade(tab.Close, tab.IsActive || tab.Pointed ? 1 : 0, Motion.HoverIn);
         Motion.Fade(tab.Speaker, tab.Pointed ? 1 : 0.5f, Motion.HoverIn); // динамик полупрозрачный до наведения
         UpdateDividers();
+    }
+
+    private void ShowReaction(BrowserTab tab)
+    {
+        var emoji = _s.TabReactions ? tab.Reaction : null;
+        if (emoji == null) { tab.ReactionBox.Visibility = Visibility.Collapsed; return; }
+        if (tab.ReactionBox.Visibility == Visibility.Visible && tab.ReactionText.Text == emoji) return;
+        tab.ReactionText.Text = emoji;
+        tab.ReactionBox.Visibility = Visibility.Visible;
+        Motion.SetScale(tab.ReactionBox, 0.4f);
+        Motion.Scale(tab.ReactionBox, 1, Motion.Show);
+    }
+
+    /// <summary>Центр смайлика — на нижнем крае вкладки, ближе к правому краю (до крестика).</summary>
+    private void PlaceReaction(BrowserTab tab)
+    {
+        Canvas.SetLeft(tab.ReactionBox, Math.Round(_tabWidth * 0.74 - tab.ReactionBox.Width / 2));
+        Canvas.SetTop(tab.ReactionBox, RowHeight - tab.ReactionBox.Height / 2);
     }
 
     /// <summary>Название вкладки: заголовок страницы, без него — её сайт, пока адреса нет — «Загрузка…» (как в WPF-версии).</summary>
@@ -456,6 +485,10 @@ public sealed class TabStrip : Grid
         SetColumn(tab.Close, 3);
         row.Children.Add(tab.Close);
         cell.Children.Add(row);
+        // Холст не обрезает содержимое: нижняя половина смайлика свисает на строку адреса.
+        var over = new Canvas { IsHitTestVisible = false };
+        over.Children.Add(tab.ReactionBox);
+        cell.Children.Add(over);
 
         Motion.AttachHover(cell, tab.Hover);
         cell.PointerEntered += (_, _) => { tab.Pointed = true; Refresh(tab); if (!_overButton && !_dragging) Preview?.Enter(tab); };
@@ -512,6 +545,7 @@ public sealed class TabStrip : Grid
         {
             var t = _tabs[i];
             t.Cell.Width = _tabWidth;
+            PlaceReaction(t);
             if (t == _dragged) continue;
             MoveTo(t.Cell, SlotX(i, _tabWidth), animate);
         }

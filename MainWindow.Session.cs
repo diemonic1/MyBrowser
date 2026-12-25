@@ -156,10 +156,11 @@ public sealed partial class MainWindow
             {
                 if (_settingsTab != null) continue;
                 OpenSettings(activate: false);
+                if (_settingsTab is { } settings && state.Reaction != null) { settings.Reaction = state.Reaction; _strip.Refresh(settings); }
                 if (state == activeState) active = _settingsTab;
                 continue;
             }
-            var tab = new BrowserTab { Url = state.Url, Title = state.Title, PendingUrl = state.Url };
+            var tab = new BrowserTab { Url = state.Url, Title = state.Title, PendingUrl = state.Url, Reaction = state.Reaction };
             if (TabRequests.IsId(state.Id)) tab.Id = state.Id!;
             _pages.Children.Add(tab.View);
             _strip.Add(tab, _strip.Tabs.Count);
@@ -223,13 +224,32 @@ public sealed partial class MainWindow
     private void ShowTabMenu(BrowserTab tab, Windows.Foundation.Point at)
     {
         var items = new List<Look.MenuItem>();
+        if (_ui.TabReactions)
+        {
+            items.Add(new("", false, () => { })
+            {
+                Row = hide => EmojiPicker.Row(tab.Reaction, emoji => { hide(); SetReaction(tab, emoji); }, () =>
+                {
+                    hide();
+                    // Когда меню уже закрылось: два всплывающих окна сразу WinUI не показывает.
+                    DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                    {
+                        if (tab.Removed || tab.Cell.XamlRoot == null) return;
+                        EmojiPicker.Show(tab.Cell, new FlyoutShowOptions { Position = at, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft },
+                            tab.Reaction, emoji => SetReaction(tab, emoji));
+                    });
+                }),
+            });
+            items.Add(Look.MenuItem.Separator);
+        }
+        var before = items.Count;
         // Как в WPF-версии: звук и автообновление — только у настоящих страниц; у «Настроек» ни звука, ни копии.
         if (!tab.IsSettings && tab.View.CoreWebView2 != null)
         {
             items.Add(new(tab.IsMuted ? "Включить звук" : "Выключить звук", false, () => ToggleTabMute(tab)) { Glyph = tab.IsMuted ? "\uE767" : "\uE74F" });
             items.Add(AutoReloadMenuItem(tab));
         }
-        if (items.Count > 0) items.Add(Look.MenuItem.Separator);
+        if (items.Count > before) items.Add(Look.MenuItem.Separator);
         if (!tab.IsSettings)
         {
             items.Add(new("Дублировать вкладку", false, () => OpenTab(tab.Url, activate: true, after: tab)) { Glyph = "\uE8C8" });
@@ -241,6 +261,20 @@ public sealed partial class MainWindow
             items.Add(new("Закрыть все вкладки, кроме этой", false, () => CloseTabs(keep: tab)) { Glyph = "" });
         items.Add(new("Закрыть все вкладки", false, () => CloseTabs(keep: null)) { Glyph = "" });
         Look.Menu(items).ShowAt(tab.Cell, new FlyoutShowOptions { Position = at, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
+    }
+
+    /// <summary>Поставить на вкладку смайлик; тот же ещё раз — убрать.</summary>
+    private void SetReaction(BrowserTab tab, string emoji)
+    {
+        if (tab.Removed) return;
+        if (tab.Reaction == emoji) tab.Reaction = null;
+        else
+        {
+            tab.Reaction = emoji;
+            EmojiList.Use(Session.Config.RecentEmoji, emoji);
+        }
+        Host(tab)._strip.Refresh(tab);
+        Session.SaveSoon();
     }
 
     private void CloseTabs(BrowserTab? keep)
