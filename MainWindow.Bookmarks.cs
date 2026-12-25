@@ -37,7 +37,7 @@ public sealed partial class MainWindow
         url != null && (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Что можно добавить в закладки: сайт, настройки (mybrowser://settings) или страницу расширения (chrome-extension://).</summary>
-    internal static bool IsBookmarkable(string? url) =>
+    private static bool IsBookmarkable(string? url) =>
         IsWebUrl(url) || UrlUtil.IsSettings(url ?? "") || (url ?? "").StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase);
 
     private static string NodeSig(BookmarkNode n) => $"{n.IsFolder}\n{n.Title}\n{n.Url}";

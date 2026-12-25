@@ -2,7 +2,7 @@
 // показывает кнопку в его правом верхнем углу. По нажатию открывает пустое окно (программа узнаёт его по имени) и рисует в нём
 // живую картинку видео и элементы управления. Само видео остаётся в плеере сайта, на его месте — заглушка с кнопкой возврата.
 // Почему не перенос самого <video> — docs/ARCHITECTURE.md, п. 57.
-(function (token, accent) {
+(function (token) {
   if (window.__mbVideo) return;
   window.__mbVideo = 1;
   var openWindow = window.open;
@@ -212,10 +212,10 @@
       + '.sound:hover .vol,.vol.drag{width:64px}.vol i{position:absolute;left:4px;top:8px;height:4px;width:54px;border-radius:2px;background:rgba(255,255,255,.35)}.vol i.pos{background:#fff}'
       + '.menu{position:absolute;right:8px;bottom:44px;padding:6px;border-radius:10px;background:#1f1f23;border:1px solid #3a3a40;display:none;box-shadow:0 4px 16px rgba(0,0,0,.45)}.menu.on{display:block}'
       + '.menu div{padding:3px 8px 5px;color:#a0a0a8;font-size:12px}.speeds{display:flex}.speeds button{width:auto;padding:0 7px;height:28px;font-size:12px}'
-      + '.menu button.sel{background:' + accent + ';color:#fff}.menu .loop{width:100%;height:28px;padding:0 8px;justify-content:flex-start;margin-top:4px}'
+      + '.menu button.sel{background:#55555e;color:#fff}.menu .loop{width:100%;height:28px;padding:0 8px;justify-content:flex-start;margin-top:4px}'
       + '.more svg{stroke-width:3.5}'
       + '.edge{position:fixed;z-index:5}:fullscreen .edge{display:none}'
-      + '@media(max-width:350px){.time{font-size:12px}.star{display:none}.sound:hover .vol{width:0}}@media(max-width:270px){.time{display:none}}'
+      + '@media(max-width:350px){.time{font-size:12px}.sound:hover .vol{width:0}}@media(max-width:270px){.time{display:none}}'
       + '@media(max-height:170px){.bottom{height:62px;padding-top:4px}.top{height:40px}}' + SVG);
     var body = d.body;
     var pic = make(d, 'video', '', body), still = make(d, 'canvas', '', body);
@@ -242,7 +242,6 @@
     var volPos = make(d, 'i', 'pos', vol);
     make(d, 'div', 'gap', row);
     var time = make(d, 'div', 'time', row);
-    var star = button(row, '', ['M6 3h12v18l-6-5-6 5z'], function () { post('star'); }, 'star');
     button(row, 'Ещё', ['M12 5h.01', 'M12 12h.01', 'M12 19h.01'], function () { menu.classList.toggle('on'); paint(); }, 'more');
     var full = button(row, 'Во весь экран', [], fullScreen);
     var menu = make(d, 'div', 'menu', ui);
@@ -445,16 +444,11 @@
       wake();
     });
 
-    // Название страницы и закладка — от программы.
+    // Название страницы — от программы.
     title.textContent = document.title;
     function receive(e) {
       var t = String(e.data), i = t.indexOf('|'), k = t.slice(0, i), x = t.slice(i + 1);
       if (k === 'title') title.textContent = x;
-      else if (k === 'star') {
-        star.style.display = x === 'no' ? 'none' : '';
-        setIcon(star, ['M6 3h12v18l-6-5-6 5z'], x === '1');
-        star.title = x === '1' ? 'Убрать страницу из закладок' : 'Добавить страницу в закладки';
-      }
     }
 
     // ── заглушка на месте видео ──
@@ -463,7 +457,7 @@
     style(root, window, ':host{display:block!important}.box{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;'
       + 'overflow:hidden;background:#17171a;color:#d8d8dc;font:14px "Segoe UI",sans-serif;text-align:center;cursor:default}'
       + '.box>svg{width:36px;height:36px;color:#8a8a92;stroke-width:1.5}'
-      + 'button{all:unset;box-sizing:border-box;padding:8px 16px;border-radius:8px;background:' + accent + ';color:#fff;cursor:pointer;transition:filter .08s}button:hover{filter:brightness(1.15)}' + SVG);
+      + 'button{all:unset;box-sizing:border-box;padding:8px 16px;border-radius:8px;background:#3a3a40;color:#fff;cursor:pointer;transition:background .08s}button:hover{background:#4a4a52}' + SVG);
     var box = make(document, 'div', 'box', root);
     box.appendChild(icon(document, POP));
     make(document, 'div', '', box).textContent = 'Видео открыто в отдельном окне';

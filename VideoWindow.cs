@@ -12,7 +12,7 @@ namespace MyBrowser.Next;
 /// <summary>
 /// Видео, вынесенное со страницы в отдельное окно: поверх всех, без шапки, соотношение сторон — как у видео. Кнопку над видео, заглушку
 /// на его месте, картинку и элементы управления рисует скрипт страницы (Assets/video-window.js); здесь — место и размер окна, его
-/// перетаскивание, закладка и «вернуться на вкладку». Окно одно: вынесли другое видео — прежнее возвращается на свою страницу.
+/// перетаскивание и «вернуться на вкладку». Окно одно: вынесли другое видео — прежнее возвращается на свою страницу.
 /// </summary>
 public sealed class VideoWindow : Window
 {
@@ -50,8 +50,7 @@ public sealed class VideoWindow : Window
     /// <summary>Подключает кнопку над видео к странице (и ко всем её кадрам). Вызывать до первого перехода.</summary>
     public static void Attach(CoreWebView2 cw)
     {
-        var c = Look.Accent;
-        _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(Script + $"('{Prefix["mbvideo-".Length..]}','#{c.R:X2}{c.G:X2}{c.B:X2}');");
+        _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(Script + $"('{Prefix["mbvideo-".Length..]}');");
     }
 
     private static string Load()
@@ -151,7 +150,6 @@ public sealed class VideoWindow : Window
             page.DocumentTitleChanged += OnOpenerChanged;
             page.SourceChanged += OnOpenerChanged;
         }
-        Session.Bookmarks.Changed += ShowState;
         return true;
     }
 
@@ -166,7 +164,6 @@ public sealed class VideoWindow : Window
         if (_open == this) _open = null;
         _loaded.TrySetResult(false);
         _drag?.Stop();
-        Session.Bookmarks.Changed -= ShowState;
         try
         {
             if (Opener is { } page)
@@ -208,7 +205,6 @@ public sealed class VideoWindow : Window
             case "ratio" when p.Length == 3 && double.TryParse(p[1], out var w) && double.TryParse(p[2], out var h) && w > 0 && h > 0: SetRatio(w / h); break;
             case "move": Drag(0); break;
             case "size" when p.Length == 2: Drag(EdgeOf(p[1])); break;
-            case "star": ToggleBookmark(); break;
             case "close": DispatcherQueue.TryEnqueue(CloseOnce); break;
             case "back":
                 DispatcherQueue.TryEnqueue(() =>
@@ -222,7 +218,7 @@ public sealed class VideoWindow : Window
 
     private void OnOpenerChanged(CoreWebView2 sender, object e) => ShowState();
 
-    /// <summary>Название страницы и закладка на неё — в окно с видео.</summary>
+    /// <summary>Название страницы — в окно с видео.</summary>
     private void ShowState()
     {
         if (_closed || !_ready) return;
@@ -232,23 +228,8 @@ public sealed class VideoWindow : Window
             var title = from.DocumentTitle ?? "";
             if (title.Length > 0) Title = title + " - MyBrowser";
             page.PostWebMessageAsString("title|" + title);
-            var url = from.Source;
-            page.PostWebMessageAsString("star|" + (!MainWindow.IsBookmarkable(url) ? "no" : Session.Bookmarks.FindByUrl(url) != null ? "1" : "0"));
         }
         catch (Exception ex) { Journal.Log(ex); }
-    }
-
-    private void ToggleBookmark()
-    {
-        if (Opener is not { } from || from.Source is not { } url || !MainWindow.IsBookmarkable(url)) return;
-        if (Session.Bookmarks.FindByUrl(url) is { } saved)
-        {
-            Session.Bookmarks.Remove(saved);
-            return;
-        }
-        var title = from.DocumentTitle;
-        Session.Bookmarks.Bar.Add(BookmarkNode.Link(string.IsNullOrWhiteSpace(title) ? UrlUtil.HostOf(url) : title.Trim(), url));
-        Session.Bookmarks.Save();
     }
 
     // ───────────────────────────── место и размер ─────────────────────────────
