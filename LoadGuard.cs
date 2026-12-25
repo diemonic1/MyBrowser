@@ -69,7 +69,7 @@ internal sealed class LoadGuard
         {
             if (e.NavigationId != _navigation) return; // прежняя загрузка, прерванная новой
             _loading = false;
-            // Ошибку показывает сам движок, а повторяет MainWindow.RetryFailedApps.
+            // Ошибку показывает ErrorPage, а повторяет MainWindow.RetryFailedApps.
             if (!e.IsSuccess) _done = true;
         };
     }

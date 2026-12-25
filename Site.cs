@@ -147,6 +147,7 @@ public static class Engine
             }
         }
         FixUserAgent(view.CoreWebView2);
+        ErrorPage.Attach(view.CoreWebView2);
         view.DefaultBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 0x16, 0x16, 0x16);
     }
 }

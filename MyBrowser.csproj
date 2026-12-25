@@ -25,7 +25,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- release.ps1 поднимает последнюю цифру перед каждой сборкой; первые две меняются вручную -->
-    <Version>2.0.129</Version>
+    <Version>2.0.130</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
@@ -56,6 +56,10 @@
     <Content Include="Assets\notify.wav" Link="Assets\notify.wav" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\search-*.png" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\telegram.png;Assets\vk.png;Assets\feedly.png;Assets\yandexmail.png" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Своя страница ошибки (ErrorPage.cs) -->
+    <EmbeddedResource Include="Assets\error-page.js" LogicalName="error-page.js" />
   </ItemGroup>
   <ItemGroup>
     <!-- Общее ядро обеих версий программы: модели, настройки, профили, закладки, история -->
