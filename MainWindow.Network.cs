@@ -247,6 +247,8 @@ public sealed partial class MainWindow
         }
         var near = app.View?.XamlRoot?.ContentIslandEnvironment is { } island ? Microsoft.UI.Win32Interop.GetWindowFromWindowId(island.AppWindowId) : 0;
         if (near == 0 || !Native.IsWindowVisible(near)) near = (Focused ?? this)._hwnd;
+        // Вынесли видео приложения: «вернуться» открывает приложение там же, где по щелчку на уведомлении.
+        if (VideoWindow.TryOpen(e, app.View, near, () => OpenFromNotification(app, null))) return;
         // «Картинка в картинке» попап не заслоняет; всплывающее окно (вход) открылось бы под ним — попап убирается.
         if (TryOpenPageWindow(e, app.Picture, app.View, near, null))
         {

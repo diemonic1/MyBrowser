@@ -317,18 +317,21 @@ public sealed class PageWindow : Window
     /// <summary>Открывшая страница закрывается или уходит на другую: её «картинка в картинке» закрывается, как в Chrome.</summary>
     public static void ClosePictureOf(WebView2 opener)
     {
+        VideoWindow.CloseOf(opener);
         foreach (var w in Open.Where(w => w.IsPicture && w.Opener == opener).ToList()) w.Close();
     }
 
     /// <summary>Профиль закрывается: его страниц остаться не должно.</summary>
     public static void CloseAll()
     {
+        VideoWindow.CloseAll();
         foreach (var w in Open.ToList())
             try { w.Close(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
     public static void HideAll()
     {
+        VideoWindow.CloseAll();
         foreach (var w in Open.ToList())
             try { w.AppWindow.Hide(); } catch (Exception ex) { Journal.Log(ex); }
     }

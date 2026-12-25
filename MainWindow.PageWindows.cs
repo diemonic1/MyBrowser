@@ -27,6 +27,7 @@ public sealed partial class MainWindow
     /// <param name="back">Показать открывшую страницу (кнопка «картинки в картинке»).</param>
     private bool TryOpenPageWindow(CoreWebView2NewWindowRequestedEventArgs e, PictureHint? hint, WebView2? opener, nint near, Action? back)
     {
+        if (VideoWindow.TryOpen(e, opener, near, back)) return true; // видео выносят в отдельное окно
         var picture = hint?.Take(e);
         DebugLog.Write($"NEWWINDOW '{UrlUtil.HostOf(e.Uri ?? "")}' name='{e.Name}' user={e.IsUserInitiated} toolbar={e.WindowFeatures.ShouldDisplayToolbar} picture={picture}");
         if (picture == null && opener != null && !WantsWindow(e) && IsBlankTab(e))
@@ -169,6 +170,7 @@ public sealed partial class MainWindow
         AttachImageMenu(cw, () => window.View, address => (Focused ?? this).OpenUrl(address), fromApp: true);
         AttachExtensionMenu(cw, () => window.EngineWindow);
         _ = AddKeyScriptAsync(cw);
+        if (!window.IsPicture) VideoWindow.Attach(cw);
         cw.WebMessageReceived += (_, e) =>
         {
             string? m = null;

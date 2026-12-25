@@ -58,6 +58,7 @@ public sealed partial class MainWindow
             w.OpenAppLink(url, from, byUser);
         });
         AttachKeys(cw, tab, site);
+        VideoWindow.Attach(cw);
         _ = SelectionPopup.AttachAsync(cw, text => Host(tab).SearchSelection(text, fromApp: tab == null && site != null), CopyText);
         _ = MediaControls.AttachAsync(new MediaControls.Source(
             cw,
