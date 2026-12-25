@@ -20,6 +20,7 @@ public static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        AppIdentity.ApplyToProcess(); // до первого окна
         WinRT.ComWrappersSupport.InitializeComWrappers();
         args = LaunchOptions.Clean(args);
         var exit = args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase));

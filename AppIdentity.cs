@@ -16,9 +16,16 @@ public static class AppIdentity
 
     /// <summary>
     /// AppUserModelID: по нему Windows находит имя и значок (ярлык в меню «Пуск» с этим ID и запись в реестре).
-    /// Задаётся только скрытому окну медиапанели и окнам движка (<see cref="EngineWindows"/>) — окна браузера на панели задач группируются как раньше.
+    /// Задаётся всей программе (<see cref="ApplyToProcess"/>) — её окна встают на место закреплённого значка; окнам движка
+    /// (<see cref="EngineWindows"/>, другой процесс) и окну медиапанели — отдельно.
     /// </summary>
     public const string AppId = "MyBrowser.Browser";
+
+    /// <summary>
+    /// Общий ID всем окнам программы. Вызывать до первого окна. Без него Windows подбирает ID окну по пути к exe, а у закреплённого
+    /// ярлыка он свой: если угадать не вышло, рядом с окном оставался лишний значок (docs/ARCHITECTURE.md, «Значок на панели задач»).
+    /// </summary>
+    public static void ApplyToProcess() => _ = SetCurrentProcessExplicitAppUserModelID(AppId);
 
     /// <summary>Ярлык в меню «Пуск» и запись в реестре с именем и значком. Вызывается при запуске, ошибки не мешают работе.</summary>
     public static void Register()
@@ -73,7 +80,7 @@ public static class AppIdentity
         catch { return null; }
     }
 
-    /// <summary>Окну — свой AppUserModelID: окну медиапанели и окнам движка на панели задач (у остальных окон программы его нет).</summary>
+    /// <summary>Окну — свой AppUserModelID: окну медиапанели и окнам движка на панели задач (у остальных окон — от процесса, <see cref="ApplyToProcess"/>).</summary>
     public static void SetWindowAppId(IntPtr hwnd)
     {
         var iid = typeof(IPropertyStore).GUID;
@@ -224,6 +231,9 @@ public static class AppIdentity
             Type = 0;
         }
     }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetCurrentProcessExplicitAppUserModelID(string id);
 
     [DllImport("shell32.dll")]
     private static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);

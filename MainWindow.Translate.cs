@@ -87,6 +87,41 @@ public sealed partial class MainWindow
         else t.Translate(t.To);
     }
 
+    /// <summary>
+    /// Перевод в меню правой кнопки: на самой странице (не на ссылке, картинке, выделенном тексте или поле ввода). В отличие от
+    /// кнопки есть и на странице на языке системы или с неопределённым языком — тогда только выбор языка.
+    /// </summary>
+    private void AddTranslateItems(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, BrowserTab tab)
+    {
+        var target = e.ContextMenuTarget;
+        if (tab.Translation is not { } t || !cw.Source.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return;
+        if (target.Kind != CoreWebView2ContextMenuTargetKind.Page || target.HasLinkUri || target.HasSelection || target.IsEditable) return;
+
+        CoreWebView2ContextMenuItem Command(string label, Action run)
+        {
+            var item = PageMenu.Item(cw, label, CoreWebView2ContextMenuItemKind.Command);
+            item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => run());
+            return item;
+        }
+
+        var items = new List<CoreWebView2ContextMenuItem>();
+        if (t.State == TranslateState.Offered) items.Add(Command("Перевести страницу", () => t.Translate(t.To)));
+        if (t.State == TranslateState.Failed) items.Add(Command("Повторить перевод", () => t.Translate(t.To)));
+        if (t.State == TranslateState.Working || t.HasTranslated) items.Add(Command("Показать оригинал", t.ShowOriginal));
+        var languages = PageMenu.Item(cw, items.Count > 0 ? "Перевести на другой язык" : "Перевести страницу на…", CoreWebView2ContextMenuItemKind.Submenu);
+        foreach (var code in PageTranslation.Languages.Select(l => l.Code).Prepend(PageLanguage.Own).Distinct())
+            if (code != t.From) languages.Children.Add(Command(PageTranslation.NameOf(code), () => t.Translate(code)));
+        items.Add(languages);
+
+        // Своей группой перед «Просмотреть код» движка; его нет — в конце.
+        var at = e.MenuItems.Count;
+        for (var i = 0; i < e.MenuItems.Count; i++)
+            if (e.MenuItems[i].Name == "inspectElement") { at = i; break; }
+        e.MenuItems.Insert(at, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
+        foreach (var item in Enumerable.Reverse(items)) e.MenuItems.Insert(at, item);
+        e.MenuItems.Insert(at, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
+    }
+
     /// <summary>Выбор языка сразу переводит на него. Язык страницы в списке не нужен.</summary>
     private void ShowTranslateMenu()
     {

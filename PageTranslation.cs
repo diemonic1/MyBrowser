@@ -36,6 +36,7 @@ public sealed class PageTranslation
     /// <summary>Название языка по-русски; которого нет в списке — от Windows.</summary>
     public static string NameOf(string code)
     {
+        if (code.Length == 0) return "язык страницы";
         foreach (var l in Languages) if (l.Code == code) return l.Name;
         try { return new System.Globalization.CultureInfo(code).NativeName; } catch { return code; }
     }
@@ -189,7 +190,8 @@ public sealed class PageTranslation
         _run = null;
         To = PageLanguage.Own;
         HasTranslated = false;
-        Set(TranslateState.Offered);
+        // Язык не определён (перевод начали из меню страницы) — предлагать кнопкой нечего.
+        Set(From.Length > 0 ? TranslateState.Offered : TranslateState.None);
         try { await EvalAsync(await PrepareAsync(), "__mbTranslate.restore()"); }
         catch (Exception ex) { Journal.Log(ex); }
     }

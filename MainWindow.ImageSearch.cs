@@ -261,6 +261,8 @@ public sealed partial class MainWindow
             if (!fromApp && Host(tab).TryShowTabloMenu(cw, e, view())) return;
             try { AddSearchItem(cw, e, openUrl); }
             catch (Exception ex) { Journal.Log(ex); }
+            try { if (tab != null) AddTranslateItems(cw, e, tab); }
+            catch (Exception ex) { Journal.Log(ex); }
             var images = Task.CompletedTask;
             try { images = Host(tab).AddImageItemsAsync(cw, e, openUrl, fromApp); }
             catch (Exception ex) { Journal.Log(ex); }
