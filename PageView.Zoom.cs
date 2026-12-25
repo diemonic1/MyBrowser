@@ -1,29 +1,18 @@
-using System.Text.Json;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.Web.WebView2.Core;
 using Windows.System;
 
 namespace MyBrowser.Next;
 
-/// <summary>Какой у страницы масштаб — для плашки <see cref="ZoomPopup"/>.</summary>
+/// <summary>Масштаб страницы — для плашки <see cref="ZoomPopup"/>. Держит его контроллер страницы (<see cref="ControllerCatch"/>).</summary>
 public partial class PageView
 {
-    // Точка экрана в странице изменилась — сменился масштаб. Само число спрашиваем у движка: сюда входит и масштаб монитора.
-    private const string ZoomScript = """
-        (function () {
-          var wv = window.chrome && window.chrome.webview;
-          if (window.top !== window || !wv) return;
-          var ratio = window.devicePixelRatio;
-          window.addEventListener('resize', function () {
-            if (window.devicePixelRatio === ratio) return;
-            ratio = window.devicePixelRatio;
-            wv.postMessage('mb:zoom');
-          });
-        })();
-        """;
+    [DllImport("user32.dll")] private static extern short GetKeyState(int key);
 
+    private CoreWebView2Controller? _controller;
     private ZoomPopup? _zoomPopup;
-    private Task? _zoomRead;
+    private bool _zoomSet;
 
     /// <summary>Масштаб страницы в процентах.</summary>
     internal int Zoom { get; private set; } = 100;
@@ -33,34 +22,50 @@ public partial class PageView
 
     private void AttachZoom(CoreWebView2 cw)
     {
-        _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(ZoomScript);
-        cw.WebMessageReceived += async (_, e) =>
+        try { _controller = ControllerCatch.Take(cw); }
+        catch (Exception ex) { Journal.Log(ex); }
+        if (_controller is not { } controller)
         {
-            string? m = null;
-            try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
-            if (m == "mb:zoom") await RefreshZoomAsync();
+            Journal.Log(new Exception("Контроллер страницы не пойман — плашки масштаба не будет"));
+            return;
+        }
+        controller.ZoomFactorChanged += (_, _) => ReadZoom();
+        controller.AcceleratorKeyPressed += (_, e) =>
+        {
+            // Поставленное слайдером движок считает обычным масштабом страницы, и его Ctrl+0 возвращал бы туда, а не к 100 %.
+            if (!_zoomSet || e.KeyEventKind != CoreWebView2KeyEventKind.KeyDown || GetKeyState(0x11) >= 0) return;
+            if ((VirtualKey)e.VirtualKey is not (VirtualKey.Number0 or VirtualKey.NumberPad0)) return;
+            e.Handled = true;
+            SetZoom(100);
         };
-        // У другого сайта свой масштаб.
-        cw.ContentLoading += (_, _) => _ = RefreshZoomAsync();
-        cw.NavigationCompleted += (_, _) => _ = RefreshZoomAsync();
+        // Накрученное колесом движок сбрасывает при переходе на другую страницу, поставленное нами — нет; пусть будет одинаково.
+        cw.ContentLoading += (_, _) => { if (_zoomSet) SetZoom(100); else ReadZoom(); };
+        cw.NavigationCompleted += (_, _) => ReadZoom();
         cw.ContainsFullScreenElementChanged += (_, _) => { FullScreenElement = cw.ContainsFullScreenElement; SyncZoomPopup(); };
-        // Где скрипты не работают (страница ошибки, PDF), смену видно только по самому колесу.
-        PointerWheelChanged += async (_, e) =>
-        {
-            if (!e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control)) return;
-            await Task.Delay(60);
-            await RefreshZoomAsync();
-        };
         // Открыли, спрятали, перенесли в другое окно. Позже — потому что страницы в окне меняются в несколько действий.
-        RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => DispatcherQueue.TryEnqueue(ZoomPlaceChanged));
-        Loaded += (_, _) => DispatcherQueue.TryEnqueue(ZoomPlaceChanged);
-        Unloaded += (_, _) => DispatcherQueue.TryEnqueue(ZoomPlaceChanged);
+        RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => DispatcherQueue.TryEnqueue(SyncZoomPopup));
+        Loaded += (_, _) => DispatcherQueue.TryEnqueue(SyncZoomPopup);
+        Unloaded += (_, _) => DispatcherQueue.TryEnqueue(SyncZoomPopup);
     }
 
-    private void ZoomPlaceChanged()
+    internal void SetZoom(int percent)
     {
+        if (_controller is not { } controller) return;
+        try
+        {
+            controller.ZoomFactor = percent / 100.0;
+            _zoomSet = percent != 100;
+        }
+        catch (Exception ex) { Journal.Log(ex); return; } // страницу закрыли
+        Zoom = percent;
         SyncZoomPopup();
-        if (Visibility == Visibility.Visible && IsLoaded) _ = RefreshZoomAsync(); // тот же сайт могли увеличить в другой вкладке
+    }
+
+    private void ReadZoom()
+    {
+        try { Zoom = (int)Math.Round(_controller!.ZoomFactor * 100); }
+        catch { return; } // страницу закрыли
+        SyncZoomPopup();
     }
 
     private void SyncZoomPopup()
@@ -69,27 +74,5 @@ public partial class PageView
         if (_zoomPopup != now) _zoomPopup?.Sync(); // из прежнего окна страница ушла
         _zoomPopup = now;
         now?.Sync();
-    }
-
-    /// <summary>Спрашивает масштаб у движка. Одновременные вызовы ждут один ответ.</summary>
-    internal async Task RefreshZoomAsync()
-    {
-        if (_zoomRead is { IsCompleted: false } running) { await running; }
-        await (_zoomRead is { IsCompleted: false } next ? next : _zoomRead = ReadZoomAsync());
-    }
-
-    private async Task ReadZoomAsync()
-    {
-        try
-        {
-            if (CoreWebView2 is not { } cw) return;
-            using var answer = JsonDocument.Parse(await cw.CallDevToolsProtocolMethodAsync("Page.getLayoutMetrics", "{}"));
-            if (!answer.RootElement.GetProperty("cssVisualViewport").TryGetProperty("zoom", out var zoom) || zoom.GetDouble() <= 0) return;
-            var percent = (int)Math.Round(zoom.GetDouble() * 100);
-            if (percent == Zoom) return;
-            Zoom = percent;
-            SyncZoomPopup();
-        }
-        catch { /* страницу закрыли или она не отвечает — остаётся прежнее */ }
     }
 }

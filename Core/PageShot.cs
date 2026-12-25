@@ -14,12 +14,12 @@ public sealed record PageShot(byte[] Png, int Width, int Height, DateTime Taken,
 }
 
 /// <summary>
-/// Скриншот с прокруткой: снимает страницу от верха до низа. Со страницей говорит только командами DevTools (<c>cdp</c>: метод, параметры → ответ),
+/// Скриншот всей страницы: снимает всё, что загружено, от верха до низа, не прокручивая её. Со страницей говорит только командами DevTools (<c>cdp</c>: метод, параметры → ответ),
 /// поэтому от WebView2 не зависит. Как устроено и почему — docs/ARCHITECTURE.md, п. 58.
 /// </summary>
 public sealed class PageShooter(Func<string, string, Task<string>> cdp)
 {
-    /// <summary>Предел длины страницы (CSS-пиксели): бесконечные ленты снимаются до него.</summary>
+    /// <summary>Предел длины страницы (CSS-пиксели): длиннее — снимается только начало.</summary>
     public const double MaxPageHeight = 50_000;
     /// <summary>Предел точек на снимке (в памяти — по 4 байта на точку): снимок больше делается мельче.</summary>
     public const double MaxPixels = 100_000_000;
@@ -29,7 +29,6 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
     public const double TilePixels = 8_000;
 
     private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan ScrollTime = TimeSpan.FromSeconds(12);
 
     // Что прокручивается: сам документ или, если он не длиннее окна, самый крупный прокручиваемый блок (почта, чаты).
     private const string Script = """
@@ -44,16 +43,31 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
               if (area > best && /auto|scroll|overlay/.test(getComputedStyle(x).overflowY)) { best = area; box = x; }
             }
           }
-          const left = box.scrollLeft, top = box.scrollTop, inner = box !== doc;
+          const left = box.scrollLeft, top = box.scrollTop, inner = box !== doc, moved = [];
           globalThis.shot = {
             info: () => ({ inner, full: box.scrollHeight, seen: inner ? box.clientHeight : innerHeight, window: innerHeight }),
-            to: y => box.scrollTo({ left: 0, top: y, behavior: 'instant' }),
-            back: () => box.scrollTo({ left, top, behavior: 'instant' }),
-            images: () => Promise.race([
-              new Promise(done => setTimeout(done, 3000)),
-              Promise.all([...document.images].filter(i => !i.complete && i.getClientRects().length)
-                .map(i => new Promise(done => { i.addEventListener('load', done); i.addEventListener('error', done); })))
-            ]).then(() => true),
+            // Страницу не прокручиваем, поэтому прилипшее и закреплённое оказалось бы посреди снимка: прилипшее ставится на своё место,
+            // закреплённое — к верху или к низу страницы.
+            flat: () => {
+              const rest = document.documentElement.scrollHeight - scrollY - innerHeight, set = [];
+              for (const x of document.querySelectorAll('body *')) {
+                const position = getComputedStyle(x).position;
+                if (position === 'sticky') set.push([x, { position: 'relative', inset: 'auto' }]);
+                else if (position === 'fixed' && !set.some(([y, css]) => css.translate && y.contains(x))) {
+                  const at = x.getBoundingClientRect();
+                  if (at.width && at.height) set.push([x, { transition: 'none', translate: '0 ' + (at.top + at.bottom > innerHeight * 1.2 ? rest : -scrollY) + 'px' }]);
+                }
+              }
+              for (const [x, css] of set) {
+                moved.push([x, x.getAttribute('style')]);
+                for (const name in css) x.style.setProperty(name, css[name], 'important');
+              }
+            },
+            back: () => {
+              for (const [x, style] of moved.splice(0)) style === null ? x.removeAttribute('style') : x.setAttribute('style', style);
+              if (box.scrollTop !== top || box.scrollLeft !== left) box.scrollTo({ left, top, behavior: 'instant' });
+            },
+            painted: () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))),
           };
         })()
         """;
@@ -73,30 +87,22 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
         try
         {
             await CallAsync("Emulation.setScrollbarsHidden", new { hidden = true });
-            await ScrollThroughAsync();
-            await RunAsync("shot.images()");
-            await RunAsync("shot.to(0)"); // шапка, прилипшая к верху окна, должна оказаться наверху снимка
-            await Task.Delay(400);
-
+            await RunAsync("shot.painted()"); // без полос прокрутки страница стала шире
+            // Снимается то, что уже загружено: высота берётся один раз и дальше не растёт, даже если лента успеет подгрузить ещё.
             var info = await InfoAsync();
+            var size = await SizeAsync();
             if (info.Inner)
             {
                 // Прокручивается блок внутри страницы: окно страницы на время становится таким высоким, что блок помещается целиком.
                 stretched = true;
-                var zoom = (await SizeAsync()).Zoom;
-                for (var i = 0; i < 3 && info.Full > info.Seen + 1 && info.Window < MaxPageHeight; i++)
-                {
-                    var height = Math.Min(MaxPageHeight, info.Window + info.Full - info.Seen);
-                    await CallAsync("Emulation.setDeviceMetricsOverride",
-                        new { width = 0, height = (int)Math.Ceiling(height * zoom), deviceScaleFactor = 0, mobile = false });
-                    await Task.Delay(500);
-                    var before = info.Seen;
-                    info = await InfoAsync();
-                    if (info.Seen <= before) break; // высота блока от окна не зависит
-                }
-                await RunAsync("shot.images()");
+                var height = Math.Min(MaxPageHeight, info.Window + info.Full - info.Seen);
+                await CallAsync("Emulation.setDeviceMetricsOverride",
+                    new { width = 0, height = (int)Math.Ceiling(height * size.Zoom), deviceScaleFactor = 0, mobile = false });
+                await RunAsync("shot.painted()");
+                size.Height = height;
             }
-            var shot = await CaptureAsync();
+            else await RunAsync("shot.flat()");
+            var shot = await CaptureAsync(size);
             return shot with { Taken = taken };
         }
         finally
@@ -108,23 +114,8 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
         }
     }
 
-    /// <summary>Прокрутка до низа: картинки, которые сайт загружает по мере прокрутки, успевают появиться.</summary>
-    private async Task ScrollThroughAsync()
+    private async Task<PageShot> CaptureAsync((double Width, double Height, double Zoom, double Ratio) size)
     {
-        var until = DateTime.UtcNow + ScrollTime;
-        for (double y = 0; DateTime.UtcNow < until;)
-        {
-            var info = await InfoAsync();
-            if (y + info.Seen >= Math.Min(info.Full, MaxPageHeight)) break;
-            y += Math.Max(100, info.Seen * 0.9);
-            await RunAsync("shot.to(" + y.ToString(CultureInfo.InvariantCulture) + ")");
-            await Task.Delay(120);
-        }
-    }
-
-    private async Task<PageShot> CaptureAsync()
-    {
-        var size = await SizeAsync();
         var plan = ShotPlan.Of(size.Width, size.Height, size.Ratio);
         var tiles = new List<byte[]>();
         foreach (var (y, height) in plan.Tiles)
@@ -203,7 +194,8 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
         var view = root.GetProperty("cssVisualViewport");
         var zoom = view.TryGetProperty("zoom", out var z) && z.GetDouble() > 0 ? z.GetDouble() : 1;
         // Блок, случайно вылезший далеко вправо, не должен делать снимок огромным.
-        var width = Math.Min(content.GetProperty("width").GetDouble(), view.GetProperty("clientWidth").GetDouble() * 3);
+        // Место под полосой прокрутки движок не считает, а на снимке страница его занимает.
+        var width = Math.Min(Math.Max(content.GetProperty("width").GetDouble(), (await RunAsync("innerWidth")).GetDouble()), view.GetProperty("clientWidth").GetDouble() * 3);
         return (width, content.GetProperty("height").GetDouble(), zoom, (await RunAsync("devicePixelRatio")).GetDouble());
     }
 

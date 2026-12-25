@@ -69,8 +69,10 @@ public static class Engine
         // Настройки расширений, перенесённые из другого браузера, — пока движок этого профиля не запущен.
         try { ExtensionImport.ApplyPendingData(profile.Id, System.IO.Path.Combine(folder, "EBWebView", "WV2Profile_main")); }
         catch (Exception ex) { Journal.Log(ex); }
-        return await CoreWebView2Environment.CreateWithOptionsAsync("", folder,
+        var env = await CoreWebView2Environment.CreateWithOptionsAsync("", folder,
             new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = Args, AreBrowserExtensionsEnabled = true });
+        ControllerCatch.Watch(env);
+        return env;
     }
 
     /// <summary>Аргументы движка (общие для открытого профиля и фоновых — <see cref="BackgroundProfiles"/>).</summary>

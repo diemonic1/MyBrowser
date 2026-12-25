@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -13,8 +12,8 @@ namespace MyBrowser.Next;
 
 /// <summary>
 /// Масштаб страницы — полупрозрачная плашка справа вверху над ней: проценты, слайдер и «Сбросить». Видна, пока масштаб не 100 %.
-/// Сам масштаб меняет движок (Ctrl и колесо, Ctrl+плюс, минус и 0), плашка его только показывает (<see cref="PageView.Zoom"/>),
-/// а слайдер и кнопка нажимают те же сочетания: другого пути WebView2 из WinUI не даёт (docs/ARCHITECTURE.md, п. 59).
+/// Масштаб держит движок: плашка показывает его (<see cref="PageView.Zoom"/>), а слайдер и кнопка ставят (<see cref="PageView.SetZoom"/>;
+/// docs/ARCHITECTURE.md, п. 59).
 /// </summary>
 internal sealed class ZoomPopup
 {
@@ -27,8 +26,7 @@ internal sealed class ZoomPopup
     private readonly Border _card;
     private readonly TextBlock _text;
     private readonly Slider _slider;
-    private bool _shown, _dragging, _syncing, _working;
-    private int _goal = 100;
+    private bool _shown, _dragging, _syncing;
 
     /// <param name="pages">Где стоят страницы.</param>
     /// <param name="over">Куда поставить плашку: сам контейнер страниц или то, что над ним.</param>
@@ -49,7 +47,7 @@ internal sealed class ZoomPopup
         {
             Width = 150, Minimum = 0, Maximum = Steps.Length - 1, StepFrequency = 1, SnapsTo = SliderSnapsTo.StepValues, Value = NearestStep(100),
             IsThumbToolTipEnabled = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0),
-            IsTabStop = false, AllowFocusOnInteraction = false, // клавиатура остаётся у страницы: ей и нажимаем сочетания
+            IsTabStop = false, AllowFocusOnInteraction = false, // клавиатура остаётся у страницы
         };
         foreach (var state in (string[])["", "PointerOver", "Pressed"])
         {
@@ -61,7 +59,7 @@ internal sealed class ZoomPopup
         {
             Text = "Сбросить", FontSize = 12.5, FontFamily = Look.UiFont, Foreground = Look.Brush(Look.Text),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        }, 76, 28, "Вернуть 100 %", () => Go(100), Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+        }, 76, 28, "Вернуть 100 %", () => Current?.SetZoom(100), Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
 
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(_text);
@@ -79,7 +77,7 @@ internal sealed class ZoomPopup
         Canvas.SetZIndex(_card, 1001); // страницы переставляются наверх — плашка всё равно над ними
         over.Children.Add(_card);
 
-        _slider.ValueChanged += (_, e) => { if (!_syncing) Go(Steps[(int)Math.Round(e.NewValue)]); };
+        _slider.ValueChanged += (_, e) => { if (!_syncing) Current?.SetZoom(Steps[(int)Math.Round(e.NewValue)]); };
         _slider.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _dragging = true), true);
         PointerEventHandler released = (_, _) => { _dragging = false; Sync(); };
         _slider.AddHandler(UIElement.PointerReleasedEvent, released, true);
@@ -90,8 +88,8 @@ internal sealed class ZoomPopup
         {
             e.Handled = true;
             if (!e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control) || Current is not { } view) return;
-            var step = NearestStep(_working ? _goal : view.Zoom) + Math.Sign(e.GetCurrentPoint(_card).Properties.MouseWheelDelta);
-            Go(Steps[Math.Clamp(step, 0, Steps.Length - 1)]);
+            var step = NearestStep(view.Zoom) + Math.Sign(e.GetCurrentPoint(_card).Properties.MouseWheelDelta);
+            view.SetZoom(Steps[Math.Clamp(step, 0, Steps.Length - 1)]);
         }), true);
     }
 
@@ -111,14 +109,12 @@ internal sealed class ZoomPopup
     {
         var view = Current;
         // Пока тянут слайдер, плашка не уходит из-под курсора и на 100 %.
-        var busy = _dragging || (_working && _goal != 100);
-        var show = view is { FullScreenElement: false } && (view.Zoom != 100 || busy);
+        var show = view is { FullScreenElement: false } && (view.Zoom != 100 || _dragging);
         if (show)
         {
-            var percent = busy ? _goal : view!.Zoom;
-            _text.Text = percent + "%";
+            _text.Text = view!.Zoom + "%";
             _syncing = true;
-            if (!_dragging) _slider.Value = NearestStep(percent);
+            if (!_dragging) _slider.Value = NearestStep(view.Zoom);
             _syncing = false;
         }
         if (show == _shown) return;
@@ -143,65 +139,5 @@ internal sealed class ZoomPopup
             Motion.Scale(_card, 0.96f, Motion.Hide);
             Motion.Fade(_card, 0, Motion.Hide, () => { if (!_shown) _card.Visibility = Visibility.Collapsed; });
         }
-    }
-
-    // ───────────────────────────── слайдер и сброс ─────────────────────────────
-
-    private async void Go(int percent)
-    {
-        _goal = percent;
-        if (_working) { Sync(); return; } // уже идёт к прежней цели — свернёт к новой
-        if (Current is not { } view) return;
-        _working = true;
-        Sync();
-        try
-        {
-            // По одной ступени и только после ответа движка: цель меняется на ходу, а страница может забрать клавиши себе.
-            for (var left = 60; left > 0 && Current == view && view.Zoom != _goal; left--)
-            {
-                var way = NearestStep(_goal) - NearestStep(view.Zoom);
-                if (way == 0 && _goal != 100) break;
-                if (!ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), view))
-                {
-                    view.Focus(FocusState.Programmatic);
-                    await Task.Delay(40); // клавиатура переходит в окно движка не сразу
-                }
-                // Нажатие получает то окно, что впереди: не наше — не нажимаем.
-                if (Native.GetForegroundWindow() != PageHost.WindowOf(view)) break;
-                var before = view.Zoom;
-                Press(_goal == 100 ? '0' : way > 0 ? 0x6B /* VK_ADD */ : 0x6D /* VK_SUBTRACT */);
-                for (var wait = 0; wait < 25 && view.Zoom == before; wait++)
-                {
-                    await Task.Delay(16);
-                    await view.RefreshZoomAsync();
-                }
-                if (view.Zoom == before) break;
-            }
-        }
-        catch (Exception ex) { Journal.Log(ex); }
-        finally
-        {
-            _working = false;
-            if (_dragging) _goal = view.Zoom; // показываем то, что есть на самом деле
-            Sync();
-        }
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct KeyInput { public int Type, Pad; public ushort Key, Scan; public uint Flags, Time; public nint Extra; public long Rest; }
-
-    [DllImport("user32.dll")] private static extern uint SendInput(uint count, [In] KeyInput[] input, int size);
-    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
-    [DllImport("user32.dll")] private static extern uint MapVirtualKeyW(uint code, uint type);
-
-    /// <summary>Ctrl и клавиша. Если Ctrl держит сам пользователь, его не трогаем: отпускание сбило бы ему колесо.</summary>
-    private static void Press(int key)
-    {
-        const int control = 0x11;
-        static KeyInput Of(int k, bool up) => new() { Type = 1, Key = (ushort)k, Scan = (ushort)MapVirtualKeyW((uint)k, 0), Flags = up ? 2u : 0 };
-        KeyInput[] keys = GetAsyncKeyState(control) < 0
-            ? [Of(key, false), Of(key, true)]
-            : [Of(control, false), Of(key, false), Of(key, true), Of(control, true)];
-        SendInput((uint)keys.Length, keys, Marshal.SizeOf<KeyInput>());
     }
 }

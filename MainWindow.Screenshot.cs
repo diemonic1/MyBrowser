@@ -5,7 +5,7 @@ using Windows.Storage.Streams;
 
 namespace MyBrowser.Next;
 
-// Скриншот с прокруткой: пункт меню правой кнопки на странице вкладки. Сама съёмка — PageShooter (Core), окно со снимком — DialogHost.Screenshot.
+// Скриншот всей страницы: пункт меню правой кнопки на странице вкладки. Сама съёмка — PageShooter (Core), окно со снимком — DialogHost.Screenshot.
 public sealed partial class MainWindow
 {
     /// <summary>Пункт — на самой странице (не на ссылке, картинке, выделенном тексте или поле ввода), рядом с переводом.</summary>
@@ -15,7 +15,7 @@ public sealed partial class MainWindow
         if (!cw.Source.StartsWith("http", StringComparison.OrdinalIgnoreCase) && !cw.Source.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return;
         if (target.Kind != CoreWebView2ContextMenuTargetKind.Page || target.HasLinkUri || target.HasSelection || target.IsEditable) return;
 
-        var item = PageMenu.Item(cw, "Сделать скриншот с прокруткой", CoreWebView2ContextMenuItemKind.Command);
+        var item = PageMenu.Item(cw, "Сделать скриншот всей страницы", CoreWebView2ContextMenuItemKind.Command);
         item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => _ = Host(tab).ScreenshotAsync(tab));
 
         // Перед «Просмотреть код» движка (там же группа перевода); его нет — в конце.
@@ -32,7 +32,7 @@ public sealed partial class MainWindow
     {
         if (tab.Capturing || tab.Removed || tab.View.CoreWebView2 is not { } cw) return;
         tab.Capturing = true; // снимок для карточки вкладки в это время не делается
-        var (_, close) = _dialogs.Progress("Делаю скриншот", "Страница прокручивается до конца, чтобы всё загрузилось. Не переключайте вкладку.");
+        var (_, close) = _dialogs.Progress("Делаю скриншот", "Не переключайте вкладку.");
         try
         {
             var shot = await new PageShooter((method, json) => cw.CallDevToolsProtocolMethodAsync(method, json).AsTask()).TakeAsync();
