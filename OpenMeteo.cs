@@ -38,40 +38,46 @@ public static class OpenMeteo
 
     private static async Task<JsonObject?> AskAsync(string place, DateTimeOffset now)
     {
-        try
-        {
-            var o = JsonNode.Parse(await Http.GetStringAsync("https://api.open-meteo.com/v1/forecast?" + place + "&current=temperature_2m,weather_code,is_day"))!["current"]!;
-            return new JsonObject
-            {
-                ["celsius"] = o["temperature_2m"]!.GetValue<double>(),
-                ["code"] = o["weather_code"]!.GetValue<int>(),
-                ["isDay"] = o["is_day"]?.GetValue<int>() != 0,
-                ["at"] = now.ToUnixTimeMilliseconds(),
-            };
-        }
+        try { return await FetchWeatherAsync(place, now); }
         catch { return null; /* нет сети или ответили не тем */ }
+    }
+
+    /// <summary>Сам запрос погоды: сбой — исключение (по нему Tests называют причину).</summary>
+    internal static async Task<JsonObject> FetchWeatherAsync(string place, DateTimeOffset now)
+    {
+        var o = JsonNode.Parse(await Http.GetStringAsync("https://api.open-meteo.com/v1/forecast?" + place + "&current=temperature_2m,weather_code,is_day"))!["current"]!;
+        return new JsonObject
+        {
+            ["celsius"] = o["temperature_2m"]!.GetValue<double>(),
+            ["code"] = o["weather_code"]!.GetValue<int>(),
+            ["isDay"] = o["is_day"]?.GetValue<int>() != 0,
+            ["at"] = now.ToUnixTimeMilliseconds(),
+        };
     }
 
     /// <summary>Города по названию: [{ name, region, lat, lon }]. Одна буква не ищется; ничего не нашлось — пустой список.</summary>
     public static async Task<JsonArray?> CitiesAsync(string name)
     {
-        try
-        {
-            var o = JsonNode.Parse(await Http.GetStringAsync("https://geocoding-api.open-meteo.com/v1/search?count=8&language=ru&name=" + Uri.EscapeDataString(name)));
-            var found = new JsonArray();
-            foreach (var c in o!["results"]?.AsArray() ?? [])
-            {
-                var title = c!["name"]!.ToString();
-                found.Add(new JsonObject
-                {
-                    ["name"] = title,
-                    ["region"] = string.Join(", ", new[] { c["country"]?.ToString(), c["admin1"]?.ToString() }.Where(s => !string.IsNullOrEmpty(s) && s != title)),
-                    ["lat"] = c["latitude"]!.GetValue<double>(),
-                    ["lon"] = c["longitude"]!.GetValue<double>(),
-                });
-            }
-            return found;
-        }
+        try { return await FetchCitiesAsync(name); }
         catch { return null; }
+    }
+
+    /// <summary>Сам поиск города: сбой — исключение.</summary>
+    internal static async Task<JsonArray> FetchCitiesAsync(string name)
+    {
+        var o = JsonNode.Parse(await Http.GetStringAsync("https://geocoding-api.open-meteo.com/v1/search?count=8&language=ru&name=" + Uri.EscapeDataString(name)));
+        var found = new JsonArray();
+        foreach (var c in o!["results"]?.AsArray() ?? [])
+        {
+            var title = c!["name"]!.ToString();
+            found.Add(new JsonObject
+            {
+                ["name"] = title,
+                ["region"] = string.Join(", ", new[] { c["country"]?.ToString(), c["admin1"]?.ToString() }.Where(s => !string.IsNullOrEmpty(s) && s != title)),
+                ["lat"] = c["latitude"]!.GetValue<double>(),
+                ["lon"] = c["longitude"]!.GetValue<double>(),
+            });
+        }
+        return found;
     }
 }

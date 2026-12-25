@@ -25,8 +25,6 @@ namespace MyBrowser.Next;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private const string ImageSearchUrl = "https://yandex.ru/images/";
-    private const string GoogleLensUploadUrl = "https://lens.google.com/v3/upload?ep=ccm&re=dcsp&s=4&hl=ru&st=";
     /// <summary>Крупные картинки уменьшаются до этой стороны: Lens всё равно смотрит на уменьшенную, а отправка быстрее.</summary>
     private const int GoogleLensMaxSide = 1600;
     private const string PasteMessage = "mb:paste-image";
@@ -132,7 +130,7 @@ public sealed partial class MainWindow
     /// <summary>Новая вкладка с Яндекс Картинками, готовая принять картинку; null — не загрузилась или её закрыли.</summary>
     private async Task<BrowserTab?> OpenYandexImagesAsync()
     {
-        var tab = OpenTab(ImageSearchUrl, activate: true, after: _active);
+        var tab = OpenTab(ImageSearch.YandexPage, activate: true, after: _active);
         if (tab.Loaded != null) await tab.Loaded;
         if (tab.Removed || tab.View.CoreWebView2 is not { } cw) return null;
 
@@ -166,20 +164,13 @@ public sealed partial class MainWindow
         if (tab.Loaded != null) await tab.Loaded;
         if (tab.Removed || tab.View.CoreWebView2 is not { } cw || Engine.EnvironmentTask is not { } envTask) return;
 
-        var boundary = "----MyBrowser" + Guid.NewGuid().ToString("N");
-        var bodyBytes = new MemoryStream();
-        void Text(string s) { var b = System.Text.Encoding.UTF8.GetBytes(s); bodyBytes.Write(b, 0, b.Length); }
-        Text($"--{boundary}\r\nContent-Disposition: form-data; name=\"encoded_image\"; filename=\"image.png\"\r\nContent-Type: image/png\r\n\r\n");
-        bodyBytes.Write(image.Png, 0, image.Png.Length);
-        Text($"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"processed_image_dimensions\"\r\n\r\n{image.Width},{image.Height}");
-        Text($"\r\n--{boundary}--\r\n");
+        var form = ImageSearch.GoogleUpload(image.Png, image.Width, image.Height);
         using var body = new InMemoryRandomAccessStream();
-        await body.WriteAsync(bodyBytes.ToArray().AsBuffer());
+        await body.WriteAsync(form.Body.AsBuffer());
         body.Seek(0);
 
         var env = await envTask;
-        var url = GoogleLensUploadUrl + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var request = env.CreateWebResourceRequest(url, "POST", body, $"Content-Type: multipart/form-data; boundary={boundary}");
+        var request = env.CreateWebResourceRequest(form.Url, "POST", body, "Content-Type: " + form.ContentType);
         if (_active == tab) tab.View.Focus(FocusState.Programmatic);
         cw.NavigateWithWebResourceRequest(request);
     }
@@ -444,7 +435,7 @@ public sealed partial class MainWindow
             var web = !src.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
             if (_ui.ImageSearchEngine == ImageSearchEngine.Yandex && web)
             {
-                OpenTab("https://yandex.ru/images/search?rpt=imageview&url=" + Uri.EscapeDataString(src), activate: true, after: _active);
+                OpenTab(ImageSearch.YandexByAddress(src), activate: true, after: _active);
                 return;
             }
             byte[]? bytes = null;
@@ -485,7 +476,7 @@ public sealed partial class MainWindow
             if (_ui.ImageSearchEngine == ImageSearchEngine.Google)
             {
                 if (png is { } image) await SearchImageGoogleAsync(image);
-                else if (web) OpenTab("https://lens.google.com/uploadbyurl?url=" + Uri.EscapeDataString(src), activate: true, after: _active);
+                else if (web) OpenTab(ImageSearch.GoogleByAddress(src), activate: true, after: _active);
                 return;
             }
             // Яндекс и картинка, встроенная в страницу: как со стартовой — вставкой из буфера.

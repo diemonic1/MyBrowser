@@ -311,20 +311,13 @@ public static class ExtensionLibrary
         if (store.Count == 0) return updated;
         foreach (var chunk in store.Chunk(25))
         {
-            var query = string.Join("&", chunk.Select(e => "x=" + Uri.EscapeDataString($"id={e.Id}&v={e.Version}&uc")));
-            var url = $"https://clients2.google.com/service/update2/crx?response=updatecheck&prodversion={ProdVersion}&acceptformat=crx3&{query}";
-            XDocument doc;
-            try { doc = XDocument.Parse(await Http.GetStringAsync(url)); }
+            List<(string Id, string Version, string Codebase)> offered;
+            try { offered = await StoreVersionsAsync(chunk.Select(e => (e.Id, e.Version))); }
             catch (Exception ex) { Journal.Log(ex); continue; }
-            foreach (var app in doc.Descendants().Where(d => d.Name.LocalName == "app"))
+            foreach (var (id, version, codebase) in offered)
             {
-                var id = (string?)app.Attribute("appid");
-                var check = app.Elements().FirstOrDefault(d => d.Name.LocalName == "updatecheck");
-                if (id == null || check == null || (string?)check.Attribute("status") != "ok") continue;
-                var codebase = (string?)check.Attribute("codebase");
-                var version = (string?)check.Attribute("version");
                 var entry = chunk.FirstOrDefault(e => e.Id == id);
-                if (entry == null || codebase == null || version == null || CompareVersions(version, entry.Version) <= 0) continue;
+                if (entry == null || CompareVersions(version, entry.Version) <= 0) continue;
                 try
                 {
                     var crx = await Http.GetByteArrayAsync(codebase);
@@ -334,6 +327,23 @@ public static class ExtensionLibrary
             }
         }
         return updated;
+    }
+
+    /// <summary>Что сервер обновлений отдаёт для этих расширений: версия и адрес пакета. Сбой — исключение.</summary>
+    internal static async Task<List<(string Id, string Version, string Codebase)>> StoreVersionsAsync(IEnumerable<(string Id, string Version)> installed)
+    {
+        var query = string.Join("&", installed.Select(e => "x=" + Uri.EscapeDataString($"id={e.Id}&v={e.Version}&uc")));
+        var url = $"https://clients2.google.com/service/update2/crx?response=updatecheck&prodversion={ProdVersion}&acceptformat=crx3&{query}";
+        var doc = XDocument.Parse(await Http.GetStringAsync(url));
+        var found = new List<(string, string, string)>();
+        foreach (var app in doc.Descendants().Where(d => d.Name.LocalName == "app"))
+        {
+            var check = app.Elements().FirstOrDefault(d => d.Name.LocalName == "updatecheck");
+            if (check == null || (string?)check.Attribute("status") != "ok") continue;
+            if ((string?)app.Attribute("appid") is { } id && (string?)check.Attribute("version") is { } version && (string?)check.Attribute("codebase") is { } codebase)
+                found.Add((id, version, codebase));
+        }
+        return found;
     }
 
     public static int CompareVersions(string a, string b)

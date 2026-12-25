@@ -27,8 +27,6 @@ namespace MyBrowser.Next;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private static readonly HttpClient SuggestHttp = new() { Timeout = TimeSpan.FromSeconds(4) };
-    private const int SuggestMax = 8;
     private const int SuggestBookmarksMax = 5;
 
     private Grid _suggestHost = null!;
@@ -191,7 +189,7 @@ public sealed partial class MainWindow
         _ = LoadSitesAsync(q, cts.Token);
         try
         {
-            var list = await FetchSuggestionsAsync(_ui.SearchEngine, q, cts.Token);
+            var list = await SearchSuggest.FetchAsync(_ui.SearchEngine, q, cts.Token);
             if (cts.IsCancellationRequested || !AddressFocused || _address.Text.Trim() != q) return;
             _suggestWeb.Clear();
             _suggestWeb.AddRange(list);
@@ -219,26 +217,6 @@ public sealed partial class MainWindow
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Journal.Log(ex); }
-    }
-
-    /// <summary>Подсказки для запроса от поисковика строки адреса. Оба отвечают в одном виде: ["запрос", ["подсказка", …]].</summary>
-    internal static async Task<List<string>> FetchSuggestionsAsync(SearchEngine engine, string q, CancellationToken ct)
-    {
-        var url = (engine == SearchEngine.Yandex
-            ? "https://suggest.yandex.ru/suggest-ff.cgi?uil=ru&part="
-            : "https://suggestqueries.google.com/complete/search?client=firefox&hl=ru&ie=utf-8&oe=utf-8&q=")
-            + Uri.EscapeDataString(q);
-        using var resp = await SuggestHttp.GetAsync(url, ct);
-        resp.EnsureSuccessStatusCode();
-        var json = await resp.Content.ReadAsStringAsync(ct);
-        using var doc = JsonDocument.Parse(json);
-        var result = new List<string>();
-        if (doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.GetArrayLength() > 1
-            && doc.RootElement[1].ValueKind == JsonValueKind.Array)
-            foreach (var s in doc.RootElement[1].EnumerateArray())
-                if (s.ValueKind == JsonValueKind.String && s.GetString() is { Length: > 0 } text && result.Count < SuggestMax)
-                    result.Add(text);
-        return result;
     }
 
     // ───────────────────────────── список ─────────────────────────────

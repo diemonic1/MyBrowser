@@ -9,13 +9,13 @@ namespace MyBrowser.Next;
 /// каждый знает не всё (Google не отдаёт YouTube, Яндекс — Google Meet).
 /// Чего не отдаёт ни один — в небольшом своём списке (<see cref="ServiceList"/>), он главнее.
 /// </summary>
-public static class SiteSuggest
+public static partial class SiteSuggest
 {
     public sealed record Service(string Title, string Url, string Host, string? Icon = null);
 
     private const int Max = 4;
-    private const string Google = "https://suggestqueries.google.com/complete/search?client=chrome&hl=ru&ie=utf-8&oe=utf-8&q=";
-    private const string Yandex = "https://suggest.yandex.ru/suggest-browser?uil=ru&part=";
+    internal const string Google = "https://suggestqueries.google.com/complete/search?client=chrome&hl=ru&ie=utf-8&oe=utf-8&q=";
+    internal const string Yandex = "https://suggest.yandex.ru/suggest-browser?uil=ru&part=";
     private const string IconSource = "https://favicon.yandex.net/favicon/v2/";
 
     /// <summary>Поисковик не ответил за это время — показываем то, что прислал другой.</summary>
@@ -49,9 +49,12 @@ public static class SiteSuggest
 
     private static async Task<List<Service>?> AskAsync(string url, CancellationToken ct)
     {
-        try { return Parse(await Http.GetStringAsync(url, ct)); }
+        try { return await FetchAsync(url, ct); }
         catch { return null; /* нет сети, не успел, ответил не тем — обойдёмся без него */ }
     }
+
+    /// <summary>Сам запрос к <see cref="Google"/> или <see cref="Yandex"/>: сбой — исключение (по нему Tests называют причину).</summary>
+    internal static async Task<List<Service>> FetchAsync(string url, CancellationToken ct = default) => Parse(await Http.GetStringAsync(url, ct));
 
     /// <summary>
     /// Ответ обоих: ["запрос", ["подсказка или адрес", …], ["название", …], …]. Сервис — главная страница сайта;
@@ -90,21 +93,6 @@ public static class SiteSuggest
         return services.Where(s => !shown.Contains(BookmarkStore.Key(s.Url)));
     }
 
-    /// <summary>
-    /// Значок сервиса: сохранённый, если сайт уже открывали, иначе — из собрания значков Яндекса. Сам сайт не запрашивается:
-    /// его только предложили, а не открыли.
-    /// </summary>
-    public static async Task<byte[]?> IconAsync(Service s)
-    {
-        // Сохранённый значок — один на сайт; у разделов (Google Таблицы, Яндекс Карты) он свой.
-        var files = s.Icon == null && new Uri(s.Url).AbsolutePath == "/" ? Session.Files : null;
-        if (files != null && await Task.Run(() => TabIcons.ReadBytes(files, s.Url)) is { } own) return own;
-        if (IconCache.TryGetValue(s.Host, out var known)) return known;
-        try
-        {
-            var bytes = await Http.GetByteArrayAsync(s.Icon ?? IconSource + s.Url + "?size=32");
-            return IconCache[s.Host] = bytes.Length > 100 ? bytes : null; // нет значка — приходит пустая картинка 1×1
-        }
-        catch { return null; }
-    }
+    /// <summary>Значок из собрания Яндекса (или свой адрес сервиса); нет значка — приходит пустая картинка 1×1. Сбой — исключение.</summary>
+    internal static Task<byte[]> FetchIconAsync(Service s) => Http.GetByteArrayAsync(s.Icon ?? IconSource + s.Url + "?size=32");
 }

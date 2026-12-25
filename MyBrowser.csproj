@@ -25,13 +25,13 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- release.ps1 поднимает последнюю цифру перед каждой сборкой; первые две меняются вручную -->
-    <Version>2.0.130</Version>
+    <Version>2.0.131</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
       <!-- Общее ядро, старая версия, склонированные образцы и результаты сборки не входят в файлы этого проекта -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);Core/**;Legacy/**;nexus/**;WebView2Browser/**;publish/**;publish/**;docs/**;материалы*/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core/**;Tests/**;Legacy/**;nexus/**;WebView2Browser/**;publish/**;publish/**;docs/**;материалы*/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

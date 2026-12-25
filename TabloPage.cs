@@ -440,7 +440,7 @@ public static class TabloPage
         if (asked.Query != q) return;
         List<string> found = [];
         if (SiteSuggest.IsQuery(q.Trim()))
-            try { found = await MainWindow.FetchSuggestionsAsync(Session.Ui.SearchEngine, q.Trim(), CancellationToken.None); }
+            try { found = await SearchSuggest.FetchAsync(Session.Ui.SearchEngine, q.Trim(), CancellationToken.None); }
             catch { /* нет сети — без подсказок поисковика */ }
         if (asked.Query != q) return;
         Post(cw, new JsonObject { ["op"] = "web", ["q"] = q, ["list"] = new JsonArray(found.Select(t => (JsonNode)t).ToArray()) });

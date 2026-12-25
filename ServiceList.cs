@@ -107,4 +107,6 @@ public static class ServiceList
     private static string Address(string url) => UrlUtil.HostOf(url) + new Uri(url).AbsolutePath.TrimEnd('/');
 
     internal static IEnumerable<string> Urls => All.Select(e => e.Url);
+    /// <summary>Значки, взятые по прямому адресу.</summary>
+    internal static IEnumerable<(string Title, string Url)> Icons => All.Where(e => e.Icon != null).Select(e => (e.Title, e.Icon!));
 }
