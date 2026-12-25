@@ -35,13 +35,14 @@ public static class DefaultBrowser
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>При запуске: программа уже записана как браузер — обновить запись (папку программы могли перенести).</summary>
+    /// <summary>При запуске: программа уже записана как браузер — обновить запись (папку программы могли перенести, значок файлов — смениться).</summary>
     public static void Refresh()
     {
         try
         {
             using (var key = Registry.CurrentUser.OpenSubKey(Classes + UrlId + @"\shell\open\command"))
-                if (key?.GetValue(null) is not string command || command == OpenCommand) return;
+                if (key?.GetValue(null) is not string command) return;
+                else if (command == OpenCommand && FileIconNow() == FileIcon) return;
             Register();
         }
         catch (Exception ex) { Journal.Log(ex); }
@@ -49,6 +50,15 @@ public static class DefaultBrowser
 
     private static string Exe => Environment.ProcessPath ?? throw new InvalidOperationException("Путь к программе неизвестен.");
     private static string OpenCommand => $"\"{Exe}\" --open \"%1\"";
+
+    /// <summary>Значок файлов .html и .htm в Проводнике — свой, не значок программы.</summary>
+    private static string FileIcon => Path.Combine(AppContext.BaseDirectory, "Assets", "html.ico");
+
+    private static string? FileIconNow()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(Classes + FileId + @"\DefaultIcon");
+        return key?.GetValue(null) as string;
+    }
 
     private static void Register()
     {
@@ -58,7 +68,7 @@ public static class DefaultBrowser
             Set(Classes + id, null, name);
             Set(Classes + id, "FriendlyTypeName", name);
             if (id == UrlId) Set(Classes + id, "URL Protocol", "");
-            Set(Classes + id + @"\DefaultIcon", null, icon);
+            Set(Classes + id + @"\DefaultIcon", null, id == FileId ? FileIcon : icon);
             Set(Classes + id + @"\Application", "ApplicationName", AppIdentity.Name);
             Set(Classes + id + @"\Application", "ApplicationIcon", icon);
             Set(Classes + id + @"\shell\open\command", null, OpenCommand);

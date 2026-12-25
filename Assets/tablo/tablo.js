@@ -1649,7 +1649,7 @@ const input = $("#search");
 const suggestions = $("#suggestions");
 let sugActive = -1;
 // закладки и подсказки поисковика, строки списка и то, что набрано руками
-let sugBookmarks = [], sugServices = [], sugWeb = [], sugRows = [], sugTyped = "";
+let sugBookmarks = [], sugServices = [], sugWeb = [], sugRows = [], sugTyped = "", sugDrawn = "";
 let sugOpen = false, sugAnim = null;
 
 // показ/скрытие подсказок: окно выезжает по высоте из строки поиска
@@ -1668,12 +1668,29 @@ function setSuggestions(show, instant = false, fromH = null) {
     return;
   }
   suggestions.style.display = "block";
+  fitSuggestions();
   const to = suggestions.getBoundingClientRect().height;
   if (!dur || from === to) return;
   sugAnim = suggestions.animate([{ height: from + "px" }, { height: to + "px" }],
     { duration: dur, easing: "cubic-bezier(.2,.8,.3,1)" });
   sugAnim.onfinish = () => { sugAnim = null; };
 }
+
+// список подсказок не выходит за нижний край окна: что не вошло, листается внутри него
+function fitSuggestions() {
+  const sc = $("#searchContainer"), box = sc.getBoundingClientRect();
+  // строка в фокусе плавно увеличивается относительно своей середины (tablo.css) — считаем сразу для конечного размера
+  const zoom = 1.015, edge = 12, gap = 6;
+  const room = (innerHeight - edge - (box.top + box.height / 2)) / zoom - sc.offsetHeight / 2 - gap;
+  const max = Math.max(80, Math.floor(room));
+  suggestions.style.maxHeight = max + "px";
+  // по высоте содержимого, а не окошка: оно в этот момент может ещё выезжать
+  const last = suggestions.lastElementChild;
+  suggestions.classList.toggle("long", !!last && last.offsetTop + last.offsetHeight > max);
+}
+const refitSuggestions = () => { if (sugOpen) fitSuggestions(); };
+window.addEventListener("resize", refitSuggestions);
+window.addEventListener("scroll", refitSuggestions, { passive: true });
 
 // после перехода строка поиска должна быть пустой
 function clearSearch() {
@@ -1764,6 +1781,8 @@ input.addEventListener("keydown", e => {
     if (sugActive >= items.length) sugActive = -1;
     if (sugActive < -1) sugActive = items.length - 1;
     items.forEach((n, i) => n.classList.toggle("active", i === sugActive));
+    if (sugActive >= 0) items[sugActive].scrollIntoView({ block: "nearest" });
+    else suggestions.scrollTop = 0;
     input.value = sugActive >= 0 ? sugRows[sugActive].fill : sugTyped;
   } else if (e.key === "Enter") {
     const row = sugOpen && sugRows[sugActive];
@@ -1817,6 +1836,9 @@ function drawSuggestions() {
   const chosen = sugActive >= 0 && sugRows[sugActive] ? sugRows[sugActive].fill : null;
   // высота до замены списка — чтобы окно плавно меняло размер под новые подсказки
   const prevH = suggestions.style.display === "block" ? suggestions.getBoundingClientRect().height : 0;
+  // подсказки к тому же запросу приходят частями — пролистанное место не сбрасываем
+  const scrolled = sugDrawn === sugTyped ? suggestions.scrollTop : 0;
+  sugDrawn = sugTyped;
   suggestions.innerHTML = "";
   sugRows = [];
   const add = (fill, bookmark, icon, ...body) => {
@@ -1843,6 +1865,7 @@ function drawSuggestions() {
   sugActive = chosen == null ? -1 : sugRows.findIndex(r => r.fill === chosen);
   if (sugActive >= 0) sugRows[sugActive].node.classList.add("active");
   setSuggestions(sugRows.length > 0, false, prevH);
+  suggestions.scrollTop = scrolled;
 }
 
 document.addEventListener("click", e => {

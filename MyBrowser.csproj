@@ -25,7 +25,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- release.ps1 поднимает последнюю цифру перед каждой сборкой; первые две меняются вручную -->
-    <Version>2.0.132</Version>
+    <Version>2.0.133</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
@@ -46,6 +46,8 @@
 
   <ItemGroup>
     <Content Include="Assets\app.ico" Link="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Значок файлов .html и .htm в Проводнике (DefaultBrowser.cs) -->
+    <Content Include="Assets\html.ico" Link="Assets\html.ico" CopyToOutputDirectory="PreserveNewest" />
     <!-- Свои иконки сервисов (Telegram, ВКонтакте…) — те же, что у WPF-версии -->
     <!-- Значки кнопок поиска в строке адреса (Claude, ChatGPT, YouTube) -->
     <!-- Звук уведомления -->
