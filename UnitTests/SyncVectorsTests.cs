@@ -1,0 +1,132 @@
+using System.Globalization;
+using System.Security.Cryptography;
+
+namespace MyBrowser.UnitTests;
+
+/// <summary>
+/// Общие с Android примеры (docs/sync-vectors.json): обе программы обязаны считать одинаково, иначе устройства не поймут друг друга.
+/// Проверка упала после правки синхронизации — значит, изменился сам протокол (docs/SYNC.md), а не «устарел пример».
+/// </summary>
+public class SyncVectorsTests
+{
+    private static readonly JsonObject Vectors = Read();
+    private static readonly byte[] Key = Convert.FromHexString(Vectors["deriveKey"]!["keyHex"]!.ToString());
+
+    private static JsonObject Read()
+    {
+        using var s = typeof(SyncVectorsTests).Assembly.GetManifestResourceStream("sync-vectors.json")!;
+        return JsonNode.Parse(s)!.AsObject();
+    }
+
+    private static string S(JsonNode? n) => n!.GetValue<string>();
+
+    [Fact]
+    public void Ключ_из_пароля()
+    {
+        var v = Vectors["deriveKey"]!;
+        Assert.Equal(Key, SyncCrypto.DeriveKey(S(v["password"]), S(v["bucket"]), S(v["folder"])));
+        Assert.Equal(Key, SyncCrypto.DeriveKey(S(v["password"]).Replace("Ⅳ", "IV"), S(v["bucket"]), S(v["folder"]))); // один и тот же пароль по NFKC
+    }
+
+    [Fact]
+    public void Отпечаток() => Assert.Equal(S(Vectors["hash"]!["value"]), SyncCrypto.Hash(TestData.Bytes(S(Vectors["hash"]!["utf8"]))));
+
+    [Fact]
+    public void Файлы_в_облаке()
+    {
+        var all = Vectors["sealedFiles"]!.AsArray();
+        Assert.Equal(2, all.Count);
+        foreach (var v in all)
+        {
+            var (name, plain, file) = (S(v!["name"]), S(v["plainUtf8"]), Convert.FromBase64String(S(v["base64"])));
+            Assert.Equal(plain, Encoding.UTF8.GetString(SyncCrypto.Open(Key, name, file)));
+            Assert.Throws<SyncPasswordException>(() => SyncCrypto.Open(Key, name + "2", file)); // подменить один файл другим нельзя
+            Assert.Throws<SyncPasswordException>(() => SyncCrypto.Open(new byte[32], name, file));
+            var spoiled = (byte[])file.Clone();
+            spoiled[40]++;
+            Assert.Throws<SyncPasswordException>(() => SyncCrypto.Open(Key, name, spoiled));
+            Assert.Throws<InvalidDataException>(() => SyncCrypto.Open(Key, name, file[..20]));
+            var ours = SyncCrypto.Seal(Key, name, TestData.Bytes(plain));
+            Assert.Equal(plain, Encoding.UTF8.GetString(SyncCrypto.Open(Key, name, ours)));
+            Assert.NotEqual(ours, SyncCrypto.Seal(Key, name, TestData.Bytes(plain))); // шифр каждый раз другой
+        }
+    }
+
+    [Fact]
+    public void Профиль_с_паролем()
+    {
+        var v = Vectors["passwordProfile"]!;
+        var crypto = v["crypto"].Deserialize<ProfileCrypto>()!;
+        var key = ProfileVault.Unlock(crypto, S(v["password"]))!;
+        Assert.Equal(S(v["privateKeyPkcs8Sha256Hex"]), Convert.ToHexString(SHA256.HashData(key)).ToLowerInvariant());
+        var content = SyncCrypto.Open(Key, S(v["name"]), Convert.FromBase64String(S(v["base64"])));
+        Assert.Equal(1, content[0]);
+        Assert.Equal(S(v["plainUtf8"]), Encoding.UTF8.GetString(ProfileVault.OpenBytes(content[1..], key)));
+    }
+
+    [Fact]
+    public void Подпись_запросов_S3()
+    {
+        var v = Vectors["s3Requests"]!;
+        using var client = new S3Client(S(v["endpoint"]), S(v["region"]), "test-bucket", S(v["accessKey"]), S(v["secretKey"]));
+        var all = v["requests"]!.AsArray();
+        Assert.Equal(3, all.Count);
+        foreach (var r in all)
+        {
+            var url = S(r!["url"]);
+            var query = url.Contains('?') ? new SortedDictionary<string, string>(StringComparer.Ordinal) { ["prefix"] = "mybrowser/devices/", ["list-type"] = "2" } : null;
+            var at = DateTime.ParseExact(S(r["headers"]!["x-amz-date"]), "yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+            using var made = client.Build(new HttpMethod(S(r["method"])), S(r["key"]), query, r["bodyUtf8"] is { } b ? TestData.Bytes(S(b)) : null, null, at);
+            Assert.Equal(url, made.RequestUri!.AbsoluteUri);
+            foreach (var (name, value) in r["headers"]!.AsObject()) Assert.Equal(S(value), made.Headers.GetValues(name).Single());
+        }
+    }
+
+    [Fact]
+    public void Id_старых_записей_истории()
+    {
+        var v = Vectors["legacyHistoryId"]!;
+        var time = DateTime.Parse(S(v["utc"]), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal);
+        Assert.Equal(v["ticks"]!.GetValue<long>(), time.Ticks);
+        Assert.Equal(S(v["id"]), HistoryEntry.LegacyId(S(v["url"]), time));
+    }
+
+    public static TheoryData<string> Names(string part)
+    {
+        var data = new TheoryData<string>();
+        foreach (var v in Vectors[part]!.AsArray()) data.Add(S(v!["name"]));
+        return data;
+    }
+
+    private static JsonNode Case(string part, string name) => Vectors[part]!.AsArray().Single(v => S(v!["name"]) == name)!;
+    private static Dictionary<string, SyncItem> Items(JsonNode? n) => n.Deserialize<Dictionary<string, SyncItem>>(SyncProfile.Json)!;
+
+    /// <summary>Сравнивается всё, включая местные отметки: лишняя — тоже ошибка.</summary>
+    private static void Same(JsonNode? expected, SyncState state)
+    {
+        var got = JsonSerializer.SerializeToNode(state.Items, SyncProfile.Json);
+        Assert.True(JsonNode.DeepEquals(expected, got), $"Ожидалось: {expected!.ToJsonString()}\nПолучилось: {got!.ToJsonString()}");
+    }
+
+    [Theory, MemberData(nameof(Names), "diff")]
+    public void Что_изменилось_на_устройстве(string name)
+    {
+        var v = Case("diff", name);
+        var state = new SyncState { Items = Items(v["state"]) };
+        state.Diff(v["local"]!.AsObject().ToDictionary(x => x.Key, x => x.Value!.ToJsonString(SyncProfile.Json)), v["now"]!.GetValue<long>(), S(v["device"]), v["join"]!.GetValue<bool>());
+        Same(v["result"], state);
+    }
+
+    [Theory, MemberData(nameof(Names), "merge")]
+    public void Объединение_с_другим_устройством(string name)
+    {
+        var v = Case("merge", name);
+        var state = new SyncState { Items = Items(v["state"]) };
+        state.Merge(Items(v["remote"]), v["now"]!.GetValue<long>());
+        Same(v["result"], state);
+    }
+
+    [Fact]
+    public void Все_примеры_проверяются() =>
+        Assert.Equal(new[] { "about", "deriveKey", "diff", "hash", "legacyHistoryId", "merge", "passwordProfile", "s3Requests", "sealedFiles" }, Vectors.Select(v => v.Key).Order(StringComparer.Ordinal));
+}

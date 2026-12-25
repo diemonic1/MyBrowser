@@ -80,6 +80,19 @@
 - **Очередь** — `Store.WebDataDir\ErrorReports`, файл удаляется после ответа сервера; в экспорт не входит.
 - **Android** (будет на Kotlin) шлёт в тот же проект своим SDK: тот же ключ и `appType = "android"`; Windows — `app.type = windows`, по нему и фильтровать.
 
+## Обычные тесты (`run-tests.ps1`, `UnitTests/`)
+
+`powershell -ExecutionPolicy Bypass -File run-tests.ps1` — логика без сети и окон; `run-tests.ps1 Bookmark` — только классы с этим словом.
+Код выхода: 0 — прошло, 1 — есть упавшие, 3 — не собралось, не запустилось или зависло (предел 2 минуты на тест). xUnit, поэтому видны и в «Тестах» Visual Studio.
+
+- **Данные пользователя не задеваются:** `TestData` при загрузке сборки ставит `Store.TestRoot` (internal) — обе папки данных уходят во временную;
+  это проверяет `SafetyTests`. Не писать тестов с настоящими путями и с `ProfileVault.UnsealFolder` (EFS завёл бы пользователю сертификат).
+- Классы идут по очереди (`xunit.runner.json`): хранилище у них одно на процесс. Имена тестов — фразы на русском, их и показывает отчёт.
+- `SyncVectorsTests` — `docs/sync-vectors.json`, общие с Android: упало — изменился протокол, править нужно обе программы.
+- `SyncDevicesTests` — настоящий `SyncEngine` на нескольких устройствах с облаком в памяти; `S3ClientTests` — поддельный сервер.
+- Проверяются `Core` и подключённые ссылкой `SiteSuggest.cs`, `ServiceList.cs`. **Не проверяется** всё, что зависит от WinUI и WebView2:
+  окна, вкладки, меню, `SyncHub`, скрипты страниц.
+
 ## Проверка внешних сервисов (`check-services.ps1`, `Tests/`)
 
 `powershell -ExecutionPolicy Bypass -File check-services.ps1` — настоящими запросами проверяет все сервисы, к которым привязана программа, и

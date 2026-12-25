@@ -604,12 +604,15 @@ public static class Store
     /// </summary>
     public static string FolderName { get; set; } = "MyBrowser";
 
+    /// <summary>Только для тестов (UnitTests): обе папки данных — внутри этой временной, настоящие не задеваются.</summary>
+    internal static string? TestRoot { get; set; }
+
     public static string Dir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), FolderName);
+        TestRoot is { } t ? Path.Combine(t, "Roaming") : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), FolderName);
 
     /// <summary>Данные браузера (профиль WebView2: входы, cookie, данные сайтов). Вместе с Dir — всё, что уходит в экспорт.</summary>
     public static string WebDataDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), FolderName);
+        TestRoot is { } t ? Path.Combine(t, "Local") : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), FolderName);
 
     private static string ConfigPath => Path.Combine(Dir, "config.json");
 
