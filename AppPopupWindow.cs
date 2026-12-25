@@ -114,6 +114,7 @@ public sealed class AppPopupWindow : Window
         _frame.Children.Add(header);
         Grid.SetRow(_host, 1);
         _frame.Children.Add(_host);
+        ZoomPopup.Attach(_host, _host);
         // Окна-вопросы страницы приложения (alert, confirm) — над ней, в самом попапе (ScriptDialogs.HostFor).
         Grid.SetRow(Dialogs, 1);
         _frame.Children.Add(Dialogs);

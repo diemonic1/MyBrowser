@@ -97,6 +97,7 @@ public partial class PageView : WebView2
     {
         _drop.Attach(CoreWebView2);
         _wheel.Attach(CoreWebView2);
+        AttachZoom(CoreWebView2);
         AddHandler(DragEnterEvent, new DragEventHandler((_, e) => Done("enter", e)), true);
         AddHandler(DragOverEvent, new DragEventHandler((_, e) => { if (Environment.TickCount64 - _lastOver < 1000 && _started == _lastOver) Done("over", e); }), true);
         AddHandler(DragLeaveEvent, new DragEventHandler((_, e) => Done("leave", e)), true);

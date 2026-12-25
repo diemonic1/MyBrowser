@@ -81,6 +81,7 @@ public sealed class SiteWindow : Window
         _root.Children.Add(_header);
         Grid.SetRow(_host, 1);
         _root.Children.Add(_host);
+        ZoomPopup.Attach(_host, _host);
         Grid.SetRow(Dialogs, 1); // окна-вопросы страницы приложения — над ней, в этом окне (ScriptDialogs.HostFor)
         _root.Children.Add(Dialogs);
         Content = _root;

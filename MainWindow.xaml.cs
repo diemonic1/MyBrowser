@@ -457,6 +457,7 @@ public sealed partial class MainWindow : Window
 
         // Адрес ссылки под курсором — внизу слева, как в WPF-версии; мышь проходит насквозь.
         _linkStatus = LinkStatus.For(content);
+        ZoomPopup.Attach(_pages, content);
         Root.Children.Add(content);
     }
 

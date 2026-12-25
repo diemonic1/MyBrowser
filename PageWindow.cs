@@ -130,6 +130,7 @@ public sealed class PageWindow : Window
         _root.Children.Add(_header);
         Grid.SetRow(Host, 1);
         _root.Children.Add(Host);
+        ZoomPopup.Attach(Host, Host);
         Grid.SetRow(Dialogs, 1);
         _root.Children.Add(Dialogs);
         Content = _root;
