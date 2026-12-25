@@ -668,12 +668,7 @@ public sealed partial class MainWindow
     /// <summary>Вкладка уходит из этого окна в другое: страница не закрывается, обработчики переходят к новому окну (<see cref="Host"/>).</summary>
     private void DetachTab(BrowserTab tab)
     {
-        if (tab == _active && _pageFullScreen)
-        {
-            SetPageFullScreen(tab.View, false);
-            try { _ = tab.View.CoreWebView2?.ExecuteScriptAsync("document.fullscreenElement && document.exitFullscreen()"); }
-            catch { /* страница ещё не подключена */ }
-        }
+        if (tab == _active) LeavePageFullScreen();
         tab.Settling = true;
         tab.SettleVersion++;
         ActivateInsteadOf(tab, leaving: true);

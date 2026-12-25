@@ -251,7 +251,7 @@ public sealed partial class MainWindow
     /// <summary>Когда панель видна — по настройке: всегда, только на стартовой странице или никогда.</summary>
     private void UpdateBookmarksBar()
     {
-        if (_bookmarksBar == null) return;
+        if (_bookmarksBar == null || _pageFullScreen) return; // во весь экран панели спрятаны; обновится при выходе
         var show = _ui.BookmarksBar switch
         {
             BookmarksBarMode.Always => true,

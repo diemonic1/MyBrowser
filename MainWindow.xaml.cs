@@ -895,6 +895,8 @@ public sealed partial class MainWindow : Window
         DebugLog.Write($"ACTIVATE tab '{tab?.Title}' (was '{old?.Title}') by {DebugLog.Stack(5)}");
         // Уходят со вкладки — снимок для карточки при наведении: движок спрячет страницу только через 200 мс.
         if (old != null && old != tab && !_closingTab) _ = TabPreview.CaptureAsync(old);
+        // Видео во весь экран осталось на прежней странице: иначе новая висела бы без панелей, а Esc доставался бы ей, а не видео.
+        if (old != tab) LeavePageFullScreen();
         _active = tab;
         ShowDevice(null); // открыли свою вкладку — в полосе снова свои
         CloseOverlays(); // перешли на другую страницу — панели над страницей больше не нужны
@@ -1353,14 +1355,17 @@ public sealed partial class MainWindow : Window
     private Grid _content = null!;
     private Border _contentBg = null!, _contentClip = null!;
     private bool _pageFullScreen;
+    private WebView2? _fullScreenView; // чья страница во весь экран
     private readonly List<UIElement> _hiddenByFullScreen = new();
 
     /// <summary>Страница просит полный экран (видео): прячем все панели, страница занимает монитор целиком; обратно — когда просит выйти.</summary>
     private void SetPageFullScreen(WebView2 view, bool on)
     {
-        if (view != CurrentView) { if (on) return; }
+        // Запоздалый выход прежней страницы не должен сбить полный экран новой.
+        if (view != (on ? CurrentView : _fullScreenView)) return;
         if (on == _pageFullScreen) return;
         _pageFullScreen = on;
+        _fullScreenView = on ? view : null;
         CloseOverlays();
         if (on)
         {
@@ -1379,7 +1384,17 @@ public sealed partial class MainWindow : Window
             Grid.SetRow(_content, 3); Grid.SetColumn(_content, 1);
             Grid.SetRowSpan(_content, 1); Grid.SetColumnSpan(_content, 1);
             PlaceSideButtons();
+            UpdateBookmarksBar(); // за время просмотра настройка или вкладка могли смениться
         }
+    }
+
+    /// <summary>Выйти из полного экрана самим (уходят на другую вкладку, окно — в трей): вернуть панели и сказать об этом странице.</summary>
+    private void LeavePageFullScreen()
+    {
+        if (!_pageFullScreen || _fullScreenView is not { } view) return;
+        SetPageFullScreen(view, false);
+        try { _ = view.CoreWebView2?.ExecuteScriptAsync("document.fullscreenElement && document.exitFullscreen()"); }
+        catch (Exception ex) { Journal.Log(ex); } // страница закрывается
     }
 
     private void ToggleMaximize()
@@ -1399,12 +1414,7 @@ public sealed partial class MainWindow : Window
     {
         Hint.HideNow();
         // Видео во весь экран: сначала выйти из полного экрана (как в WPF-версии), иначе окно вернётся из трея без панелей.
-        if (_pageFullScreen && CurrentView is { } view)
-        {
-            SetPageFullScreen(view, false);
-            try { _ = view.CoreWebView2?.ExecuteScriptAsync("document.fullscreenElement && document.exitFullscreen()"); }
-            catch (Exception ex) { Journal.Log(ex); }
-        }
+        LeavePageFullScreen();
         if (!_isPrimary) _inTray = true; // вернётся по «Открыть» из трея вместе с основным
         AppWindow.Hide();
         if (!All.Any(w => w.AppWindow.IsVisible)) SyncHub.Leave();
