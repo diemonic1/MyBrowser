@@ -80,7 +80,7 @@ internal static class IncognitoSession
                 context.SessionExtensions = new SessionExtensions(context);
                 context.SessionExtensions.Start();
             }
-            ExtensionsHub.RaiseChanged(); // в открытых настройках сказано, работает ли галочка уже сейчас
+            UiThread.Post(ExtensionsHub.RaiseChanged); // в открытых настройках сказано, работает ли галочка уже сейчас
             return context;
         }
         catch
@@ -100,7 +100,7 @@ internal static class IncognitoSession
         Do(() => context.Downloads.Reload(null)); // скачанные файлы остаются, список — нет
         Do(context.Engine.Release);
         Do(() => ImageDrag.Forget(context));
-        ExtensionsHub.RaiseChanged();
+        UiThread.Post(ExtensionsHub.RaiseChanged);
         var ending = RemoveFolderAsync(context.Engine);
         if (ending.IsCompleted) return;
         Ending.Add(ending);

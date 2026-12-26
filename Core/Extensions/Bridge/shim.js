@@ -136,6 +136,16 @@
     }
   }
 
+  // Страница прощания: при удалении расширения движок открыл бы её своим окном. Из инкогнито расширение убирается каждый раз, когда снимают
+  // галочку или меняют профиль, — там адрес движку не передаётся.
+  if (typeof C.runtime.setUninstallURL === 'function') {
+    const setUrl = C.runtime.setUninstallURL.bind(C.runtime);
+    setProp(C.runtime, 'setUninstallURL', api(async (url) => {
+      const st = await state() || await state();
+      if (!(st ? st.incognito : incognito)) await setUrl(url);
+    }));
+  }
+
   const abs = (u) => { try { return new URL(u, location.href).href; } catch (e) { return u; } };
 
   // ───────── вкладки и окна ─────────

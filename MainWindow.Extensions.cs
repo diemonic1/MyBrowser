@@ -362,7 +362,7 @@ public sealed partial class MainWindow
         if (owner != null && owner != ActiveContext) return; // расширение просит свой попап, а на экране — страница, о которой оно не знает
         if (owner == null && !rt.IsEnabled(id))
         {
-            _ = _dialogs.Info("В инкогнито расширение не работает", "Разрешить можно в его меню: «Разрешить в режиме инкогнито».");
+            _ = _dialogs.Info("В инкогнито расширение не работает", (IncognitoSession.Forbids(id) == true ? ExtensionsHub.IncognitoNote(id) : null) ?? "Разрешить можно в его меню: «Разрешить в режиме инкогнито».");
             return;
         }
         BringToFront();
