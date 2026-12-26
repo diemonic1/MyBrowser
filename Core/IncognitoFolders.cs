@@ -34,19 +34,9 @@ public static class IncognitoFolders
         if (storage == IncognitoStorage.TempFolder)
         {
             (protect ?? ProfileVault.PrepareWorkFolder)(folder);
-            PrepareEngine(folder);
+            EngineSettings.StayOutOfBackground(folder);
         }
         else Directory.CreateDirectory(folder);
-    }
-
-    /// <summary>
-    /// Расширение с разрешением «background» не даёт движку завершиться и после закрытия всех страниц — папка сессии осталась бы на диске.
-    /// Аргументом движка это не отключается, только его настройкой.
-    /// </summary>
-    internal static void PrepareEngine(string folder)
-    {
-        Directory.CreateDirectory(Path.Combine(folder, "EBWebView"));
-        File.WriteAllText(Path.Combine(folder, "EBWebView", "Local State"), """{"background_mode":{"enabled":false}}""");
     }
 
     /// <summary>Папка сессии инкогнито — и имя, и место наши: другое уборка не трогает.</summary>

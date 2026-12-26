@@ -160,6 +160,7 @@ public sealed class EngineHost
         OpenTrace.Step("движок: папка свободна, создаю окружение");
         try { beforeStart?.Invoke(); }
         catch (Exception ex) { Journal.Log(ex); }
+        EngineSettings.StayOutOfBackground(Folder);
         CoreWebView2Environment env;
         _attaching++; // закрытие профиля дождётся: папку нельзя запечатывать, пока её открывает WebView2
         try

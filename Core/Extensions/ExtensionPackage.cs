@@ -239,6 +239,7 @@ public static class ExtensionPackage
         if (!m.ContainsKey("key") && !string.IsNullOrEmpty(keyBase64)) m["key"] = keyBase64;
         m.Remove("update_url"); // обновления ставит MyBrowser
         GrantOptional(m);
+        DropBackground(m);
         var mv = m["manifest_version"]?.GetValue<int>() ?? 3;
 
         // Service worker: обёртка рядом с ним (чтобы относительные importScripts работали как раньше) подключает shim первым.
@@ -347,6 +348,19 @@ public static class ExtensionPackage
         Move("optional_permissions", "permissions");
         // В MV2 адреса — среди обычных разрешений.
         Move("optional_host_permissions", mv >= 3 ? "host_permissions" : "permissions");
+        return changed;
+    }
+
+    /// <summary>
+    /// Разрешение «background» убирается: с ним движок не завершается после закрытия браузера, а Windows сообщает, что расширение будет работать
+    /// в фоне и запускаться вместе с системой. Своих API за ним нет — расширение работает как прежде. true — манифест изменился.
+    /// </summary>
+    public static bool DropBackground(JsonObject m)
+    {
+        var changed = false;
+        foreach (var list in new[] { m["permissions"], m["optional_permissions"] }.OfType<JsonArray>())
+            for (var i = list.Count - 1; i >= 0; i--)
+                if (list[i] is JsonValue v && v.TryGetValue<string>(out var name) && name == "background") { list.RemoveAt(i); changed = true; }
         return changed;
     }
 

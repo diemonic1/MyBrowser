@@ -213,13 +213,15 @@ public static class ExtensionLibrary
                 var manifestPath = Path.Combine(path, "manifest.json");
                 var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath)) as System.Text.Json.Nodes.JsonObject;
                 var needsGrant = manifest != null && (manifest.ContainsKey("optional_permissions") || manifest.ContainsKey("optional_host_permissions"));
-                if (!needsGrant && files.All(f => File.Exists(Path.Combine(shim, f)) && File.ReadAllText(Path.Combine(shim, f)) == assets[f])) continue;
+                var background = manifest != null && ExtensionPackage.DropBackground(manifest);
+                if (!needsGrant && !background && files.All(f => File.Exists(Path.Combine(shim, f)) && File.ReadAllText(Path.Combine(shim, f)) == assets[f])) continue;
                 var sub = Sanitize(e.Version) + "_" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
                 var target = Path.Combine(Dir, e.Id, sub);
                 CopyAll(path, target);
                 Directory.CreateDirectory(Path.Combine(target, ExtensionPackage.ShimDir));
                 foreach (var f in files) File.WriteAllText(Path.Combine(target, ExtensionPackage.ShimDir, f), assets[f]);
-                var edited = needsGrant && ExtensionPackage.GrantOptional(manifest!);
+                var edited = background;
+                if (needsGrant) edited |= ExtensionPackage.GrantOptional(manifest!);
                 if (manifest != null) edited |= ExtensionPackage.HookMedia(manifest, target);
                 if (edited)
                     File.WriteAllText(Path.Combine(target, "manifest.json"), manifest!.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));

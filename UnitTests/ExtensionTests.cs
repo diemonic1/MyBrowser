@@ -96,6 +96,47 @@ public class ExtensionTests
     }
 
     [Fact]
+    public void Разрешение_работать_в_фоне_убирается_а_остальное_в_расширении_прежнее()
+    {
+        var source = TestData.NewFolder();
+        TestData.WriteText(source, "manifest.json", """{"manifest_version":3,"name":"Фон","version":"1.0","permissions":["alarms","background","storage"],"optional_permissions":["background","tabs"],"background":{"service_worker":"bg.js"}}""");
+        TestData.WriteText(source, "bg.js", "1");
+        var entry = ExtensionLibrary.InstallFolder(source, ExtensionSource.Unpacked, source);
+        var manifest = ExtensionPackage.ReadManifestJson(ExtensionLibrary.PathOf(entry));
+        Assert.Equal("""["alarms","storage","tabs"]""", manifest["permissions"]!.ToJsonString());
+        Assert.NotNull(manifest["background"]!["service_worker"]); // это не разрешение, а сам service worker
+        ExtensionLibrary.Remove(entry.Id);
+    }
+
+    [Fact]
+    public void Из_поставленных_раньше_копий_переписывается_только_та_где_есть_разрешение_работать_в_фоне()
+    {
+        ExtensionEntry Install(string name)
+        {
+            var source = TestData.NewFolder();
+            TestData.WriteText(source, "manifest.json", $$"""{"manifest_version":3,"name":"{{name}}","version":"1.0","permissions":["storage"]}""");
+            return ExtensionLibrary.InstallFolder(source, ExtensionSource.Unpacked, source);
+        }
+        var (id, other) = (Install("Фон").Id, Install("Обычное").Id);
+        var before = ExtensionLibrary.PathOf(ExtensionLibrary.Find(id)!);
+        var untouched = ExtensionLibrary.PathOf(ExtensionLibrary.Find(other)!);
+        var old = ExtensionPackage.ReadManifestJson(before);
+        ((System.Text.Json.Nodes.JsonArray)old["permissions"]!).Add("background");
+        File.WriteAllText(Path.Combine(before, "manifest.json"), old.ToJsonString());
+
+        Assert.True(ExtensionLibrary.UpgradeShims());
+        var after = ExtensionLibrary.PathOf(ExtensionLibrary.Find(id)!);
+        Assert.NotEqual(before, after); // новая папка — движок перезагрузит расширение
+        var manifest = ExtensionPackage.ReadManifestJson(after);
+        Assert.Equal("""["storage"]""", manifest["permissions"]!.ToJsonString());
+        Assert.Equal(old["key"]!.ToString(), manifest["key"]!.ToString()); // тот же id — те же данные
+        Assert.Equal(untouched, ExtensionLibrary.PathOf(ExtensionLibrary.Find(other)!));
+        Assert.False(ExtensionLibrary.UpgradeShims());
+        ExtensionLibrary.Remove(id);
+        ExtensionLibrary.Remove(other);
+    }
+
+    [Fact]
     public void Установка_обновление_и_удаление()
     {
         var source = TestData.NewFolder();

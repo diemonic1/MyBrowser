@@ -78,7 +78,7 @@ public static class IncognitoTemplate
             {
                 Journal.Log(ex);
                 ProfileVault.DeleteFolder(target);
-                IncognitoFolders.PrepareEngine(folder);
+                EngineSettings.StayOutOfBackground(folder);
                 return null;
             }
         }
