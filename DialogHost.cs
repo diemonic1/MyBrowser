@@ -22,6 +22,7 @@ public sealed partial class DialogHost : Grid
     private readonly Border _card;
     private readonly Grid _cardHost;
     private double _nextWidth = 460;
+    private bool _nextOfPage;
     private Action? _cancel;
 
     private readonly Border _shadow;
@@ -149,6 +150,7 @@ public sealed partial class DialogHost : Grid
         public UIElement? Focus;
         public double Width;
         public bool DismissOnClick;
+        public bool OfPage;
         /// <summary>Можно ли сейчас закрыть Esc / «Отмена» (окно пароля — нельзя, пока идёт проверка).</summary>
         public Func<bool>? CanCancel;
     }
@@ -167,9 +169,10 @@ public sealed partial class DialogHost : Grid
         var frame = new Frame
         {
             Tcs = new TaskCompletionSource<object?>(), Content = content, OnCancel = () => onCancel(), Focus = focus, Width = _nextWidth,
-            DismissOnClick = dismissOnClick, CanCancel = canCancel, FocusBack = FocusManager.GetFocusedElement(XamlRoot) as FrameworkElement,
+            DismissOnClick = dismissOnClick, OfPage = _nextOfPage, CanCancel = canCancel, FocusBack = FocusManager.GetFocusedElement(XamlRoot) as FrameworkElement,
         };
         _nextWidth = 460;
+        _nextOfPage = false;
         var wasOpen = _frames.Count > 0;
         _frames.Add(frame);
         start(frame.Tcs);
@@ -334,10 +337,18 @@ public sealed partial class DialogHost : Grid
         return (status, () => Finish(null, stack));
     }
 
-    /// <summary>Закрыть всё, что открыто (например, закрывается профиль): каждое окно — как «Отмена».</summary>
-    public void Dismiss()
+    /// <summary>Следующий вопрос — о странице, а не о профиле: <see cref="Dismiss"/> с keepPages его не закрывает.</summary>
+    public DialogHost ForPage()
     {
-        while (Top is { } top) Finish(top.OnCancel(), top.Content);
+        _nextOfPage = true;
+        return this;
+    }
+
+    /// <summary>Закрыть всё, что открыто (например, закрывается профиль): каждое окно — как «Отмена».</summary>
+    /// <param name="keepPages">Вопросы страниц (<see cref="ForPage"/>) остаются: в окне инкогнито страницы смену профиля переживают.</param>
+    public void Dismiss(bool keepPages = false)
+    {
+        while (_frames.LastOrDefault(f => !keepPages || !f.OfPage) is { } frame) Finish(frame.OnCancel(), frame.Content);
     }
 
     /// <summary>Неверное значение в поле — красная рамка (как в WPF-версии); правят текст — рамка обычная.</summary>

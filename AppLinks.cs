@@ -90,12 +90,12 @@ public static class AppLinks
                 reveal?.Invoke();
                 if (app == null)
                 {
-                    await dialogs.Info("Нет приложения для этой ссылки", $"Ссылки {scheme}: не открывает ни одно приложение на этом компьютере.");
+                    await dialogs.ForPage().Info("Нет приложения для этой ссылки", $"Ссылки {scheme}: не открывает ни одно приложение на этом компьютере.");
                     return;
                 }
                 var text = (from == null ? $"Ссылку {scheme}: откроет это приложение." : $"{name} просит открыть ссылку {scheme}: в этом приложении.")
                     + "\n\n" + (url.Length > 200 ? url[..200] + "…" : url);
-                var answer = await dialogs.Choose($"Открыть приложение «{app}»?", text, keep && remember ? ["Открыть", "Всегда открывать"] : ["Открыть"]);
+                var answer = await dialogs.ForPage().Choose($"Открыть приложение «{app}»?", text, keep && remember ? ["Открыть", "Всегда открывать"] : ["Открыть"]);
                 if (answer < 0) { Refused[key] = DateTime.UtcNow; return; }
                 if (answer == 1)
                 {

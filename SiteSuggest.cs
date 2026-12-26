@@ -19,7 +19,7 @@ public static partial class SiteSuggest
     private const string IconSource = "https://favicon.yandex.net/favicon/v2/";
 
     /// <summary>Поисковик не ответил за это время — показываем то, что прислал другой.</summary>
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(1.5) };
+    private static readonly HttpClient Http = new(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromSeconds(1.5) }; // общая cookie связала бы набранное в профиле и в инкогнито
     private static readonly Dictionary<string, List<Service>> Cache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, byte[]?> IconCache = new(StringComparer.OrdinalIgnoreCase);
 

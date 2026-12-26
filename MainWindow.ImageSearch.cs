@@ -267,7 +267,7 @@ public sealed partial class MainWindow
             var images = Task.CompletedTask;
             try { images = Host(tab).AddImageItemsAsync(cw, e, context, openUrl, fromApp); }
             catch (Exception ex) { Journal.Log(ex); }
-            _ = PageMenu.ShowAsync(cw, e, view(), images, openUrl, CopyText);
+            _ = PageMenu.ShowAsync(cw, e, view(), images, openUrl, text => CopyText(text, context.IsIncognito));
         };
     }
 
@@ -532,8 +532,7 @@ public sealed partial class MainWindow
             clip.Seek(0);
             var package = new DataPackage();
             package.SetBitmap(RandomAccessStreamReference.CreateFromStream(clip));
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
+            CopyBuffer.Set(package, context.IsIncognito);
             await SearchImageYandexPasteAsync(context);
         }
         catch (Exception ex) { Journal.Log(ex); }

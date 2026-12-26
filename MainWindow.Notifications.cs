@@ -130,15 +130,19 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// Основное окно по крестику прячется, а не закрывается: по настройке «закрывать в трей» или потому что открыты другие окна.
-    /// Возвращает true, если окно спрятано.
+    /// Возвращает true, если окно осталось: спрятано или спрашивает о незаконченной загрузке.
     /// </summary>
-    private bool HideInsteadOfClose()
+    /// <param name="asked">О загрузке инкогнито уже спросили.</param>
+    private bool HideInsteadOfClose(bool asked = false)
     {
         if (!_isPrimary || App.IsExiting) return false;
         var othersOpen = All.Any(w => !w._isPrimary && (w.AppWindow.IsVisible || w._inTray));
         if (!_ui.CloseToTray && !othersOpen) return false;
+        // Без «в трей» окно для человека закрыто, и его вкладки инкогнито — тоже: спрятанные, они держали бы сессию и её данные.
+        if (!_ui.CloseToTray && !asked && AsksBefore(IncognitoTabs, () => { if (!HideInsteadOfClose(asked: true)) App.ExitApp(); })) return true;
         _closedAway = !_ui.CloseToTray;
         HideToTray();
+        if (_closedAway) CloseIncognitoTabs();
         return true;
     }
 

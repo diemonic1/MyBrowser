@@ -66,21 +66,21 @@ public static class ScriptDialogs
         switch (e.Kind)
         {
             case CoreWebView2ScriptDialogKind.Alert:
-                await dialogs.Info($"Сообщение от {site}", e.Message);
+                await dialogs.ForPage().Info($"Сообщение от {site}", e.Message);
                 e.Accept();
                 break;
             case CoreWebView2ScriptDialogKind.Confirm:
-                if (await dialogs.Choose($"Вопрос от {site}", e.Message, "ОК") == 0) e.Accept();
+                if (await dialogs.ForPage().Choose($"Вопрос от {site}", e.Message, "ОК") == 0) e.Accept();
                 break;
             case CoreWebView2ScriptDialogKind.Prompt:
-                if (await dialogs.Prompt($"Вопрос от {site}", e.Message, e.DefaultText) is { } text)
+                if (await dialogs.ForPage().Prompt($"Вопрос от {site}", e.Message, e.DefaultText) is { } text)
                 {
                     e.ResultText = text;
                     e.Accept();
                 }
                 break;
             case CoreWebView2ScriptDialogKind.Beforeunload:
-                if (await dialogs.Choose("Покинуть страницу?", "Внесённые изменения могут не сохраниться.", "Покинуть") == 0) e.Accept();
+                if (await dialogs.ForPage().Choose("Покинуть страницу?", "Внесённые изменения могут не сохраниться.", "Покинуть") == 0) e.Accept();
                 break;
         }
     }

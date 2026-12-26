@@ -102,6 +102,7 @@ public sealed partial class DialogHost
         stack.Children.Add(place);
         stack.Children.Add(row);
         _nextWidth = cardWidth;
+        _nextOfPage = true;
         return Run(stack, _ => { }, () => (object?)null);
     }
 

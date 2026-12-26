@@ -67,9 +67,16 @@ public sealed partial class MainWindow
         {
             // В профиле вместо инкогнито не открывать никогда.
             Journal.Log(ex);
-            _ = _dialogs.Info("Инкогнито не открылось", "Не удалось начать режим инкогнито. Подробности — в errors.log.");
+            SayIncognitoFailed(this);
         }
         finally { IncognitoSession.Leave(seat); }
+    }
+
+    private static void SayIncognitoFailed(MainWindow? window)
+    {
+        window ??= FocusedAny ?? Primary;
+        window?.RevealForDialog();
+        _ = window?._dialogs.ForPage().Info("Инкогнито не открылось", "Не удалось начать режим инкогнито. Подробности — в errors.log.");
     }
 
     /// <summary>
@@ -118,7 +125,7 @@ public sealed partial class MainWindow
         HideSuggestions();
         CloseBookmarkPanels();
         var opened = Session.Profile != null;
-        if (!opened) _dialogs?.Dismiss(); // в окне-вопросе может быть закладка закрытого профиля
+        if (!opened) _dialogs?.Dismiss(keepPages: true); // в окне-вопросе может быть закладка закрытого профиля; вопросы страниц — не его
         _sites = opened ? Apps.All : [];
         RebuildSidebar();
         RenderBookmarks(force: true);
@@ -178,7 +185,7 @@ public sealed partial class MainWindow
         try
         {
             window.RevealForDialog();
-            return await window._dialogs.Ask("Загрузка не закончена",
+            return await window._dialogs.ForPage().Ask("Загрузка не закончена",
                 "Когда закроется последнее окно или вкладка инкогнито, загрузка прервётся. Продолжить её потом не получится.", 420,
                 "Оставить открытым", "Прервать и закрыть") == 1;
         }
@@ -202,6 +209,14 @@ public sealed partial class MainWindow
             }
             catch (Exception ex) { Journal.Log(ex); }
         await IncognitoSession.EndedAsync(TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>Окно закрыли (<see cref="HideInsteadOfClose"/>), но оно только спрятано: на месте открытой вкладки инкогнито — обычная.</summary>
+    private void CloseIncognitoTabs()
+    {
+        foreach (var tab in IncognitoTabs.OrderBy(t => t == _active)) // открытая — последней: иначе открывались бы её соседки по инкогнито
+            try { CloseTabNow(tab); }
+            catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Программа закрывается: другую вкладку на место открытой уже не открывать.</summary>
@@ -274,6 +289,6 @@ public sealed partial class MainWindow
         _ = StartHomeAsync(fresh);
     }
 
-    internal static void SayIncognitoBroken(TabContext context) => _ = HostFor(context)?._dialogs.Info("Браузерный движок не работает",
+    internal static void SayIncognitoBroken(TabContext context) => _ = HostFor(context)?._dialogs.ForPage().Info("Браузерный движок не работает",
         "В режиме инкогнито он несколько раз подряд завершился с ошибкой. Закройте все окна и вкладки инкогнито и откройте снова.");
 }

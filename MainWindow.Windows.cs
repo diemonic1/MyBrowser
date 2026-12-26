@@ -90,7 +90,9 @@ public sealed partial class MainWindow
         catch (Exception ex)
         {
             Journal.Log(ex);
-            if (seat != null) IncognitoSession.Leave(seat);
+            if (seat == null) return null;
+            IncognitoSession.Leave(seat);
+            SayIncognitoFailed(from);
             return null;
         }
         using var instantly = Motion.Instantly();
@@ -897,7 +899,7 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// «Перенести на другой монитор» в меню вкладки: в окно браузера, которое там уже открыто, или в новое развёрнутое.
-    /// Была единственной — здесь остаётся стартовая, окно не закрывается (как в WPF-версии).
+    /// Была единственной в дополнительном окне — оно закрывается, в основном остаётся стартовая.
     /// </summary>
     private void MoveTabToOtherMonitor(BrowserTab tab)
     {
@@ -908,9 +910,11 @@ public sealed partial class MainWindow
         if (there != null)
         {
             MoveTabTo(tab, there);
+            CloseIfEmpty();
             return;
         }
         DetachTab(tab);
         if (OpenWindow(this, monitor: m, adopt: tab, maximized: true, incognito: tab.Context.IsIncognito) == null) AdoptTab(tab);
+        else CloseIfEmpty();
     }
 }

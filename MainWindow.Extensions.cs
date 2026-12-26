@@ -633,20 +633,15 @@ public sealed partial class MainWindow
             {
                 // Основное окно при выходе уже закрыто, но из списка не уходит: AppWindow у него больше нет.
                 if (win._closed || win.AppWindow == null) continue;
-                var hosts = win._strip.Tabs.ToList();
-                for (var i = 0; i < hosts.Count; i++)
-                {
-                    var t = hosts[i];
-                    if (t.EngineWindow > 0 && t.EngineWindow != bridgeWindow) st.Tabs[t.EngineWindow] = (win._vw, t == win._active, i);
-                }
-                if (win._homeEngine > 0 && win._homeEngine != bridgeWindow) st.Tabs[win._homeEngine] = (win._vw, win._active == null, hosts.Count);
+                // Настройки, вкладки инкогнито и ещё не открытые расширению не видны: пропуск в номерах выдал бы, что они есть.
+                var n = 0;
+                foreach (var t in win._strip.Tabs)
+                    if (t.EngineWindow > 0 && t.EngineWindow != bridgeWindow) st.Tabs[t.EngineWindow] = (win._vw, t == win._active, n++);
+                if (win._homeEngine > 0 && win._homeEngine != bridgeWindow) st.Tabs[win._homeEngine] = (win._vw, win._active == null, n++);
                 // Страницы приложений — за вкладками основного окна.
                 if (win._isPrimary)
-                {
-                    var n = hosts.Count + 1;
                     foreach (var aw in ExtApps.Values)
                         if (aw > 0 && aw != bridgeWindow) st.Tabs.TryAdd(aw, (win._vw, false, n++));
-                }
                 var pos = win.AppWindow.Position;
                 var size = win.AppWindow.Size;
                 st.Windows.Add((win._vw, win._extActive, "normal", pos.X, pos.Y, size.Width, size.Height));
@@ -747,7 +742,12 @@ public sealed partial class MainWindow
         {
             if (w._extWindows.TryGetValue(vw, out var win)) win.Close();
             else if (PageWindow.All.FirstOrDefault(x => x.Vw == vw) is { } page) page.Close();
-            else if (WindowByVw(vw) is { _isPrimary: false } browser) browser.Close(); // основное окно расширение не закрывает
+            else if (WindowByVw(vw) is { _isPrimary: false } browser) // основное окно расширение не закрывает
+            {
+                // Вкладки инкогнито расширению не видны, и закрыть их вместе с окном оно не может: уходят только вкладки профиля.
+                if (browser.IncognitoTabs.Count == 0) { browser.Close(); return; }
+                foreach (var t in browser._strip.Tabs.Where(t => t.EngineWindow > 0).ToList()) browser.CloseTab(t);
+            }
         }
 
         public void FocusWindow(int? vw)

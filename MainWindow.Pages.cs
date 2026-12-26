@@ -59,7 +59,7 @@ public sealed partial class MainWindow
         });
         AttachKeys(cw, tab, site);
         VideoWindow.Attach(cw);
-        _ = SelectionPopup.AttachAsync(cw, text => Host(tab).SearchSelection(text, context, fromApp: tab == null && site != null), CopyText);
+        _ = SelectionPopup.AttachAsync(cw, text => Host(tab).SearchSelection(text, context, fromApp: tab == null && site != null), text => CopyText(text, context.IsIncognito));
         _ = MediaControls.AttachAsync(new MediaControls.Source(
             cw,
             () => tab?.Url is { Length: > 0 } url ? url : cw.Source ?? "",
@@ -109,7 +109,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Копирует текст; буфер обмена занят другой программой — ещё две попытки через 30 мс (как в WPF-версии).</summary>
-    private static async void CopyText(string text)
+    private static async void CopyText(string text, bool incognito = false)
     {
         for (var attempt = 0; ; attempt++)
         {
@@ -117,8 +117,7 @@ public sealed partial class MainWindow
             {
                 var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
                 data.SetText(text);
-                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-                Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
+                CopyBuffer.Set(data, incognito);
                 return;
             }
             catch (Exception ex)

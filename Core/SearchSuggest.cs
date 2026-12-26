@@ -7,7 +7,8 @@ namespace MyBrowser;
 public static class SearchSuggest
 {
     private const int Max = 8;
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(4) };
+    /// <summary>Без cookie: общая связала бы набранное в профиле и в инкогнито.</summary>
+    private static readonly HttpClient Http = new(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromSeconds(4) };
 
     /// <summary>Подсказки для запроса от поисковика строки адреса. Оба отвечают в одном виде: ["запрос", ["подсказка", …]].</summary>
     public static async Task<List<string>> FetchAsync(SearchEngine engine, string q, CancellationToken ct)

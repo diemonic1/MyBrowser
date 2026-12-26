@@ -32,11 +32,11 @@ public sealed partial class MainWindow
     {
         if (tab.Capturing || tab.Removed || tab.View.CoreWebView2 is not { } cw) return;
         tab.Capturing = true; // снимок для карточки вкладки в это время не делается
-        var (_, close) = _dialogs.Progress("Делаю скриншот", "Не переключайте вкладку.");
+        var (_, close) = _dialogs.ForPage().Progress("Делаю скриншот", "Не переключайте вкладку.");
         try
         {
             var shot = await new PageShooter((method, json) => cw.CallDevToolsProtocolMethodAsync(method, json).AsTask()).TakeAsync();
-            var shown = await _dialogs.OpenScreenshotAsync(shot, () => SaveScreenshotAsync(shot), () => CopyScreenshotAsync(shot));
+            var shown = await _dialogs.OpenScreenshotAsync(shot, () => SaveScreenshotAsync(shot), () => CopyScreenshotAsync(shot, tab.Context));
             close(); // окно со снимком уже поверх — затемнение не мигает
             await shown;
         }
@@ -44,7 +44,7 @@ public sealed partial class MainWindow
         {
             Journal.Log(ex);
             close();
-            await _dialogs.Info("Скриншот не получился", ex is TimeoutException
+            await _dialogs.ForPage().Info("Скриншот не получился", ex is TimeoutException
                 ? "Страница не ответила. Не переключайте вкладку и не сворачивайте окно, пока делается скриншот."
                 : "Страница закрылась, сменилась или её не удалось снять. Попробуйте ещё раз.");
         }
@@ -58,14 +58,13 @@ public sealed partial class MainWindow
         return path;
     }
 
-    private static async Task CopyScreenshotAsync(PageShot shot)
+    private static async Task CopyScreenshotAsync(PageShot shot, TabContext context)
     {
         using var stream = new InMemoryRandomAccessStream();
         await stream.WriteAsync(shot.Png.AsBuffer());
         stream.Seek(0);
         var data = new DataPackage();
         data.SetBitmap(RandomAccessStreamReference.CreateFromStream(stream));
-        Clipboard.SetContent(data);
-        Clipboard.Flush(); // картинка остаётся в буфере и после закрытия программы
+        CopyBuffer.Set(data, context.IsIncognito);
     }
 }

@@ -396,7 +396,7 @@ public sealed class DownloadsPanel : Grid
             {
                 var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
                 data.SetText(d.Url);
-                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+                CopyBuffer.Set(data, d.List?.Owner is { IsIncognito: true });
             }
             catch (Exception ex) { Journal.Log(ex); }
         }) { Enabled = d.Url.Length > 0 },
