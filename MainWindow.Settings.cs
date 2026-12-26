@@ -140,21 +140,37 @@ public sealed partial class MainWindow
 
     // ───────────────────────────── синхронизация между устройствами ─────────────────────────────
 
-    /// <summary>Удаляет профиль со всеми данными (спросили раньше). Открытый — сначала переключает на основной; false — не вышло.</summary>
+    /// <summary>
+    /// Удаляет профиль со всеми данными (спросили раньше). Открытый — сначала переключает на основной. Пока ждали, его открыли снова (или как раз
+    /// открывают) — не удаляется, об этом говорится; false — не удалён.
+    /// </summary>
     internal static async Task<bool> DeleteProfileAsync(ProfileInfo p)
     {
         if (p.IsDefault || App.IsSwitching) return false;
         if (p == Session.Profile && Session.Config.Profiles.FirstOrDefault(x => x.IsDefault) is { } main)
             await App.SwitchProfileAsync(main);
-        if (p == Session.Profile) return false;
-        await ProfileSealing.WaitAsync(p.Id);
-        await BackgroundProfiles.StopAsync(p.Id, waitEngine: true); // его фоновый движок отпускает папку до удаления
-        await SyncHub.PauseAsync();
-        Session.Config.Profiles.Remove(p);
-        if (Session.Config.LastPlainProfileId == p.Id) Session.Config.LastPlainProfileId = Session.Profile?.Id ?? ProfileStore.DefaultId;
-        Session.SaveSoon();
-        await Task.Run(() => ProfileStore.DeleteAll(p));
-        return true;
+        await ProfileSealing.WaitAsync(p.Id); // долго: пока движок завершается, профили можно переключать
+        var deleted = false;
+        await App.RunAloneAsync(async () => // отсюда его уже никто не откроет
+        {
+            if (p == Session.Profile || !Session.Config.Profiles.Contains(p)) return;
+            await ProfileSealing.WaitAsync(p.Id); // успели открыть и закрыть ещё раз
+            await BackgroundProfiles.StopAsync(p.Id, waitEngine: true); // его фоновый движок отпускает папку до удаления
+            await SyncHub.PauseAsync();
+            Session.Config.Profiles.Remove(p);
+            if (Session.Config.LastPlainProfileId == p.Id) Session.Config.LastPlainProfileId = Session.Profile?.Id ?? ProfileStore.DefaultId;
+            Session.SaveSoon();
+            deleted = true;
+            await Task.Run(() =>
+            {
+                VaultFiles.DiscardPending(p.Id); // незаписанный сеанс не должен вернуть удалённые файлы
+                ProfileStore.DeleteAll(p);
+            });
+        });
+        BackgroundProfiles.Refresh();
+        if (!deleted && !App.IsExiting && Session.Config.Profiles.Contains(p))
+            _ = (Focused ?? Primary)?.Dialogs.Info("Профиль не удалён", "Пока он закрывался, профиль «" + p.Name + "» или другой стали открывать. Дождитесь, пока он откроется, и повторите.");
+        return deleted;
     }
 
     /// <summary>Настройки, которые ещё не применились (бегунок двигают прямо сейчас), — применить до прихода чужих.</summary>

@@ -502,7 +502,13 @@ public sealed class VaultFiles : ProfileFiles
         foreach (var v in stale) v.Discard();
     }
 
-    /// <summary>Выход из программы: последняя попытка записать то, что не записалось при закрытии профилей.</summary>
+    /// <summary>Есть закрытые профили, чьи данные только в памяти: на диск они не записались.</summary>
+    public static bool HasPending
+    {
+        get { lock (Pending) return Pending.Count > 0; }
+    }
+
+    /// <summary>Выход из программы: ещё раз записать то, что не записалось при закрытии профилей. Осталось ли что-то — <see cref="HasPending"/>.</summary>
     public static void FlushPending()
     {
         List<VaultFiles> list;

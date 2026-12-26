@@ -302,13 +302,25 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         lock (c) return c.Items.Where(i => i.Value is { X: true, HasL: true } && i.Key.StartsWith(prefix, StringComparison.Ordinal)).Select(i => i.Key).ToList();
     }
 
-    /// <summary>Оставить удалённое на другом устройстве: запись снова живая, и для всех.</summary>
-    public void Restore(string itemKey)
+    /// <summary>
+    /// Оставить профиль, удалённый на другом устройстве, или вернуть его пропавшие ключи: он сам и всё, что ему принадлежит, снова живые, и для всех.
+    /// Одним куском: проход не застанет профиль без ключей.
+    /// </summary>
+    public void RestoreProfile(string id)
     {
-        var c = _common;
-        if (c == null) return;
-        lock (c)
-            if (c.Items.TryGetValue(itemKey, out var it) && it is { X: true, L: { } value }) SyncState.Change(it, value, Now, device);
+        if (_common is not { } c) return;
+        lock (c) ProfileRecords.Restore(c, id, Now, device);
+        Recheck(id);
+    }
+
+    /// <summary>Профиль удалён на другом устройстве (или в общих данных его ещё нет).</summary>
+    public bool IsProfileDeleted(string id) => CommonValue(ProfileRecords.Profile + id) == null;
+
+    /// <summary>Профили с паролем, чьи ключи пропали из общих данных: их файлы не отправляются (<see cref="ProfileRecords.LostKeys"/>).</summary>
+    public List<string> LostKeys()
+    {
+        if (_common is not { } c) return [];
+        lock (c) return ProfileRecords.LostKeys(c);
     }
 
     private async Task SyncCommonAsync(Dictionary<string, Outgoing> output, CancellationToken ct)
@@ -321,8 +333,10 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         Dictionary<string, string?> pending;
         lock (state)
         {
+            var gone = ProfileRecords.DeletedWithProfile(state);
             Diff(state, "c", local, join: state.IsNew && documents.Count > 0);
             MergeAll(state, documents);
+            ProfileRecords.RestoreRevived(state, gone, documents.Select(d => d.Items), Now, device);
             pending = state.Items.Where(i => i.Value.P).ToDictionary(i => i.Key, i => i.Value.Shared);
         }
         if (pending.Count > 0)
@@ -374,10 +388,20 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
                 Skipped[p.Id] = "Профилю «" + p.Name + "» задали пароль на другом устройстве. Задайте этот же пароль здесь — и он снова будет синхронизироваться.";
                 return;
             }
+            if (crypto == null && p.Crypto != null)
+            {
+                // Здесь у профиля пароль, а ключей в общих данных нет: файлы ушли бы закрытыми только паролем синхронизации.
+                Skipped[p.Id] = IsProfileDeleted(p.Id)
+                    ? "Профиль «" + p.Name + "» удалён на другом устройстве. Пока вы не решите, удалить его здесь или оставить, он не синхронизируется."
+                    : "У профиля «" + p.Name + "» пароль есть только на этом устройстве, поэтому он не синхронизируется. Верните пароль на остальные устройства " +
+                      "(программа спросит об этом после запуска) или снимите его и здесь.";
+                return;
+            }
             Skipped.TryRemove(p.Id, out _);
             var isOpen = await host.Ui(() => host.Tabs(p));
             var revs = string.Join('|', _remotes.OrderBy(r => r.Key, StringComparer.Ordinal)
-                .Select(r => r.Key + r.Value.Manifest.Files.GetValueOrDefault("p-" + p.Id) + r.Value.Manifest.Files.GetValueOrDefault("h-" + p.Id)));
+                .Select(r => r.Key + r.Value.Manifest.Files.GetValueOrDefault("p-" + p.Id) + r.Value.Manifest.Files.GetValueOrDefault("h-" + p.Id)))
+                + "|" + crypto?.PublicKey; // задали или сняли пароль — в облаке не должно остаться прежних файлов
             if (isOpen == null && _checked.GetValueOrDefault(p.Id) == revs && _published!.Files.ContainsKey("p-" + p.Id)) return;
             var data = await host.Ui(() =>
             {

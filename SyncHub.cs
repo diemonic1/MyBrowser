@@ -376,17 +376,27 @@ public static class SyncHub
             foreach (var item in engine.DeletedElsewhere("profile/"))
             {
                 var id = item["profile/".Length..];
-                if (Session.Config.Profiles.FirstOrDefault(p => p.Id == id) is not { IsDefault: false } p || !AskedProfiles.Add(id)) continue;
+                if (Session.Config.Profiles.FirstOrDefault(p => p.Id == id) is not { IsDefault: false } p || !AskedProfiles.Add(item)) continue;
                 if (MainWindow.Primary is not { } w) return;
                 var answer = await (MainWindow.Focused ?? w).Dialogs.Choose("Профиль «" + p.Name + "» удалён на другом устройстве",
                     "Удалить его и здесь — со всеми приложениями, входами в аккаунты, закладками и историей? Это нельзя отменить. " +
                     "Если оставить, профиль вернётся и на другие устройства.", "Удалить", "Оставить");
-                if (answer == 0) await MainWindow.DeleteProfileAsync(p);
-                else if (answer == 1)
+                if (answer == 0)
                 {
-                    engine.Restore(item);
-                    engine.Restore(ProfileColor.Key + id); // удалён вместе с профилем
+                    if (!await MainWindow.DeleteProfileAsync(p)) AskedProfiles.Remove(item); // спросим ещё раз
                 }
+                else if (answer == 1) (_engine ?? engine).RestoreProfile(id);
+                Touch();
+            }
+            foreach (var id in engine.LostKeys())
+            {
+                if (Session.Config.Profiles.FirstOrDefault(p => p.Id == id) is not { HasPassword: true } p || !AskedProfiles.Add(ProfileRecords.Crypto + id)) continue;
+                if (MainWindow.Primary is not { } w) return;
+                var answer = await (MainWindow.Focused ?? w).Dialogs.Choose("Пароль профиля «" + p.Name + "» есть только здесь",
+                    "На других устройствах этот профиль без пароля: его там сняли, или профиль удаляли, а потом вернули. Чтобы данные не ушли в облако без пароля профиля, " +
+                    "здесь он не синхронизируется.\n\nВернуть пароль на все устройства? Там попросят ввести его. Если пароль больше не нужен — " +
+                    "снимите его и здесь: «Настройки → Профили».", "Вернуть пароль");
+                if (answer == 0 && p.HasPassword) (_engine ?? engine).RestoreProfile(id);
                 Touch();
             }
         }
@@ -599,14 +609,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         {
             var id = k[7..];
             if (!await UiAsync(() => Session.Config.Profiles.Any(p => p.Id == id))) { done.Add(k); continue; }
-            var path = ProfileStore.AvatarPath(id);
-            if (value == null) File.Delete(path);
-            else
-            {
-                if (SyncEngine.HashOf(value) is not { } hash || await blob(hash) is not { } png) continue;
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                await File.WriteAllBytesAsync(path, png);
-            }
+            if (!await ProfileRecords.ApplyAvatarAsync(ProfileStore.AvatarPath(id), value, SyncHub.Engine?.IsProfileDeleted(id) == true, blob)) continue;
             done.Add(k);
             await UiAsync(() => { if (Session.Profile?.Id == id) MainWindow.ShowSynced(Session.Profile); return true; });
         }
@@ -663,7 +666,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
             BackgroundProfiles.Refresh();
         }
         // После профилей: новый приходит вместе со своим цветом.
-        var colored = ProfileColor.Apply(profiles, changes, done, id => SyncHub.Engine is { } engine && engine.CommonValue("profile/" + id) == null);
+        var colored = ProfileColor.Apply(profiles, changes, done, id => SyncHub.Engine?.IsProfileDeleted(id) == true);
         if (colored.Count == 0) return;
         Store.SaveChecked(Session.Config);
         ShowColors(colored);

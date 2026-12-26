@@ -136,7 +136,7 @@ public static class ProfileVault
     /// </summary>
     public const string UnpackingMarker = "unpacking.flag";
 
-    private static bool IsMarker(string name) => name is OwnerFile or SealedMarker or UnpackingMarker;
+    internal static bool IsMarker(string name) => name is OwnerFile or SealedMarker or UnpackingMarker;
 
     /// <summary>
     /// Запечатывает рабочую папку браузерного движка в vault (без кэшей) и удаляет её (<paramref name="deleteAfter"/>).
@@ -563,6 +563,7 @@ public static class ProfileVault
             try { File.Delete(tmp); } catch { /* уберёт запуск (SealOrphans) */ }
             throw; // прежний vault не тронут
         }
+        PasswordChange.Replacing(vaultPath, tmp);
         File.Move(tmp, vaultPath, overwrite: true);
         Restamp(vaultPath, stamp);
     }

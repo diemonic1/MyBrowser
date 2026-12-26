@@ -641,7 +641,7 @@ public static class Store
     /// Что пошло не так при последнем чтении настроек (для сообщения пользователю), null — всё в порядке.
     /// Испорченные файлы при этом не удаляются, а лежат рядом как config.json.broken-дата.
     /// </summary>
-    public static string? LoadProblem { get; private set; }
+    public static string? LoadProblem { get; internal set; }
 
     /// <summary>Читает настройки; если файл испорчен — берёт резервную копию (предыдущее сохранение).</summary>
     public static AppConfig Load() => Load(out _);

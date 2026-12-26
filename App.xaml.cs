@@ -114,7 +114,12 @@ public partial class App : Application
             // Первый запуск после переезда с WPF-версии: резервная копия данных рядом с ними.
             await NextStore.EnsureBackupAsync();
             // Рабочие папки профилей с паролем, оставшиеся после падения, — запечатать до всего остального.
-            await Task.Run(ProfileRecovery.SealOrphans);
+            // Потом — закончить прерванную установку или снятие пароля.
+            await Task.Run(() =>
+            {
+                ProfileRecovery.SealOrphans();
+                PasswordChange.SettleAll();
+            });
             if (_exiting) return;
             OpenTrace.Step("прошлый сеанс проверен (резервная копия, незапечатанные папки)");
             Session.Load();
@@ -436,7 +441,7 @@ public partial class App : Application
                 target = Session.Config.Profiles.First(p => p.IsDefault); // страницы этого профиля уже мертвы — остаться в нём нельзя
             }
         }
-        if (_switching || _exiting) // пока вводили пароль
+        if (_switching || _exiting || !Session.Config.Profiles.Contains(target)) // пока вводили пароль (профиль могли и удалить)
         {
             if (key != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
             return;
@@ -525,12 +530,24 @@ public partial class App : Application
         }
     }
 
-    /// <summary>
-    /// Профилю меняют пароль (задают или снимают): он на время закрывается и открывается заново. Возвращает, был ли он открыт.
-    /// </summary>
+    /// <summary>Профиль меняется, или ему меняют пароль, или его удаляют: другой сейчас не открыть.</summary>
     public static bool IsSwitching => _switching;
 
-    public static void SetSwitching(bool on) => _switching = on;
+    /// <summary>Идёт то, что нельзя бросить на середине: выход ждёт дольше, чем смену профиля.</summary>
+    private static bool _mustFinish;
+
+    /// <summary>
+    /// Установка и снятие пароля, удаление профиля: пока идёт <paramref name="work"/>, никакой профиль не откроется, а выход дождётся конца
+    /// (вопросов внутри не задавать). false — уже идёт что-то другое или программа закрывается, <paramref name="work"/> не начато.
+    /// </summary>
+    public static async Task<bool> RunAloneAsync(Func<Task> work)
+    {
+        if (_switching || _exiting || _finishing) return false;
+        _switching = _mustFinish = true;
+        try { await Track(work()); }
+        finally { _switching = _mustFinish = false; }
+        return true;
+    }
 
     /// <summary>Открыть профиль после смены пароля (<paramref name="key"/> — у профиля с паролем).</summary>
     public static Task<bool> ReopenAsync(ProfileInfo p, byte[]? key) => OpenAnyAsync(p, key);
@@ -571,7 +588,7 @@ public partial class App : Application
         _exiting = true;
         // Только что ушли из профиля с паролем — его папка ещё шифруется: выход ждёт этого (иначе «закрылся с ошибкой» и потеря недописанного).
         // Профиль как раз меняется — сначала смена остановится.
-        if (_sealed != null || ProfileSealing.Used || _switch != null)
+        if (_sealed != null || ProfileSealing.Used || _switch != null || VaultFiles.HasPending)
             _ = ExitSealedAsync();
         else ExitNow();
     }
@@ -584,17 +601,53 @@ public partial class App : Application
             try { SyncHub.Stop(); } catch (Exception ex) { Journal.Log(ex); }
             try { BackgroundProfiles.CloseAll(); } catch (Exception ex) { Journal.Log(ex); }
             MainWindow.HideAll();
-            if (_switch is { } changing) await Task.WhenAny(changing, Task.Delay(TimeSpan.FromSeconds(45)));
+            // Не дождались — тоже не страшно: прерванную смену пароля закончит следующий запуск (PasswordChange.SettleAll).
+            if (_switch is { } changing) await Task.WhenAny(changing, Task.Delay(_mustFinish ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(45)));
             await CloseCurrentAsync();
             foreach (var id in ProfileSealing.PendingIds) await ProfileSealing.WaitAsync(id);
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        try
+        {
             await Task.Run(() =>
             {
                 VaultFiles.FlushPending();
                 SaveQueue.Flush();
             });
+            await AskUnsavedAsync();
         }
         catch (Exception ex) { Journal.Log(ex); }
         ExitNow();
+    }
+
+    /// <summary>
+    /// Данные закрытого профиля с паролем так и не записались (нет места): они только в памяти и с выходом пропадут — решает пользователь.
+    /// Запись тем временем повторяется сама (VaultFiles); получилось — окно закрывается. Не отвечают 3 минуты — выходим: выход не висит вечно.
+    /// Завершение Windows окно не держит: программа на него не возражает.
+    /// </summary>
+    private static async Task AskUnsavedAsync()
+    {
+        while (VaultFiles.HasPending)
+        {
+            var opening = DialogWindow.OpenAsync();
+            if (await Task.WhenAny(opening, Task.Delay(TimeSpan.FromSeconds(15))) != opening) break;
+            var window = await opening;
+            var exit = false;
+            try
+            {
+                var question = window.Dialogs.Ask("Данные профиля не сохранились",
+                    "Не удалось записать на диск вкладки, закладки и историю последнего сеанса профиля с паролем. Скорее всего, на диске нет места.\n\n" +
+                    "Освободите место и нажмите «Повторить». Если выйти сейчас, эти изменения пропадут, останется то, что было записано раньше.", 460,
+                    "Повторить", "Выйти всё равно");
+                var until = DateTime.UtcNow + TimeSpan.FromMinutes(3);
+                while (!question.IsCompleted && VaultFiles.HasPending && DateTime.UtcNow < until) await Task.WhenAny(question, Task.Delay(500));
+                exit = question.IsCompleted ? await question == 1 : VaultFiles.HasPending;
+            }
+            finally { window.Close(); }
+            if (exit) break;
+            await Task.Run(VaultFiles.FlushPending);
+        }
+        if (VaultFiles.HasPending) Journal.LogGeneral("Выход: данные последнего сеанса профиля с паролем не записались на диск и потеряны");
     }
 
     private static void ExitNow()

@@ -3,9 +3,9 @@ using System.Security.Cryptography;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Пароль профиля: задать, сменить, снять (как в MainWindow.Profiles WPF-версии). Порядок такой, чтобы сбой на любом шаге
-/// не терял данные: зашифровать и проверить (открытые данные на месте) → записать ключи в config.json с проверкой →
-/// только потом удалить открытые данные. Снятие — наоборот.
+/// Пароль профиля: задать, сменить, снять. Порядок такой, чтобы сбой на любом шаге не терял данные: зашифровать и проверить (открытые данные
+/// на месте) → записать ключи в config.json с проверкой → только потом удалить открытые данные. Снятие — наоборот. Сами шаги и уборка после
+/// обрыва — <see cref="PasswordChange"/>; выход из программы дожидается конца (<see cref="App.RunAloneAsync"/>).
 /// </summary>
 public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
 {
@@ -34,11 +34,20 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
 
     private async Task EncryptAsync(ProfileInfo p, Func<(ProfileCrypto Crypto, byte[] PrivateKey)> create)
     {
-        if (App.IsSwitching) return;
-        App.SetSwitching(true);
+        string? problem = null;
+        if (!await App.RunAloneAsync(async () => problem = await EncryptCoreAsync(p, create))) return;
+        BackgroundProfiles.Refresh(); // пароль не задался — фоновые уведомления профиля снова работают
+        changed();
+        if (problem != null && !App.IsExiting) await dialogs.Info("Не удалось зашифровать профиль", problem);
+    }
+
+    /// <returns>Что не получилось; null — всё в порядке.</returns>
+    private static async Task<string?> EncryptCoreAsync(ProfileInfo p, Func<(ProfileCrypto Crypto, byte[] PrivateKey)> create)
+    {
+        if (p.HasPassword || !Session.Config.Profiles.Contains(p)) return null; // пока вводили пароль
         byte[]? key = null;
         var current = p == Session.Profile;
-        var committed = false;
+        string? problem = null;
         try
         {
             await SyncHub.PauseAsync();
@@ -47,95 +56,64 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
             else await BackgroundProfiles.StopAsync(p.Id, waitEngine: true);
             // Сеанс прошлого пароля, так и не записавшийся, не должен потом затереть новый data.vault.
             VaultFiles.DiscardPending(p.Id);
-            var (crypto, priv) = await Task.Run(create);
-            key = priv;
-            var dir = ProfileStore.ProfileDir(p.Id);
-            var web = ProfileStore.PlainWebDir(p);
-            var dataVault = ProfileStore.DataVaultPath(p.Id);
-            var webVault = ProfileStore.WebVaultPath(p.Id);
-            var publicKey = Convert.FromBase64String(crypto.PublicKey);
-
-            // 1. Шифруем и проверяем, что зашифрованное читается и совпадает. Открытые данные пока не трогаем.
-            await Task.Run(() =>
-            {
-                var plain = new FolderFiles(dir);
-                var files = new Dictionary<string, byte[]>();
-                foreach (var f in plain.List(""))
-                {
-                    if (f is "avatar.png" or "data.vault" || f.EndsWith(".tmp") || f.EndsWith(".bak")) continue;
-                    files[f] = File.ReadAllBytes(plain.PathOf(f)); // не прочиталось — исключение, а не тихий пропуск
-                }
-                ProfileVault.WriteFiles(dataVault, files, publicKey, p.CreatedUtc);
-                var back = ProfileVault.ReadFiles(dataVault, priv);
-                if (back.Count != files.Count || files.Any(kv => !back.TryGetValue(kv.Key, out var b) || !b.AsSpan().SequenceEqual(kv.Value)))
-                    throw new InvalidDataException("Зашифрованная копия данных профиля не совпала с исходной.");
-                if (Directory.Exists(web))
-                {
-                    ProfileVault.SealFolder(web, webVault, publicKey, p.CreatedUtc, deleteAfter: false);
-                    ProfileVault.Verify(webVault, priv);
-                }
-            });
-
-            // 2. Ключи — в config.json, сразу и с проверкой. Не записались — всё как было.
+            (var crypto, key) = await Task.Run(create);
+            var priv = key;
+            // 1. Шифруем и проверяем. Открытые данные пока не трогаем.
+            await Task.Run(() => PasswordChange.Seal(p, crypto, priv));
+            // 2. Ключи — в config.json, сразу и с проверкой.
             var (oldNotify, oldLast) = (p.NotifyInBackground, Session.Config.LastPlainProfileId);
-            p.Crypto = crypto;
-            p.NotifyInBackground = false;
-            if (Session.Config.LastPlainProfileId == p.Id) Session.Config.LastPlainProfileId = DefaultProfile.Id;
-            try { Store.SaveChecked(Session.Config); }
-            catch
+            Commit(() =>
+            {
+                p.Crypto = crypto;
+                p.NotifyInBackground = false;
+                if (oldLast == p.Id) Session.Config.LastPlainProfileId = DefaultProfile.Id;
+            }, () =>
             {
                 p.Crypto = null;
                 p.NotifyInBackground = oldNotify;
                 Session.Config.LastPlainProfileId = oldLast;
-                await Task.Run(() =>
-                {
-                    try { File.Delete(dataVault); } catch (Exception e) { Journal.Log(e); }
-                    try { File.Delete(webVault); } catch (Exception e) { Journal.Log(e); }
-                });
-                throw;
-            }
-            committed = true;
-
-            // 3. Только теперь удаляем открытые данные. Что-то не удалилось — данные целы (они в шифре), в журнал.
-            await Task.Run(() =>
-            {
-                try
-                {
-                    foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
-                        if (Path.GetFileName(f) is not ("avatar.png" or "data.vault"))
-                            try { File.Delete(f); } catch (Exception e) { Journal.Log(e); }
-                    foreach (var d in Directory.GetDirectories(dir)) ProfileVault.DeleteFolder(d);
-                    if (Directory.Exists(web)) ProfileVault.DeleteSealed(web);
-                    ProfileVault.DeleteFolder(Path.Combine(ProfileStore.WebRoot, p.Id));
-                }
-                catch (Exception e) { Journal.Log(e); }
             });
-            if (current)
-            {
-                App.SetSwitching(false);
-                if (!await App.ReopenAsync(p, key)) await App.ReopenAsync(DefaultProfile, null);
-                Session.SaveSoon();
-            }
+            // 3. Только теперь удаляем открытые данные.
+            await Task.Run(() => PasswordChange.Finish(p));
         }
         catch (Exception ex)
         {
-            Journal.Log(ex);
-            await dialogs.Info("Не удалось зашифровать профиль",
-                ex.Message + (committed ? "" : "\n\nПрофиль остался без пароля, его данные не тронуты."));
-            if (Session.Profile == null || Session.Files == null)
-            {
-                App.SetSwitching(false);
-                // Пароль не задан — открываем тот же профиль, как был; иначе — основной.
-                if (!(current && !committed && await App.ReopenAsync(p, null))) await App.ReopenAsync(DefaultProfile, null);
-            }
+            PrivateJournal.LogGeneral("Профиль не зашифровался", ex);
+            problem = ex.Message + (p.HasPassword ? "" : "\n\nПрофиль остался без пароля, его данные не тронуты.");
+            if (!p.HasPassword && ex is not UnsureException) await Task.Run(() => PasswordChange.Settle(p));
         }
-        finally
+        await ReopenAsync(p, current, key);
+        return problem;
+    }
+
+    /// <summary>Настройки не записались, и какими они остались на диске — неизвестно: лишние копии уберёт следующий запуск, когда их прочитает.</summary>
+    private sealed class UnsureException(Exception inner) : Exception(inner.Message, inner);
+
+    /// <summary>Меняет настройки и сразу записывает их на диск; не записалось — возвращает как было.</summary>
+    private static void Commit(Action change, Action undo)
+    {
+        change();
+        try { Store.SaveChecked(Session.Config); }
+        catch (Exception ex)
         {
-            if (key != null) CryptographicOperations.ZeroMemory(key);
-            App.SetSwitching(false);
-            BackgroundProfiles.Refresh(); // пароль не задался — фоновые уведомления профиля снова работают
-            changed();
+            undo();
+            // Ошибка могла прийти и после подмены файла: на диске должно быть то же, что в памяти.
+            try { Store.SaveChecked(Session.Config); }
+            catch { throw new UnsureException(ex); }
+            throw;
         }
+    }
+
+    /// <summary>Профиль был открыт — открыть снова, таким, каким он стал; не открылся — основной. Программу закрывают — незачем. Ключ затирается.</summary>
+    private static async Task ReopenAsync(ProfileInfo p, bool wasOpen, byte[]? key)
+    {
+        try
+        {
+            if (!wasOpen || App.IsExiting || Session.Profile != null) return;
+            if (!await App.ReopenAsync(p, p.HasPassword ? key : null) && !App.IsExiting) await App.ReopenAsync(DefaultProfile, null);
+            Session.SaveSoon();
+        }
+        finally { if (key != null) CryptographicOperations.ZeroMemory(key); }
     }
 
     /// <summary>Сменить пароль: закрытый ключ шифруется новым паролем; не записалось в config.json — действует прежний.</summary>
@@ -172,104 +150,47 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
         var key = await App.AskKeyAsync(p, "Снять пароль с профиля «" + p.Name + "»",
             "Данные профиля будут храниться открыто, как у профиля без пароля. Введите текущий пароль.");
         if (key == null) return;
-        if (App.IsSwitching) { CryptographicOperations.ZeroMemory(key); return; }
-        App.SetSwitching(true);
+        string? problem = null;
+        if (!await App.RunAloneAsync(async () => problem = await RemoveCoreAsync(p, key)))
+        {
+            CryptographicOperations.ZeroMemory(key);
+            return;
+        }
+        BackgroundProfiles.Refresh();
+        changed();
+        if (problem != null && !App.IsExiting) await dialogs.Info("Не удалось снять пароль", problem);
+    }
+
+    private static async Task<string?> RemoveCoreAsync(ProfileInfo p, byte[] key)
+    {
         var current = p == Session.Profile;
-        var committed = false;
-        var unsealed = false;
-        var written = new List<string>();
-        var dir = ProfileStore.ProfileDir(p.Id);
-        var web = ProfileStore.PlainWebDir(p);
+        string? problem = null;
         try
         {
+            if (p.Crypto is not { } crypto || !Session.Config.Profiles.Contains(p)) return null; // пока вводили пароль
             await SyncHub.PauseAsync();
             if (current) await App.CloseProfileForEditAsync();
             // И папки прошлых запусков: без пароля их сочли бы ничьими и удалили.
-            var (publicKey, stamp) = (Convert.FromBase64String(p.Crypto!.PublicKey), p.CreatedUtc);
+            var (publicKey, stamp) = (Convert.FromBase64String(crypto.PublicKey), p.CreatedUtc);
             if (!await ProfileSealing.EnsureAsync(p)
                 || !await Task.Run(() => ProfileRecovery.SealLeftovers(p.Id, publicKey, stamp, TimeSpan.FromSeconds(10))))
                 throw new IOException("Данные последнего сеанса профиля не запечатались — снять пароль сейчас нельзя. " +
                                       "Перезапустите программу (она запечатает их сама) и попробуйте снова.");
-            var main = ProfileStore.WebVaultPath(p.Id);
-            var recovery = ProfileStore.RecoveryVaultPath(p.Id);
-
             // 1. Расшифровываем в открытые папки и проверяем. Зашифрованное пока на месте.
-            await Task.Run(() =>
-            {
-                var vault = VaultFiles.Open(p, key);
-                var plain = new FolderFiles(dir);
-                foreach (var (path, data) in vault.Snapshot())
-                {
-                    plain.WriteChecked(path, data, durable: true);
-                    written.Add(path);
-                    if (!File.ReadAllBytes(plain.PathOf(path)).AsSpan().SequenceEqual(data))
-                        throw new InvalidDataException("Расшифрованный файл профиля не совпал: " + path);
-                }
-                // Остаток прошлой неудачной попытки — не смешиваем с данными из шифра.
-                if (Directory.Exists(web)) ProfileVault.DeleteFolder(web);
-                var source = File.Exists(recovery) ? recovery : main;
-                if (File.Exists(source))
-                {
-                    unsealed = true;
-                    ProfileVault.UnsealFolder(source, web, key);
-                }
-                // Папка движка без пароля — обычная: снимаем скрытость, которую ставит распаковка.
-                try
-                {
-                    var info = new DirectoryInfo(web);
-                    if (info.Exists) info.Attributes &= ~FileAttributes.Hidden;
-                }
-                catch { /* не важно */ }
-                // Всё перенесено и проверено — сейф выбрасываем без записи (отложенная запись не воскресит data.vault).
-                vault.Discard();
-            });
-
-            // 2. config.json без ключей — сразу и с проверкой. Не записалось — профиль остаётся с паролем.
-            var crypto = p.Crypto;
-            p.Crypto = null;
-            try { Store.SaveChecked(Session.Config); }
-            catch { p.Crypto = crypto; throw; }
-            committed = true;
-
+            await Task.Run(() => PasswordChange.Unseal(p, key));
+            // 2. config.json без ключей — сразу и с проверкой.
+            Commit(() => p.Crypto = null, () => p.Crypto = crypto);
             // 3. Только теперь удаляем зашифрованное.
-            await Task.Run(() =>
-            {
-                foreach (var f in new[] { ProfileStore.DataVaultPath(p.Id), main, recovery })
-                    try { if (File.Exists(f)) File.Delete(f); } catch (Exception e) { Journal.Log(e); }
-            });
-            if (current)
-            {
-                App.SetSwitching(false);
-                await App.ReopenAsync(p, null);
-                Session.SaveSoon();
-            }
+            await Task.Run(() => PasswordChange.Finish(p));
         }
         catch (Exception ex)
         {
-            Journal.Log(ex);
-            await dialogs.Info("Не удалось снять пароль",
-                ex.Message + (committed ? "" : "\n\nПрофиль остался с паролем, его зашифрованные данные не тронуты."));
-            if (!committed)
-            {
-                // Убираем то, что успели расшифровать: профиль с паролем не должен оставлять открытых копий.
-                await Task.Run(() =>
-                {
-                    var plain = new FolderFiles(dir);
-                    foreach (var path in written)
-                    {
-                        plain.Delete(path);
-                        try { File.Delete(plain.PathOf(path) + ".bak"); } catch { /* не важно */ }
-                    }
-                    if (unsealed) ProfileVault.DeleteFolder(web);
-                });
-            }
-            if (Session.Profile == null || Session.Files == null) { App.SetSwitching(false); await App.ReopenAsync(DefaultProfile, null); }
+            PrivateJournal.LogGeneral("Пароль профиля не снялся", ex);
+            problem = ex.Message + (p.HasPassword ? "\n\nПрофиль остался с паролем, его зашифрованные данные не тронуты." : "");
+            // Профиль с паролем не должен оставлять открытых копий.
+            if (p.HasPassword && ex is not UnsureException) await Task.Run(() => PasswordChange.Settle(p));
         }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(key);
-            App.SetSwitching(false);
-            changed();
-        }
+        finally { await ReopenAsync(p, current, key); }
+        return problem;
     }
 }

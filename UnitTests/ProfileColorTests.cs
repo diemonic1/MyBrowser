@@ -269,7 +269,7 @@ public class ProfileColorTests
         Assert.Equal(["profile/p1"], b.Engine.DeletedElsewhere("profile/"));
         Assert.Equal(Red, b.Color);
 
-        foreach (var k in new[] { "profile/p1", Record }) b.Engine.Restore(k); // «Оставить»
+        b.Engine.RestoreProfile("p1"); // «Оставить»
         await b.Sync();
         await a.Sync();
         Assert.Equal((Red, Red), (a.Color, b.Color));

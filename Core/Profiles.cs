@@ -245,5 +245,6 @@ public static class ProfileStore
         var old = Directory.Exists(WebRoot) ? Directory.GetFiles(WebRoot, OldCopyPath(p.Id, "*").Split(Path.DirectorySeparatorChar)[^1]) : [];
         foreach (var f in old.Concat([WebVaultPath(p.Id), RecoveryVaultPath(p.Id)]))
             try { if (File.Exists(f)) File.Delete(f); } catch (Exception ex) { Journal.Log(ex); }
+        PasswordChange.Forget(p.Id);
     }
 }
