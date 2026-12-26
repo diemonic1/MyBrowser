@@ -141,8 +141,18 @@ public sealed class DownloadList
     public int ActiveCount => Items.Count(d => d.State == DownloadState.InProgress);
     public bool AnyNew => Items.Any(d => d.IsNew);
 
+    /// <summary>Читает список из файлов профиля, ничего не меняя в открытом (можно в фоне); null — его нет или он не прочитался.</summary>
+    internal static List<DownloadRecord>? Load(ProfileFiles files)
+    {
+        try { return files.ReadJson<List<DownloadRecord>>(FileName, Json); }
+        catch (Exception ex) { Journal.Log(ex); return null; }
+    }
+
     /// <summary>Открывает список из этих файлов; прежние загрузки отменяются. null — закрыть.</summary>
-    public void Reload(ProfileFiles? files)
+    public void Reload(ProfileFiles? files) => Reload(files, files != null ? Load(files) : null);
+
+    /// <param name="ready">Уже прочитанное из <paramref name="files"/> (<see cref="Load"/>).</param>
+    internal void Reload(ProfileFiles? files, List<DownloadRecord>? ready)
     {
         Flush();
         foreach (var d in Items.ToList())
@@ -153,18 +163,13 @@ public sealed class DownloadList
         }
         _files = files;
         Items.Clear();
-        try
+        foreach (var d in ready ?? [])
         {
-            if (files?.ReadJson<List<DownloadRecord>>(FileName, Json) is { } list)
-                foreach (var d in list)
-                {
-                    // Прерванные закрытием программы — ошибка (докачать можно кнопкой «Скачать снова»).
-                    if (d.IsActive) { d.State = DownloadState.Failed; d.Error = "прервано закрытием браузера"; }
-                    d.List = this;
-                    Items.Add(d);
-                }
+            // Прерванные закрытием программы — ошибка (докачать можно кнопкой «Скачать снова»).
+            if (d.IsActive) { d.State = DownloadState.Failed; d.Error = "прервано закрытием браузера"; }
+            d.List = this;
+            Items.Add(d);
         }
-        catch (Exception ex) { Journal.Log(ex); }
         RaiseChanged();
     }
 

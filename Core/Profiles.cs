@@ -51,6 +51,12 @@ public sealed class TabState
     /// <summary>Смайлик-реакция на вкладке. Только в <see cref="WindowState.Tabs"/>: на другие устройства не отправляется.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Reaction { get; set; }
+    /// <summary>Вкладка другого профиля (<see cref="OtherProfileTabs"/>): его id, а <see cref="Url"/> тогда пуст. Только в <see cref="WindowState.Tabs"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProfileId { get; set; }
+    /// <summary>Адрес вкладки другого профиля.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OtherUrl { get; set; }
 }
 
 /// <summary>Окно браузера, которое вернётся после перезапуска: где стояло и какие в нём были вкладки (по порядку).</summary>
@@ -157,6 +163,19 @@ public static class ProfileStore
     {
         try { if (Snapshot(files, data) is { } s) SaveQueue.WriteNow(s); }
         catch { /* уже в журнале */ }
+    }
+
+    /// <summary>
+    /// Дописывает уведомления (новые — первыми) в историю профиля, который сейчас не открыт; остальное в файле не меняется. Читает и пишет
+    /// разом, поэтому пишущих может быть несколько: вкладки этого профиля, его фоновые приложения, синхронизация. Все — в потоке интерфейса.
+    /// </summary>
+    public static void AddNotifications(ProfileFiles files, IReadOnlyList<NotificationRecord> added, int max)
+    {
+        if (added.Count == 0) return;
+        SaveQueue.Flush(); // из профиля могли только что уйти: сначала дописать то, что из него ещё пишется
+        var data = LoadData(files);
+        data.Notifications = added.Concat(data.Notifications).Take(max).ToList();
+        SaveData(files, data);
     }
 
     /// <summary>Сохраняет данные профиля в фоне: снимок — сейчас, запись на диск — в очереди (SaveQueue).</summary>
