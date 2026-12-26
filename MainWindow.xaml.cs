@@ -808,6 +808,9 @@ public sealed partial class MainWindow : Window
     /// <summary>Чьи страницы открывает само окно: «+», строка адреса, закладки, история. Ссылки со страницы берут владельца страницы.</summary>
     internal TabContext WindowContext => TabContext.Open;
 
+    /// <summary>Чья вкладка, если она в этом окне особая.</summary>
+    internal TabOwner? OwnerOf(BrowserTab tab) => _strip.SpecialOwner(tab);
+
     private WebView2? CurrentView => _active?.View ?? _home;
 
     /// <summary>

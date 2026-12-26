@@ -62,6 +62,8 @@ public sealed class BrowserTab
     internal Image Icon = null!;
     internal Grid? IconBox;
     internal FontIcon Spinner = null!;
+    /// <summary>Вид особой вкладки: значок владельца и выделение его цветом.</summary>
+    internal TabOwnerFrame OwnerFrame = null!;
     internal TextBlock TitleText = null!;
     internal Grid Close = null!;
     internal bool Pointed;
@@ -118,7 +120,8 @@ public sealed class BrowserTab
         Divider = new() { Width = 1, Height = 16, HorizontalAlignment = HorizontalAlignment.Left };
         EndDivider = new() { Width = 1, Height = 16, HorizontalAlignment = HorizontalAlignment.Right };
         Icon = new() { Width = 16, Height = 16, Source = icon };
-        Spinner = new() { Glyph = "", FontSize = 13 };
+        Spinner = new() { Glyph = TabStrip.SpinnerGlyph, FontSize = 13 };
+        OwnerFrame = new() { Margin = new Thickness(3, TabStrip.TabTop, 0, 0) };
         TitleText = new()
         {
             FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
@@ -142,6 +145,7 @@ public sealed class TabStrip : Grid
 {
     /// <summary>Отступ вкладки от верха окна. Снизу своего отступа нет: столько же до поля адреса даёт его строка (поле 32 в строке 42).</summary>
     internal const double TabTop = 5;
+    internal const string SpinnerGlyph = "\uE72C";
     private const double MinTabWidth = 44, Left = 2;
     private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(160);
 
@@ -315,13 +319,14 @@ public sealed class TabStrip : Grid
         tab.Gear.Foreground = tab.Spinner.Foreground = new SolidColorBrush(dark ? DarkText : Look.Text);
         PaintButton(tab, tab.Close, Look.Muted, false);
         PaintButton(tab, tab.Speaker, Look.Text, false);
-        tab.TitleText.FontSize = Math.Clamp(_s.TabTextSize, 9, 18);
+        tab.TitleText.FontSize = TextOf(_s);
         tab.Icon.Visibility = tab.Loading || tab.IsSettings ? Visibility.Collapsed : Visibility.Visible;
         tab.Gear.Visibility = tab.IsSettings && !tab.Loading ? Visibility.Visible : Visibility.Collapsed;
         tab.Spinner.Visibility = tab.Loading ? Visibility.Visible : Visibility.Collapsed;
         tab.Pill.CornerRadius = tab.Hover.CornerRadius = TabCorner;
         tab.SpeakerGlyph.Glyph = tab.IsMuted ? "\uE74F" : "\uE767";
         tab.Speaker.Visibility = tab.AudioVisible || tab.IsMuted ? Visibility.Visible : Visibility.Collapsed;
+        PlaceOwner(tab);
         ShowReaction(tab);
         if (tab.Loading) Spin(tab.Spinner); else Motion.VisualOf(tab.Spinner).StopAnimation("RotationAngleInDegrees");
         Motion.Fade(tab.Pill, tab.IsActive ? 1 : 0, Motion.HoverIn);
@@ -368,7 +373,8 @@ public sealed class TabStrip : Grid
     private double MaxTabWidth => Math.Clamp(_s.TabWidth, 100, 400);
 
     /// <summary>«Высота вкладок» из настроек.</summary>
-    internal double TabHeight => Math.Clamp(_s.TabHeight, 26, 41);
+    internal double TabHeight => HeightOf(_s);
+    internal static double HeightOf(UiSettings s) => Math.Clamp(s.TabHeight, 26, 41);
 
     /// <summary>Высота строки вкладок (шапки окна): вкладка и отступ над ней.</summary>
     internal double RowHeight => TabTop + TabHeight;
@@ -379,39 +385,85 @@ public sealed class TabStrip : Grid
         tab.Cell.Height = RowHeight;
         tab.Pill.Margin = tab.Hover.Margin = new Thickness(3, TabTop, 3, 0);
         tab.Divider.Margin = tab.EndDivider.Margin = new Thickness(0, TabTop, 0, 0);
-        tab.Row.Margin = new Thickness(13, TabTop, 7, 0);
+        PlaceOwner(tab);
+    }
+
+    // ───────────────────────────── особые вкладки ─────────────────────────────
+
+    /// <summary>Чья вкладка, если она особая: инкогнито или другого профиля; null — обычная для этого окна.</summary>
+    internal TabOwner? SpecialOwner(BrowserTab tab)
+    {
+        var context = tab.Context;
+        if (tab.IsSettings || context.Engine == EngineHost.None) return null; // открыта, когда профиля ещё не было
+        var window = (_owner as MainWindow)?.WindowContext.Kind ?? PageOwnerKind.OpenProfile;
+        return SpecialTabLook.IsSpecial(context.Kind, window) ? context.Owner : null;
+    }
+
+    /// <summary>Ставит на особую вкладку значок владельца и выделение его цветом, у обычной — убирает. Иконка сайта сдвигается, давая значку место.</summary>
+    private void PlaceOwner(BrowserTab tab)
+    {
+        if (tab.Row == null) return;
+        if (SpecialOwner(tab) is not { } owner)
+        {
+            tab.OwnerFrame.Hide();
+            tab.Row.Margin = new Thickness(13, TabTop, 7, 0);
+            return;
+        }
+        var width = Math.Max(0, _tabWidth - 6);
+        var look = tab.OwnerFrame.Show(owner, _s.SpecialTabs ?? SpecialTabStyle.Outline, width, TabHeight, RadiusOf(_s), IconOf(_s),
+            covered: tab.Loading || tab.Icon.Source != null);
+        tab.Row.Margin = new Thickness(3 + look.IconLeft, TabTop, width < SpecialTabLook.NarrowWidth ? 4 : 7, 0);
+    }
+
+    /// <summary>У какого-то профиля сменились цвет, имя или аватарка.</summary>
+    public void RefreshOwners()
+    {
+        foreach (var t in _tabs)
+        {
+            t.OwnerFrame.Forget();
+            PlaceOwner(t);
+        }
     }
 
     /// <summary>«Закругление углов» вкладки — у подсветки открытой и под курсором.</summary>
-    internal CornerRadius TabCorner => new(Math.Clamp(_s.TabRadius, 0, 14));
+    internal CornerRadius TabCorner => new(RadiusOf(_s));
+    internal static double RadiusOf(UiSettings s) => Math.Clamp(s.TabRadius, 0, 14);
 
     /// <summary>Значок сайта на вкладке — «Размер иконок сайтов» (общий с закладками, как в WPF-версии), не больше 22 по высоте вкладки.</summary>
     private void SizeIcon(BrowserTab tab)
     {
-        var size = Math.Clamp(_s.BookmarkIconPx, 12, 22);
+        var size = IconOf(_s);
         if (tab.IconBox != null) tab.IconBox.Width = tab.IconBox.Height = size;
         tab.Icon.Width = tab.Icon.Height = size;
     }
 
-    public void SetIcon(BrowserTab tab, BitmapImage? icon) => tab.Icon.Source = icon;
+    internal static double IconOf(UiSettings s) => Math.Clamp(s.BookmarkIconPx, 12, 22);
 
-    private Color TabTextColor => ColorText.Parse(_s.TabTextColor, Color.FromArgb(255, 0xDD, 0xDD, 0xDD));
+    public void SetIcon(BrowserTab tab, BitmapImage? icon)
+    {
+        tab.Icon.Source = icon;
+        if (tab.OwnerFrame.IsShown) PlaceOwner(tab); // без иконки значок владельца виден целиком
+    }
 
-    private static readonly Color DarkText = Color.FromArgb(255, 0x1A, 0x1A, 0x1A);
+    internal static double TextOf(UiSettings s) => Math.Clamp(s.TabTextSize, 9, 18);
+    private Color TabTextColor => TextColorOf(_s);
+    internal static Color TextColorOf(UiSettings s) => ColorText.Parse(s.TabTextColor, Color.FromArgb(255, 0xDD, 0xDD, 0xDD));
+
+    internal static readonly Color DarkText = Color.FromArgb(255, 0x1A, 0x1A, 0x1A);
 
     /// <summary>«Цвет фона открытой вкладки» из настроек.</summary>
-    private Color ActiveColor => ColorText.Parse(_s.TabActiveColor, Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+    private Color ActiveColor => ActiveColorOf(_s);
+    internal static Color ActiveColorOf(UiSettings s) => ColorText.Parse(s.TabActiveColor, Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
 
     /// <summary>Открытая вкладка светлая (с учётом прозрачности — поверх цвета шапки): белое название на ней не видно, нужно тёмное.</summary>
-    private bool ActiveIsLight
+    private bool ActiveIsLight => IsActiveLight(_s);
+
+    internal static bool IsActiveLight(UiSettings s)
     {
-        get
-        {
-            Color c = ActiveColor, back = ColorText.Parse(_s.FrameColor, Look.Bar);
-            var a = c.A / 255.0;
-            double Mix(byte over, byte under) => over * a + under * (1 - a);
-            return 0.299 * Mix(c.R, back.R) + 0.587 * Mix(c.G, back.G) + 0.114 * Mix(c.B, back.B) > 150;
-        }
+        Color c = ActiveColorOf(s), back = ColorText.Parse(s.FrameColor, Look.Bar);
+        var a = c.A / 255.0;
+        double Mix(byte over, byte under) => over * a + under * (1 - a);
+        return 0.299 * Mix(c.R, back.R) + 0.587 * Mix(c.G, back.G) + 0.114 * Mix(c.B, back.B) > 150;
     }
 
     /// <summary>Крестик и динамик: на светлой открытой вкладке — тёмные, и под курсором тоже.</summary>
@@ -442,6 +494,7 @@ public sealed class TabStrip : Grid
         cell.Children.Add(tab.EndDivider);
         cell.Children.Add(tab.Hover);
         cell.Children.Add(tab.Pill);
+        cell.Children.Add(tab.OwnerFrame);
 
         var row = tab.Row = new Grid();
         SizeHeight(tab);
@@ -560,6 +613,7 @@ public sealed class TabStrip : Grid
             var t = _tabs[i];
             t.Cell.Width = _tabWidth;
             PlaceReaction(t);
+            if (t.OwnerFrame.IsShown) PlaceOwner(t); // ширина могла смениться
             if (t == _dragged) continue;
             MoveTo(t.Cell, SlotX(i, _tabWidth), animate);
         }
@@ -579,14 +633,16 @@ public sealed class TabStrip : Grid
         Motion.Translate(e, Vector3.Zero, Slide);
     }
 
-    /// <summary>Черта между фоновыми вкладками и после последней (у открытой и её соседей черты нет).</summary>
+    /// <summary>Черта между фоновыми вкладками и после последней (у открытой, обведённой и их соседей черты нет).</summary>
     private void UpdateDividers()
     {
+        var outline = (_s.SpecialTabs ?? SpecialTabStyle.Outline) == SpecialTabStyle.Outline;
+        bool Framed(BrowserTab t) => t.IsActive || outline && t.OwnerFrame.IsShown;
         for (var i = 0; i < _tabs.Count; i++)
         {
             var t = _tabs[i];
-            t.Divider.Visibility = i > 0 && !t.IsActive && !_tabs[i - 1].IsActive ? Visibility.Visible : Visibility.Collapsed;
-            t.EndDivider.Visibility = i == _tabs.Count - 1 && !t.IsActive ? Visibility.Visible : Visibility.Collapsed;
+            t.Divider.Visibility = i > 0 && !Framed(t) && !Framed(_tabs[i - 1]) ? Visibility.Visible : Visibility.Collapsed;
+            t.EndDivider.Visibility = i == _tabs.Count - 1 && !Framed(t) ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 

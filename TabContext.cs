@@ -2,6 +2,16 @@ using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace MyBrowser.Next;
 
+/// <summary>Чья вкладка — для показа: имя, цвет и значок. Профиля нет — инкогнито.</summary>
+public sealed record TabOwner(ProfileInfo? Profile)
+{
+    public string Name => Profile?.Name ?? "Инкогнито";
+    public string Color => Profile is { } p ? ProfileColor.Of(p) : TabContext.IncognitoColor;
+
+    /// <summary>Круглый значок: аватарка профиля или маска.</summary>
+    public Microsoft.UI.Xaml.FrameworkElement Badge(double size) => Profile is { } p ? ProfileBadge.Create(p, size) : IncognitoMask.Badge(size);
+}
+
 /// <summary>
 /// Владелец страницы: каким движком её открывать и куда писать историю, значки, загрузки, звук сайтов. Есть у каждой страницы
 /// (<see cref="PageView.Context"/>) и не меняется, пока она жива: вкладку переносят в другое окно — владелец едет с ней.
@@ -26,8 +36,9 @@ public sealed class TabContext(PageStore store, EngineHost engine, DownloadList 
     /// <summary>Страница профиля, открытого сейчас: только такие вкладки сохраняются, видны расширениям и пишут в историю уведомлений.</summary>
     public bool IsOpenProfile => Kind == PageOwnerKind.OpenProfile && !IsClosed;
 
-    public string Name => Profile?.Name ?? "Инкогнито";
-    public string Color => Profile is { } p ? ProfileColor.Of(p) : IncognitoColor;
+    public TabOwner Owner { get; } = new(profile);
+    public string Name => Owner.Name;
+    public string Color => Owner.Color;
 
     /// <summary>Сохранённый значок страницы: списки и кэш значков — открытого профиля, у остальных читается из своих файлов.</summary>
     public Task<BitmapImage?> IconForAsync(string url) => IsOpenProfile ? Icons.ForBookmarkAsync(url) : TabIcons.LoadAsync(Store.Files, url);

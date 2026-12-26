@@ -25,7 +25,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- release.ps1 поднимает последнюю цифру перед каждой сборкой; первые две меняются вручную -->
-    <Version>2.0.154</Version>
+    <Version>2.0.155</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
@@ -54,6 +54,8 @@
     <Content Include="Assets\ext-icons\*.png" Link="Assets\ext-icons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- Встроенная стартовая страница (TabloPage.cs) -->
     <Content Include="Assets\tablo\**" Link="Assets\tablo\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Лицензии чужого, что вошло в программу -->
+    <Content Include="Assets\licenses\*.txt" Link="Assets\licenses\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\download.png" Link="Assets\download.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\notify.wav" Link="Assets\notify.wav" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\search-*.png" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

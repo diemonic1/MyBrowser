@@ -69,6 +69,12 @@ public sealed class SyncState
     /// <summary>Записи, пропажа которых здесь не значит «удалить везде» (значки чистит сама программа).</summary>
     private static bool KeepsWhenGone(string key) => key.StartsWith("f/tab-icons/", StringComparison.Ordinal);
 
+    /// <summary>
+    /// Настройка, у которой «не выбрана» — это null: записи тогда нет. Пропала здесь — её потеряла прежняя версия программы, запущенная на тех же
+    /// данных: на других устройствах не удалять, а здесь применить заново. Появилась — это всегда выбор пользователя.
+    /// </summary>
+    public const string LateSetting = "ui/" + nameof(UiSettings.SpecialTabs);
+
     /// <summary>Папка профиля с настройками встроенной стартовой страницы (табло).</summary>
     public const string TabloDir = "tablo/";
     private static bool IsTablo(string key) => key.StartsWith("f/" + TabloDir, StringComparison.Ordinal);
@@ -99,7 +105,7 @@ public sealed class SyncState
     }
 
     private static bool Hides(KeyValuePair<string, SyncItem> i) =>
-        i.Key.StartsWith(ProfileColor.Key, StringComparison.Ordinal) && i.Value is { X: false, Expected: not null };
+        (i.Key == LateSetting || i.Key.StartsWith(ProfileColor.Key, StringComparison.Ordinal)) && i.Value is { X: false, Expected: not null };
 
     /// <summary>Обратно после <see cref="ForDisk"/>.</summary>
     public SyncState FromDisk()
@@ -127,7 +133,7 @@ public sealed class SyncState
             if (value == it.Expected) continue;
             if (!it.X && value == it.V) { Settle(it); continue; }
             // Настройка появилась после обновления программы, а её значение уже ждало с другого устройства — это не правка.
-            if (it is { P: true, HasL: true, L: null } && key.StartsWith("ui/", StringComparison.Ordinal)) { it.L = value; continue; }
+            if (it is { P: true, HasL: true, L: null } && key != LateSetting && key.StartsWith("ui/", StringComparison.Ordinal)) { it.L = value; continue; }
             if (TabloWaits(key, it)) { it.L = value; it.P = true; continue; }
             Change(it, value, now, device);
         }
@@ -137,6 +143,7 @@ public sealed class SyncState
             if (TabloWaits(key, it)) it.P = true;
             if (it.Expected == null) continue;
             if (it.X) Settle(it);
+            else if (key == LateSetting) { it.HasL = true; it.L = null; it.P = true; }
             else if (KeepsWhenGone(key)) { it.HasL = true; it.L = null; it.P = false; }
             else Change(it, null, now, device);
         }

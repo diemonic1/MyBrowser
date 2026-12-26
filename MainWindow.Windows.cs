@@ -829,7 +829,8 @@ public sealed partial class MainWindow
     {
         if (!CanMove(tab)) return;
         var hint = DropTarget(Native.Cursor()) != null ? "Перенести в это окно" : IsLoneTab(tab) ? null : "Открыть в новом окне";
-        TabGhost.Show(tab, _strip.TabWidth, _strip.DragGrab, hint, Math.Clamp(_ui.TabTextSize, 9, 18));
+        TabGhost.Show(tab, _strip.TabWidth, _strip.DragGrab, hint, Math.Clamp(_ui.TabTextSize, 9, 18),
+            _strip.SpecialOwner(tab), _ui.SpecialTabs ?? SpecialTabStyle.Outline);
     }
 
     /// <summary>

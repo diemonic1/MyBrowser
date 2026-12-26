@@ -204,6 +204,12 @@ public sealed partial class MainWindow
         foreach (var w in All.ToList()) w.ShowProfileBadge(p);
     }
 
+    /// <summary>Сменились цвет, имя или аватарка какого-то профиля: перерисовать его вкладки в чужих окнах.</summary>
+    internal static void RefreshTabOwners()
+    {
+        foreach (var w in All.ToList()) w._strip.RefreshOwners();
+    }
+
     /// <summary>Пришли значки сайтов и закладок: перечитать и перерисовать.</summary>
     internal static void IconsSynced()
     {
@@ -222,7 +228,7 @@ public sealed partial class MainWindow
         if (Any(names, "SidebarTint", "FrameColor")) QueueTint();
         if (Any(names, "ShowSidebar", "ShowQuickButtons", "SidebarWidth", "SidebarScale", "SidebarAlign", "LoadedStyle", "Active", "Badge", "TileSize", "IconSize", "TileGap", "AccentColor", "PanelRadius"))
             ApplySidebar();
-        if (Any(names, "TabText", "TabActiveColor", "FrameColor", "TabWidth", "TabHeight", "TabRadius", "TabReactions", "BookmarkIconPx"))
+        if (Any(names, "TabText", "TabActiveColor", "FrameColor", "TabWidth", "TabHeight", "TabRadius", "TabReactions", "SpecialTabs", "BookmarkIconPx"))
         {
             Root.RowDefinitions[0].Height = new GridLength(_strip.RowHeight); // высота шапки — по вкладкам
             SizeTitleButtons();
@@ -476,6 +482,7 @@ public sealed partial class MainWindow
             p.Color = color;
             // У профиля с картинкой цвет на значке не виден — не перечитывать её на каждое движение в палитре.
             if (p == Session.Profile && !File.Exists(ProfileStore.AvatarPath(p.Id))) ShowSynced(p);
+            RefreshTabOwners();
             Session.SaveSoon();
         }
 
@@ -517,6 +524,7 @@ public sealed partial class MainWindow
 
         private void Changed()
         {
+            RefreshTabOwners();
             Session.SaveSoon();
             w._settingsPage?.RefreshPage();
         }

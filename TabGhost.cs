@@ -21,10 +21,10 @@ public static class TabGhost
     private static bool _shown;
 
     /// <param name="grab">Где за вкладку взялись, от её левого края (в пикселях разметки).</param>
-    public static void Show(BrowserTab tab, double width, double grab, string? hint, double textSize)
+    public static void Show(BrowserTab tab, double width, double grab, string? hint, double textSize, TabOwner? owner, SpecialTabStyle style)
     {
         var w = _window ??= new GhostWindow();
-        w.Set(tab, width, hint, textSize);
+        w.Set(tab, width, hint, textSize, owner, style);
         var p = Native.Cursor();
         var m = Native.Monitors().FirstOrDefault(x => x.Bounds.Contains(p));
         var scale = m?.Scale ?? 1;
@@ -60,6 +60,9 @@ public static class TabGhost
         private readonly nint _hwnd;
         private readonly StackPanel _stack;
         private readonly Border _pill, _hintBox;
+        private const double PillHeight = 30, PillRadius = 8;
+        private readonly TabOwnerFrame _frame = new();
+        private readonly Grid _row;
         private readonly Image _icon = new() { Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         private readonly TextBlock _title = new()
         {
@@ -74,15 +77,18 @@ public static class TabGhost
         {
             Title = "MyBrowser — вкладка";
             SystemBackdrop = new TransparentTintBackdrop();
-            var row = new Grid();
+            var row = _row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.Children.Add(_icon);
             Grid.SetColumn(_title, 1);
             row.Children.Add(_title);
+            var body = new Grid();
+            body.Children.Add(_frame);
+            body.Children.Add(row);
             _pill = new Border
             {
-                Height = 30, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 0, 10, 0), Child = row,
+                Height = PillHeight, CornerRadius = new CornerRadius(PillRadius), Child = body,
                 Background = Look.Brush(Color.FromArgb(0xF2, 0x3A, 0x3C, 0x46)),
                 BorderBrush = Look.Brush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
                 HorizontalAlignment = HorizontalAlignment.Left,
@@ -114,13 +120,18 @@ public static class TabGhost
             Motion.SetOpacity(_stack, 0);
         }
 
-        public void Set(BrowserTab tab, double width, string? hint, double textSize)
+        public void Set(BrowserTab tab, double width, string? hint, double textSize, TabOwner? owner, SpecialTabStyle style)
         {
             _icon.Source = tab.Icon.Source;
-            _icon.Visibility = tab.Icon.Source != null ? Visibility.Visible : Visibility.Collapsed;
+            _icon.Visibility = tab.Icon.Source != null || owner != null ? Visibility.Visible : Visibility.Collapsed;
             _title.Text = tab.TitleText.Text;
             _title.FontSize = textSize;
             _pill.Width = Math.Max(120, width - 6);
+            // У особой вкладки вместо серой рамки — вид владельца, как в полосе.
+            _pill.BorderThickness = new Thickness(owner == null ? 1 : 0);
+            if (owner == null) _frame.Hide();
+            var left = owner == null ? 10 : _frame.Show(owner, style, _pill.Width, PillHeight, PillRadius, 16, tab.Icon.Source != null).IconLeft;
+            _row.Margin = new Thickness(left, 0, 10, 0);
             _hint.Text = hint ?? "";
             _hintBox.Visibility = hint == null ? Visibility.Collapsed : Visibility.Visible;
             _stack.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));

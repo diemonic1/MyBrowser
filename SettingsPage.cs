@@ -556,6 +556,7 @@ public sealed partial class SettingsPage : Grid
     private void Notify(int? page = null)
     {
         if (!_ready) return;
+        _tabSample?.Update(_settings);
         var preview = page is { } p ? _pages[p].PreviewEdge : !Searching && _pages[_page].PreviewEdge;
         Changed?.Invoke(_settings.Clone(), preview);
     }
@@ -578,6 +579,8 @@ public sealed partial class SettingsPage : Grid
             ExtSidePanelWidth = old.ExtSidePanelWidth,
             DownloadsWidth = old.DownloadsWidth, DownloadsHeight = old.DownloadsHeight,
             TileSize = old.TileSize,
+            // Не null: «не выбрано» синхронизация вернула бы к прежнему выбору.
+            SpecialTabs = old.SpecialTabs == null ? null : SpecialTabStyle.Outline,
         };
         if (Searching) ShowSearch(); else ShowPage(_page);
         Notify();

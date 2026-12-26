@@ -571,6 +571,11 @@ public sealed class UiSettings
     public double TabRadius { get; set; } = 9;
     /// <summary>Смайлики-реакции: строка в меню вкладки и сам смайлик на ней. Выключено — не видны, но не забываются.</summary>
     public bool TabReactions { get; set; } = true;
+    /// <summary>
+    /// Чем выделены вкладки инкогнито и других профилей; null — не выбирали, обводка. Именно null, а не значение по умолчанию: прежняя версия
+    /// программы на тех же данных поле теряет, и по null синхронизация видит, что это не выбор (<see cref="SyncState.LateSetting"/>).
+    /// </summary>
+    public SpecialTabStyle? SpecialTabs { get; set; }
     /// <summary>Когда видна кнопка менеджера загрузок у строки адреса.</summary>
     public DownloadButtonMode DownloadButton { get; set; } = DownloadButtonMode.Always;
     /// <summary>Куда скачиваются файлы (null — папка «Загрузки» Windows).</summary>

@@ -14,7 +14,8 @@ public static class ProfileBadge
     /// <summary>Масштаб монитора последнего показанного значка: следующий сразу грузится в нужном размере.</summary>
     private static double _lastScale = 1;
 
-    public static FrameworkElement Create(ProfileInfo p, double size)
+    /// <param name="visible">Правую часть закрывает иконка сайта (особая вкладка), видно только столько слева: буква — посередине видимого.</param>
+    public static FrameworkElement Create(ProfileInfo p, double size, double? visible = null)
     {
         var path = ProfileStore.AvatarPath(p.Id);
         if (File.Exists(path))
@@ -67,6 +68,8 @@ public static class ProfileBadge
                 Text = name.Length > 0 ? name[..1].ToUpperInvariant() : "?", Foreground = new SolidColorBrush(ProfileColor.NeedsDarkLetter(color) ? ColorHelper.FromArgb(255, 0x1A, 0x1A, 0x1A) : Colors.White),
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = Math.Max(8, size * 0.5),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                // Видимая часть круга слева скруглена, поэтому середина чуть правее.
+                Margin = new Thickness(0, 0, visible is { } v ? Math.Max(0, size - v - 1) : 0, 0),
             },
         };
     }

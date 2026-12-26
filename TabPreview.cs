@@ -35,6 +35,8 @@ internal sealed class TabPreview
         TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis,
     };
     private readonly TextBlock _site = Line(), _memory = Line();
+    /// <summary>Чья вкладка — у инкогнито и другого профиля.</summary>
+    private readonly StackPanel _ownerRow = new() { Orientation = Orientation.Horizontal, Spacing = 6, Visibility = Visibility.Collapsed };
     private readonly StackPanel _memoryRow = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _showTimer, _hideTimer, _memoryTimer;
     private BrowserTab? _pending, _shown;
@@ -53,6 +55,7 @@ internal sealed class TabPreview
         var text = new StackPanel { Margin = new Thickness(10, 8, 10, 9), Spacing = 3 };
         text.Children.Add(_title);
         text.Children.Add(_site);
+        text.Children.Add(_ownerRow);
         text.Children.Add(_memoryRow);
         var stack = new StackPanel();
         stack.Children.Add(_picture);
@@ -160,6 +163,17 @@ internal sealed class TabPreview
         _title.Text = tab.TitleText.Text;
         _site.Text = tab.IsSettings || tab.Url.Length == 0 ? "" : MainWindow.BookmarkHost(tab.Url);
         _site.Visibility = _site.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _ownerRow.Children.Clear();
+        var owner = tab.Owner?.OwnerOf(tab);
+        _ownerRow.Visibility = owner != null ? Visibility.Visible : Visibility.Collapsed;
+        if (owner != null)
+        {
+            var name = Line();
+            name.Text = owner.Name;
+            name.MaxWidth = CardWidth - 42;
+            _ownerRow.Children.Add(owner.Badge(14));
+            _ownerRow.Children.Add(name);
+        }
         FillMemory(tab);
         _picture.Visibility = tab.Shot != null ? Visibility.Visible : Visibility.Collapsed;
         if (tab.Shot is not { } shot) { _picture.Background = null; return; }

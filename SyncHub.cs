@@ -611,7 +611,12 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
             if (!await UiAsync(() => Session.Config.Profiles.Any(p => p.Id == id))) { done.Add(k); continue; }
             if (!await ProfileRecords.ApplyAvatarAsync(ProfileStore.AvatarPath(id), value, SyncHub.Engine?.IsProfileDeleted(id) == true, blob)) continue;
             done.Add(k);
-            await UiAsync(() => { if (Session.Profile?.Id == id) MainWindow.ShowSynced(Session.Profile); return true; });
+            await UiAsync(() =>
+            {
+                if (Session.Profile?.Id == id) MainWindow.ShowSynced(Session.Profile);
+                MainWindow.RefreshTabOwners();
+                return true;
+            });
         }
         foreach (var (k, value) in changes.Where(c => c.Key.StartsWith("ext/")))
             if (await ApplyExtensionAsync(k[4..], value, blob)) done.Add(k);
@@ -621,6 +626,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
     private static void ShowColors(IReadOnlyCollection<ProfileInfo> changed)
     {
         if (Session.Profile is { } open && changed.Contains(open)) MainWindow.ShowSynced(open);
+        MainWindow.RefreshTabOwners();
         MainWindow.RefreshSettingsPages();
     }
 
@@ -663,6 +669,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         {
             Store.SaveChecked(Session.Config);
             MainWindow.RefreshSettingsPages();
+            MainWindow.RefreshTabOwners();
             BackgroundProfiles.Refresh();
         }
         // После профилей: новый приходит вместе со своим цветом.

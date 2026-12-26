@@ -676,7 +676,21 @@ public sealed partial class SettingsPage
             26, 41, 1, s.TabHeight, v => s.TabHeight = v, v => v.ToString("0"));
         Slider("Закругление углов", "Скругление подсветки открытой вкладки и вкладки под курсором. 0 — прямые углы.",
             0, 14, 1, s.TabRadius, v => s.TabRadius = v, v => v.ToString("0"));
+
+        Group("Вкладки инкогнито и других профилей");
+        Chips("Выделение особых вкладок", "Вкладка инкогнито или другого профиля в обычном окне выделяется цветом — фиолетовым или цветом профиля, " +
+            "а из-за иконки сайта выглядывает маска или значок профиля.",
+            s.SpecialTabs ?? SpecialTabStyle.Outline, v => s.SpecialTabs = v,
+            (SpecialTabStyle.Outline, "Обводка"), (SpecialTabStyle.Bar, "Полоса снизу"));
+        _tabSample = new SpecialTabSample(Host?.Profiles.FirstOrDefault(p => p != Host.CurrentProfile));
+        _tabSample.Update(s);
+        var sample = new StackPanel { Spacing = 10 };
+        sample.Children.Add(RowHint("Так они будут выглядеть. Самих таких вкладок в программе пока нет — появятся в следующих версиях."));
+        sample.Children.Add(_tabSample);
+        Add(RowFrame(sample), "Выделение особых вкладок инкогнито другого профиля обводка полоса");
     }
+
+    private SpecialTabSample? _tabSample;
 
     // ───────────────────────────── Загрузки ─────────────────────────────
 
