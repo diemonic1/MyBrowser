@@ -130,7 +130,9 @@ public sealed partial class MainWindow
         _windowsToRestore = new();
         if (!_launchReady && !LaunchOptions.RestoresSession)
         {
-            _closedTabs.AddRange(data.Tabs.Select(t => t.Url).Where(IsSaved).TakeLast(25).Select(url => (url, WindowContext)));
+            var last = data.Windows.Count > 0 ? data.Windows.SelectMany(w => w.Tabs) : data.Tabs; // в Data.Tabs нет вкладок других профилей
+            _closedTabs.AddRange(last.Select(t => OtherProfileTabs.Read(t, Session.Config.Profiles, Session.Profile)).OfType<(ProfileInfo? Owner, string Url)>()
+                .Where(t => IsSaved(t.Url)).TakeLast(25).Select(t => (t.Url, WindowContext, t.Owner)));
             RestoreTabs([], -1);
         }
         else if (data.Windows.Count > 0)
@@ -150,9 +152,8 @@ public sealed partial class MainWindow
     {
         var context = WindowContext;
         BrowserTab? active = null;
-        var saved = tabs.Where(t => IsSaved(t.Url) || t.Url == UrlUtil.SettingsUrl).ToList();
         var activeState = tabs.ElementAtOrDefault(activeIndex);
-        foreach (var state in saved)
+        foreach (var state in tabs)
         {
             if (state.Url == UrlUtil.SettingsUrl)
             {
@@ -162,7 +163,12 @@ public sealed partial class MainWindow
                 if (state == activeState) active = _settingsTab;
                 continue;
             }
-            var tab = new BrowserTab(context) { Url = state.Url, Title = state.Title, PendingUrl = state.Url, Reaction = state.Reaction };
+            if (OtherProfileTabs.Read(state, Session.Config.Profiles, Session.Profile) is not var (other, url) || !IsSaved(url)) continue;
+            var seat = new object();
+            if ((other == null ? context : OtherProfiles.Enter(other, seat, restoring: true)) is not { } owner) continue;
+            var tab = new BrowserTab(owner) { Url = url, Title = state.Title, PendingUrl = url, Reaction = state.Reaction };
+            Hold(tab);
+            owner.Other?.Leave(seat);
             if (TabRequests.IsId(state.Id)) tab.Id = state.Id!;
             _pages.Children.Add(tab.View);
             _strip.Add(tab, _strip.Tabs.Count);
@@ -201,23 +207,28 @@ public sealed partial class MainWindow
     /// <summary>Вкладки в порядке, в котором их открывали (последняя — открытая сейчас).</summary>
     private readonly List<BrowserTab> _recent = new();
 
-    /// <summary>Только что закрытые вкладки (адрес и чья), последняя — в конце: Ctrl+Shift+T возвращает тому же владельцу.</summary>
-    private readonly List<(string Url, TabContext Context)> _closedTabs = new();
+    /// <summary>
+    /// Только что закрытые вкладки (адрес и чья), последняя — в конце: Ctrl+Shift+T возвращает тому же владельцу. Other — вкладка другого
+    /// профиля: с последней его вкладкой Context кончается, и для возврата профиль открывается заново.
+    /// </summary>
+    private readonly List<(string Url, TabContext Context, ProfileInfo? Other)> _closedTabs = new();
 
     private void RememberClosed(BrowserTab tab)
     {
         if (!tab.Context.Store.KeepsPages || !IsSaved(tab.Url) && !tab.IsSettings) return; // «Настройки» Ctrl+Shift+T тоже возвращает
-        _closedTabs.Add((tab.Url, tab.Context));
+        _closedTabs.Add((tab.Url, tab.Context, tab.IsSettings ? null : tab.Context.Other?.Profile));
         if (_closedTabs.Count > 25) _closedTabs.RemoveAt(0);
     }
 
     private void ReopenClosedTab()
     {
-        _closedTabs.RemoveAll(t => t.Context.IsClosed);
+        if (App.IsSwitching) return;
+        _closedTabs.RemoveAll(t => t.Other is { } p ? !Session.Config.Profiles.Contains(p) || !OtherProfileTabs.CanOpen(p, Session.Profile) : t.Context.IsClosed);
         if (_closedTabs.Count == 0) return;
-        var (url, context) = _closedTabs[^1];
+        var (url, context, other) = _closedTabs[^1];
         _closedTabs.RemoveAt(_closedTabs.Count - 1);
         if (url == UrlUtil.SettingsUrl) OpenSettings();
+        else if (other != null) OpenInOtherProfile(url, other);
         else OpenTab(url, context, activate: true);
     }
 

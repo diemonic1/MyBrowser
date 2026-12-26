@@ -294,6 +294,8 @@ public sealed partial class MainWindow
     {
         e.Handled = true; // своё окно уведомления вместо стандартного
         if (DateTime.UtcNow < tab.NotifyQuietUntilUtc) return; // старые сообщения сразу после загрузки страницы
+        var other = tab.Context.Other?.Profile;
+        if (other != null && BackgroundProfiles.Notifies(other.Id, e.SenderOrigin)) return;
         var deferral = e.GetDeferral();
         try
         {
@@ -316,9 +318,17 @@ public sealed partial class MainWindow
                 w.BringToFront();
                 if (w._strip.Tabs.Contains(tab)) w.Activate(tab);
             }
-            // История уведомлений — открытого профиля: страницы других владельцев в неё не пишут.
+            // История уведомлений — открытого профиля: страницы других владельцев в неё не пишут, у другого профиля она своя.
             if (tab.Context.IsOpenProfile) _notifier.Show(record, tab.Icon.Source, Click);
-            else _notifier.ShowToast(record, tab.Icon.Source, Click);
+            else if (other == null) _notifier.ShowToast(record, tab.Icon.Source, Click);
+            else
+            {
+                ClosedNotifications.Add(other.Id, record);
+                _notifier.ShowToast(new NotificationRecord
+                {
+                    App = other.Name + " · " + record.App, Title = record.Title, Body = record.Body, Avatar = record.Avatar, TimeUtc = record.TimeUtc,
+                }, tab.Icon.Source, Click);
+            }
         }
         catch (Exception ex) { Journal.Log(ex); /* уведомление необязательно */ }
         finally { deferral.Complete(); }

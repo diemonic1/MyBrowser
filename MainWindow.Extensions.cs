@@ -128,10 +128,10 @@ public sealed partial class MainWindow
     /// <summary>Чьи расширения сейчас у строки адреса.</summary>
     private TabContext? _barOf;
 
-    /// <summary>Кнопки расширений — для открытой страницы: у инкогнито — только разрешённых, а в приватном режиме, где расширений нет, — никаких.</summary>
+    /// <summary>Кнопки расширений — для открытой страницы: у инкогнито — только разрешённых, а в приватном режиме и у другого профиля — никаких.</summary>
     private void ShowExtensionButtons()
     {
-        _extManagerButton.Visibility = _pinnedPanel.Visibility = ActiveIncognito is { HasExtensions: false } ? Visibility.Collapsed : Visibility.Visible;
+        _extManagerButton.Visibility = _pinnedPanel.Visibility = ActiveOther != null || ActiveIncognito is { HasExtensions: false } ? Visibility.Collapsed : Visibility.Visible;
         if (_barOf != null && _barOf != ActiveContext) RenderExtensionsBar();
     }
 
@@ -433,9 +433,9 @@ public sealed partial class MainWindow
     internal void OpenExtensionOptions(string id, TabContext? owner = null)
     {
         owner ??= ActiveContext;
-        if (owner.IsIncognito && !ExtensionsHub.WorksIn(id, owner))
+        if (owner.Other != null || owner.IsIncognito && !ExtensionsHub.WorksIn(id, owner))
         {
-            // В инкогнито его нет — настройки в профиле, а его страницы живут в обычных окнах.
+            // В инкогнито и у страницы другого профиля его нет — настройки в профиле, а его страницы живут в обычных окнах.
             Focused?.OpenExtensionOptions(id, TabContext.Open);
             return;
         }

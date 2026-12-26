@@ -249,6 +249,7 @@ public partial class App : Application
         SealedProfile? opened = null;
         try
         {
+            OtherProfiles.Release(p.Id); // его файлы дальше ведёт Session
             if (!p.HasPassword)
             {
                 if (ready == null)
@@ -489,6 +490,7 @@ public partial class App : Application
                 // Всё, чего надо ждать, — пока прежний профиль ещё на экране: между ним и новым не остаётся пустого окна.
                 // Профиль работал в фоне — его страницы закрываются, история уведомлений записана; движок открытия его дождётся.
                 await BackgroundProfiles.StopAsync(target.Id);
+                OtherProfiles.Release(target.Id); // его вкладки в этих окнах ещё видны, но файлы уже не их
                 if (key != null && !_exiting)
                 {
                     files = await ProfileSealing.OpenFilesAsync(target, key);
@@ -679,6 +681,7 @@ public partial class App : Application
         catch (Exception ex) { Journal.Log(ex); }
         Session.Close();
         TabContext.CloseProfile();
+        OtherProfiles.CloseAll();
         Hint.Close();
         try { _edge?.Dispose(); }
         catch (Exception ex) { Journal.Log(ex); }

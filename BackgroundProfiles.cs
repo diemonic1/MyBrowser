@@ -62,6 +62,19 @@ public static class BackgroundProfiles
 
     private static bool _refreshing, _again;
 
+    /// <summary>Движок профиля упал вместе с его приложениями: запустить их заново.</summary>
+    public static async void Restart(string id)
+    {
+        if (!Hosts.ContainsKey(id)) return;
+        try { await StopAsync(id); }
+        catch (Exception ex) { Journal.Log(ex); }
+        Refresh();
+    }
+
+    /// <summary>О сайте этого адреса уведомляет работающее фоновое приложение профиля — вкладке того же профиля уведомлять незачем.</summary>
+    public static bool Notifies(string profileId, string? origin) =>
+        Hosts.TryGetValue(profileId, out var host) && OtherProfileTabs.NotifiesInBackground(host.Running, origin);
+
     private static bool Eligible(ProfileInfo p) => p != Session.Profile && p.NotifyInBackground && !p.HasPassword;
 
     /// <summary>Остановить фоновый профиль (null — все): страницы закрываются, история уведомлений записывается.</summary>
@@ -90,12 +103,12 @@ public static class BackgroundProfiles
     private sealed class Host(ProfileInfo profile)
     {
         public ProfileInfo Profile { get; } = profile;
+        /// <summary>Адреса запущенных приложений.</summary>
+        public List<string> Running { get; } = new();
         private readonly FolderFiles _files = new(ProfileStore.ProfileDir(profile.Id));
         private readonly List<CoreWebView2Controller> _pages = new();
         private readonly Dictionary<string, (string Name, ImageSource? Icon)> _apps = new();
         private readonly Dictionary<string, DateTime> _quietUntil = new();
-        private List<NotificationRecord> _notifications = new();
-        private Microsoft.UI.Dispatching.DispatcherQueueTimer? _saveTimer;
         private EngineHost? _engine;
         private volatile bool _stopped;
         private Task _start = Task.CompletedTask;
@@ -107,7 +120,6 @@ public static class BackgroundProfiles
             try
             {
                 var data = ProfileStore.LoadData(_files);
-                _notifications = data.Notifications;
                 var sites = data.Sites.Where(s => (s.Preload || s.KeepAlive) && !string.IsNullOrWhiteSpace(s.Url)).ToList();
                 if (sites.Count == 0 || ParentWindow?.Invoke() is not { } parent || parent == 0) return;
 
@@ -133,6 +145,7 @@ public static class BackgroundProfiles
                     await cw.AddScriptToExecuteOnDocumentCreatedAsync(NotifyScripts.Notify);
                     if (_stopped) return;
                     cw.Navigate(sc.Url);
+                    Running.Add(sc.Url);
                 }
                 Journal.Log(new Exception($"Фоновый профиль «{Profile.Name}»: запущено приложений {_pages.Count}")); // для проверки этапа 15
             }
@@ -171,40 +184,8 @@ public static class BackgroundProfiles
                     Avatar = icon is { Length: > 0 and < 300_000 } ? icon : null,
                     TimeUtc = DateTime.UtcNow,
                 };
-                record.ShrinkAvatar();
-                // В историю уведомлений этого профиля (пока он закрыт, его profile.json пишет только этот хост).
-                _notifications.Insert(0, record);
-                if (_notifications.Count > Notifier.HistorySize)
-                    _notifications.RemoveRange(Notifier.HistorySize, _notifications.Count - Notifier.HistorySize);
-                ScheduleSave();
+                ClosedNotifications.Add(Profile.Id, record);
                 Notified?.Invoke(Profile, record, app.Icon, siteId);
-            }
-            catch (Exception ex) { Journal.Log(ex); }
-        }
-
-        private void ScheduleSave()
-        {
-            if (_saveTimer == null)
-            {
-                _saveTimer = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().CreateTimer();
-                _saveTimer.Interval = TimeSpan.FromSeconds(1);
-                _saveTimer.IsRepeating = false;
-                _saveTimer.Tick += (_, _) => SaveNotifications();
-            }
-            if (!_saveTimer.IsRunning) _saveTimer.Start(); // пишем через секунду после первого из пачки
-        }
-
-        /// <summary>Записывает историю уведомлений в profile.json профиля (остальное в файле не трогается).</summary>
-        private void SaveNotifications()
-        {
-            if (_saveTimer is not { } timer) return;
-            timer.Stop();
-            _saveTimer = null;
-            try
-            {
-                var data = ProfileStore.LoadData(_files);
-                data.Notifications = _notifications.ToList();
-                ProfileStore.SaveData(_files, data);
             }
             catch (Exception ex) { Journal.Log(ex); }
         }
@@ -214,7 +195,7 @@ public static class BackgroundProfiles
         public async Task<EngineHost?> StopAsync()
         {
             _stopped = true;
-            SaveNotifications(); // профиль сейчас откроют — его история должна быть уже на диске
+            ClosedNotifications.Flush(Profile.Id); // профиль сейчас откроют — его история должна быть уже на диске
             var engine = _engine;
             if (engine is { Env.IsCompleted: false }) ReleaseEngine(); // ещё ждёт прежний движок своей папки — смену профиля этим не держать
             try { await _start; } catch { /* ошибка запуска уже в журнале */ }
@@ -233,7 +214,7 @@ public static class BackgroundProfiles
         public void Close()
         {
             _stopped = true;
-            SaveNotifications();
+            ClosedNotifications.Flush(Profile.Id);
             foreach (var c in _pages)
                 try { c.Close(); } catch (Exception ex) { Journal.Log(ex); }
             _pages.Clear();

@@ -394,7 +394,7 @@ public sealed class TabStrip : Grid
     internal TabOwner? SpecialOwner(BrowserTab tab)
     {
         var context = tab.Context;
-        if (tab.IsSettings || context.Engine == EngineHost.None) return null; // открыта, когда профиля ещё не было
+        if (tab.IsSettings || context.IsNone) return null; // открыта, когда профиля ещё не было
         var window = (_owner as MainWindow)?.WindowContext.Kind ?? PageOwnerKind.OpenProfile;
         return SpecialTabLook.IsSpecial(context.Kind, window) ? context.Owner : null;
     }

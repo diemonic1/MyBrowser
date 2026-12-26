@@ -623,7 +623,7 @@ public sealed partial class MainWindow
     public static void CloseAsked(IReadOnlyList<TabRequest> asked)
     {
         foreach (var w in Regular.Where(w => !w._closed).ToList())
-            foreach (var t in w._strip.Tabs.Where(t => asked.Any(r => r.Id == t.Id && r.Url == t.Url)).ToList())
+            foreach (var t in w._strip.Tabs.Where(t => t.Context.Other == null && asked.Any(r => r.Id == t.Id && r.Url == t.Url)).ToList())
                 w.CloseTab(t);
     }
 
@@ -661,10 +661,12 @@ public sealed partial class MainWindow
             }
             catch (Exception ex) { Journal.Log(ex); } // окно уже закрывается — остаётся последнее известное место
             state.Place = w._isPrimary ? Session.Config.MainWindow : w._place;
-            foreach (var t in w._strip.Tabs.Where(t => IsSaved(t) || t.IsSettings))
+            foreach (var t in w._strip.Tabs.Where(t => IsSaved(t) || t.IsSettings || t.Context.Other != null && IsSaved(t.Url)))
             {
                 if (t == w._active) state.Active = state.Tabs.Count;
-                state.Tabs.Add(new TabState { Id = t.Id, Url = t.Url, Title = t.Title, Reaction = t.Reaction });
+                state.Tabs.Add(t is { IsSettings: false, Context.Other: { } other }
+                    ? OtherProfileTabs.Save(other.Profile.Id, t.Id, t.Url, t.Title, t.Reaction) // и когда его данные уже отпущены: профиль меняют на него
+                    : new TabState { Id = t.Id, Url = t.Url, Title = t.Title, Reaction = t.Reaction });
             }
             states.Add(state);
         }

@@ -22,7 +22,7 @@ public sealed partial class MainWindow
     private TabContext? ActiveIncognito => _incognito ?? (_active is { IsSettings: false, Context: { IsIncognito: true } context } ? context : null);
 
     /// <summary>Чья страница открыта. Ей принадлежит то, что человек делает с ней из окна: набранный адрес, поиск, ссылка на программу.</summary>
-    private TabContext ActiveContext => ActiveIncognito ?? WindowContext;
+    private TabContext ActiveContext => ActiveIncognito ?? ActiveOther ?? WindowContext;
 
     /// <summary>Вкладки инкогнито в обычном окне: каждая сама держит сессию.</summary>
     private List<BrowserTab> IncognitoTabs => IsIncognito ? [] : _strip.Tabs.Where(t => !t.IsSettings && t.Context.IsIncognito).ToList();
@@ -245,11 +245,11 @@ public sealed partial class MainWindow
             catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Вкладки инкогнито обычного окна: каждая — на своём месте, загрузится, когда её откроют. Вкладки профиля не трогаются.</summary>
+    /// <summary>Вкладки инкогнито (или другого профиля) обычного окна: каждая — на своём месте, загрузится, когда её откроют. Вкладки профиля не трогаются.</summary>
     private void MoveTabsToSession(TabContext dead, TabContext next)
     {
         using var instantly = Motion.Instantly();
-        foreach (var old in IncognitoTabs.Where(t => t.Context == dead))
+        foreach (var old in _strip.Tabs.Where(t => !t.IsSettings && t.Context == dead).ToList())
         {
             if (!IsSaved(old.Url)) // пустая: открывать заново нечего
             {
@@ -257,7 +257,7 @@ public sealed partial class MainWindow
                 continue;
             }
             var tab = new BrowserTab(next) { Url = old.Url, Title = old.Title, PendingUrl = old.Url, Reaction = old.Reaction, Owner = this };
-            IncognitoSession.Enter(tab); // раньше, чем уйдёт прежняя: сессия не кончается
+            Hold(tab); // раньше, чем уйдёт прежняя: сессия не кончается
             _pages.Children.Add(tab.View);
             _strip.Add(tab, _strip.Tabs.ToList().IndexOf(old) + 1);
             _strip.SetIcon(tab, old.Icon.Source as Microsoft.UI.Xaml.Media.Imaging.BitmapImage);

@@ -53,7 +53,11 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
             await SyncHub.PauseAsync();
             if (current) await App.CloseProfileForEditAsync();
             // Профиль работал в фоне (уведомления) — его движок должен отпустить папку до шифрования.
-            else await BackgroundProfiles.StopAsync(p.Id, waitEngine: true);
+            else
+            {
+                await BackgroundProfiles.StopAsync(p.Id);
+                await OtherProfiles.CloseAsync(p, forEdit: true); // и его вкладки в окнах этого профиля — тоже
+            }
             // Сеанс прошлого пароля, так и не записавшийся, не должен потом затереть новый data.vault.
             VaultFiles.DiscardPending(p.Id);
             (var crypto, key) = await Task.Run(create);

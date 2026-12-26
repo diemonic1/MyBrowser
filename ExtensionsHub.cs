@@ -78,7 +78,7 @@ public static class ExtensionsHub
     public static bool Paused => Runtime?.Paused ?? (Session.Profile != null && Session.Data.ExtensionsPaused);
 
     /// <summary>Работает со страницами этого владельца: у профиля — включено, у инкогнито — ещё и разрешено.</summary>
-    internal static bool WorksIn(string id, TabContext context) => context.IsIncognito ? context.HasExtensions && WorksInIncognito(id) : IsEnabled(id);
+    internal static bool WorksIn(string id, TabContext context) => context.IsIncognito ? context.HasExtensions && WorksInIncognito(id) : context.Other == null && IsEnabled(id);
 
     private static bool WorksInIncognito(string id) => !Paused && IncognitoExtensions.IsAllowed(State(id), IncognitoSession.Forbids(id) != false);
 

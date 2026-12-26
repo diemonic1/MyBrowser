@@ -906,9 +906,13 @@ public sealed partial class MainWindow : Window
         // Сессия инкогнито, чья страница просит вкладку, успела кончиться (или начаться заново после падения движка) — вкладка будет в идущей.
         object? seat = null;
         if (view == null && !IsIncognito && context.IsIncognito && context != IncognitoSession.Current) context = IncognitoSession.Enter(seat = new object());
+        // То же с другим профилем. Открыть его уже нельзя — вкладка останется пустой, но не откроется в чужом профиле.
+        var otherSeat = new object();
+        if (view == null && context is { Other: not null, IsClosed: true, Profile: { } owner }) context = OtherProfiles.Enter(owner, otherSeat) ?? context;
         // view — страница, которую уже создали и поставили в окно (OpenBlankAsync).
         var tab = view == null ? new BrowserTab(context) : new BrowserTab(view);
-        if (!IsIncognito && tab.Context.IsIncognito) IncognitoSession.Enter(tab); // уйдёт в RemoveTab
+        Hold(tab); // уйдёт в RemoveTab
+        context.Other?.Leave(otherSeat);
         if (seat != null) IncognitoSession.Leave(seat);
         (tab.Url, tab.Loading, tab.Owner, tab.Held) = (url ?? "", true, this, hold && !activate);
         tab.Drawn = url == null; // страницу открывает вызвавший, она может остаться и пустой — ждать нечего
@@ -1037,7 +1041,10 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            await tab.Context.Engine.AttachAsync(tab.View);
+            var engine = tab.Context.Engine; // запускается, пока читаются данные
+            await tab.Context.ReadyAsync();
+            if (tab.Removed) return;
+            await engine.AttachAsync(tab.View);
             if (tab.Removed) return;
             var cw = tab.View.CoreWebView2;
             // Вкладку можно перенести в другое окно — обработчики обращаются к окну, где она сейчас (Host), а не к этому.
@@ -1396,6 +1403,7 @@ public sealed partial class MainWindow : Window
         if (tab.IsSettings) SettingsTabRemoved(tab);
         try { tab.View.Close(); } catch (Exception ex) { Journal.Log(ex); }
         IncognitoSession.Leave(tab); // вкладка инкогнито в обычном окне; последняя — сессия кончается
+        tab.Context.Other?.Leave(tab);
     }
 
     private void CycleTab(int direction)

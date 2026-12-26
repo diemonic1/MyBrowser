@@ -25,14 +25,21 @@ public sealed class TabContext(PageStore store, EngineHost engine, DownloadList 
     public const string IncognitoColor = "#A93DE8";
 
     public PageStore Store { get; } = store;
-    public EngineHost Engine { get; } = engine;
+    /// <summary>У другого профиля первое обращение запускает движок (<see cref="OtherProfile.Engine"/>).</summary>
+    public EngineHost Engine => Other?.Engine ?? engine;
+    /// <summary>Чужой профиль, чья это страница; null — страница открытого профиля или инкогнито.</summary>
+    internal OtherProfile? Other { get; init; }
+    /// <summary>Данные владельца прочитаны, страницу можно открывать. Ждать надо только у другого профиля.</summary>
+    internal Task ReadyAsync() => Other?.ReadyAsync() ?? Task.CompletedTask;
+    /// <summary>Профиль ещё ни разу не открывали: это не владелец, а его отсутствие.</summary>
+    internal bool IsNone => Other == null && engine == EngineHost.None;
     public DownloadList Downloads { get; } = downloads;
     /// <summary>Профиль страницы; null — инкогнито.</summary>
     public ProfileInfo? Profile { get; } = profile;
 
     public PageOwnerKind Kind => Store.Kind;
     /// <summary>Страница инкогнито. Пока профиль ни разу не открыт, владельца нет совсем — это не она.</summary>
-    public bool IsIncognito => Kind == PageOwnerKind.Incognito && Engine != EngineHost.None;
+    public bool IsIncognito => Kind == PageOwnerKind.Incognito && !IsNone;
     /// <summary>Профиль закрыли: новые страницы не открываются, прежние не пишут.</summary>
     public bool IsClosed => Store.IsClosed;
     /// <summary>Страница профиля, открытого сейчас: только такие вкладки сохраняются, видны расширениям и пишут в историю уведомлений.</summary>

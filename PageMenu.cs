@@ -21,15 +21,24 @@ public static class PageMenu
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CoreWebView2, List<CoreWebView2ContextMenuItem>> Items = new();
 
     /// <summary>Страница просит меню: прежние свои пункты больше не нужны. Вызывать раньше всех, кто пункты добавляет.</summary>
-    public static void Begin(CoreWebView2 cw) => Items.GetOrCreateValue(cw).Clear();
+    public static void Begin(CoreWebView2 cw)
+    {
+        Items.GetOrCreateValue(cw).Clear();
+        Badges.Clear(); // меню на экране одно
+    }
+
+    /// <summary>Значки своих пунктов (аватарки профилей) по номеру команды: движку их отдать нельзя, он знает только картинки.</summary>
+    private static readonly Dictionary<int, Func<FrameworkElement>> Badges = new();
 
     /// <summary>
     /// Свой пункт меню. Создавать только так: пункт, на который в программе никто не ссылается, сборщик мусора убирает вместе с его
     /// CustomItemSelected, хотя в меню он остаётся, — и нажатие на него иногда ничего не делало (docs/ARCHITECTURE.md, п. 52).
     /// </summary>
-    public static CoreWebView2ContextMenuItem Item(CoreWebView2 cw, string label, CoreWebView2ContextMenuItemKind kind)
+    /// <param name="badge">Значок 16×16.</param>
+    public static CoreWebView2ContextMenuItem Item(CoreWebView2 cw, string label, CoreWebView2ContextMenuItemKind kind, Func<FrameworkElement>? badge = null)
     {
         var item = cw.Environment.CreateContextMenuItem(label, null, kind);
+        if (badge != null) Badges[item.CommandId] = badge;
         Items.GetOrCreateValue(cw).Add(item);
         return item;
     }
@@ -211,10 +220,35 @@ public static class PageMenu
             item.Icon = IconOf(x.Name);
             if (!string.IsNullOrEmpty(x.ShortcutKeyDescription)) item.KeyboardAcceleratorTextOverride = x.ShortcutKeyDescription;
             var id = x.CommandId;
+            if (Badges.TryGetValue(id, out var badge)) SetBadge(item, badge);
             item.Click += (_, _) => choose(id);
             to.Add(item);
         }
         if (to.Count > 0 && to[^1] is MenuFlyoutSeparator) to.RemoveAt(to.Count - 1);
+    }
+
+    /// <summary>
+    /// Ставит на место значка пункта готовый элемент. Свойство Icon принимает только значки (глиф, картинку), а аватарка — круг с картинкой или
+    /// буквой: пустой глиф держит место, а содержимое его поля меняется, когда пункт построен.
+    /// </summary>
+    private static void SetBadge(MenuFlyoutItem item, Func<FrameworkElement> badge)
+    {
+        item.Icon = Glyph(" ");
+        item.Loaded += (_, _) =>
+        {
+            try { if (Find(item) is { Content: IconElement } place) place.Content = badge(); }
+            catch (Exception ex) { Journal.Log(ex); }
+        };
+
+        static ContentPresenter? Find(DependencyObject root)
+        {
+            for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+            {
+                var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+                if (child is ContentPresenter { Name: "IconContent" } found || (found = Find(child)!) != null) return found;
+            }
+            return null;
+        }
     }
 
     /// <summary>Подпись движка: «&amp;» перед буквой — её быстрая клавиша, «&amp;&amp;» — сам знак.</summary>

@@ -130,6 +130,13 @@ public static class SyncHub
         Set(Phase, Error); // вкладки других устройств — у каждого профиля свои
     }
 
+    /// <summary>
+    /// Историю другого профиля меняют его вкладки. Закрытый профиль сверяется один раз, пока в облаке нет нового, — его надо сверить снова.
+    /// Отметка снимается перед самым проходом: изменённое во время прохода уйдёт со следующим.
+    /// </summary>
+    internal static void OtherChanged(string id) => OthersChanged.Add(id);
+    private static readonly HashSet<string> OthersChanged = new();
+
     public static void SyncNow()
     {
         if (!IsEnabled) return;
@@ -221,6 +228,8 @@ public static class SyncHub
             _engine ??= await Task.Run(() => Create(s, s.CreateStore(), _host, false));
             var engine = _engine;
             if (_call != null) (engine.Call, _call) = (_call, null);
+            foreach (var id in OthersChanged) engine.Recheck(id);
+            OthersChanged.Clear();
             await Task.Run(() => engine.RunAsync(force, ct), ct);
             _failures = 0;
             LastUtc = DateTime.UtcNow;
@@ -811,14 +820,16 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         }
         else
         {
-            if (p.HasPassword) return null;
+            // Открыты его вкладки: историю ведут они (OtherProfile), остальное — на диске. Они её как раз читают — в другой раз.
+            var other = OtherProfiles.Find(p.Id);
+            if (p.HasPassword || other is { IsLoading: true }) return null;
             SaveQueue.Flush();
             files = Closed(p);
             data = ProfileStore.LoadData(files);
             var (b, h) = (new BookmarkStore(), new BrowsingHistory());
             b.Reload(files);
-            h.Reload(files);
-            (bar, history) = (b.Bar, h.Items);
+            if (other?.LiveHistory == null) h.Reload(files);
+            (bar, history) = (b.Bar, other?.LiveHistory?.Items ?? h.Items);
         }
         return new SyncProfile
         {
@@ -837,7 +848,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         var open = p == Session.Profile;
         if (isHistory)
         {
-            if (open) { Session.History.Replace(d.History); return; }
+            if ((open ? Session.History : OtherProfiles.Find(p.Id)?.LiveHistory) is { } live) { live.Replace(d.History); return; }
             var h = new BrowsingHistory();
             h.Reload(d.Files);
             h.Replace(d.History);
@@ -901,6 +912,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         {
             Session.Save();
             Session.History.Flush();
+            OtherProfiles.FlushHistory();
             return true;
         });
         await Task.Run(() => SaveQueue.Flush());

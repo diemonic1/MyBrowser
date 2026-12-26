@@ -100,8 +100,8 @@ public sealed partial class MainWindow
         UpdateDownloadsButton();
     }
 
-    /// <summary>Загрузки, которые показывает это окно: открытого профиля, а пока открыта страница инкогнито — его сессии.</summary>
-    private DownloadList WindowDownloads => ActiveIncognito?.Downloads ?? Downloads.Open;
+    /// <summary>Загрузки, которые показывает это окно: открытого профиля, а пока открыта страница инкогнито или другого профиля — её владельца.</summary>
+    private DownloadList WindowDownloads => ActiveOther?.Downloads ?? ActiveIncognito?.Downloads ?? Downloads.Open;
     private DownloadList? _watchedDownloads;
 
     /// <summary>Следить за списком, который показывает окно; у инкогнито после падения движка он новый.</summary>
