@@ -172,6 +172,7 @@ public partial class App : Application
             OpenTrace.Step("панель у края экрана построена");
             SyncHub.Start();
             _ = IncognitoSession.CleanUp();
+            IncognitoTemplates.Later(TimeSpan.FromSeconds(30)); // когда открытая страница, приложения и расширения уже запустились
             _ = Task.Run(() => ImageDrag.CleanUp(TimeSpan.Zero)); // картинки, которые перетаскивали в прошлый раз
             // Первый запуск: у готовых приложений — логотипы с их сайтов (как при добавлении из каталога).
             if (Session.FirstRun) foreach (var site in Apps.All.ToList()) _ = Apps.FetchIconAsync(site);

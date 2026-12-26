@@ -18,6 +18,16 @@ public static class IncognitoExtensions
     public static bool AnyAllowed(ProfileData? profile, Func<string, bool?> forbids) =>
         profile is { ExtensionsPaused: false } && profile.Extensions.Any(x => forbids(x.Key) is { } f && IsAllowed(x.Value, f));
 
+    /// <summary>Что должно быть в заготовке инкогнито профиля: разрешённые расширения и их нынешние копии.</summary>
+    /// <param name="folderOf">Копия расширения в библиотеке (<see cref="ExtensionEntry.Folder"/>); null — расширения в библиотеке нет.</param>
+    public static Dictionary<string, string> Wanted(ProfileData profile, Func<string, bool?> forbids, Func<string, string?> folderOf)
+    {
+        var wanted = new Dictionary<string, string>();
+        foreach (var (id, state) in profile.Extensions)
+            if (forbids(id) is { } f && IsAllowed(state, f) && folderOf(id) is { } folder) wanted[id] = folder;
+        return wanted;
+    }
+
     /// <summary>
     /// Приводит состояния сессии к профилю: разрешённые включены, остальные из движка убираются вместе с данными. Какая копия расширения
     /// загружена (<see cref="ExtensionProfileState.Folder"/>), сессия помнит сама.

@@ -12,7 +12,7 @@ public enum IncognitoStorage
 }
 
 /// <summary>
-/// Папки движка инкогнито: у каждой сессии своя, <c>Store.WebDataDir\Incognito\i-…</c>. Удаляются после закрытия движка, оставшиеся
+/// Папки движка инкогнито: у каждой сессии своя, <c>Store.WebDataDir\Incognito\i-…</c>, рядом — заготовки (<see cref="IncognitoTemplate"/>). Удаляются после закрытия движка, оставшиеся
 /// (программу закрыли раньше, чем он завершился) — при следующем запуске. В экспорт не входят (<see cref="DataTransfer"/>).
 /// </summary>
 public static class IncognitoFolders
@@ -31,8 +31,22 @@ public static class IncognitoFolders
     /// <summary>Создаёт папку сессии. Временная закрывается EFS до первого файла движка, как рабочие папки профилей.</summary>
     public static void Create(string folder, IncognitoStorage storage, Action<string>? protect = null)
     {
-        if (storage == IncognitoStorage.TempFolder) (protect ?? ProfileVault.PrepareWorkFolder)(folder);
+        if (storage == IncognitoStorage.TempFolder)
+        {
+            (protect ?? ProfileVault.PrepareWorkFolder)(folder);
+            PrepareEngine(folder);
+        }
         else Directory.CreateDirectory(folder);
+    }
+
+    /// <summary>
+    /// Расширение с разрешением «background» не даёт движку завершиться и после закрытия всех страниц — папка сессии осталась бы на диске.
+    /// Аргументом движка это не отключается, только его настройкой.
+    /// </summary>
+    internal static void PrepareEngine(string folder)
+    {
+        Directory.CreateDirectory(Path.Combine(folder, "EBWebView"));
+        File.WriteAllText(Path.Combine(folder, "EBWebView", "Local State"), """{"background_mode":{"enabled":false}}""");
     }
 
     /// <summary>Папка сессии инкогнито — и имя, и место наши: другое уборка не трогает.</summary>

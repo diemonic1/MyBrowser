@@ -99,7 +99,7 @@ public sealed class EngineHost
         IsPrivate = isPrivate;
         _previous = previous;
         _progress = progress;
-        Preparing = ready is { IsCompleted: false };
+        Preparing = ready is { IsCompleted: false } && incognito == null; // папка инкогнито готова за доли секунды: сообщать не о чем
         Env = CreateAsync(ready, beforeStart);
         StopWaitingOnError();
     }

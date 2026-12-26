@@ -137,12 +137,20 @@
   }
 
   // Страница прощания: при удалении расширения движок открыл бы её своим окном. Из инкогнито расширение убирается каждый раз, когда снимают
-  // галочку или меняют профиль, — там адрес движку не передаётся.
+  // галочку или меняют профиль, — там адрес движку не передаётся. Service worker запускается раньше служебной страницы, и пока не известно,
+  // инкогнито ли это, адрес ждёт; само расширение не ждёт.
   if (typeof C.runtime.setUninstallURL === 'function') {
     const setUrl = C.runtime.setUninstallURL.bind(C.runtime);
-    setProp(C.runtime, 'setUninstallURL', api(async (url) => {
-      const st = await state() || await state();
-      if (!(st ? st.incognito : incognito)) await setUrl(url);
+    let last = 0;
+    setProp(C.runtime, 'setUninstallURL', api((url) => {
+      const mine = ++last;
+      (async () => {
+        for (let i = 0; i < 30 && mine === last && !incognito; i++) {
+          const st = await state();
+          if (st) { if (!st.incognito && mine === last) await setUrl(url); return; }
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+      })().catch((e) => log('setUninstallURL', e));
     }));
   }
 

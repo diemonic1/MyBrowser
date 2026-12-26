@@ -156,6 +156,7 @@ public static class PasswordChange
     /// </summary>
     public static bool Finish(ProfileInfo p)
     {
+        if (p.HasPassword) IncognitoTemplate.Remove(p.Id); // по ней видно, какие у профиля расширения
         try
         {
             if (Read(p.Id) is not { } mark) return true;

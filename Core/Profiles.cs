@@ -274,6 +274,7 @@ public static class ProfileStore
         }
         catch (Exception ex) { Journal.Log(ex); }
         foreach (var d in FoldersOf(p.Id)) ProfileVault.DeleteFolder(d);
+        IncognitoTemplate.Remove(p.Id);
         DeleteLeft(p.Id);
     }
 

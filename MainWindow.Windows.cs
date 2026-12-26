@@ -83,6 +83,7 @@ public sealed partial class MainWindow
     {
         if (Primary == null || Session.Profile == null || App.IsExiting || App.IsSwitching) return null;
         MainWindow w;
+        if (incognito) TraceIncognito();
         var seat = incognito ? new object() : null;
         try { w = new MainWindow(Session.Ui, primary: false, seat != null ? IncognitoSession.Enter(seat) : null) { _incognitoSeat = seat }; }
         catch (Exception ex)

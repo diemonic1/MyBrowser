@@ -6,9 +6,11 @@ namespace MyBrowser.Next;
 /// <summary>
 /// Расширения одной сессии инкогнито: свой мост и своя среда в её движке, отдельно от расширений профиля. Работают включённые и разрешённые
 /// в открытом профиле (<see cref="IncognitoExtensions"/>); их данные — копия данных профиля, обратно ничего не пишется. Есть, только когда
-/// сессия идёт во временной папке: приватный режим WebView2 расширения не запускает. Все вызовы — из потока интерфейса.
+/// сессия идёт во временной папке: приватный режим WebView2 расширения не запускает. Устанавливать их почти никогда не нужно: они уже стоят в
+/// копии заготовки (<see cref="IncognitoTemplate"/>), здесь ставится только разница. Все вызовы — из потока интерфейса.
 /// </summary>
-internal sealed class SessionExtensions(TabContext owner)
+/// <param name="prepared">Что уже стоит в папке сессии (<see cref="PrepareAsync"/>).</param>
+internal sealed class SessionExtensions(TabContext owner, Task<SessionExtensions.Ready?> prepared)
 {
     /// <summary>Дольше страница расширений не ждёт.</summary>
     private static readonly TimeSpan PageWait = TimeSpan.FromSeconds(3);
@@ -24,6 +26,41 @@ internal sealed class SessionExtensions(TabContext owner)
 
     /// <summary>null — ещё запускаются или сессия кончилась.</summary>
     public ExtensionRuntime? Runtime { get; private set; }
+
+    /// <summary>Папка сессии готова или готовить её уже нечем: движок можно запускать, а папку закрытой сессии — удалять. Ошибкой не кончается.</summary>
+    public Task Prepared => prepared;
+
+    /// <param name="Profile">Из чьей заготовки.</param>
+    internal sealed record Ready(string Profile, IncognitoTemplate.Contents Contents);
+
+    /// <summary>
+    /// Кладёт в новую папку сессии заготовку открытого профиля и свежие данные его расширений — пока движок не запущен. null — заготовки
+    /// нет (профиль с паролем, её ещё не сделали, в ней расширение, у которого сняли галочку): расширения поставятся в этой сессии с нуля.
+    /// </summary>
+    public static Task<Ready?> PrepareAsync(string folder)
+    {
+        if (TabContext.Open is not { IsOpenProfile: true, Profile: { HasPassword: false } p } profile) return Task.FromResult<Ready?>(null);
+        var allowed = IncognitoExtensions.Wanted(Session.Data, IncognitoSession.Forbids, id => ExtensionLibrary.Find(id)?.Folder).Keys.ToList();
+        var from = Path.Combine(profile.Engine.Folder, "EBWebView", "WV2Profile_main");
+        return Task.Run(() =>
+        {
+            try
+            {
+                var contents = IncognitoTemplate.Take(p.Id, folder, allowed);
+                OpenTrace.Step(contents != null ? "инкогнито: заготовка взята" : "инкогнито: заготовки нет");
+                if (contents == null) return null;
+                var to = Path.Combine(folder, "EBWebView", "WV2Profile_main");
+                Parallel.ForEach(allowed.Where(id => contents.Extensions.ContainsKey(id) && ExtensionImport.HasData(from, id)), id => ExtensionImport.CopyData(from, id, to));
+                OpenTrace.Step("инкогнито: данные расширений скопированы");
+                return new Ready(p.Id, contents);
+            }
+            catch (Exception ex)
+            {
+                Journal.Log(ex);
+                return null;
+            }
+        });
+    }
 
     public void Start() => _work = StartAsync();
 
@@ -56,11 +93,18 @@ internal sealed class SessionExtensions(TabContext owner)
         {
             var env = await owner.Engine.Env;
             if (_stopped) return;
+            if (await prepared is { } ready)
+            {
+                _from = ready.Profile; // профиль успели сменить — первая же сверка уберёт эти расширения вместе с данными
+                foreach (var (id, copy) in ready.Contents.Extensions) _states[id] = new() { Enabled = true, Folder = copy };
+            }
             var bridge = _bridge = new ExtensionBridge();
             var cw = await owner.Engine.TrackAsync(() => bridge.StartAsync(env));
             if (_stopped) return; // мост закрыл Stop
             Runtime = new ExtensionRuntime(cw, MainWindow.ExtensionUiFor(owner), _states, () => { }, incognito: true) { BeforeInstall = CopyDataAsync };
             await SyncAsync(Runtime.StartAsync);
+            OpenTrace.Step($"инкогнито: расширения готовы, поставлено заново — {Runtime?.InstalledNow ?? 0}");
+            IncognitoTemplates.Later(TimeSpan.FromSeconds(10)); // запасная копия вместо взятой: снова открыть инкогнито можно будет так же быстро
             if (!_stopped) MainWindow.RunWaitingClick();
         }
         catch (OperationCanceledException) { /* сессию закрыли раньше, чем подготовился движок */ }

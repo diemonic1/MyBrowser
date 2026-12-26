@@ -121,6 +121,8 @@ public sealed class ExtensionRuntime
 
     /// <summary>Среда сессии инкогнито.</summary>
     public bool IsIncognito { get; }
+    /// <summary>Сколько раз расширения ставились или перезагружались в этой среде.</summary>
+    public int InstalledNow { get; private set; }
     /// <summary>Расширения в движке ещё нет, сейчас встанет (его id): место подготовить данные.</summary>
     public Func<string, Task>? BeforeInstall { get; init; }
 
@@ -230,6 +232,7 @@ public sealed class ExtensionRuntime
                                 if (!st.Enabled || st.Hidden || Paused) continue; // пока готовили, выключили: следующая сверка уже ждёт
                             }
                             _installedAt[e.Id] = DateTime.UtcNow;
+                            InstalledNow++;
                             ext = await Profile.AddBrowserExtensionAsync(ExtensionLibrary.PathOf(e));
                             st.Folder = e.Folder;
                             changed = true;
@@ -518,11 +521,17 @@ public sealed class ExtensionRuntime
     private readonly Dictionary<string, DateTime> _installedAt = new();
 
     /// <summary>
-    /// Расширение само открывает вкладку сразу после установки («Спасибо, что поставили»). В инкогнито оно ставится каждую сессию — такие
-    /// вкладки не открываются. По щелчку человека или из своей страницы (<paramref name="cw"/>) — открываются.
+    /// Расширение само открывает вкладку после установки («Спасибо, что поставили»). В инкогнито оно ставится, когда нет готовой заготовки, —
+    /// такие вкладки не открываются. По щелчку человека или со страницы, которую он видит (<paramref name="cw"/>), — открываются. Минута — с
+    /// запасом: AdBlock ставится 9 секунд и открывает вкладку ещё через одну-две, Distill — через 6–9.
     /// </summary>
-    private bool IsWelcome(string ext, int? cw) =>
-        IsIncognito && cw == null && _installedAt.TryGetValue(ext, out var at) && DateTime.UtcNow - at < TimeSpan.FromSeconds(8);
+    private bool IsWelcome(string ext, int? cw)
+    {
+        if (!IsIncognito || !_installedAt.TryGetValue(ext, out var at) || DateTime.UtcNow - at > TimeSpan.FromSeconds(60)) return false;
+        if (cw is not { } window) return true;
+        var state = _ui.BuildState(_bridgeWindow);
+        return !state.Tabs.ContainsKey(window) && !state.Popups.ContainsKey(window); // невидимая страница расширения
+    }
 
     private async Task<JsonNode?> HandleAsync(string ext, string op, JsonObject a, int? cw)
     {

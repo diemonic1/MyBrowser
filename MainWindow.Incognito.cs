@@ -50,6 +50,9 @@ public sealed partial class MainWindow
         return FocusedAny is { } w && Has(w) ? w : All.LastOrDefault(x => x.IsIncognito && !x._closed) ?? All.LastOrDefault(Has) ?? Focused;
     }
 
+    /// <summary>Инкогнито открывают: дальше в open-trace.log — сколько прошло до каждого шага, без адресов и названий.</summary>
+    private static void TraceIncognito() => OpenTrace.Begin(IncognitoSession.Current == null ? "открытие инкогнито: новая сессия" : "открытие инкогнито: сессия уже идёт");
+
     private static void OpenIncognito(MainWindow? from) => OpenWindow(from, incognito: true);
 
     // ───────────────────────────── ссылка в инкогнито ─────────────────────────────
@@ -61,6 +64,7 @@ public sealed partial class MainWindow
     private void OpenInIncognitoTab(string url, BrowserTab? after = null)
     {
         if (_closed || Session.Profile == null || App.IsExiting || App.IsSwitching) return;
+        TraceIncognito();
         var seat = new object(); // держит новую сессию, пока у неё нет ни одной вкладки
         try { OpenTab(url, IncognitoSession.Enter(seat), activate: true, after: after); }
         catch (Exception ex)
