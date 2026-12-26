@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
 using Windows.Storage.Streams;
 
@@ -75,6 +77,7 @@ public static class PageMenu
             Action? action = null;
             if (fixes != null) AddFixes(flyout.Items, fixes, text => action = () => _ = ReplaceSelectionAsync(cw, text));
             Fill(flyout.Items, fixes == null ? e.MenuItems : e.MenuItems.Where(x => !IsSpelling(x)), id => command = id);
+            TuckRare(flyout.Items);
             var highlight = new QrHighlight(view);
             var open = true;
             flyout.Closed += (_, _) =>
@@ -217,7 +220,7 @@ public static class PageMenu
             var text = Label(x.Label);
             if (x.Kind == CoreWebView2ContextMenuItemKind.Submenu)
             {
-                var sub = new MenuFlyoutSubItem { Text = text, IsEnabled = x.IsEnabled, Icon = IconOf(x.Name) };
+                var sub = new MenuFlyoutSubItem { Text = text, IsEnabled = x.IsEnabled, Icon = IconOf(x.Name), Tag = x.Name };
                 if (Badges.TryGetValue(x.CommandId, out var subBadge)) SetBadge(sub, subBadge);
                 Fill(sub.Items, x.Children, choose);
                 to.Add(sub);
@@ -227,6 +230,7 @@ public static class PageMenu
                 ? new ToggleMenuFlyoutItem { IsChecked = x.IsChecked }
                 : new MenuFlyoutItem();
             item.Text = text;
+            item.Tag = x.Name;
             item.IsEnabled = x.IsEnabled;
             item.Icon = IconOf(x.Name);
             if (!string.IsNullOrEmpty(x.ShortcutKeyDescription)) item.KeyboardAcceleratorTextOverride = x.ShortcutKeyDescription;
@@ -237,6 +241,35 @@ public static class PageMenu
             to.Add(item);
         }
         if (to.Count > 0 && to[^1] is MenuFlyoutSeparator) to.RemoveAt(to.Count - 1);
+    }
+
+    /// <summary>
+    /// Редкое — подальше: «Другие инструменты» движка встают прямо над «Проверить» (его нет — в конец), а «Сохранить как» и «Печать»
+    /// убираются внутрь. Переставляется уже готовое меню программы: список пунктов движка не трогаем. Нет «Других инструментов»
+    /// (меню ссылки, картинки, текста) — всё остаётся на местах.
+    /// </summary>
+    private static void TuckRare(IList<MenuFlyoutItemBase> items)
+    {
+        MenuFlyoutItemBase? Named(string name) => items.FirstOrDefault(x => x.Tag as string == name);
+        if (Named("moreTools") is not MenuFlyoutSubItem tools) return;
+
+        var rare = new[] { "saveAs", "print" }.Select(Named).OfType<MenuFlyoutItemBase>().ToList();
+        items.Remove(tools);
+        foreach (var x in rare) items.Remove(x);
+        if (rare.Count > 0)
+        {
+            if (tools.Items.Count > 0) tools.Items.Insert(0, new MenuFlyoutSeparator());
+            for (var i = 0; i < rare.Count; i++) tools.Items.Insert(i, rare[i]);
+            tools.IsEnabled = true;
+        }
+
+        var inspect = Named("inspectElement");
+        if (inspect == null) items.Add(new MenuFlyoutSeparator());
+        items.Insert(inspect == null ? items.Count : items.IndexOf(inspect), tools);
+
+        // На месте убранных пунктов остались лишние разделители: первый и подряд.
+        for (var i = items.Count - 1; i >= 0; i--)
+            if (items[i] is MenuFlyoutSeparator && (i == 0 || items[i - 1] is MenuFlyoutSeparator)) items.RemoveAt(i);
     }
 
     /// <summary>
@@ -291,6 +324,20 @@ public static class PageMenu
     /// <summary>Значок расширения для его пункта; картинки нет — «кусочек пазла».</summary>
     internal static IconElement ExtensionIcon(ExtensionEntry e) =>
         ExtensionsHub.Icon(e) is { } image ? new ImageIcon { Source = image, Width = 16, Height = 16 } : Glyph("\uEA86");
+
+    private static readonly Dictionary<string, ImageSource> Pictures = new();
+
+    /// <summary>Своя белая картинка пункта — Assets\menu-имя.png; ставится так же, как значки расширений. Файла нет — пункт без значка.</summary>
+    internal static Func<FrameworkElement>? Picture(string name)
+    {
+        if (!Pictures.TryGetValue(name, out var image))
+        {
+            var file = Path.Combine(AppContext.BaseDirectory, "Assets", $"menu-{name}.png");
+            if (!File.Exists(file)) return null;
+            Pictures[name] = image = new BitmapImage(new Uri(file));
+        }
+        return () => new ImageIcon { Source = image, Width = 16, Height = 16 };
+    }
 
     private static FontIcon Glyph(string glyph) => new() { Glyph = glyph, FontFamily = Look.IconFont };
 

@@ -15,7 +15,7 @@ public sealed partial class MainWindow
         if (!cw.Source.StartsWith("http", StringComparison.OrdinalIgnoreCase) && !cw.Source.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return;
         if (target.Kind != CoreWebView2ContextMenuTargetKind.Page || target.HasLinkUri || target.HasSelection || target.IsEditable) return;
 
-        var item = PageMenu.Item(cw, "Сделать скриншот с прокруткой", CoreWebView2ContextMenuItemKind.Command);
+        var item = PageMenu.Item(cw, "Сделать скриншот с прокруткой", CoreWebView2ContextMenuItemKind.Command, PageMenu.Picture("screenshot"));
         item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => _ = Host(tab).ScreenshotAsync(tab));
 
         // Перед «Просмотреть код» движка (там же группа перевода); его нет — в конце.

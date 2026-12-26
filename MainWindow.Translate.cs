@@ -97,18 +97,19 @@ public sealed partial class MainWindow
         if (tab.Translation is not { } t || !cw.Source.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return;
         if (target.Kind != CoreWebView2ContextMenuTargetKind.Page || target.HasLinkUri || target.HasSelection || target.IsEditable) return;
 
-        CoreWebView2ContextMenuItem Command(string label, Action run)
+        CoreWebView2ContextMenuItem Command(string label, Action run, Func<FrameworkElement>? badge = null)
         {
-            var item = PageMenu.Item(cw, label, CoreWebView2ContextMenuItemKind.Command);
+            var item = PageMenu.Item(cw, label, CoreWebView2ContextMenuItemKind.Command, badge);
             item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => run());
             return item;
         }
 
+        var icon = PageMenu.Picture("translate"); // у первого пункта группы
         var items = new List<CoreWebView2ContextMenuItem>();
-        if (t.State == TranslateState.Offered) items.Add(Command("Перевести страницу", () => t.Translate(t.To)));
-        if (t.State == TranslateState.Failed) items.Add(Command("Повторить перевод", () => t.Translate(t.To)));
-        if (t.State == TranslateState.Working || t.HasTranslated) items.Add(Command("Показать оригинал", t.ShowOriginal));
-        var languages = PageMenu.Item(cw, items.Count > 0 ? "Перевести на другой язык" : "Перевести страницу на…", CoreWebView2ContextMenuItemKind.Submenu);
+        if (t.State == TranslateState.Offered) items.Add(Command("Перевести страницу", () => t.Translate(t.To), icon));
+        if (t.State == TranslateState.Failed) items.Add(Command("Повторить перевод", () => t.Translate(t.To), icon));
+        if (t.State == TranslateState.Working || t.HasTranslated) items.Add(Command("Показать оригинал", t.ShowOriginal, items.Count == 0 ? icon : null));
+        var languages = PageMenu.Item(cw, items.Count > 0 ? "Перевести на другой язык" : "Перевести страницу на…", CoreWebView2ContextMenuItemKind.Submenu, items.Count == 0 ? icon : null);
         foreach (var code in PageTranslation.Languages.Select(l => l.Code).Prepend(PageLanguage.Own).Distinct())
             if (code != t.From) languages.Children.Add(Command(PageTranslation.NameOf(code), () => t.Translate(code)));
         items.Add(languages);
