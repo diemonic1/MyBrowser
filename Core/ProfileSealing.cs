@@ -1,7 +1,7 @@
-namespace MyBrowser.Next;
+namespace MyBrowser;
 
 /// <summary>
-/// Профили с паролем: пока профиль открыт, его движок работает в рабочей папке <c>Profiles\w-*</c> (<see cref="WorkFolder"/>); из профиля
+/// Профили с паролем: пока профиль открыт (<see cref="OpenedVault"/>), его движок работает в рабочей папке <c>Profiles\w-*</c> (<see cref="WorkFolder"/>); из профиля
 /// ушли — папка запечатывается в зашифрованный файл, вошли — распаковывается. И то и другое идёт в фоне, интерфейс не ждёт.
 /// Падение программы закрывает сторож (<see cref="ProfileRecovery"/>). Зовётся из потока интерфейса.
 /// </summary>
@@ -33,8 +33,11 @@ public static class ProfileSealing
     /// не нужен). Папка ещё распаковывалась — распаковка бросается, архив остаётся прежним.
     /// </summary>
     /// <param name="engineGone">Движок завершился (или так и не запускался).</param>
-    public static void Start(ProfileInfo p, VaultFiles files, WorkFolder work, Task engineGone)
+    public static void Start(OpenedVault vault, Task engineGone)
     {
+        if (!vault.End()) return;
+        var (p, files, work) = (vault.Profile, vault.Files, vault.Work);
+        PrivateJournal.Closing(files);
         Used = true;
         work.Leave();
         var saved = Task.Run(async () =>
@@ -50,7 +53,7 @@ public static class ProfileSealing
             try
             {
                 await saved;
-                await work.SealAsync(TimeSpan.FromSeconds(30));
+                await work.SealAsync(EngineWait);
                 OpenTrace.Step("прежний профиль запечатан (в фоне)");
             }
             catch (Exception ex)
@@ -90,7 +93,7 @@ public static class ProfileSealing
         {
             try
             {
-                await work.SealAsync(TimeSpan.FromSeconds(5));
+                await work.SealAsync(TimeSpan.FromSeconds(Math.Min(5, EngineWait.TotalSeconds)));
                 lock (Failed) Failed.Remove(p.Id);
                 return true;
             }
@@ -111,6 +114,8 @@ public static class ProfileSealing
     {
         try
         {
+            // Он ещё расшифрован: вторые файлы того же профиля писались бы наперегонки с первыми.
+            if (OpenedVault.IsOpen(p.Id)) throw new InvalidOperationException("Профиль с паролем уже открыт.");
             if (Sealing.TryGetValue(p.Id, out var leaving))
                 try { await leaving.Saved; } catch { /* незаписанное осталось в памяти, VaultFiles.Open возьмёт его */ }
             return await Task.Run(() => VaultFiles.Open(p, key));
@@ -123,5 +128,10 @@ public static class ProfileSealing
     }
 
     /// <summary>Начинает распаковку движка профиля в новую рабочую папку — после запечатывания прошлого сеанса.</summary>
-    public static WorkFolder Unpack(ProfileInfo p, byte[] key) => WorkFolder.Open(p, key, EnsureAsync(p), ProfileRecovery.StartGuard);
+    internal static WorkFolder Unpack(ProfileInfo p, byte[] key) => WorkFolder.Open(p, key, EnsureAsync(p), StartGuard, Protect);
+
+    /// <summary>В тестах — без сторожа, без EFS и с коротким ожиданием движка.</summary>
+    internal static Action<string>? StartGuard { get; set; } = ProfileRecovery.StartGuard;
+    internal static Action<string>? Protect { get; set; }
+    internal static TimeSpan EngineWait { get; set; } = TimeSpan.FromSeconds(30);
 }

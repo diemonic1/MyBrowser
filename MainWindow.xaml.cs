@@ -560,6 +560,11 @@ public sealed partial class MainWindow : Window
     /// <summary>Страница подключена: движок этого окна работает.</summary>
     private void EngineStarted(TabContext context)
     {
+        if (context.Other?.Opening is { } other)
+        {
+            other.Done(OpenStage.Engine);
+            UpdateLoading();
+        }
         if (_opening == null || context != WindowContext) return;
         _opening.Done(OpenStage.Engine);
         UpdateLoading();
@@ -589,13 +594,16 @@ public sealed partial class MainWindow : Window
     internal void UpdateLoading()
     {
         if (_loading == null || _closed) return;
+        // Вкладка профиля с паролем, чьи данные ещё распаковываются.
+        var other = _active is { IsSettings: false, Drawn: false } tab ? tab.Context.Other?.Opening : null;
+        var opening = other ?? _opening;
         var none = CurrentView == null;
         var failed = !none && _failed == CurrentView;
         // Профиля ещё нет или его данные распаковываются — это надолго, надпись сразу. Уже показана — не пропадает.
-        var show = none || failed || _opening != null && _active is not { IsSettings: true }
+        var show = none || failed || other != null || _opening != null && _active is not { IsSettings: true }
             && (_loadingShown || WindowContext.Engine.Preparing || Environment.TickCount64 - _openingSince >= LoadingAfterMs);
-        _loadingBar.Watch(show && !none && !failed ? _opening : null);
-        if (show) _loadingText.Text = none ? "Подготавливаю профиль…" : failed ? FailedText : _opening!.Text;
+        _loadingBar.Watch(show && !none && !failed ? opening : null);
+        if (show) _loadingText.Text = none ? "Подготавливаю профиль…" : failed ? FailedText : opening!.Text;
         _loadingSpinner.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
         if (_loadingShown == show) return;
         if (!show) { HideLoading(); return; }
@@ -638,6 +646,11 @@ public sealed partial class MainWindow : Window
         {
             if (tab.Drawn) return;
             tab.Drawn = true;
+            if (tab.Context.Other is { Opening: not null } other)
+            {
+                other.Opening = null; // дальше его страницы грузятся как обычные
+                UpdateLoadingOf(tab.Context);
+            }
         }
         else
         {
@@ -756,7 +769,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void TraceTaskbar(string what)
     {
-        var title = Session.Profile is { HasPassword: true } ? "не пишется" : Title.Length + " зн.";
+        var title = Session.Profile is { HasPassword: true } || _active?.Context.Profile is { HasPassword: true } ? "не пишется" : Title.Length + " зн.";
         OpenTrace.Step($"кнопка окна {_vw}: {what}; накрыто — {(Native.IsCloaked(_hwnd) ? "да" : "нет")}, показано — {(AppWindow.IsVisible ? "да" : "нет")}, "
             + $"{_presenter.State}, заголовок — {title}");
     }

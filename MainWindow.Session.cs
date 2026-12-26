@@ -215,6 +215,7 @@ public sealed partial class MainWindow
 
     private void RememberClosed(BrowserTab tab)
     {
+        if (tab.Context.Other is { } owner && !OtherProfileTabs.CanRemember(owner.Profile)) return;
         if (!tab.Context.Store.KeepsPages || !IsSaved(tab.Url) && !tab.IsSettings) return; // «Настройки» Ctrl+Shift+T тоже возвращает
         _closedTabs.Add((tab.Url, tab.Context, tab.IsSettings ? null : tab.Context.Other?.Profile));
         if (_closedTabs.Count > 25) _closedTabs.RemoveAt(0);

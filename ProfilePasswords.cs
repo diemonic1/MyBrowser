@@ -176,6 +176,7 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
             if (p.Crypto is not { } crypto || !Session.Config.Profiles.Contains(p)) return null; // пока вводили пароль
             await SyncHub.PauseAsync();
             if (current) await App.CloseProfileForEditAsync();
+            else await OtherProfiles.CloseAsync(p, forEdit: true); // открыт вкладками — закрываются, папка запечатывается
             // И папки прошлых запусков: без пароля их сочли бы ничьими и удалили.
             var (publicKey, stamp) = (Convert.FromBase64String(crypto.PublicKey), p.CreatedUtc);
             if (!await ProfileSealing.EnsureAsync(p)

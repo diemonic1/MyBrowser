@@ -208,7 +208,7 @@ public sealed partial class MainWindow
         void OpenApp(string url, string from, bool byUser)
         {
             if (!window.IsClosed) _ = AppLinks.OpenAsync(url, from, byUser, window.IsPicture ? (HostFor(context) ?? this)._dialogs : window.Dialogs,
-                remember: context.Kind != PageOwnerKind.Incognito);
+                remember: KeepsAddresses(context));
         }
         AppLinks.Attach(cw, OpenApp);
         cw.NewWindowRequested += (sender, e) =>

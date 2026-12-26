@@ -81,7 +81,7 @@ public sealed partial class MainWindow
     /// <summary>Ссылка на приложение компьютера: запустить или спросить в этом окне. <paramref name="from"/> — кто просит (null — сам человек).</summary>
     /// <param name="context">Чья страница просит; null — само окно.</param>
     private void OpenAppLink(string url, string? from, bool byUser, TabContext? context = null) =>
-        _ = AppLinks.OpenAsync(url, from, byUser, _dialogs, RevealForDialog, remember: (context ?? WindowContext).Kind != PageOwnerKind.Incognito);
+        _ = AppLinks.OpenAsync(url, from, byUser, _dialogs, RevealForDialog, remember: KeepsAddresses(context ?? WindowContext));
 
     /// <summary>Клавиши внутри страницы: фокус в WebView2 — XAML-акселераторы не срабатывают, поэтому сочетания ловит скрипт.</summary>
     private void AttachKeys(CoreWebView2 cw, BrowserTab? tab, Site? site)

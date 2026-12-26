@@ -663,7 +663,7 @@ public sealed partial class MainWindow
             }
             catch (Exception ex) { Journal.Log(ex); } // окно уже закрывается — остаётся последнее известное место
             state.Place = w._isPrimary ? Session.Config.MainWindow : w._place;
-            foreach (var t in w._strip.Tabs.Where(t => IsSaved(t) || t.IsSettings || t.Context.Other != null && IsSaved(t.Url)))
+            foreach (var t in w._strip.Tabs.Where(t => IsSaved(t) || t.IsSettings || t.Context.Other is { } o && OtherProfileTabs.CanRemember(o.Profile) && IsSaved(t.Url)))
             {
                 if (t == w._active) state.Active = state.Tabs.Count;
                 state.Tabs.Add(t is { IsSettings: false, Context.Other: { } other }

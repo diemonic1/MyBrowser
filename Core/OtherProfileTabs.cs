@@ -7,8 +7,14 @@ namespace MyBrowser;
 /// </summary>
 public static class OtherProfileTabs
 {
-    /// <summary>Можно ли открыть вкладку этого профиля. С паролем — пока нельзя: его данные зашифрованы (этап 12 плана docs/incognito/PLAN.md).</summary>
-    public static bool CanOpen(ProfileInfo profile, ProfileInfo? opened) => profile != opened && !profile.HasPassword;
+    /// <summary>Можно ли открыть вкладку этого профиля. С паролем — пока он расшифрован: пароль ввели, и хоть одна его вкладка ещё открыта.</summary>
+    public static bool CanOpen(ProfileInfo profile, ProfileInfo? opened, bool unlocked = false) => profile != opened && (!profile.HasPassword || unlocked);
+
+    /// <summary>
+    /// Можно ли запомнить такую вкладку за пределами её профиля: в настройках окна, среди закрытых. У профиля с паролем — нельзя: адрес и заголовок
+    /// лежали бы открытыми в данных другого профиля. Поэтому после перезапуска его вкладки не возвращаются.
+    /// </summary>
+    public static bool CanRemember(ProfileInfo profile) => !profile.HasPassword;
 
     public static TabState Save(string profileId, string id, string url, string title, string? reaction) =>
         new() { Id = id, Url = "", Title = title, Reaction = reaction, ProfileId = profileId, OtherUrl = url };

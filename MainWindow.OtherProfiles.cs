@@ -39,9 +39,41 @@ public sealed partial class MainWindow
             return;
         }
         var seat = new object(); // держит профиль, пока у него нет ни одной вкладки
-        if (OtherProfiles.Enter(profile, seat) is not { } context) return;
+        if (OtherProfiles.Enter(profile, seat) is not { } context)
+        {
+            if (profile.HasPassword) _ = UnlockAndOpenAsync(url, profile, after, seat);
+            return;
+        }
         try { OpenTab(url, context, activate: true, after: after); }
         finally { context.Other!.Leave(seat); }
+    }
+
+    /// <summary>То же с профилем, чей пароль ещё не вводили: сначала пароль, потом вкладка — сразу, пока данные распаковываются.</summary>
+    private async Task UnlockAndOpenAsync(string url, ProfileInfo profile, BrowserTab? after, object seat)
+    {
+        try
+        {
+            if (await OtherProfiles.UnlockAsync(profile, seat) is not { Other: { } other } context) return;
+            try
+            {
+                // Пока вводили пароль, окно могли закрыть, а программу — попросить выйти: тогда профиль просто запечатается.
+                var window = _closed ? Focused is { IsIncognito: false, _closed: false } w ? w : Primary : this;
+                if (App.IsExiting || context.IsClosed || window is not { _closed: false }) return;
+                window.OpenTab(url, context, activate: true, after: after is { Removed: false } && after.Owner == window ? after : null);
+            }
+            finally { other.Leave(seat); }
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    /// <summary>Владельца этой страницы можно назвать в общих настройках: у инкогнито и профиля с паролем адрес сайта там остаться не должен.</summary>
+    private static bool KeepsAddresses(TabContext context) =>
+        context.Kind != PageOwnerKind.Incognito && (context.Other is not { } other || OtherProfileTabs.CanRemember(other.Profile));
+
+    /// <summary>Изменился ход распаковки этого профиля — обновить окна, где его вкладка на экране.</summary>
+    internal static void UpdateLoadingOf(TabContext context)
+    {
+        foreach (var w in All.Where(w => w._active?.Context == context).ToList()) w.UpdateLoading();
     }
 
     /// <summary>Закрывает вкладки этого владельца во всех окнах.</summary>
@@ -62,8 +94,9 @@ public sealed partial class MainWindow
         Session.SaveSoon();
     }
 
-    internal static void SayOtherBroken(TabContext context) => _ = HostFor(context)?._dialogs.ForPage().Info("Браузерный движок не работает",
-        "У профиля «" + context.Name + "» он несколько раз подряд завершился с ошибкой. Закройте вкладки этого профиля и откройте снова.");
+    internal static void SayOtherBroken(TabContext context, bool closed) => _ = HostFor(context)?._dialogs.ForPage().Info("Браузерный движок не работает",
+        "У профиля «" + context.Name + "» он несколько раз подряд завершился с ошибкой. "
+        + (closed ? "Вкладки этого профиля закрыты, откройте их снова." : "Закройте вкладки этого профиля и откройте снова."));
 
     // ───────────────────────────── меню ссылки ─────────────────────────────
 

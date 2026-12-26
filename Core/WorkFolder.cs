@@ -135,18 +135,36 @@ public sealed class PreviousSessionException() : Exception("Данные про�
 /// <summary>
 /// Куда идут ошибки, пока программа имеет дело с профилем с паролем. Такой профиль открыт — в его зашифрованные файлы. Из него ушли, но движок
 /// ещё завершается (следующий профиль уже открыт) — тоже в них: чьё это сообщение, не узнать, а в общий журнал чужое попасть не должно.
+/// Такой профиль открыт вкладками в окне другого — тоже в его файлы, а не в общий журнал.
 /// Пока такой профиль открыт или закрывается, отчёты об ошибках не отправляются; пока открыто инкогнито — тоже (<see cref="Incognito"/>).
 /// </summary>
 public static class PrivateJournal
 {
     private static readonly object Lock = new();
     private static VaultFiles? _open;
+    /// <summary>Профили с паролем, чьи вкладки открыты в окнах другого профиля.</summary>
+    private static readonly List<VaultFiles> Tabs = new();
     private static readonly List<VaultFiles> Leaving = new();
 
     /// <summary>Открыли профиль (<paramref name="files"/> — null у профиля без пароля).</summary>
     public static void Opened(VaultFiles? files)
     {
-        lock (Lock) { _open = files; Apply(); }
+        lock (Lock)
+        {
+            _open = files;
+            if (files != null) Tabs.Remove(files); // был открыт вкладками, стал основным
+            Apply();
+        }
+    }
+
+    /// <summary>Профиль с паролем открыли вкладкой в окне другого профиля.</summary>
+    public static void OpenedInTab(VaultFiles files)
+    {
+        lock (Lock)
+        {
+            if (!Tabs.Contains(files)) Tabs.Add(files);
+            Apply();
+        }
     }
 
     /// <summary>Из профиля уходят: страницы ещё закрываются, их ошибки остаются в нём.</summary>
@@ -155,6 +173,7 @@ public static class PrivateJournal
         lock (Lock)
         {
             if (_open == files) _open = null;
+            Tabs.Remove(files);
             if (!Leaving.Contains(files)) Leaving.Add(files);
             Apply();
         }
@@ -166,6 +185,7 @@ public static class PrivateJournal
         lock (Lock)
         {
             if (_open == files) _open = null;
+            Tabs.Remove(files);
             Leaving.Remove(files);
             Apply();
         }
@@ -189,7 +209,7 @@ public static class PrivateJournal
 
     private static void Apply()
     {
-        var on = _open != null || Leaving.Count > 0;
+        var on = _open != null || Tabs.Count > 0 || Leaving.Count > 0;
         Journal.Sink = on ? Write : null;
         var paused = on || _incognito;
         if (ErrorReports.Paused != paused) ErrorReports.Paused = paused;
@@ -197,13 +217,14 @@ public static class PrivateJournal
 
     private static void Write(string text)
     {
-        VaultFiles? open, leaving;
-        lock (Lock) (open, leaving) = (_open, Leaving.LastOrDefault());
+        List<VaultFiles> all;
+        lock (Lock) all = [.. _open is { } open ? [open] : Array.Empty<VaultFiles>(), .. Tabs, .. Leaving];
         try
         {
-            if ((open ?? leaving) is not { } to) return; // закрылся как раз сейчас
-            // Один профиль с паролем закрывается, другой уже открыт: подробности первого во второй не пишем.
-            if (open != null && leaving != null) text = text.Split([':', '\r', '\n'], 4) is { Length: 4 } p ? $"{p[0]}:{p[1]}:{p[2]} (подробности скрыты: закрывался другой профиль)\n\n" : "";
+            if (all.Count == 0) return; // закрылся как раз сейчас
+            var to = all[0];
+            // Профилей с паролем сейчас несколько, и чьё это сообщение, не узнать: подробности одного в другой не пишем.
+            if (all.Count > 1) text = text.Split([':', '\r', '\n'], 4) is { Length: 4 } p ? $"{p[0]}:{p[1]}:{p[2]} (подробности скрыты: открыт или закрывался другой профиль)\n\n" : "";
             to.AppendLog("errors.log", text);
         }
         catch { /* журнал не критичен */ }

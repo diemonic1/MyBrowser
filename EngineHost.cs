@@ -400,7 +400,7 @@ public sealed class EngineHost
     /// <summary>Страница как раз подключалась — номер процесса станет известен, когда закончит.</summary>
     private async Task FindProcessAsync()
     {
-        for (var i = 0; i < 100 && _attaching > 0; i++) await Task.Delay(100);
+        for (var i = 0; i < 300 && _attaching > 0; i++) await Task.Delay(100);
         if (_process != null) return;
         if (BrowserPid == 0) BrowserPid = await FindBrowserAsync();
         _process = ProcessOf(BrowserPid);

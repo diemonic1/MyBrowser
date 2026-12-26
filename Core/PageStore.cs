@@ -88,10 +88,22 @@ public sealed class ProfilePageStore(PageOwnerKind kind, ProfileInfo profile, Pr
         if (!IsClosed) history.UpdateTitle(url, title);
     }
 
-    public override bool IsMuted(string site) => mutedSites().Contains(site);
+    /// <summary>
+    /// Вкладка профиля с паролем в чужом окне: общий список сайтов без звука лежит в открытых настройках и уходит в облако, поэтому выбранное здесь
+    /// живёт до закрытия профиля.
+    /// </summary>
+    private readonly Dictionary<string, bool>? _muted = kind == PageOwnerKind.OtherProfile && profile.HasPassword ? new() : null;
+
+    public override bool IsMuted(string site) => _muted != null && _muted.TryGetValue(site, out var muted) ? muted : mutedSites().Contains(site);
 
     public override bool SetMuted(string site, bool muted)
     {
+        if (_muted != null)
+        {
+            if (IsMuted(site) == muted) return false;
+            _muted[site] = muted;
+            return true;
+        }
         var sites = mutedSites();
         if (sites.Contains(site) == muted) return false;
         if (muted) sites.Add(site); else sites.Remove(site);
