@@ -78,15 +78,15 @@ public static class BackgroundProfiles
     private static bool Eligible(ProfileInfo p) => p != Session.Profile && p.NotifyInBackground && !p.HasPassword;
 
     /// <summary>Остановить фоновый профиль (null — все): страницы закрываются, история уведомлений записывается.</summary>
-    /// <param name="waitEngine">Дождаться, пока движок профиля завершится и отпустит его папку (перед шифрованием или удалением).</param>
-    public static async Task StopAsync(string? id, bool waitEngine = false)
+    /// <remarks>Движок завершается сам; дождаться его — <see cref="EngineHosts.ExitedAsync"/>.</remarks>
+    public static async Task StopAsync(string? id)
     {
         foreach (var host in Hosts.Values.Where(h => id == null || h.Profile.Id == id).ToList())
         {
             Hosts.Remove(host.Profile.Id);
             try
             {
-                if (await host.StopAsync() is { } engine && waitEngine) await engine.ExitedAsync(20);
+                await host.StopAsync();
             }
             catch (Exception ex) { Journal.Log(ex); }
         }
@@ -191,17 +191,13 @@ public static class BackgroundProfiles
         }
 
         /// <summary>Закрывает страницы; движок завершится сам — открытие этого профиля дождётся его (<see cref="EngineHosts"/>).</summary>
-        /// <returns>Движок (null — не запускался).</returns>
-        public async Task<EngineHost?> StopAsync()
+        public async Task StopAsync()
         {
             _stopped = true;
             ClosedNotifications.Flush(Profile.Id); // профиль сейчас откроют — его история должна быть уже на диске
-            var engine = _engine;
-            if (engine is { Env.IsCompleted: false }) ReleaseEngine(); // ещё ждёт прежний движок своей папки — смену профиля этим не держать
+            if (_engine is { Env.IsCompleted: false }) ReleaseEngine(); // ещё ждёт прежний движок своей папки — смену профиля этим не держать
             try { await _start; } catch { /* ошибка запуска уже в журнале */ }
-            engine ??= _engine;
             Close();
-            return engine;
         }
 
         private void ReleaseEngine()
