@@ -256,7 +256,7 @@ public sealed partial class MainWindow
         {
             PageMenu.Begin(cw);
             if (!fromApp && Host(tab).TryShowTabloMenu(cw, e, view())) return;
-            try { AddLinkItems(cw, e, window, fromApp, tab); }
+            try { AddLinkItems(cw, e, context, window, fromApp, tab); }
             catch (Exception ex) { Journal.Log(ex); }
             try { AddSearchItem(cw, e, openUrl); }
             catch (Exception ex) { Journal.Log(ex); }
@@ -273,9 +273,9 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// Ссылка — «Открыть в окне инкогнито» и «Открыть во вкладке инкогнито», сразу после пункта движка «Открыть ссылку в новом окне».
-    /// Здесь же, третьим, будет «Открыть в другом профиле» (этап 11 плана docs/incognito/PLAN.md).
+    /// Третий — «Открыть в другом профиле» с подменю, если профилей несколько.
     /// </summary>
-    private void AddLinkItems(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, Func<MainWindow> window, bool fromApp, BrowserTab? tab)
+    private void AddLinkItems(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, TabContext context, Func<MainWindow> window, bool fromApp, BrowserTab? tab)
     {
         var target = e.ContextMenuTarget;
         if (!target.HasLinkUri) return;
@@ -304,6 +304,12 @@ public sealed partial class MainWindow
             if (fromApp) w.BringToFront(); // из приложения или отдельного окна — показать браузер
             w.OpenInIncognitoTab(url, after: tab is { Removed: false } && tab.Owner == w ? tab : null);
         });
+        if (OtherProfilesItem(cw, context, p =>
+        {
+            var w = window();
+            if (fromApp) w.BringToFront();
+            w.OpenInOtherProfile(url, p, after: tab);
+        }) is { } others) items.Insert(at++, others);
         if (first) items.Insert(at, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
     }
 
