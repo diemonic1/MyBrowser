@@ -41,13 +41,14 @@ internal static class OtherProfiles
     public static async Task<TabContext?> UnlockAsync(ProfileInfo profile, object seat)
     {
         if (Enter(profile, seat) is { } already) return already;
-        if (await App.AskKeyAsync(profile, "Профиль «" + profile.Name + "»", "Введите пароль профиля, чтобы открыть его вкладку.") is not { } key) return null;
+        if (await App.AskKeyAsync(profile, "Профиль «" + profile.Name + "»", "Введите пароль профиля, чтобы открыть его вкладку."
+            + (ProfileSealing.IsBusy(profile) ? " Прошлый сеанс ещё сохраняется, поэтому вкладка может открыться не сразу." : "")) is not { } key) return null;
         try
         {
             TabContext? context = null;
             var failed = false;
             // Пока данные расшифровываются, профиль никто другой не откроет, не удалит и не сменит ему пароль, а выход дождётся.
-            await App.RunAloneAsync(async () =>
+            var ran = await App.RunAloneAsync(async () =>
             {
                 if (profile == Session.Profile || !profile.HasPassword || !Session.Config.Profiles.Contains(profile)) return; // изменилось, пока вводили пароль
                 if (Find(profile.Id) == null)
@@ -80,6 +81,9 @@ internal static class OtherProfiles
                 other.Enter(seat);
                 context = other.Context;
             });
+            BackgroundProfiles.Refresh(); // пока расшифровывали, их запуск мог быть пропущен
+            if (!ran && !App.IsExiting)
+                await Notice.Info("Вкладка не открылась", "Браузер сейчас занят: меняется профиль или его пароль. Откройте ссылку ещё раз чуть позже.");
             if (failed && !App.IsExiting) await App.SayNotOpened(profile);
             return context;
         }
@@ -299,6 +303,9 @@ internal sealed class OtherProfile
         if (!_tabs.Leave(tab)) return;
         try { PageWindow.CloseAll(Context); }
         catch (Exception ex) { Journal.Log(ex); }
+        // Приостановленное докачивается: вкладок больше нет, продолжить его было бы негде, а отменять молча нельзя.
+        if (!_closed && _tabs.IsEmpty)
+            foreach (var d in _downloads.Items.Where(d => d.State == DownloadState.Paused && d.Operation is { CanResume: true }).ToList()) Downloads.Resume(d);
         EndIfUnused();
     }
 
@@ -345,10 +352,10 @@ internal sealed class OtherProfile
     private void OnDownloads()
     {
         if (_closed) return;
-        if (_downloads.ActiveCount > 0) _ = KeepAsync();
+        if (_downloads.HasUnfinished) _ = KeepAsync();
         else UiThread.Post(() => // не изнутри события загрузки: список сейчас закроется
         {
-            if (_closed || _downloads.ActiveCount > 0) return;
+            if (_closed || _downloads.HasUnfinished) return;
             CloseKeeper();
             EndIfUnused();
         });
@@ -363,7 +370,7 @@ internal sealed class OtherProfile
             var page = await engine.CreatePageAsync(parent);
             page.IsVisible = false;
             _keeper = page;
-            if (_closed || _downloads.ActiveCount == 0) CloseKeeper();
+            if (_closed || !_downloads.HasUnfinished) CloseKeeper();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Journal.Log(ex); }

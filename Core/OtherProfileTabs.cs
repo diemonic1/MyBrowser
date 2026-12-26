@@ -20,6 +20,24 @@ public static class OtherProfileTabs
         new() { Id = id, Url = "", Title = title, Reaction = reaction, ProfileId = profileId, OtherUrl = url };
 
     /// <summary>
+    /// Профилю задали пароль: его вкладки убираются из данных закрытых профилей <paramref name="others"/> — и из резервной копии, поэтому
+    /// запись дважды. Открытый профиль перезапишет свои сам.
+    /// </summary>
+    public static void Forget(string profileId, IEnumerable<string> others)
+    {
+        foreach (var id in others)
+        {
+            var dir = ProfileStore.ProfileDir(id);
+            if (!File.Exists(Path.Combine(dir, ProfileStore.DataFile))) continue;
+            var files = new FolderFiles(dir);
+            var data = ProfileStore.LoadData(files);
+            if (data.Windows.Sum(w => w.Tabs.RemoveAll(t => t.ProfileId == profileId)) == 0) continue;
+            ProfileStore.SaveData(files, data);
+            ProfileStore.SaveData(files, data);
+        }
+    }
+
+    /// <summary>
     /// Чья сохранённая вкладка и её адрес; Owner == null — профиля окна. Профиль удалили или задали ему пароль — null: вкладка не возвращается,
     /// и уж тем более не открывается в другом профиле.
     /// </summary>

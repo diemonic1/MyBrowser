@@ -77,6 +77,10 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
                 p.NotifyInBackground = oldNotify;
                 Session.Config.LastPlainProfileId = oldLast;
             });
+            // Адреса его вкладок, сохранённых в окнах других профилей, открытыми тоже не остаются.
+            SaveQueue.Flush();
+            var others = Session.Config.Profiles.Where(o => o != p && !o.HasPassword && o != Session.Profile).Select(o => o.Id).ToList();
+            await Task.Run(() => OtherProfileTabs.Forget(p.Id, others));
             // 3. Только теперь удаляем открытые данные. Не удалились — молчать нельзя: пользователь считает, что без пароля их не прочитать.
             if (!await Task.Run(() => PasswordChange.Finish(p)))
                 problem = ("Открытые копии остались на диске", "Пароль профиля «" + p.Name + "» задан, данные зашифрованы, но прежние незашифрованные файлы удалились не все.\n\n" +

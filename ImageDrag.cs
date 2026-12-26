@@ -139,10 +139,10 @@ internal static class ImageDrag
             if (await BytesAsync(cw, src, from) is not { } bytes || Extension(bytes) is not { } ext) return;
             if (ext is ".webp" or ".avif" && await PngAsync(bytes) is { } png) (bytes, ext) = (png, ".png");
             var context = (page as PageView)?.Context;
-            var hidden = context?.Kind == PageOwnerKind.Incognito;
+            var hidden = context != null && (context.Kind == PageOwnerKind.Incognito || context.Profile?.HasPassword == true);
             var path = await Task.Run(() => Save(bytes, (hidden ? "картинка" : NameOf(src)) + ext));
             if (hidden) Hidden.Add((context!, Path.GetDirectoryName(path)!));
-            if (hidden && context!.IsClosed) Forget(context); // пока записывали, инкогнито закрыли
+            if (hidden && context!.IsClosed) Forget(context); // пока записывали, инкогнито или профиль закрыли
             var file = await StorageFile.GetFileFromPathAsync(path);
             var preview = await PreviewAsync(bytes);
             // Пока картинку готовили, кнопку могли отпустить.

@@ -86,5 +86,6 @@ public sealed class TabContext(PageStore store, EngineHost engine, DownloadList 
     {
         if (forEdit && Open.Store is ProfilePageStore store) store.CloseForEdit();
         else Open.Store.Close();
+        ImageDrag.Forget(Open); // картинки со страниц профиля с паролем открытыми на диске не остаются
     }
 }

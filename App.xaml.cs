@@ -438,7 +438,11 @@ public partial class App : Application
     /// </summary>
     private static async Task RecoverEngineAsync()
     {
-        if (_switching || _exiting || _finishing || _main == null || Session.Profile is not { } profile) return;
+        // Идёт короткая работа (расшифровка другого профиля) — после неё; профиль за это время сменили — восстанавливать нечего.
+        var dead = TabContext.Open;
+        while (_switching && !_exiting) await Task.Delay(200);
+        if (TabContext.Open != dead || dead.IsClosed) return;
+        if (_exiting || _finishing || _main == null || Session.Profile is not { } profile) return;
         EngineDeaths.RemoveAll(t => DateTime.UtcNow - t > TimeSpan.FromMinutes(5));
         EngineDeaths.Add(DateTime.UtcNow);
         if (EngineDeaths.Count > 3)

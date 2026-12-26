@@ -14,6 +14,25 @@ public class OtherProfileTabsTests
     private static TabState Saved(string profile = "work") => OtherProfileTabs.Save(profile, "t1", Url, "Заголовок", "🔥");
 
     [Fact]
+    public void Задали_пароль_адресов_его_вкладок_в_чужих_данных_нет()
+    {
+        var id = "forget-" + Guid.NewGuid().ToString("N")[..8];
+        var dir = ProfileStore.ProfileDir(id);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var files = new FolderFiles(dir);
+            var data = new ProfileData { Windows = [new WindowState { Tabs = [Saved(), Saved("third")] }] };
+            ProfileStore.SaveData(files, data);
+            ProfileStore.SaveData(files, data);
+            OtherProfileTabs.Forget("work", [id, "no-such-profile"]);
+            Assert.Equal("third", Assert.Single(ProfileStore.LoadData(files).Windows[0].Tabs).ProfileId);
+            foreach (var file in Directory.GetFiles(dir)) Assert.DoesNotContain("\"work\"", File.ReadAllText(file));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Вкладка_возвращается_в_свой_профиль()
     {
         var state = JsonSerializer.Deserialize<TabState>(JsonSerializer.Serialize(Saved(), ProfileStore.Json), ProfileStore.Json)!;

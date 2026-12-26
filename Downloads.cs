@@ -138,6 +138,8 @@ public sealed class DownloadList
 
     public DownloadList() => _saveTimer.Tick += (_, _) => Flush();
 
+    /// <summary>Качается или стоит на паузе: движок ещё нужен.</summary>
+    public bool HasUnfinished => Items.Any(d => d.IsActive);
     public int ActiveCount => Items.Count(d => d.State == DownloadState.InProgress);
     public bool AnyNew => Items.Any(d => d.IsNew);
 

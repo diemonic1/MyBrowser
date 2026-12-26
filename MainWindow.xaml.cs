@@ -1007,6 +1007,14 @@ public sealed partial class MainWindow : Window
         _strip.Add(tab, index);
         if (activate) Activate(tab);
         tab.Loaded = LoadTabAsync(tab, url);
+        if (view == null && context is { Other: not null, IsClosed: true })
+            UiThread.Post(() => // не раньше, чем вкладку получит вызвавший
+            {
+                if (tab.Removed || App.IsExiting) return;
+                var host = Host(tab);
+                host.CloseTabNow(tab);
+                _ = host._dialogs.Info("Вкладка не открылась", "Профиль «" + context.Name + "» как раз закрывается. Откройте ссылку ещё раз.");
+            });
         return tab;
     }
 
