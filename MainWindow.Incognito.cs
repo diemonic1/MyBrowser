@@ -5,6 +5,8 @@ namespace MyBrowser.Next;
 // Окна инкогнито (docs/ARCHITECTURE.md, п. 69). Такое окно — дополнительное, но не профиля: страницы открывает сессия инкогнито
 // (IncognitoSession), смена профиля его не закрывает, оно не запоминается и само ничего не запоминает. Закладки и приложения в нём — открытого
 // профиля. Программа сама в него ничего не открывает: Focused и Regular его не видят.
+// Вкладка инкогнито бывает и в обычном окне (п. 70): пока она открыта, окно показывает её загрузки, прячет кнопки расширений и её название с
+// панели задач, а набранное в строке адреса остаётся в инкогнито (ActiveContext).
 public sealed partial class MainWindow
 {
     /// <summary>Заголовок всех окон инкогнито: на панели задач и в Alt+Tab — ни сайта, ни программы.</summary>
@@ -13,6 +15,20 @@ public sealed partial class MainWindow
     /// <summary>Владелец страниц окна инкогнито; null — окно обычное. Меняется только после падения движка.</summary>
     private TabContext? _incognito;
     internal bool IsIncognito => _incognito != null;
+    /// <summary>Место окна инкогнито в сессии (<see cref="IncognitoSession.Enter"/>).</summary>
+    private object? _incognitoSeat;
+
+    /// <summary>Сессия инкогнито, страница которой сейчас открыта в окне: в обычном — когда открыта вкладка инкогнито; null — страница профиля.</summary>
+    private TabContext? ActiveIncognito => _incognito ?? (_active is { IsSettings: false, Context: { IsIncognito: true } context } ? context : null);
+
+    /// <summary>Чья страница открыта. Ей принадлежит то, что человек делает с ней из окна: набранный адрес, поиск, ссылка на программу.</summary>
+    private TabContext ActiveContext => ActiveIncognito ?? WindowContext;
+
+    /// <summary>Вкладки инкогнито в обычном окне: каждая сама держит сессию.</summary>
+    private List<BrowserTab> IncognitoTabs => IsIncognito ? [] : _strip.Tabs.Where(t => !t.IsSettings && t.Context.IsIncognito).ToList();
+
+    /// <summary>Кто уйдёт из сессии вместе с этим окном.</summary>
+    private IEnumerable<object> SessionSeats => _incognitoSeat is { } seat ? [seat] : IncognitoTabs;
 
     /// <summary>Окна профиля — все, кроме инкогнито.</summary>
     private static IEnumerable<MainWindow> Regular => All.Where(w => !w.IsIncognito);
@@ -23,14 +39,50 @@ public sealed partial class MainWindow
     /// <summary>Окно, с которым сейчас работают, — любое, и инкогнито. Для вопросов программы и места нового окна; открывать в нём — нельзя.</summary>
     internal static MainWindow? FocusedAny => _lastActive is { _closed: false } w && w.AppWindow.IsVisible ? w : Focused;
 
-    /// <summary>Окно для страниц этого владельца, когда своего окна у них нет: у инкогнито — окно инкогнито, у остальных — обычное.</summary>
+    /// <summary>
+    /// Окно для страниц этого владельца, когда своего окна у них нет: у инкогнито — то, где оно уже есть (лучше окно инкогнито), у остальных —
+    /// обычное.
+    /// </summary>
     private static MainWindow? HostFor(TabContext context)
     {
         if (context.Kind != PageOwnerKind.Incognito) return Focused;
-        return FocusedAny is { IsIncognito: true } w ? w : All.LastOrDefault(x => x.IsIncognito && !x._closed) ?? Focused;
+        bool Has(MainWindow w) => !w._closed && (w.IsIncognito || w._strip.Tabs.Any(t => t.Context == context));
+        return FocusedAny is { } w && Has(w) ? w : All.LastOrDefault(x => x.IsIncognito && !x._closed) ?? All.LastOrDefault(Has) ?? Focused;
     }
 
     private static void OpenIncognito(MainWindow? from) => OpenWindow(from, incognito: true);
+
+    // ───────────────────────────── ссылка в инкогнито ─────────────────────────────
+
+    /// <summary>«Открыть в окне инкогнито» — всегда новое окно.</summary>
+    private void OpenInIncognitoWindow(string url) => OpenWindow(this, [url], incognito: true);
+
+    /// <summary>«Открыть во вкладке инкогнито» — в этом окне, после <paramref name="after"/> (без неё — после открытой), сразу на экране.</summary>
+    private void OpenInIncognitoTab(string url, BrowserTab? after = null)
+    {
+        if (_closed || Session.Profile == null || App.IsExiting || App.IsSwitching) return;
+        var seat = new object(); // держит новую сессию, пока у неё нет ни одной вкладки
+        try { OpenTab(url, IncognitoSession.Enter(seat), activate: true, after: after); }
+        catch (Exception ex)
+        {
+            // В профиле вместо инкогнито не открывать никогда.
+            Journal.Log(ex);
+            _ = _dialogs.Info("Инкогнито не открылось", "Не удалось начать режим инкогнито. Подробности — в errors.log.");
+        }
+        finally { IncognitoSession.Leave(seat); }
+    }
+
+    /// <summary>
+    /// Открыли другую страницу: окно показывает то, что относится к её владельцу. У вкладки инкогнито — её загрузки и ни одной кнопки расширений:
+    /// они работают только со страницами профиля.
+    /// </summary>
+    private void ShowOwnerParts()
+    {
+        ShowExtensionButtons();
+        if (_watchedDownloads == WindowDownloads) return;
+        WatchDownloads();
+        UpdateDownloadsButton();
+    }
 
     /// <summary>Профиль выбрали в меню или сочетанием. Окно инкогнито остаётся как есть, поэтому выбранный профиль показывается в обычном.</summary>
     private static async Task ChooseProfileAsync(ProfileInfo p, bool fromIncognito)
@@ -80,25 +132,29 @@ public sealed partial class MainWindow
 
     // ───────────────────────────── закрытие ─────────────────────────────
 
-    /// <summary>Окно закрыто. Последнее — загрузки отменяются, пока их страницы живы: иначе движок бросил бы недокачанные файлы как есть.</summary>
-    private void CancelIncognitoDownloads()
-    {
-        if (_incognito is { } context && IncognitoSession.IsLast(context)) context.Downloads.Reload(null);
-    }
-
-    private void LeaveIncognito()
-    {
-        if (_incognito is { } context) IncognitoSession.Leave(context);
-    }
+    /// <summary>Окна профиля сейчас закроются вместе со своими вкладками инкогнито.</summary>
+    internal static void ProfileIsClosing() => IncognitoSession.CancelDownloadsWithout(Regular.SelectMany(w => w.IncognitoTabs));
 
     private static bool _asking;
 
-    /// <summary>Закрывают последнее окно инкогнито, а загрузка не закончена: true — окно пока остаётся, вопрос задан.</summary>
-    private bool AsksBeforeClose()
+    /// <summary>Закрывают последнее окно, где есть инкогнито, а загрузка не закончена: true — окно пока остаётся, вопрос задан.</summary>
+    private bool AsksBeforeClose() => AsksBefore(SessionSeats, () => { if (!_closed) Close(); });
+
+    /// <summary>Эти уйдут из сессии, и она кончится, а загрузка не закончена: true — вопрос задан, <paramref name="close"/> будет, если согласятся.</summary>
+    private bool AsksBefore(IEnumerable<object> leaving, Action close)
     {
-        if (App.IsExiting || _incognito is not { } context || !IncognitoSession.IsLast(context) || !IncognitoSession.HasDownloads) return false;
-        Ask(this, () => { if (!_closed) Close(); });
+        if (App.IsExiting || !IncognitoSession.HasDownloads || !IncognitoSession.EndsWithout(leaving)) return false;
+        Ask(this, close);
         return true;
+    }
+
+    /// <summary>
+    /// Меняют профиль: вкладки инкогнито закроются вместе с окнами. Последние, а загрузка не закончена — вопрос; false — профиль не менять.
+    /// </summary>
+    internal static async Task<bool> MayLeaveProfileAsync()
+    {
+        if (!IncognitoSession.HasDownloads || !IncognitoSession.EndsWithout(Regular.SelectMany(w => w.IncognitoTabs))) return true;
+        return FocusedAny is not { } window || await AskAsync(window);
     }
 
     /// <summary>«Выйти из программы» в меню и в трее: незаконченная загрузка инкогнито пропала бы без следа — список её не помнит.</summary>
@@ -110,36 +166,89 @@ public sealed partial class MainWindow
 
     private static async void Ask(MainWindow window, Action close)
     {
-        if (_asking) return;
+        try { if (await AskAsync(window)) close(); }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    /// <returns>true — «Прервать и закрыть». Вопрос уже на экране — второго нет, ответ «нет».</returns>
+    private static async Task<bool> AskAsync(MainWindow window)
+    {
+        if (_asking) return false;
         _asking = true;
         try
         {
             window.RevealForDialog();
-            var answer = await window._dialogs.Ask("Загрузка не закончена",
-                "Когда закроется последнее окно инкогнито, загрузка прервётся. Продолжить её потом не получится.", 420, "Оставить открытым", "Прервать и закрыть");
-            if (answer == 1) close();
+            return await window._dialogs.Ask("Загрузка не закончена",
+                "Когда закроется последнее окно или вкладка инкогнито, загрузка прервётся. Продолжить её потом не получится.", 420,
+                "Оставить открытым", "Прервать и закрыть") == 1;
         }
-        catch (Exception ex) { Journal.Log(ex); }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            return false;
+        }
         finally { _asking = false; }
     }
 
-    /// <summary>Выход из программы: закрыть окна инкогнито и немного подождать, пока их папка удалится.</summary>
+    /// <summary>Выход из программы: закрыть окна и вкладки инкогнито и немного подождать, пока их папка удалится. Окна уже спрятаны.</summary>
     internal static async Task EndIncognitoAsync()
     {
-        foreach (var w in All.Where(w => w.IsIncognito && !w._closed).ToList())
-            try { w.Close(); }
+        IncognitoSession.CancelDownloadsWithout(All.SelectMany(w => w.SessionSeats));
+        foreach (var w in All.Where(w => !w._closed).ToList())
+            try
+            {
+                if (w.IsIncognito) w.Close();
+                else w.DropIncognitoTabs();
+            }
             catch (Exception ex) { Journal.Log(ex); }
         await IncognitoSession.EndedAsync(TimeSpan.FromSeconds(5));
     }
 
+    /// <summary>Программа закрывается: другую вкладку на место открытой уже не открывать.</summary>
+    private void DropIncognitoTabs()
+    {
+        foreach (var tab in IncognitoTabs)
+        {
+            _recent.Remove(tab);
+            if (_active == tab) _active = null;
+            RemoveTab(tab);
+        }
+    }
+
     // ───────────────────────────── падение движка ─────────────────────────────
 
-    /// <summary>Движок инкогнито упал: окна переходят в новую сессию, их вкладки открываются в ней заново.</summary>
+    /// <summary>Движок инкогнито упал: окна и вкладки переходят в новую сессию и открываются в ней заново.</summary>
     internal static void MoveIncognito(TabContext dead, TabContext next)
     {
-        foreach (var w in All.Where(w => w._incognito == dead).ToList())
-            try { w.MoveToSession(next); }
+        foreach (var w in All.ToList())
+            try
+            {
+                if (w._incognito == dead) w.MoveToSession(next);
+                else if (!w._closed && !w.IsIncognito) w.MoveTabsToSession(dead, next);
+            }
             catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    /// <summary>Вкладки инкогнито обычного окна: каждая — на своём месте, загрузится, когда её откроют. Вкладки профиля не трогаются.</summary>
+    private void MoveTabsToSession(TabContext dead, TabContext next)
+    {
+        using var instantly = Motion.Instantly();
+        foreach (var old in IncognitoTabs.Where(t => t.Context == dead))
+        {
+            if (!IsSaved(old.Url)) // пустая: открывать заново нечего
+            {
+                CloseTabNow(old);
+                continue;
+            }
+            var tab = new BrowserTab(next) { Url = old.Url, Title = old.Title, PendingUrl = old.Url, Reaction = old.Reaction, Owner = this };
+            IncognitoSession.Enter(tab); // раньше, чем уйдёт прежняя: сессия не кончается
+            _pages.Children.Add(tab.View);
+            _strip.Add(tab, _strip.Tabs.ToList().IndexOf(old) + 1);
+            _strip.SetIcon(tab, old.Icon.Source as Microsoft.UI.Xaml.Media.Imaging.BitmapImage);
+            if (_recent.IndexOf(old) is >= 0 and var i) _recent[i] = tab;
+            if (_active == old) Activate(tab);
+            RemoveTab(old);
+        }
     }
 
     private void MoveToSession(TabContext next)
@@ -166,5 +275,5 @@ public sealed partial class MainWindow
     }
 
     internal static void SayIncognitoBroken(TabContext context) => _ = HostFor(context)?._dialogs.Info("Браузерный движок не работает",
-        "В режиме инкогнито он несколько раз подряд завершился с ошибкой. Закройте окна инкогнито и откройте снова.");
+        "В режиме инкогнито он несколько раз подряд завершился с ошибкой. Закройте все окна и вкладки инкогнито и откройте снова.");
 }

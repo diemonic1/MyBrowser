@@ -38,6 +38,7 @@ public sealed class DownloadsPanel : Grid
     private bool _pending;
 
     private readonly Func<DownloadList> _downloads;
+    private DownloadList? _shown;
     public bool IsOpen => Visibility == Visibility.Visible;
     /// <summary>Нажали «Показать в папке» и т. п. — карточка закрывается.</summary>
     public event Action? Closed;
@@ -207,8 +208,9 @@ public sealed class DownloadsPanel : Grid
         _card.Width = Math.Clamp(ui.DownloadsWidth, MinW, Math.Max(MinW, maxW));
         _card.Height = Math.Clamp(ui.DownloadsHeight, MinH, Math.Max(MinH, maxH));
         Fill();
-        _downloads().Items.CollectionChanged += ItemsChanged;
-        _downloads().CheckFiles(); // на месте ли скачанные файлы — в фоне
+        _shown = _downloads();
+        _shown.Items.CollectionChanged += ItemsChanged;
+        _shown.CheckFiles(); // на месте ли скачанные файлы — в фоне
         Motion.SetOpacity(_card, 0);
         Motion.SetTranslation(_card, new System.Numerics.Vector3(0, -8, 0));
         Motion.Fade(_card, 1, Motion.Show);
@@ -218,7 +220,9 @@ public sealed class DownloadsPanel : Grid
     public void Hide()
     {
         if (!IsOpen) return;
-        _downloads().Items.CollectionChanged -= ItemsChanged;
+        // Именно с того списка, что показывали: окно уже могло перейти к загрузкам другого владельца.
+        if (_shown != null) _shown.Items.CollectionChanged -= ItemsChanged;
+        _shown = null;
         foreach (var u in _unsubscribe) u();
         _unsubscribe.Clear();
         _rows.Clear();

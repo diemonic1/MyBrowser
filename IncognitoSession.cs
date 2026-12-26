@@ -9,7 +9,7 @@ namespace MyBrowser.Next;
 /// </summary>
 internal static class IncognitoSession
 {
-    private static int _users;
+    private static readonly SessionUsers Users = new();
     /// <summary>Папки этого запуска: уборка остатков прошлых (<see cref="CleanUp"/>) их не трогает.</summary>
     private static readonly ConcurrentDictionary<string, bool> Mine = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Законченные сессии, чей движок ещё завершается, а папка не удалена.</summary>
@@ -25,24 +25,36 @@ internal static class IncognitoSession
     /// </summary>
     private static bool AnyExtensionAllowed => false;
 
-    /// <summary>Окно (или вкладка) инкогнито открывается: идущая сессия или новая. Каждый вызов кончается своим <see cref="Leave"/>.</summary>
-    public static TabContext Enter()
+    /// <summary>
+    /// Окно инкогнито или вкладка инкогнито в обычном окне открывается: идущая сессия или новая. Каждый <paramref name="user"/> потом уходит
+    /// (<see cref="Leave"/>). Вкладки в окне инкогнито сюда не входят: их держит окно.
+    /// </summary>
+    public static TabContext Enter(object user)
     {
         Current ??= Start();
-        _users++;
+        Users.Enter(user);
         return Current;
     }
 
-    /// <summary>Закрыто последнее — сессии больше нет. Страницы закрывшегося к этому моменту закрыты.</summary>
-    public static void Leave(TabContext context)
+    /// <summary>Закрыто последнее — сессии больше нет. Страницы закрывшегося к этому моменту закрыты. Не входил — ничего не происходит.</summary>
+    public static void Leave(object user)
     {
-        if (context != Current || --_users > 0) return;
+        if (!Users.Leave(user) || Current is not { } context) return;
         Current = null;
         End(context);
     }
 
-    /// <summary>Уйдёт этот пользователь — сессия кончится.</summary>
-    public static bool IsLast(TabContext context) => context == Current && _users == 1;
+    /// <summary>Уйдут все эти — сессия кончится.</summary>
+    public static bool EndsWithout(IEnumerable<object> leaving) => Current != null && Users.EndsWithout(leaving);
+
+    /// <summary>
+    /// Эти сейчас закроются. С ними кончится и сессия — загрузки отменяются, пока их страницы живы: иначе движок бросил бы недокачанные файлы
+    /// как есть.
+    /// </summary>
+    public static void CancelDownloadsWithout(IEnumerable<object> leaving)
+    {
+        if (EndsWithout(leaving)) Current!.Downloads.Reload(null);
+    }
 
     /// <summary>Есть незаконченные загрузки: конец сессии их оборвёт.</summary>
     public static bool HasDownloads => Current?.Downloads.Items.Any(d => d.IsActive) == true;

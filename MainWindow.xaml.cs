@@ -529,10 +529,11 @@ public sealed partial class MainWindow : Window
             Motion.VisualOf(_loadingSpinner).StopAnimation("RotationAngleInDegrees");
             return;
         }
-        _loadingText.Text = CurrentView == null ? "Подготавливаю профиль…" : WindowContext.Engine.Preparing ? "Открываю данные сайтов…" : "Загружаю страницу…";
-        _loadingBar.Watch(WindowContext.Engine.Unpacking);
+        var engine = ActiveContext.Engine;
+        _loadingText.Text = CurrentView == null ? "Подготавливаю профиль…" : engine.Preparing ? "Открываю данные сайтов…" : "Загружаю страницу…";
+        _loadingBar.Watch(engine.Unpacking);
         if (_loadingShown) return;
-        if (Motion.IsInstant || WindowContext.Engine.Preparing || CurrentView == null) { Show(); return; }
+        if (Motion.IsInstant || engine.Preparing || CurrentView == null) { Show(); return; }
         if (_loadingTimer == null)
         {
             _loadingTimer = DispatcherQueue.CreateTimer();
@@ -848,7 +849,7 @@ public sealed partial class MainWindow : Window
             if (_home != home) return; // профиль уже сменили
             var cw = home.CoreWebView2;
             AttachCommon(home, null);
-            AttachImageMenu(cw, home.Context, () => home, address => OpenTab(address, home.Context, activate: true), fromApp: false);
+            AttachImageMenu(cw, home.Context, () => home, address => OpenTab(address, home.Context, activate: true), () => this, fromApp: false);
             AttachPasteImageSearch(cw, home.Context);
             SearchDroppedImage(home, () => this);
             var ownNavigation = true; // самый первый переход — загрузка самой стартовой; дальше любой чужой адрес — ссылка
@@ -897,8 +898,13 @@ public sealed partial class MainWindow : Window
     /// <param name="context">Чья вкладка: владелец страницы, с которой её открыли, а если открывает само окно — <see cref="WindowContext"/>.</param>
     private BrowserTab OpenTab(string? url, TabContext context, bool activate, BrowserTab? after = null, bool hold = false, PageView? view = null)
     {
+        // Сессия инкогнито, чья страница просит вкладку, успела кончиться (или начаться заново после падения движка) — вкладка будет в идущей.
+        object? seat = null;
+        if (view == null && !IsIncognito && context.IsIncognito && context != IncognitoSession.Current) context = IncognitoSession.Enter(seat = new object());
         // view — страница, которую уже создали и поставили в окно (OpenBlankAsync).
         var tab = view == null ? new BrowserTab(context) : new BrowserTab(view);
+        if (!IsIncognito && tab.Context.IsIncognito) IncognitoSession.Enter(tab); // уйдёт в RemoveTab
+        if (seat != null) IncognitoSession.Leave(seat);
         (tab.Url, tab.Loading, tab.Owner, tab.Held) = (url ?? "", true, this, hold && !activate);
         tab.Drawn = url == null; // страницу открывает вызвавший, она может остаться и пустой — ждать нечего
         if (view == null) _pages.Children.Add(tab.View);
@@ -1031,7 +1037,7 @@ public sealed partial class MainWindow : Window
             var cw = tab.View.CoreWebView2;
             // Вкладку можно перенести в другое окно — обработчики обращаются к окну, где она сейчас (Host), а не к этому.
             AttachCommon(tab.View, tab);
-            AttachImageMenu(cw, tab.Context, () => tab.View, address => Host(tab).OpenTab(address, tab.Context, activate: true, after: tab), fromApp: false, tab);
+            AttachImageMenu(cw, tab.Context, () => tab.View, address => Host(tab).OpenTab(address, tab.Context, activate: true, after: tab), () => Host(tab), fromApp: false, tab);
             SearchDroppedImage(tab.View, () => Host(tab)); // стартовая бывает и обычной вкладкой
             WireTabAudio(tab, cw);
             WireTranslation(tab, cw);
@@ -1233,6 +1239,7 @@ public sealed partial class MainWindow : Window
         _active = tab;
         ShowDevice(null); // открыли свою вкладку — в полосе снова свои
         CloseOverlays(); // перешли на другую страницу — панели над страницей больше не нужны
+        ShowOwnerParts();
         if (tab != null)
         {
             _recent.Remove(tab);
@@ -1281,9 +1288,11 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Заголовок окна (панель задач, Alt+Tab) — заголовок страницы, без него — её сайт (как в WPF-версии).
     /// В конце — « - MyBrowser»: панель задач Windows 11 отрезает от заголовка всё после последнего « - », считая это
-    /// названием программы, и без него пропадал бы кусок названия страницы. Стартовая — просто «MyBrowser».</summary>
+    /// названием программы, и без него пропадал бы кусок названия страницы. Стартовая — просто «MyBrowser».
+    /// Открыта вкладка инкогнито — «Инкогнито»: ни сайта, ни названия на панели задач, в Alt+Tab и у других программ.</summary>
     private static string TitleOf(BrowserTab tab)
     {
+        if (tab.Context.IsIncognito && !tab.IsSettings) return IncognitoTitle + TitleSuffix;
         if (!string.IsNullOrWhiteSpace(tab.Title)) return tab.Title.Trim() + TitleSuffix;
         var host = UrlUtil.HostOf(tab.Url);
         return host.Length > 0 ? host + TitleSuffix : "MyBrowser";
@@ -1294,7 +1303,13 @@ public sealed partial class MainWindow : Window
     /// <summary>Единственное место, где окну ставится заголовок: у инкогнито он всегда один, без сайта и программы.</summary>
     private void SetTitle(string title) => Title = IsIncognito ? IncognitoTitle : title;
 
+    /// <summary>Закрыть вкладку. Последняя вкладка инкогнито, а загрузка не закончена — сначала вопрос.</summary>
     private void CloseTab(BrowserTab tab)
+    {
+        if (!AsksBefore([tab], () => CloseTabNow(tab))) CloseTabNow(tab);
+    }
+
+    private void CloseTabNow(BrowserTab tab)
     {
         var tabs = _strip.Tabs;
         var index = tabs.ToList().IndexOf(tab);
@@ -1360,6 +1375,7 @@ public sealed partial class MainWindow : Window
 
     private void RemoveTab(BrowserTab tab)
     {
+        IncognitoSession.CancelDownloadsWithout([tab]);
         UnregisterExtTab(tab);
         PageWindow.ClosePictureOf(tab.View);
         _strip.Remove(tab);
@@ -1368,6 +1384,7 @@ public sealed partial class MainWindow : Window
         try { MediaControls.Detach(tab.View.CoreWebView2); } catch { /* страницы ещё нет */ }
         if (tab.IsSettings) SettingsTabRemoved(tab);
         try { tab.View.Close(); } catch (Exception ex) { Journal.Log(ex); }
+        IncognitoSession.Leave(tab); // вкладка инкогнито в обычном окне; последняя — сессия кончается
     }
 
     private void CycleTab(int direction)
@@ -1449,7 +1466,7 @@ public sealed partial class MainWindow : Window
             var text = _address.Text.Trim();
             if (text.Length == 0) return;
             _programmaticText = _address.Text; // набранное отправлено: дальше строка снова следует за страницей
-            OpenFromAddress(AddressTarget(text), newTab: false, WindowContext);
+            OpenFromAddress(AddressTarget(text), newTab: false, ActiveContext);
         }
         else if (e.Key == VirtualKey.Escape)
         {
@@ -1473,7 +1490,7 @@ public sealed partial class MainWindow : Window
             OpenSettings(UrlUtil.IsSiteData(url) ? "Данные сайтов" : null);
             return;
         }
-        if (AppLinks.Is(url)) { OpenAppLink(url, null, byUser: true); return; }
+        if (AppLinks.Is(url)) { OpenAppLink(url, null, byUser: true, context); return; }
         if (_active == null || _active.IsSettings || newTab) // вкладка «Настройки» — не страница: адрес открывается новой вкладкой
         {
             OpenTab(url, context, activate: true, after: _active);

@@ -22,6 +22,7 @@ namespace MyBrowser.Next;
 ///    Файл-картинка, брошенный на стартовую из Проводника, ищется так же (<see cref="SearchDroppedImage"/>).
 /// 2. Меню правой кнопки у картинки на любой странице и в приложениях: «Открыть картинку в новой вкладке» и
 ///    «Найти по картинке в …» — над пунктами движка про изображение.
+/// 3. Там же, у ссылки: «Открыть в окне инкогнито» и «Открыть во вкладке инкогнито».
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -242,9 +243,10 @@ public sealed partial class MainWindow
     /// браузер показывается сам, а адрес открывается сразу.
     /// </summary>
     /// <param name="context">Чья страница: всё, что из неё ищут и открывают, — того же владельца.</param>
+    /// <param name="window">Окно браузера, где открыть ссылку из меню: спрашивается при нажатии (вкладку могли перенести, окно — закрыть).</param>
     /// <param name="tab">Вкладка страницы: меню строит окно, где она сейчас (вкладку могли перенести в другое окно).</param>
     /// <param name="view">Элемент страницы: у него открывается меню программы (<see cref="PageMenu"/>).</param>
-    private void AttachImageMenu(CoreWebView2 cw, TabContext context, Func<FrameworkElement?> view, Action<string> open, bool fromApp, BrowserTab? tab = null)
+    private void AttachImageMenu(CoreWebView2 cw, TabContext context, Func<FrameworkElement?> view, Action<string> open, Func<MainWindow> window, bool fromApp, BrowserTab? tab = null)
     {
         void openUrl(string url) { if (!context.IsClosed) open(url); }
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(ContextImageScript);
@@ -254,6 +256,8 @@ public sealed partial class MainWindow
         {
             PageMenu.Begin(cw);
             if (!fromApp && Host(tab).TryShowTabloMenu(cw, e, view())) return;
+            try { AddLinkItems(cw, e, window, fromApp, tab); }
+            catch (Exception ex) { Journal.Log(ex); }
             try { AddSearchItem(cw, e, openUrl); }
             catch (Exception ex) { Journal.Log(ex); }
             try { if (tab != null) AddTranslateItems(cw, e, tab); }
@@ -265,6 +269,42 @@ public sealed partial class MainWindow
             catch (Exception ex) { Journal.Log(ex); }
             _ = PageMenu.ShowAsync(cw, e, view(), images, openUrl, CopyText);
         };
+    }
+
+    /// <summary>
+    /// Ссылка — «Открыть в окне инкогнито» и «Открыть во вкладке инкогнито», сразу после пункта движка «Открыть ссылку в новом окне».
+    /// Здесь же, третьим, будет «Открыть в другом профиле» (этап 11 плана docs/incognito/PLAN.md).
+    /// </summary>
+    private void AddLinkItems(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, Func<MainWindow> window, bool fromApp, BrowserTab? tab)
+    {
+        var target = e.ContextMenuTarget;
+        if (!target.HasLinkUri) return;
+        var url = ExtensionMenus.Safe(() => target.LinkUri);
+        if (url == null || !LinkMenu.CanOpen(url, ExtensionMenus.Safe(() => target.PageUri))) return;
+        var items = e.MenuItems;
+        var at = 0;
+        for (var i = 0; i < items.Count; i++)
+            if (items[i].Name == "openLinkInNewWindow") at = i + 1;
+
+        void Add(string label, Action<MainWindow> open)
+        {
+            var item = PageMenu.Item(cw, label, CoreWebView2ContextMenuItemKind.Command);
+            item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() =>
+            {
+                try { open(window()); }
+                catch (Exception ex) { Journal.Log(ex); }
+            });
+            items.Insert(at++, item);
+        }
+
+        var first = at == 0;
+        Add("Открыть в окне инкогнито", w => w.OpenInIncognitoWindow(url));
+        Add("Открыть во вкладке инкогнито", w =>
+        {
+            if (fromApp) w.BringToFront(); // из приложения или отдельного окна — показать браузер
+            w.OpenInIncognitoTab(url, after: tab is { Removed: false } && tab.Owner == w ? tab : null);
+        });
+        if (first) items.Insert(at, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
     }
 
     /// <summary>Выделен текст — сверху меню «Искать «…» в Google/Яндексе» (как в WPF-версии): поиск открывается новой вкладкой.</summary>

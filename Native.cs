@@ -297,6 +297,20 @@ public static partial class Native
         return result;
     }
 
+    /// <summary>Какое из этих окон выше остальных на экране; 0 — ни одного.</summary>
+    public static nint Highest(IReadOnlyCollection<nint> windows)
+    {
+        if (windows.Count < 2) return windows.FirstOrDefault();
+        nint found = 0;
+        EnumWindows((h, _) => // сверху вниз
+        {
+            if (!windows.Contains(h)) return true;
+            found = h;
+            return false;
+        }, 0);
+        return found;
+    }
+
     private delegate void WinEventProc(nint hook, uint evt, nint hwnd, int obj, int child, uint thread, uint time);
     [DllImport("user32.dll")] private static extern nint SetWinEventHook(uint min, uint max, nint module, WinEventProc proc, uint process, uint thread, uint flags);
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(nint hook);

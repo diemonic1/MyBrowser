@@ -441,7 +441,8 @@ public sealed partial class MainWindow
     {
         if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false, WindowContext); return; } // закладка на настройки
         if (!IsBookmarkable(url)) return;
-        if (!IsWebUrl(url)) { OpenFromAddress(url, newTab, WindowContext); return; } // страница расширения — тем же путём, что из строки адреса
+        // Страница расширения — тем же путём, что из строки адреса, но не во вкладке инкогнито: её движок расширений профиля не знает.
+        if (!IsWebUrl(url)) { OpenFromAddress(url, newTab || ActiveContext != WindowContext, WindowContext); return; }
         if (!newTab && _active is { } tab && tab.View.CoreWebView2 is { } cw)
         {
             cw.Navigate(url);
@@ -500,6 +501,11 @@ public sealed partial class MainWindow
         {
             Add("Открыть", () => OpenBookmark(node.Url!, newTab: false), opens: true);
             Add("Открыть в новой вкладке", () => OpenBookmark(node.Url!, newTab: true)); // папка остаётся открытой (как в WPF-версии)
+            if (LinkMenu.CanOpen(node.Url, node.Url))
+            {
+                Add("Открыть в окне инкогнито", () => OpenInIncognitoWindow(node.Url!), opens: true);
+                Add("Открыть во вкладке инкогнито", () => OpenInIncognitoTab(node.Url!), opens: true);
+            }
             Add("Копировать ссылку", () => CopyText(node.Url!));
             Sep();
             Add("Изменить…", () => EditBookmark(node));

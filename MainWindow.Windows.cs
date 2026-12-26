@@ -85,12 +85,12 @@ public sealed partial class MainWindow
     {
         if (Primary == null || Session.Profile == null || App.IsExiting || App.IsSwitching) return null;
         MainWindow w;
-        TabContext? session = null;
-        try { w = new MainWindow(Session.Ui, primary: false, session = incognito ? IncognitoSession.Enter() : null); }
+        var seat = incognito ? new object() : null;
+        try { w = new MainWindow(Session.Ui, primary: false, seat != null ? IncognitoSession.Enter(seat) : null) { _incognitoSeat = seat }; }
         catch (Exception ex)
         {
             Journal.Log(ex);
-            if (session != null) IncognitoSession.Leave(session);
+            if (seat != null) IncognitoSession.Leave(seat);
             return null;
         }
         using var instantly = Motion.Instantly();
@@ -479,9 +479,9 @@ public sealed partial class MainWindow
             _edge?.ClosePopup();
             _sidebarWindow = null;
         }
-        CancelIncognitoDownloads();
+        IncognitoSession.CancelDownloadsWithout(SessionSeats);
         ReleasePages();
-        LeaveIncognito();
+        if (_incognitoSeat is { } seat) IncognitoSession.Leave(seat);
         if (App.IsExiting) return;
         Session.SaveSoon(); // вкладки закрытого окна больше не сохраняются
         ExtensionsHub.Runtime?.StateChanged();
@@ -754,8 +754,17 @@ public sealed partial class MainWindow
     /// <summary>«Настройки» — не страница движка, их не переносят.</summary>
     private static bool CanMove(BrowserTab tab) => !tab.IsSettings && !tab.Removed;
 
-    /// <summary>Единственную вкладку дополнительного окна некуда выносить «в новое окно»: окно и так одно с ней.</summary>
-    private bool IsLoneTab(BrowserTab tab) => !_isPrimary && _strip.Tabs.Count == 1 && _strip.Tabs[0] == tab;
+    /// <summary>
+    /// Единственную вкладку дополнительного окна некуда выносить «в новое окно»: окно и так одно с ней. Вкладку инкогнито из обычного окна —
+    /// есть куда: новое окно будет окном инкогнито.
+    /// </summary>
+    private bool IsLoneTab(BrowserTab tab) => !_isPrimary && _strip.Tabs.Count == 1 && _strip.Tabs[0] == tab && tab.Context.IsIncognito == IsIncognito;
+
+    /// <summary>Из дополнительного окна унесли последнюю вкладку — оно закрывается.</summary>
+    private void CloseIfEmpty()
+    {
+        if (!_isPrimary && _strip.Tabs.Count == 0) DispatcherQueue.TryEnqueue(() => { if (!_closed && _strip.Tabs.Count == 0) Close(); });
+    }
 
     /// <summary>Вкладка уходит из этого окна в другое: страница не закрывается, обработчики переходят к новому окну (<see cref="Host"/>).</summary>
     private void DetachTab(BrowserTab tab)
@@ -777,6 +786,9 @@ public sealed partial class MainWindow
     private void AdoptTab(BrowserTab tab, int index = -1)
     {
         tab.Owner = this;
+        // В обычном окне вкладка инкогнито держит сессию сама, в окне инкогнито — окно; прежнее окно ещё держит свою.
+        if (tab.Context.IsIncognito && !IsIncognito) IncognitoSession.Enter(tab);
+        else IncognitoSession.Leave(tab);
         tab.IsActive = false;
         tab.NewCell();
         tab.View.Visibility = Visibility.Collapsed;
@@ -828,30 +840,42 @@ public sealed partial class MainWindow
         to.BringToFront();
     }
 
-    /// <summary>Над полосой вкладок какого окна точка экрана (вкладку тащат туда); null — ни одного.</summary>
+    /// <summary>Можно ли этой вкладке в это окно (<see cref="TabMoves"/>).</summary>
+    private bool Accepts(BrowserTab tab) => TabMoves.CanJoin(tab.Context.Kind, WindowContext.Kind);
+
+    /// <summary>
+    /// Над полосой вкладок какого окна точка экрана (вкладку тащат туда); null — ни одного. Окна могут стоять друг над другом — берётся верхнее:
+    /// оно может вкладку и не принять (<see cref="Accepts"/>).
+    /// </summary>
     private MainWindow? DropTarget(Native.POINT p)
     {
+        var under = new List<MainWindow>();
         foreach (var w in All)
         {
-            if (w == this || w.IsIncognito != IsIncognito || !w.Shown || w._inTray || w._strip.XamlRoot == null) continue;
+            if (w == this || !w.Shown || w._inTray || w._strip.XamlRoot == null) continue;
             var r = Native.ElementRect(w._strip, w._hwnd);
-            if (p.X >= r.Left - 10 && p.X < r.Right + 10 && p.Y >= r.Top - 10 && p.Y < r.Bottom + 10) return w;
+            if (p.X >= r.Left - 10 && p.X < r.Right + 10 && p.Y >= r.Top - 10 && p.Y < r.Bottom + 10) under.Add(w);
         }
-        return null;
+        if (under.Count < 2) return under.FirstOrDefault();
+        var top = Native.Highest(under.Select(w => w._hwnd).ToList());
+        return under.FirstOrDefault(w => w._hwnd == top) ?? under[0];
     }
 
     /// <summary>Вкладку тащат за пределами полосы: за курсором — её копия с подписью, что будет, если отпустить.</summary>
     private void OnTabDraggedOutside(BrowserTab tab)
     {
         if (!CanMove(tab)) return;
-        var hint = DropTarget(Native.Cursor()) != null ? "Перенести в это окно" : IsLoneTab(tab) ? null : "Открыть в новом окне";
+        var hint = DropTarget(Native.Cursor()) is { } target
+            ? target.Accepts(tab) ? "Перенести в это окно" : "В окно инкогнито обычную вкладку не перенести"
+            : IsLoneTab(tab) ? null : tab.Context.IsIncognito && !IsIncognito ? "Открыть в окне инкогнито" : "Открыть в новом окне";
         TabGhost.Show(tab, _strip.TabWidth, _strip.DragGrab, hint, Math.Clamp(_ui.TabTextSize, 9, 18),
             _strip.SpecialOwner(tab), _ui.SpecialTabs ?? SpecialTabStyle.Outline);
     }
 
     /// <summary>
     /// Вкладку отпустили за пределами полосы (как DropTabOutside WPF-версии): над полосой другого окна — переезжает туда
-    /// (дополнительное окно, оставшееся без вкладок, закрывается), иначе — открывается новым окном там, где её отпустили.
+    /// (дополнительное окно, оставшееся без вкладок, закрывается), иначе — открывается новым окном там, где её отпустили. Окно инкогнито чужую
+    /// вкладку не принимает — она остаётся на месте. Вынесенная вкладка инкогнито — всегда окно инкогнито.
     /// </summary>
     private void OnTabDroppedOutside(BrowserTab tab)
     {
@@ -860,13 +884,15 @@ public sealed partial class MainWindow
         var p = Native.Cursor();
         if (DropTarget(p) is { } target)
         {
+            if (!target.Accepts(tab)) return;
             MoveTabTo(tab, target, target._strip.IndexAt(p, target._hwnd));
-            if (!_isPrimary && _strip.Tabs.Count == 0) DispatcherQueue.TryEnqueue(() => { if (!_closed && _strip.Tabs.Count == 0) Close(); });
+            CloseIfEmpty();
             return;
         }
         if (IsLoneTab(tab)) return;
         DetachTab(tab);
-        if (OpenWindow(this, adopt: tab, at: p, incognito: IsIncognito) == null) AdoptTab(tab); // окно не открылось — вкладка остаётся здесь
+        if (OpenWindow(this, adopt: tab, at: p, incognito: tab.Context.IsIncognito) == null) AdoptTab(tab); // окно не открылось — вкладка остаётся здесь
+        else CloseIfEmpty();
     }
 
     /// <summary>
@@ -876,13 +902,15 @@ public sealed partial class MainWindow
     private void MoveTabToOtherMonitor(BrowserTab tab)
     {
         if (!CanMove(tab) || !_strip.Tabs.Contains(tab) || NextMonitor() is not { } m) return;
-        var there = All.FirstOrDefault(w => w != this && w.IsIncognito == IsIncognito && w.Shown && !w._inTray && Native.MonitorOf(w._hwnd)?.Handle == m.Handle);
+        // Вкладке инкогнито лучше окно инкогнито, но подойдёт и обычное.
+        var there = All.Where(w => w != this && w.Accepts(tab) && w.Shown && !w._inTray && Native.MonitorOf(w._hwnd)?.Handle == m.Handle)
+            .OrderByDescending(w => w.IsIncognito == tab.Context.IsIncognito).FirstOrDefault();
         if (there != null)
         {
             MoveTabTo(tab, there);
             return;
         }
         DetachTab(tab);
-        if (OpenWindow(this, monitor: m, adopt: tab, maximized: true, incognito: IsIncognito) == null) AdoptTab(tab);
+        if (OpenWindow(this, monitor: m, adopt: tab, maximized: true, incognito: tab.Context.IsIncognito) == null) AdoptTab(tab);
     }
 }

@@ -372,6 +372,7 @@ public partial class App : Application
         void Do(Action step) { try { step(); } catch (Exception ex) { Journal.Log(ex); } }
         Do(Session.Close); // вкладки всех окон сохранены — дополнительные окна закрываются (как в WPF-версии)
         TabContext.CloseProfile(forEdit: waitEngine); // движок ждут только ради смены пароля
+        Do(MainWindow.ProfileIsClosing);
         Do(() => MainWindow.CloseSecondaries(MainWindow.SwitchMonitor));
         Do(() => _edge?.SetSites([]));
         Do(() => _main!.CloseProfile());
@@ -434,6 +435,7 @@ public partial class App : Application
         if (_edge == null) await MainWindow.EdgeReadyAsync(); // первая секунда запуска: окно уже видно, а панель у края ещё строится
         if (_switching || _exiting || _main == null || _edge == null) return;
         var again = target == Session.Profile;
+        if (!again && !await MainWindow.MayLeaveProfileAsync()) return;
         byte[]? key = null;
         if (target.HasPassword)
         {

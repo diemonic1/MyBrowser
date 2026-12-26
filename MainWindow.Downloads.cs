@@ -100,11 +100,11 @@ public sealed partial class MainWindow
         UpdateDownloadsButton();
     }
 
-    /// <summary>Загрузки, которые показывает это окно: открытого профиля или сессии инкогнито.</summary>
-    private DownloadList WindowDownloads => _incognito?.Downloads ?? Downloads.Open;
+    /// <summary>Загрузки, которые показывает это окно: открытого профиля, а пока открыта страница инкогнито — его сессии.</summary>
+    private DownloadList WindowDownloads => ActiveIncognito?.Downloads ?? Downloads.Open;
     private DownloadList? _watchedDownloads;
 
-    /// <summary>Следить за списком этого окна; у инкогнито после падения движка он новый.</summary>
+    /// <summary>Следить за списком, который показывает окно; у инкогнито после падения движка он новый.</summary>
     private void WatchDownloads()
     {
         if (_watchedDownloads != null) _watchedDownloads.Changed -= UpdateDownloadsButton;
@@ -181,7 +181,7 @@ public sealed partial class MainWindow
     private void WireDownloads(CoreWebView2 cw, TabContext context, BrowserTab? tab, Func<nint>? window = null)
     {
         // Основное окно, от которого обычно открывается «Сохранить как», при работе в инкогнито бывает спрятано.
-        if (window == null && IsIncognito) window = () => Host(tab)._hwnd;
+        if (window == null && context.IsIncognito) window = () => Host(tab)._hwnd;
         if (tab == null)
         {
             Downloads.Attach(cw, context, () => false, () => { }, window);

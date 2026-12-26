@@ -128,6 +128,10 @@ public sealed partial class MainWindow
         _extPanel.Show(_ui, _extManagerButton);
     }
 
+    /// <summary>Кнопки расширений видны, только пока открыта страница профиля: со страницей инкогнито расширения не работают.</summary>
+    private void ShowExtensionButtons() =>
+        _extManagerButton.Visibility = _pinnedPanel.Visibility = ActiveIncognito != null ? Visibility.Collapsed : Visibility.Visible;
+
     /// <summary>Закреплённые расширения (до 10) и значок кнопки менеджера. Кнопки, что уже есть, только обновляются: панель не мигает.</summary>
     private void RenderExtensionsBar()
     {
@@ -136,7 +140,7 @@ public sealed partial class MainWindow
         _extManagerImage.Width = _extManagerImage.Height = size + 2;
         _extManagerButton.Width = Math.Max(32, size + 16);
         _extManagerButton.Height = Math.Max(30, size + 14);
-        _extManagerButton.Visibility = IsIncognito ? Visibility.Collapsed : Visibility.Visible; // расширения в инкогнито не работают
+        ShowExtensionButtons();
         if (Session.Profile == null || IsIncognito)
         {
             _pinnedPanel.Children.Clear();
@@ -329,6 +333,7 @@ public sealed partial class MainWindow
     private void OpenExtensionPopup(string id)
     {
         if (ExtensionsHub.Runtime is not { } rt) return;
+        if (ActiveIncognito != null) return; // расширение просит свой попап, а на экране — страница, о которой оно не знает
         BringToFront();
         var anchor = _pinnedPanel.Children.OfType<Grid>().FirstOrDefault(b => (string?)b.Tag == id) as FrameworkElement ?? _extManagerButton;
         var tw = ActiveEngineWindow();

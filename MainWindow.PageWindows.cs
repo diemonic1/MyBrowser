@@ -77,7 +77,7 @@ public sealed partial class MainWindow
         {
             var picture = given && await HasPictureAsync(opener);
             DebugLog.Write($"BLANK window: picture={picture} given={given}");
-            if (_closed || !given) { DropView(view); return; }
+            if (_closed || !given || context.IsClosed) { DropView(view); return; }
             if (picture)
             {
                 _pages.Children.Remove(view);
@@ -169,7 +169,7 @@ public sealed partial class MainWindow
         ScriptDialogs.Attach(cw, () => window.IsClosed ? null : window.Dialogs, window.Reveal);
         var context = window.View.Context;
         WireDownloads(cw, context, null);
-        AttachImageMenu(cw, context, () => window.View, address => (HostFor(context) ?? this).OpenUrl(address, context), fromApp: true);
+        AttachImageMenu(cw, context, () => window.View, address => (HostFor(context) ?? this).OpenUrl(address, context), () => HostFor(context) ?? this, fromApp: true);
         if (context.IsOpenProfile) AttachExtensionMenu(cw, () => window.EngineWindow);
         _ = AddKeyScriptAsync(cw);
         if (!window.IsPicture) VideoWindow.Attach(cw);

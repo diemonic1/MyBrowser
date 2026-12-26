@@ -31,6 +31,8 @@ public sealed class TabContext(PageStore store, EngineHost engine, DownloadList 
     public ProfileInfo? Profile { get; } = profile;
 
     public PageOwnerKind Kind => Store.Kind;
+    /// <summary>Страница инкогнито. Пока профиль ни разу не открыт, владельца нет совсем — это не она.</summary>
+    public bool IsIncognito => Kind == PageOwnerKind.Incognito && Engine != EngineHost.None;
     /// <summary>Профиль закрыли: новые страницы не открываются, прежние не пишут.</summary>
     public bool IsClosed => Store.IsClosed;
     /// <summary>Страница профиля, открытого сейчас: только такие вкладки сохраняются, видны расширениям и пишут в историю уведомлений.</summary>
