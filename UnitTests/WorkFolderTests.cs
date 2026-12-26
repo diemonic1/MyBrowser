@@ -64,6 +64,67 @@ public class WorkFolderTests : IClassFixture<VaultTests.Keys>
         Same(files, ProfileVault.ReadFiles(_vault, _keys.Private));
     }
 
+    [Theory]
+    [InlineData(400, false)]
+    [InlineData(5, false)] // почти весь файл — случайный хвост
+    [InlineData(300, true)]
+    public async Task Полоска_распаковки_идёт_только_вперёд_и_доходит_до_конца(int small, bool big)
+    {
+        var files = new Dictionary<string, byte[]>();
+        for (var i = 0; i < small; i++) files["f" + i] = RandomNumberGenerator.GetBytes(i * 211 % 60000);
+        if (big) files["big"] = RandomNumberGenerator.GetBytes(20 << 20);
+        ProfileVault.WriteFiles(_vault, files, _keys.Public, Stamp);
+        var previous = new TaskCompletionSource<bool>();
+        var work = Open(previous.Task);
+        await Task.Delay(30);
+        Assert.Null(work.Progress.Value); // ждёт прошлого запечатывания — показывать нечего
+        previous.SetResult(true);
+        var seen = new List<double>();
+        while (!work.Unpacked.IsCompleted)
+        {
+            if (work.Progress.Value is { } v) seen.Add(v);
+            await Task.Delay(1);
+        }
+        await work.Unpacked;
+        Assert.Equal(1, work.Progress.Value);
+        Assert.Equal(seen.Order(), seen);
+        Assert.All(seen, v => Assert.InRange(v, 0, 1));
+        await work.SealAsync(Soon);
+    }
+
+    [Fact]
+    public void Полоска_учитывает_хвост_архива_и_незаписанное()
+    {
+        var p = new UnpackProgress();
+        Assert.Null(p.Value);
+        p.Start(1000);
+        Assert.Equal(0, p.Value);
+        p.Take(0);
+        p.Take(0);
+        p.ReadTo(500);
+        Assert.Equal(0, p.Value); // прочитано, но не записано
+        p.FileDone();
+        Assert.Equal(0.25, p.Value!.Value, 3);
+        p.Take(10_000_000); // большой файл впереди — назад не идёт
+        Assert.Equal(0.25, p.Value!.Value, 3);
+        p.ReadTo(1200);
+        p.Wrote(10_000_000);
+        p.FileDone();
+        p.FileDone();
+        Assert.Equal(1, p.Value!.Value, 3);
+    }
+
+    [Fact]
+    public async Task Распаковка_сорвалась_полоска_до_конца_не_доходит()
+    {
+        MakeVault();
+        var whole = File.ReadAllBytes(_vault);
+        File.WriteAllBytes(_vault, whole[..(whole.Length / 2)]);
+        var work = Open();
+        await Assert.ThrowsAnyAsync<Exception>(() => work.Unpacked);
+        Assert.True(work.Progress.Value is null or < 1);
+    }
+
     [Fact]
     public async Task Архива_ещё_нет_профиль_открывается_пустым_и_запечатывается()
     {

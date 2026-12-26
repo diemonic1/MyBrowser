@@ -25,7 +25,7 @@ public sealed class DownloadsPanel : Grid
     private static readonly Color Muted = Color.FromArgb(255, 0x9A, 0x9A, 0x9A);
     private static readonly Color ErrorColor = Color.FromArgb(255, 0xF0, 0x7A, 0x7A);
     private static readonly Color Hover = Color.FromArgb(255, 0x2C, 0x2C, 0x2C);
-    private static readonly Color Track = Color.FromArgb(255, 0x3A, 0x3A, 0x3A);
+    internal static readonly Color Track = Color.FromArgb(255, 0x3A, 0x3A, 0x3A);
     private static readonly Color NewDot = Color.FromArgb(255, 0x4C, 0xA8, 0xFF);
     private static readonly Color CardBg = Color.FromArgb(255, 0x1F, 0x1F, 0x1F);
 

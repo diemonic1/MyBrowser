@@ -245,8 +245,10 @@ public static class ProfileVault
     /// Файлы дописываются до самого диска: пропади питание сразу после, целая с виду папка с пустыми файлами запечаталась бы при следующем
     /// запуске вместо настоящих данных.
     /// </summary>
-    public static UnsealStats UnpackInto(string vaultPath, string folder, byte[] privateKey, CancellationToken ct = default)
+    public static UnsealStats UnpackInto(string vaultPath, string folder, byte[] privateKey, CancellationToken ct = default,
+        UnpackProgress? progress = null)
     {
+        progress ??= new();
         var stats = new UnsealStats();
         var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         byte[]? cookieKey = null;
@@ -255,11 +257,13 @@ public static class ProfileVault
             using (var fs = File.OpenRead(vaultPath))
             using (var dec = new DecryptStream(fs, privateKey))
             using (var inflate = new DeflateStream(dec, CompressionMode.Decompress))
-            using (var writer = new ParallelFiles(stats, ct))
+            using (var writer = new ParallelFiles(stats, progress, () => fs.Position, ct))
             {
+                progress.Start(DataEnd(fs));
                 foreach (var (path, length, read) in ReadArchive(inflate))
                 {
                     ct.ThrowIfCancellationRequested();
+                    progress.ReadTo(fs.Position);
                     if (path == CookieKeyEntry)
                     {
                         cookieKey = new byte[length];
@@ -271,7 +275,9 @@ public static class ProfileVault
                     stats.Add(path, length);
                     writer.Write(target, length, read);
                 }
+                progress.ReadTo(long.MaxValue);
                 writer.Complete();
+                progress.Finish();
             }
             // На другом компьютере (или у другого пользователя Windows) ключ cookie из профиля не открывается — шифруем его заново.
             var localState = Path.Combine(root, "EBWebView", "Local State");
@@ -282,6 +288,31 @@ public static class ProfileVault
             if (cookieKey != null) CryptographicOperations.ZeroMemory(cookieKey);
         }
         return stats;
+    }
+
+    /// <summary>
+    /// Где в открытом архиве кончаются блоки с данными и начинается случайный хвост: по одним заголовкам блоков, ничего не расшифровывая.
+    /// Нужно только полоске загрузки — испорченный архив обнаружит само чтение.
+    /// </summary>
+    private static long DataEnd(FileStream fs)
+    {
+        var start = fs.Position;
+        try
+        {
+            Span<byte> head = stackalloc byte[4];
+            while (fs.Position < fs.Length)
+            {
+                fs.ReadExactly(head);
+                var raw = BitConverter.ToInt32(head);
+                var next = fs.Position + (raw & int.MaxValue) + 16;
+                if ((raw & int.MaxValue) > ChunkSize || next > fs.Length) break;
+                if (raw < 0) return next;
+                fs.Position = next;
+            }
+        }
+        catch (EndOfStreamException) { /* обрезан */ }
+        finally { fs.Position = start; }
+        return fs.Length;
     }
 
     /// <summary>
@@ -297,6 +328,8 @@ public static class ProfileVault
         private readonly Queue<(string Target, byte[] Data)> _queue = new();
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _folders = new(StringComparer.OrdinalIgnoreCase);
         private readonly UnsealStats _stats;
+        private readonly UnpackProgress _progress;
+        private readonly Func<long> _position;
         private readonly CancellationToken _ct;
         private readonly CancellationTokenRegistration _wake;
         private readonly Thread[] _threads;
@@ -304,9 +337,10 @@ public static class ProfileVault
         private bool _finished;
         private Exception? _error;
 
-        public ParallelFiles(UnsealStats stats, CancellationToken ct)
+        /// <param name="position">До какого места прочитан файл архива.</param>
+        public ParallelFiles(UnsealStats stats, UnpackProgress progress, Func<long> position, CancellationToken ct)
         {
-            (_stats, _ct) = (stats, ct);
+            (_stats, _progress, _position, _ct) = (stats, progress, position, ct);
             // Половина ядер: остальные нужны интерфейсу, который в это время открывается.
             _threads = new Thread[Math.Clamp(Environment.ProcessorCount / 2, 2, 8)];
             stats.Threads = _threads.Length;
@@ -317,6 +351,7 @@ public static class ProfileVault
 
         public void Write(string target, long length, Action<Stream> read)
         {
+            _progress.Take(length);
             if (length > BigFile)
             {
                 ThrowIfStopped();
@@ -324,9 +359,14 @@ public static class ProfileVault
                 EnsureFolder(target);
                 using (var file = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
                 {
-                    read(new Cancellable(file, _ct));
+                    read(new Cancellable(file, _ct, n =>
+                    {
+                        _progress.ReadTo(_position());
+                        _progress.Wrote(n);
+                    }));
                     file.Flush(flushToDisk: true);
                 }
+                _progress.FileDone();
                 _stats.AddDisk(Stopwatch.GetElapsedTime(from));
                 return;
             }
@@ -392,6 +432,8 @@ public static class ProfileVault
                     Array.Clear(job.Data);
                     _stats.AddDisk(Stopwatch.GetElapsedTime(from));
                 }
+                _progress.Wrote(job.Data.Length);
+                _progress.FileDone();
                 lock (_lock) { _inMemory -= job.Data.Length; Monitor.PulseAll(_lock); }
             }
         }
@@ -422,12 +464,13 @@ public static class ProfileVault
         }
 
         /// <summary>Большой файл пишется долго — отмена не ждёт его конца.</summary>
-        private sealed class Cancellable(Stream to, CancellationToken ct) : Stream
+        private sealed class Cancellable(Stream to, CancellationToken ct, Action<int> wrote) : Stream
         {
             public override void Write(byte[] buffer, int offset, int count)
             {
                 ct.ThrowIfCancellationRequested();
                 to.Write(buffer, offset, count);
+                wrote(count);
             }
 
             public override bool CanRead => false;

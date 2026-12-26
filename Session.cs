@@ -69,7 +69,7 @@ public static class Session
         ?? Config.Profiles.FirstOrDefault(p => !p.HasPassword);
 
     /// <summary>Прочитанное заранее, в фоне (<see cref="PrepareAsync"/>): открывая профиль, поток интерфейса не ждёт диска.</summary>
-    public sealed record Prepared(ProfileFiles Files, ProfileData? Data, List<HistoryEntry>? History, List<BookmarkNode>? Bookmarks, FramePicture? Frame);
+    public sealed record Prepared(ProfileFiles Files, ProfileData? Data, List<HistoryEntry>? History, List<BookmarkNode>? Bookmarks, SavedFrames Frames);
 
     /// <summary>
     /// Читает в фоне то, что нужно для открытия профиля, ничего в открытом не меняя. Профиль сейчас не открыт и не работает в фоне, иначе
@@ -82,9 +82,9 @@ public static class Session
             SaveQueue.Flush(); // из профиля могли только что уйти: сначала дописать то, что из него ещё пишется
             _ = ExtensionLibrary.Entries; // список расширений нужен первому же кадру
             // У профиля с паролем файлы уже расшифрованы и лежат в памяти, а подробности ошибок не должны попасть в общий журнал: их читает Open.
-            if (files != null) return new Prepared(files, null, null, null, await FramePicture.ReadAsync(files));
+            if (files != null) return new Prepared(files, null, null, null, await SavedFrames.ReadAsync(files));
             var own = Folder(profile);
-            return new Prepared(own, ProfileStore.LoadData(own), BrowsingHistory.Load(own), BookmarkStore.Load(own), await FramePicture.ReadAsync(own));
+            return new Prepared(own, ProfileStore.LoadData(own), BrowsingHistory.Load(own), BookmarkStore.Load(own), await SavedFrames.ReadAsync(own));
         }
         catch (Exception ex)
         {

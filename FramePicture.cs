@@ -11,14 +11,15 @@ namespace MyBrowser.Next;
 /// </summary>
 public sealed record FramePicture(byte[] Px, int W, int H)
 {
-    public const string File = "frame.png";
+    /// <summary>Картинка развёрнутого окна (раньше — единственная) и окна обычного размера.</summary>
+    public const string File = "frame.png", WindowFile = "frame-window.png";
 
     /// <summary>Сохранённая картинка профиля; null — её нет или она не читается. Не из потока интерфейса.</summary>
-    public static async Task<FramePicture?> ReadAsync(ProfileFiles files)
+    public static async Task<FramePicture?> ReadAsync(ProfileFiles files, string name = File)
     {
         try
         {
-            if (files.Read(File) is not { Length: > 0 } bytes) return null;
+            if (files.Read(name) is not { Length: > 0 } bytes) return null;
             using var stream = await StreamAsync(bytes);
             var decoder = await BitmapDecoder.CreateAsync(stream);
             int w = (int)decoder.PixelWidth, h = (int)decoder.PixelHeight;
@@ -145,4 +146,25 @@ public sealed record FramePicture(byte[] Px, int W, int H)
                 }
         }
     }
+}
+
+/// <summary>
+/// Сохранённые картинки рамки профиля. Стартовая в развёрнутом окне и в окне обычного размера выглядит по-разному (обои обрезаются по
+/// пропорциям окна, плитки стоят иначе), поэтому у каждого вида окна своя: с одной на всех рамка менялась на глазах каждый раз, когда
+/// профиль открывали окном другого вида (docs/ARCHITECTURE.md, п. 62).
+/// </summary>
+public sealed record SavedFrames(FramePicture? Maximized, FramePicture? Window)
+{
+    public static readonly SavedFrames None = new(null, null);
+
+    public static async Task<SavedFrames> ReadAsync(ProfileFiles files) =>
+        new(await FramePicture.ReadAsync(files), await FramePicture.ReadAsync(files, FramePicture.WindowFile));
+
+    /// <summary>Снятая в окне такого же вида.</summary>
+    public FramePicture? Own(bool maximized) => maximized ? Maximized : Window;
+
+    /// <summary>Чем окрасить окно до снимка: своей, а пока её нет — той, что есть.</summary>
+    public FramePicture? For(bool maximized) => Own(maximized) ?? Own(!maximized);
+
+    public SavedFrames With(bool maximized, FramePicture picture) => maximized ? this with { Maximized = picture } : this with { Window = picture };
 }

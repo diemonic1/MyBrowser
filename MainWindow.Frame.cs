@@ -19,8 +19,8 @@ public sealed partial class MainWindow
     private Border _frameShade = null!, _frameSolid = null!;
     /// <summary>Картинка, которая сейчас в рамке; null — её нет.</summary>
     private FramePicture? _framePicture;
-    /// <summary>Последняя картинка открытого профиля (frame.png): новое окно окрашено ею с первого кадра.</summary>
-    private static FramePicture? _savedFrame;
+    /// <summary>Последние картинки открытого профиля: новое окно окрашено своей с первого кадра.</summary>
+    private static SavedFrames _savedFrames = SavedFrames.None;
     private bool _frameLight, _frameLocked, _frameFrontA;
     /// <summary>Идущий замер; null — замера нет. Смена профиля его забывает: снимок закрытой страницы может не вернуться никогда.</summary>
     private object? _sampling;
@@ -58,6 +58,7 @@ public sealed partial class MainWindow
         AppWindow.Changed += (_, e) =>
         {
             if (!e.DidVisibilityChange && !e.DidPresenterChange) return;
+            UseOwnFrame();
             if (!WindowShowing()) return;
             _windowShownAt = DateTime.UtcNow;
             if (_active == null) QueueTint();
@@ -205,6 +206,7 @@ public sealed partial class MainWindow
         var final = now - since > TimeSpan.FromSeconds(12);
         var sampling = _sampling = new object();
         var generation = _tintGeneration;
+        var maximized = MaximizedFrame;
         try
         {
             byte[] jpeg;
@@ -217,7 +219,7 @@ public sealed partial class MainWindow
                 await stream.ReadAsync(jpeg.AsBuffer(), (uint)jpeg.Length, InputStreamOptions.None);
             }
             var shot = await FramePicture.FromShotAsync(jpeg);
-            if (shot is not { } sample || _frameLocked || _active != null || _home != home) return;
+            if (shot is not { } sample || _frameLocked || _active != null || _home != home || MaximizedFrame != maximized) return;
             var stable = _lastSample is { } last && last.Light == sample.Light && last.Picture.Same(sample.Picture);
             _lastSample = sample;
             // Пока снимали, серию начали заново (обои пришли) — этот снимок устарел, его не фиксируем.
@@ -228,9 +230,10 @@ public sealed partial class MainWindow
             {
                 TraceFrameChange("не окрашивается", "стартовая дорисована, она светлая");
                 _frameLight = true;
-                _savedFrame = null;
+                _savedFrames = SavedFrames.None;
                 ApplyTint();
                 Session.Files?.Delete(FramePicture.File);
+                Session.Files?.Delete(FramePicture.WindowFile);
                 return;
             }
             var changed = _framePicture is not { } shown || _frameLight || !shown.Same(picture);
@@ -239,12 +242,13 @@ public sealed partial class MainWindow
             if (!changed)
             {
                 OpenTrace.Step($"рамка окна {_vw}: не меняется — {text}");
+                if (_savedFrames.Own(maximized) == null) await SaveFrameAsync(picture, maximized); // была показана картинка окна другого вида
                 return;
             }
             _frameLight = false;
             ShowFramePicture(picture, text);
             ApplyTint();
-            await SaveFrameAsync(picture);
+            await SaveFrameAsync(picture, maximized);
         }
         catch (Exception ex)
         {
@@ -254,28 +258,40 @@ public sealed partial class MainWindow
         finally { if (_sampling == sampling) _sampling = null; }
     }
 
-    private async Task SaveFrameAsync(FramePicture picture)
+    private async Task SaveFrameAsync(FramePicture picture, bool maximized)
     {
         try
         {
             if (Session.Files is not { } files) return;
-            // Картинка на профиль одна, а у дополнительного окна другие пропорции: пиши и оно — окна перекрашивали бы друг друга.
-            if (!_isPrimary && _savedFrame != null) return;
-            _savedFrame = picture;
+            // Дополнительное окно другого размера не переписывает картинку основного: окна перекрашивали бы друг друга.
+            if (!_isPrimary && _savedFrames.Own(maximized) is { } own && own.H != picture.H) return;
+            _savedFrames = _savedFrames.With(maximized, picture);
             var png = await picture.ToPngAsync();
-            if (Session.Files == files) files.Write(FramePicture.File, png);
+            if (Session.Files == files) files.Write(maximized ? FramePicture.File : FramePicture.WindowFile, png);
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Открыли профиль или новое окно: рамка сразу такая, какой была в прошлый раз (<see cref="_savedFrame"/>), без проявления.</summary>
+    /// <summary>Окно развёрнуто или развернётся при первом показе.</summary>
+    private bool MaximizedFrame => _maximizeOnShow || _presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Maximized;
+
+    private string SavedText => $"сохранённая ({(_savedFrames.Own(MaximizedFrame) == null ? "окна другого вида" : MaximizedFrame ? "развёрнутого окна" : "окна обычного размера")})";
+
+    /// <summary>Окно развернули или вернули к обычному размеру раньше, чем снята стартовая (так открывается профиль): поставить картинку этого вида.</summary>
+    private void UseOwnFrame()
+    {
+        if (_closed || _frameLocked || _framePicture is not { } shown || shown != _savedFrames.Own(!MaximizedFrame)) return;
+        if (_savedFrames.Own(MaximizedFrame) is { } own) ShowFramePicture(own, SavedText);
+    }
+
+    /// <summary>Открыли профиль или новое окно: рамка сразу такая, какой была в прошлый раз (<see cref="_savedFrames"/>), без проявления.</summary>
     private void OpenFrame()
     {
         ForgetFrame();
         _frameLight = false;
         _homeShownAt = default;
         _wasOnTab = true;
-        if (_savedFrame is { } saved) { ShowFramePicture(saved, "сохранённая (frame.png)"); return; }
+        if (_savedFrames.For(MaximizedFrame) is { } saved) { ShowFramePicture(saved, SavedText); return; }
         if (_framePicture == null) return;
         TraceFrameChange("картинка убрана", "у профиля её нет");
         _framePicture = null;

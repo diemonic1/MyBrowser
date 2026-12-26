@@ -395,6 +395,7 @@ public sealed partial class MainWindow
         foreach (var w in All.Where(w => !w._isPrimary && w._inTray && !w._closed).ToList())
         {
             w._inTray = false;
+            w._builtHidden = false;
             try
             {
                 if (w._maximizeOnShow)

@@ -221,9 +221,9 @@ public partial class App : Application
         PrivateJournal.Opened(files);
         Session.Open(profile, files, ready);
         OpenTrace.Step($"данные профиля прочитаны: вкладок {Session.Data.Tabs.Count}, окон {Session.Data.Windows.Count}, приложений {Session.Data.Sites.Count}");
-        Engine.Open(profile, work?.Path, work?.Unpacked);
+        Engine.Open(profile, work?.Path, work?.Unpacked, work?.Progress);
         Apps.Load(Session.Files!, Session.Data.Sites);
-        _main!.OpenProfile(profile, Apps.All, ready?.Frame);
+        _main!.OpenProfile(profile, Apps.All, ready?.Frames ?? SavedFrames.None);
         _edge?.SetSites(Apps.All); // при запуске панель строится позже и берёт приложения сама
         OpenTrace.Step("приложения, закладки и вкладки построены");
         MainWindow.TraceFrame("кадр с вкладками нарисован");

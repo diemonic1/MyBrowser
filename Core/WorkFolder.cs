@@ -30,6 +30,9 @@ public sealed class WorkFolder
     /// <summary>Папка готова, движку можно в ней работать. Отменена — из профиля ушли раньше; ошибка — папки нет, архив не тронут.</summary>
     public Task Unpacked { get; private set; } = Task.CompletedTask;
 
+    /// <summary>Сколько уже распаковано (полоска загрузки профиля).</summary>
+    public UnpackProgress Progress { get; } = new();
+
     /// <summary>Профиль открылся с копии, спасённой после падения (сторожем или запуском).</summary>
     public bool Recovered { get; private set; }
 
@@ -71,7 +74,7 @@ public sealed class WorkFolder
             OpenTrace.Step("движок: распаковка началась");
             if (File.Exists(source))
             {
-                var stats = ProfileVault.UnpackInto(source, Path, key, ct);
+                var stats = ProfileVault.UnpackInto(source, Path, key, ct, Progress);
                 OpenTrace.Step($"движок распакован: файлов {stats.Files} (до 64 КБ — {stats.Small}), {stats.Bytes / 1048576.0:0.0} МБ, потоков {stats.Threads}, "
                     + $"запись на диск во всех потоках {stats.DiskTime.TotalMilliseconds:0} мс, чтение архива ждало записи {stats.Waited.TotalMilliseconds:0} мс");
                 OpenTrace.Step("в архиве: " + stats.Top());

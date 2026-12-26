@@ -189,6 +189,9 @@ public static partial class Native
         DwmSetWindowAttribute(hwnd, 13 /* DWMWA_CLOAK */, ref v, 4);
     }
 
+    /// <summary>Окно сейчас скрыто средствами DWM — по словам самой Windows.</summary>
+    public static bool IsCloaked(nint hwnd) => DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, out var v, 4) == 0 && v != 0;
+
     private static readonly nint HWND_TOPMOST = -1;
     private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
 

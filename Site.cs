@@ -25,6 +25,8 @@ public static class Engine
         public int BrowserPid;
         /// <summary>Сколько страниц подключается прямо сейчас: движок уже запускается, а номера его процесса ещё нет.</summary>
         public int Attaching;
+        /// <summary>Сколько уже распаковано; null — распаковывать нечего.</summary>
+        public UnpackProgress? Progress;
         /// <summary>Из профиля уходят — новые страницы не подключаются.</summary>
         public bool Leaving;
         public bool Watched;
@@ -42,6 +44,9 @@ public static class Engine
     public static bool Preparing { get; private set; }
     public static event Action? PreparingChanged;
 
+    /// <summary>Ход распаковки у открытого сейчас профиля; у каждого открытия свой объект.</summary>
+    public static UnpackProgress? Unpacking => Preparing ? _open?.Progress : null;
+
     private static void SetPreparing(bool on)
     {
         if (Preparing == on) return;
@@ -56,9 +61,9 @@ public static class Engine
 
     /// <summary>Движок этого профиля: у каждого профиля своя папка — входы одного профиля не видны другим.</summary>
     /// <param name="ready">Папка ещё готовится (профиль с паролем распаковывается): движок запускается после неё, страницы ждут.</param>
-    public static void Open(ProfileInfo profile, string? folder = null, Task? ready = null)
+    public static void Open(ProfileInfo profile, string? folder = null, Task? ready = null, UnpackProgress? progress = null)
     {
-        var opening = _open = new Opening { Folder = folder ?? ProfileStore.PlainWebDir(profile) };
+        var opening = _open = new Opening { Folder = folder ?? ProfileStore.PlainWebDir(profile), Progress = progress };
         opening.Env = CreateAsync(profile, opening, ready);
         SetPreparing(ready is { IsCompleted: false });
         StopWaitingOnError(opening);

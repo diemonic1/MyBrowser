@@ -106,6 +106,11 @@ public sealed partial class MainWindow : Window
             if (e.DidSizeChange || e.DidPresenterChange || e.DidVisibilityChange)
                 OpenTrace.Step($"окно {_vw}: {(AppWindow.IsVisible ? "видно" : "скрыто")}, {_presenter.State}, {AppWindow.Size.Width}x{AppWindow.Size.Height}");
             if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) RememberPlace();
+            if (e.DidVisibilityChange)
+            {
+                // Накрытое обновит кнопку, когда выйдет на экран (Reveal).
+                if (AppWindow.IsVisible && !_cloaked) RefreshTaskbarButton(); else TraceTaskbar("видимость сменилась");
+            }
             // Окно свернули (в том числе Win+↓) или убрали в трей: попап с его боковой панели не висит над пустым местом.
             if ((e.DidPresenterChange || e.DidVisibilityChange) && !Shown && (_sidebarWindow ?? Primary) == this) _edge?.ClosePopupFrom(PopupSource.Sidebar);
         };
@@ -467,6 +472,7 @@ public sealed partial class MainWindow : Window
 
     private StackPanel _loading = null!;
     private FontIcon _loadingSpinner = null!;
+    private LoadBar _loadingBar = null!;
     private TextBlock _loadingText = null!;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _loadingTimer;
     private bool _loadingShown;
@@ -487,9 +493,11 @@ public sealed partial class MainWindow : Window
         {
             Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false, Visibility = Visibility.Collapsed,
+            Margin = new Thickness(0, 16, 0, 0), // высота места под полоску: значок с надписью остаются ровно посередине
         };
         _loading.Children.Add(_loadingSpinner);
         _loading.Children.Add(_loadingText);
+        _loading.Children.Add(_loadingBar = new LoadBar());
         return _loading;
     }
 
@@ -504,6 +512,7 @@ public sealed partial class MainWindow : Window
         if (!waiting)
         {
             _loadingTimer?.Stop();
+            _loadingBar.Watch(null);
             _firstPage.TrySetResult(); // «Настройки» или вкладка, которая ничего не грузит
             if (!_loadingShown) return;
             _loadingShown = false;
@@ -512,6 +521,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         _loadingText.Text = CurrentView == null ? "Подготавливаю профиль…" : Engine.Preparing ? "Открываю данные сайтов…" : "Загружаю страницу…";
+        _loadingBar.Watch(Engine.Unpacking);
         if (_loadingShown) return;
         if (Motion.IsInstant || Engine.Preparing || CurrentView == null) { Show(); return; }
         if (_loadingTimer == null)
@@ -596,6 +606,7 @@ public sealed partial class MainWindow : Window
     {
         if (_cloaked) return;
         _cloaked = true;
+        TraceTaskbar("накрываю");
         _frontOnReveal = false;
         Native.Cloak(_hwnd, true);
         RevealAfter(5000);
@@ -634,7 +645,49 @@ public sealed partial class MainWindow : Window
         if (_closed) return;
         Native.Cloak(_hwnd, false);
         OpenTrace.Step($"окно {_vw}: появилось на экране нарисованным");
+        RefreshTaskbarButton();
         if (_frontOnReveal && Shown) Native.SetForegroundWindow(_hwnd);
+    }
+
+    private int _taskbarRefresh;
+
+    /// <summary>
+    /// Окно вышло на экран. Однажды его кнопка на панели задач осталась шириной со значок, без подписи (docs/ARCHITECTURE.md, п. 64). Панель
+    /// пересчитывает кнопку, когда меняется заголовок, поэтому, когда всё успокоится, он один раз ненадолго становится длиннее на пробел: кнопка
+    /// при этом не пропадает и не переезжает.
+    /// </summary>
+    private async void RefreshTaskbarButton()
+    {
+        var refresh = ++_taskbarRefresh;
+        TraceTaskbar("окно вышло на экран");
+        try
+        {
+            await Task.Delay(1200); // анимация новой кнопки кончилась
+            if (Stale()) return;
+            var title = Title;
+            // После последнего « - » панель задач ничего не показывает (п. 40), поэтому пробел — перед ним.
+            var label = title.EndsWith(TitleSuffix, StringComparison.Ordinal) ? title[..^TitleSuffix.Length] : title;
+            var longer = label + "\u00A0" + title[label.Length..];
+            Title = longer;
+            await Task.Delay(300);
+            if (_closed || App.IsExiting || Title != longer) return; // страница уже поставила свой
+            Title = title;
+            TraceTaskbar("подпись пересчитана");
+        }
+        catch (Exception ex) { Journal.Log(ex); } // окно закрывается
+
+        bool Stale() => refresh != _taskbarRefresh || _closed || App.IsExiting || _cloaked || !AppWindow.IsVisible;
+    }
+
+    /// <summary>
+    /// Всё, от чего зависит кнопка на панели задач, — в журнал открытия: по нему разбирать, если она снова останется без подписи. От заголовка —
+    /// только длина, а у профиля с паролем и её нет.
+    /// </summary>
+    private void TraceTaskbar(string what)
+    {
+        var title = Session.Profile is { HasPassword: true } ? "не пишется" : Title.Length + " зн.";
+        OpenTrace.Step($"кнопка окна {_vw}: {what}; накрыто — {(Native.IsCloaked(_hwnd) ? "да" : "нет")}, показано — {(AppWindow.IsVisible ? "да" : "нет")}, "
+            + $"{_presenter.State}, заголовок — {title}");
     }
 
     /// <summary>Сделанное сейчас нарисовано (и в скрытом окне); не дольше секунды.</summary>
@@ -677,15 +730,15 @@ public sealed partial class MainWindow : Window
     /// Показывает открытый профиль (Session): его аватарка, приложения на боковой панели, стартовая страница и вкладки,
     /// которые были открыты, когда из профиля уходили.
     /// </summary>
-    /// <param name="frame">Картинка рамки, с которой профиль закрыли (frame.png).</param>
-    public void OpenProfile(ProfileInfo profile, IReadOnlyList<Site> sites, FramePicture? frame)
+    /// <param name="frames">Картинки рамки, с которыми профиль закрыли.</param>
+    public void OpenProfile(ProfileInfo profile, IReadOnlyList<Site> sites, SavedFrames frames)
     {
         ShowProfileBadge(profile);
         BuildSites(sites);
         ExtensionsHub.Pinned = Session.Data.PinnedExtensions;
         RenderExtensionsBar(); // закреплённые видны сразу, а запускаются расширения позже
         var home = CreateHome();
-        _savedFrame = frame;
+        _savedFrames = frames;
         OpenFrame();
         RestoreSession();
         if (_reopenSettings) { _reopenSettings = false; OpenSettings(); }
@@ -1192,6 +1245,7 @@ public sealed partial class MainWindow : Window
         }
         if (old != tab) ShowLinkStatus(null, now: true);
         Title = tab != null ? TitleOf(tab) : "MyBrowser";
+        TraceTaskbar("заголовок поставлен");
         // «+» — только когда он ведёт в новое место: в режиме «одна» с открытой стартовой он не нужен (этап 4 плана).
         _strip.NewTabAllowed = tab != null || _ui.StartMode == StartTabMode.Multiple;
         UpdateReloadGlyph();
@@ -1696,18 +1750,23 @@ public sealed partial class MainWindow : Window
     /// <summary>Строит окно, не показывая его: накрыто (cloak) на время первого кадра, потом спрятано как «в трей».</summary>
     public void ActivateHidden()
     {
+        _builtHidden = true;
         Native.Cloak(_hwnd, true);
         Activate();
         AppWindow.Hide();
         Native.Cloak(_hwnd, false);
     }
 
+    /// <summary>Окно построено, но на экране ещё не было.</summary>
+    private bool _builtHidden;
+
     public void BringToFront()
     {
         _closedAway = false;
         _inTray = false;
-        if (_maximizeOnShow)
+        if (_builtHidden)
         {
+            _builtHidden = false;
             OpenTrace.Begin("первый показ окон из трея");
             TraceFrame("кадр показанного окна нарисован");
         }
