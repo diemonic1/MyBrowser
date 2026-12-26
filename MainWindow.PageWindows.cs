@@ -97,7 +97,7 @@ public sealed partial class MainWindow
             if (w._active != tab) return;
             w.UpdateReloadGlyph();
             w.ShowAddress();
-            w.Title = TitleOf(tab);
+            w.SetTitle(TitleOf(tab));
         }
         catch (Exception ex)
         {
@@ -169,8 +169,8 @@ public sealed partial class MainWindow
         ScriptDialogs.Attach(cw, () => window.IsClosed ? null : window.Dialogs, window.Reveal);
         var context = window.View.Context;
         WireDownloads(cw, context, null);
-        AttachImageMenu(cw, context, () => window.View, address => (Focused ?? this).OpenUrl(address, context), fromApp: true);
-        AttachExtensionMenu(cw, () => window.EngineWindow);
+        AttachImageMenu(cw, context, () => window.View, address => (HostFor(context) ?? this).OpenUrl(address, context), fromApp: true);
+        if (context.IsOpenProfile) AttachExtensionMenu(cw, () => window.EngineWindow);
         _ = AddKeyScriptAsync(cw);
         if (!window.IsPicture) VideoWindow.Attach(cw);
         cw.WebMessageReceived += (_, e) =>
@@ -205,12 +205,13 @@ public sealed partial class MainWindow
         cw.ContentLoading += (_, _) => PageWindow.ClosePictureOf(window.View);
         void OpenApp(string url, string from, bool byUser)
         {
-            if (!window.IsClosed) _ = AppLinks.OpenAsync(url, from, byUser, window.IsPicture ? (Focused ?? this)._dialogs : window.Dialogs);
+            if (!window.IsClosed) _ = AppLinks.OpenAsync(url, from, byUser, window.IsPicture ? (HostFor(context) ?? this)._dialogs : window.Dialogs,
+                remember: context.Kind != PageOwnerKind.Incognito);
         }
         AppLinks.Attach(cw, OpenApp);
         cw.NewWindowRequested += (sender, e) =>
         {
-            var w = Focused ?? this;
+            var w = HostFor(context) ?? this;
             if (AppLinks.Is(e.Uri))
             {
                 e.Handled = true;
@@ -247,6 +248,7 @@ public sealed partial class MainWindow
     /// <summary>Для расширений это окно типа «popup» с одной вкладкой (менеджер паролей заполняет в нём вход).</summary>
     private static async Task RegisterPageWindowAsync(PageWindow window, CoreWebView2 cw)
     {
+        if (!window.View.Context.IsOpenProfile) return; // номера окон у движков совпадают (RegisterExtHostAsync)
         try
         {
             if (await ExtensionRuntime.WindowIdAsync(cw) is not { } w || window.IsClosed) return;

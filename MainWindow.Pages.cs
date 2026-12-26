@@ -55,7 +55,7 @@ public sealed partial class MainWindow
             var w = Host(tab);
             // Вкладку открыли только ради этой ссылки (window.open("") и переход, «Открыть в новой вкладке») — она пустая и не нужна.
             if (tab is { Removed: false } && (cw.Source is null or "" or "about:blank") && !cw.CanGoBack) w.CloseTab(tab);
-            w.OpenAppLink(url, from, byUser);
+            w.OpenAppLink(url, from, byUser, context);
         });
         AttachKeys(cw, tab, site);
         VideoWindow.Attach(cw);
@@ -64,7 +64,7 @@ public sealed partial class MainWindow
             cw,
             () => tab?.Url is { Length: > 0 } url ? url : cw.Source ?? "",
             () => tab?.Title is { Length: > 0 } title ? title : cw.DocumentTitle ?? "",
-            () => site?.Name ?? UrlUtil.HostOf(cw.Source)));
+            () => site?.Name ?? UrlUtil.HostOf(cw.Source), context.Kind == PageOwnerKind.Incognito));
     }
 
     /// <summary>Адрес наших настроек: chrome://settings…, edge://settings…, browser://settings (и «Данные сайтов»).</summary>
@@ -79,7 +79,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Ссылка на приложение компьютера: запустить или спросить в этом окне. <paramref name="from"/> — кто просит (null — сам человек).</summary>
-    private void OpenAppLink(string url, string? from, bool byUser) => _ = AppLinks.OpenAsync(url, from, byUser, _dialogs, RevealForDialog);
+    /// <param name="context">Чья страница просит; null — само окно.</param>
+    private void OpenAppLink(string url, string? from, bool byUser, TabContext? context = null) =>
+        _ = AppLinks.OpenAsync(url, from, byUser, _dialogs, RevealForDialog, remember: (context ?? WindowContext).Kind != PageOwnerKind.Incognito);
 
     /// <summary>Клавиши внутри страницы: фокус в WebView2 — XAML-акселераторы не срабатывают, поэтому сочетания ловит скрипт.</summary>
     private void AttachKeys(CoreWebView2 cw, BrowserTab? tab, Site? site)

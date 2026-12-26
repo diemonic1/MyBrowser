@@ -100,7 +100,7 @@ public sealed partial class MainWindow
         };
         Activated += (_, e) =>
         {
-            _extActive = e.WindowActivationState != WindowActivationState.Deactivated;
+            _extActive = !IsIncognito && e.WindowActivationState != WindowActivationState.Deactivated; // окна инкогнито расширения не видят
             if (_extActive) ExtensionsHub.Runtime?.WindowFocused(_vw);
             else
             {
@@ -136,7 +136,8 @@ public sealed partial class MainWindow
         _extManagerImage.Width = _extManagerImage.Height = size + 2;
         _extManagerButton.Width = Math.Max(32, size + 16);
         _extManagerButton.Height = Math.Max(30, size + 14);
-        if (Session.Profile == null)
+        _extManagerButton.Visibility = IsIncognito ? Visibility.Collapsed : Visibility.Visible; // расширения в инкогнито не работают
+        if (Session.Profile == null || IsIncognito)
         {
             _pinnedPanel.Children.Clear();
             _pinnedButtons.Clear();
@@ -453,6 +454,7 @@ public sealed partial class MainWindow
 
     private async Task RegisterExtAppAsync(Site site, CoreWebView2 cw)
     {
+        if (!site.Context.IsOpenProfile) return; // номера окон у движков совпадают (RegisterExtHostAsync)
         try
         {
             if (await ExtensionRuntime.WindowIdAsync(cw) is not { } w || site.View?.CoreWebView2 != cw) return;
@@ -494,8 +496,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Подключение страницы (вкладки или стартовой) к расширениям: Chrome Web Store, меню расширений, номер окна движка.</summary>
-    private void AttachExtensions(WebView2 view, BrowserTab? tab)
+    private void AttachExtensions(PageView view, BrowserTab? tab)
     {
+        if (!view.Context.IsOpenProfile) return; // расширения и установка из магазина — только в открытом профиле
         var cw = view.CoreWebView2;
         AttachStore(cw);
         cw.WebMessageReceived += (_, e) =>
@@ -621,7 +624,7 @@ public sealed partial class MainWindow
         {
             var st = new ExtensionTabsState();
             // Все окна браузера: у каждого свой номер для chrome.windows, вкладки нумеруются внутри окна.
-            foreach (var win in All)
+            foreach (var win in Regular)
             {
                 // Основное окно при выходе уже закрыто, но из списка не уходит: AppWindow у него больше нет.
                 if (win._closed || win.AppWindow == null) continue;
@@ -757,7 +760,8 @@ public sealed partial class MainWindow
 
         public async Task<string> CaptureAsync(string format, int? quality)
         {
-            var cw = (Focused ?? w).CurrentView?.CoreWebView2 ?? throw new InvalidOperationException("Нет открытой страницы.");
+            // Снимок — только своей страницы: страниц инкогнито и других профилей расширение не видит.
+            var cw = ((Focused ?? w).CurrentView as PageView is { Context.IsOpenProfile: true } page ? page.CoreWebView2 : null) ?? throw new InvalidOperationException("Нет открытой страницы.");
             using var ms = new Windows.Storage.Streams.InMemoryRandomAccessStream();
             var png = format == "png";
             await cw.CapturePreviewAsync(png ? CoreWebView2CapturePreviewImageFormat.Png : CoreWebView2CapturePreviewImageFormat.Jpeg, ms);

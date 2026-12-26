@@ -31,7 +31,7 @@ public static class ErrorReports
     private static string Folder => Path.Combine(Store.WebDataDir, "ErrorReports");
     /// <summary>До какого времени журнал Windows уже просмотрен.</summary>
     private static string CheckedFile => Path.Combine(Folder, "checked.txt");
-    /// <summary>Лежит, пока открыт профиль с паролем: падение в это время не отправляется.</summary>
+    /// <summary>Лежит, пока открыт профиль с паролем или инкогнито: падение в это время не отправляется.</summary>
     private static string PrivateFile => Path.Combine(Folder, "private.txt");
 
     /// <summary>Согласие получено (при запуске или только что): отправить накопленное и посмотреть, не упала ли программа в прошлый раз.</summary>
@@ -61,7 +61,7 @@ public static class ErrorReports
             catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Открыт профиль с паролем — о нём не отправляется ничего.</summary>
+    /// <summary>Открыт профиль с паролем или инкогнито — о них не отправляется ничего.</summary>
     public static bool Paused
     {
         get => _paused;

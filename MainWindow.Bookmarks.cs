@@ -603,7 +603,7 @@ public sealed partial class MainWindow
             var pages = new List<Microsoft.Web.WebView2.Core.CoreWebView2>();
             foreach (var w in All)
                 foreach (var t in w._strip.Tabs)
-                    if (!t.Removed && IsOurs(t.Url) && t.View.CoreWebView2 is { } cw) pages.Add(cw);
+                    if (!t.Removed && t.Context.IsOpenProfile && IsOurs(t.Url) && t.View.CoreWebView2 is { } cw) pages.Add(cw);
             foreach (var site in Apps.All)
                 if (site.View?.CoreWebView2 is { } cw && IsOurs(cw.Source)) pages.Add(cw);
             // Сама страница закладки — первой, за ней остальные страницы сайта.

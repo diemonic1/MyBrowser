@@ -92,6 +92,7 @@ public sealed partial class MainWindow
 
     private void ToggleHistory()
     {
+        if (IsIncognito) return; // история — профиля; у инкогнито её нет
         if (_history == null) return;
         if (_history.IsOpen)
         {

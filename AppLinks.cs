@@ -66,7 +66,8 @@ public static class AppLinks
     /// <summary>Запускает приложение или спрашивает. Только в потоке интерфейса.</summary>
     /// <param name="from">Адрес страницы, которая просит; null — человек сам открыл закладку или набрал ссылку.</param>
     /// <param name="byUser">Был щелчок. Без него страница может запускать не чаще раза в 3 секунды.</param>
-    public static async Task OpenAsync(string url, string? from, bool byUser, DialogHost? dialogs, Action? reveal = null)
+    /// <param name="remember">Предлагать «Всегда открывать»: ответ хранится с адресом сайта, поэтому инкогнито его не предлагает.</param>
+    public static async Task OpenAsync(string url, string? from, bool byUser, DialogHost? dialogs, Action? reveal = null, bool remember = true)
     {
         try
         {
@@ -94,7 +95,7 @@ public static class AppLinks
                 }
                 var text = (from == null ? $"Ссылку {scheme}: откроет это приложение." : $"{name} просит открыть ссылку {scheme}: в этом приложении.")
                     + "\n\n" + (url.Length > 200 ? url[..200] + "…" : url);
-                var answer = await dialogs.Choose($"Открыть приложение «{app}»?", text, keep ? ["Открыть", "Всегда открывать"] : ["Открыть"]);
+                var answer = await dialogs.Choose($"Открыть приложение «{app}»?", text, keep && remember ? ["Открыть", "Всегда открывать"] : ["Открыть"]);
                 if (answer < 0) { Refused[key] = DateTime.UtcNow; return; }
                 if (answer == 1)
                 {

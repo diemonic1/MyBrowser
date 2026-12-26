@@ -251,6 +251,8 @@ public static class DataTransfer
                 if (name.Contains(".before-import-")) continue;
                 // Рабочие папки открытых профилей с паролем: при экспорте программа закрыта, и они уже запечатаны.
                 if (browser && name.StartsWith(ProfileStore.WorkPrefix) && Path.GetFileName(dir) == "Profiles") continue;
+                // Папки инкогнито: если остались после сбоя, их данных нет ни в одном профиле.
+                if (browser && dir == rootFull && name.Equals(IncognitoFolders.RootName, StringComparison.OrdinalIgnoreCase)) continue;
                 // Уже запечатанные папки, которые не успели удалиться.
                 if (browser && name.StartsWith(ProfileVault.SealedPrefix) && Path.GetFileName(dir) == "Profiles") continue;
                 pending.Push(sub);

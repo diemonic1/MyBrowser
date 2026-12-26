@@ -97,7 +97,7 @@ public sealed partial class MainWindow
     private void RememberPlace()
     {
         // Видео во весь экран — не место окна; ещё не показанное из трея окно стоит не так, как будет стоять.
-        if (_closed || _placing || _pageFullScreen || _maximizeOnShow || !AppWindow.IsVisible || _presenter.State == OverlappedPresenterState.Minimized) return;
+        if (IsIncognito || _closed || _placing || _pageFullScreen || _maximizeOnShow || !AppWindow.IsVisible || _presenter.State == OverlappedPresenterState.Minimized) return;
         var (pos, size) = (AppWindow.Position, AppWindow.Size);
         if (size.Width <= 0 || size.Height <= 0 || pos.X <= -30000) return;
         var place = _isPrimary ? Session.Config.MainWindow ??= new WindowPlace() : _place ??= new WindowPlace();
@@ -292,6 +292,12 @@ public sealed partial class MainWindow
     public void ShowProfileBadge(ProfileInfo profile)
     {
         _profileBadge.Children.Clear();
+        if (IsIncognito)
+        {
+            _profileBadge.Children.Add(IncognitoMask.Badge(22));
+            _profileButton.Visibility = Visibility.Visible;
+            return;
+        }
         _profileBadge.Children.Add(ProfileBadge.Create(profile, 22));
         _profileBadge.Children.Add(_syncRing);
         _profileButton.Visibility = Visibility.Visible;
@@ -343,14 +349,25 @@ public sealed partial class MainWindow
     private List<Look.MenuItem> ProfileMenuItems()
     {
         var items = Session.Config.Profiles.Select(p => new Look.MenuItem(
-            ProfileSealing.IsBusy(p) ? p.Name + " — сохраняется…" : p.Name, p == Session.Profile, () => _ = App.SwitchProfileAsync(p))
+            ProfileSealing.IsBusy(p) ? p.Name + " — сохраняется…" : p.Name, p == Session.Profile && !IsIncognito, () => _ = ChooseProfileAsync(p, IsIncognito))
         {
             Icon = ProfileBadge.Create(p, 16),
             // Как подсказки значков в WPF-версии: что значат галочка и замок
             Tip = string.Join(", ", new[] { p == Session.Profile ? "Открыт сейчас" : null, p.HasPassword ? "С паролем" : null }.Where(t => t != null)) is { Length: > 0 } tip ? tip : null,
             Mark = p.HasPassword ? "" : null,
         }).ToList();
+        // Сразу после основного: отделяет его от остальных.
+        var main = Session.Config.Profiles.FindIndex(p => p.IsDefault);
+        items.Insert(main + 1, new("Режим инкогнито", IsIncognito, () => OpenIncognito(this))
+        {
+            Icon = IncognitoMask.Badge(16), Keys = "Ctrl+Shift+N", Tip = "Окно, после закрытия которого ничего не остаётся",
+        });
         items.Add(Look.MenuItem.Separator);
+        if (IsIncognito)
+        {
+            items.Add(new("Настройки", false, () => OpenSettings()) { Glyph = "\uE713" });
+            return items;
+        }
         // Синхронизация (если включена), настройки, уведомления и история доступны отсюда всегда — даже когда их кнопки убраны (ShowQuickButtons).
         // Панель открывается, когда меню уже закрылось: закрываясь, оно возвращает фокус прежнему элементу.
         Action Later(Action open) => () => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => open());
@@ -377,7 +394,7 @@ public sealed partial class MainWindow
         _notifier?.CloseAll();
         _notifier?.LoadHistory([]);
         _dialogs?.Dismiss();
-        if (_isPrimary) PageWindow.CloseAll();
+        if (_isPrimary) PageWindow.CloseAll(TabContext.Open); // окна страниц инкогнито остаются
         CloseSiteDataView();
         StopExtensions();
         Icons.Reset();

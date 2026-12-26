@@ -171,6 +171,7 @@ public partial class App : Application
             if (Session.Profile != null) _edge.SetSites(Apps.All);
             OpenTrace.Step("панель у края экрана построена");
             SyncHub.Start();
+            _ = IncognitoSession.CleanUp();
             _ = Task.Run(() => ImageDrag.CleanUp(TimeSpan.Zero)); // картинки, которые перетаскивали в прошлый раз
             // Первый запуск: у готовых приложений — логотипы с их сайтов (как при добавлении из каталога).
             if (Session.FirstRun) foreach (var site in Apps.All.ToList()) _ = Apps.FetchIconAsync(site);
@@ -210,7 +211,7 @@ public partial class App : Application
     }
 
     /// <summary>Окна-вопросы — в окне браузера, с которым сейчас работают.</summary>
-    private static DialogHost Dialogs => (MainWindow.Focused ?? _main!).Dialogs;
+    private static DialogHost Dialogs => (MainWindow.FocusedAny ?? _main!).Dialogs;
 
     /// <summary>Открытый профиль с паролем: его расшифрованные файлы и рабочая папка движка.</summary>
     private sealed record SealedProfile(ProfileInfo Profile, VaultFiles Files, WorkFolder Work);
@@ -233,6 +234,7 @@ public partial class App : Application
         OpenTrace.Step("приложения, закладки и вкладки построены");
         MainWindow.TraceFrame("кадр с вкладками нарисован");
         MainWindow.RestoreWindows();
+        MainWindow.ProfileChangedInIncognito();
         SyncHub.ProfileChanged(profile.Id);
     }
 
@@ -373,6 +375,7 @@ public partial class App : Application
         Do(() => MainWindow.CloseSecondaries(MainWindow.SwitchMonitor));
         Do(() => _edge?.SetSites([]));
         Do(() => _main!.CloseProfile());
+        Do(MainWindow.ProfileChangedInIncognito); // окна инкогнито остаются, но закладки, приложения и табло закрытого профиля — нет
         if (old != null) Do(() => SyncHub.ProfileChanged(old.Id));
         OpenTrace.Step("закрытие прежнего: данные сохранены, страницы закрыты");
         if (leaving != null) ProfileSealing.Start(leaving.Profile, leaving.Files, leaving.Work, Engine.CloseAndWaitAsync());
@@ -591,7 +594,21 @@ public partial class App : Application
         // Профиль как раз меняется — сначала смена остановится.
         if (_sealed != null || ProfileSealing.Used || _switch != null || VaultFiles.HasPending)
             _ = ExitSealedAsync();
+        else if (IncognitoSession.IsUsed) _ = ExitIncognitoAsync();
         else ExitNow();
+    }
+
+    /// <summary>Выход при открытом инкогнито: окна спрятаны, а его папка удаляется сейчас, а не при следующем запуске.</summary>
+    private static async Task ExitIncognitoAsync()
+    {
+        try
+        {
+            Session.Save(); // места окон запоминаются, пока окна видны
+            MainWindow.HideAll();
+            await MainWindow.EndIncognitoAsync();
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        ExitNow();
     }
 
     /// <summary>Выход при открытом профиле с паролем: окно прячется, профиль закрывается и запечатывается, потом выход.</summary>
@@ -605,6 +622,7 @@ public partial class App : Application
             // Не дождались — тоже не страшно: прерванную смену пароля закончит следующий запуск (PasswordChange.SettleAll).
             if (_switch is { } changing) await Task.WhenAny(changing, Task.Delay(_mustFinish ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(45)));
             await CloseCurrentAsync();
+            await MainWindow.EndIncognitoAsync();
             foreach (var id in ProfileSealing.PendingIds) await ProfileSealing.WaitAsync(id);
         }
         catch (Exception ex) { Journal.Log(ex); }

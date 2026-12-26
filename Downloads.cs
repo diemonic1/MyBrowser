@@ -201,6 +201,18 @@ public sealed class DownloadList
         RaiseChanged();
     }
 
+    /// <summary>Проверяет в фоне, на месте ли скачанные файлы (при открытии списка загрузок).</summary>
+    public void CheckFiles()
+    {
+        var done = Items.Where(d => d.State == DownloadState.Completed).Select(d => (Record: d, d.Path)).ToList();
+        if (done.Count == 0) return;
+        Task.Run(() =>
+        {
+            var result = done.Select(x => (x.Record, Exists: File.Exists(x.Path))).ToList();
+            UiThread.Post(() => { foreach (var (d, exists) in result) d.SetExists(exists); });
+        });
+    }
+
     /// <summary>Очистить список: уходят законченные, идущие остаются; новых файлов больше нет.</summary>
     public void Clear()
     {
@@ -290,18 +302,6 @@ public static class Downloads
         for (var i = 1; File.Exists(path) || Running.Any(d => d.IsActive && string.Equals(d.Path, path, StringComparison.OrdinalIgnoreCase)); i++)
             path = System.IO.Path.Combine(folder, $"{stem} ({i}){ext}");
         return path;
-    }
-
-    /// <summary>Проверяет в фоне, на месте ли скачанные файлы (при открытии списка загрузок).</summary>
-    public static void CheckFiles()
-    {
-        var done = Items.Where(d => d.State == DownloadState.Completed).Select(d => (Record: d, d.Path)).ToList();
-        if (done.Count == 0) return;
-        Task.Run(() =>
-        {
-            var result = done.Select(x => (x.Record, Exists: File.Exists(x.Path))).ToList();
-            _ui.TryEnqueue(DispatcherQueuePriority.Low, () => { foreach (var (d, exists) in result) d.SetExists(exists); });
-        });
     }
 
     // ───────────────────────────── загрузки со страниц ─────────────────────────────

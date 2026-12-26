@@ -37,6 +37,7 @@ public sealed record BrowserShortcut(string Group, string Title, string Keys, st
             new("Вкладки", "Последняя вкладка", "Ctrl+9", "last", [C("Digit9")]),
             new("Вкладки", "Выключить или включить звук вкладки", "Ctrl+M", "mute", [C("KeyM")]),
             new("Вкладки", "Новое окно", "Ctrl+N", "window", [C("KeyN")]),
+            new("Вкладки", "Новое окно в режиме инкогнито", "Ctrl+Shift+N", "incognito", [C("KeyN", true)]),
 
             new("Страница", "Строка адреса", "Ctrl+L  ·  Alt+D  ·  F6", "address", [C("KeyL"), A("KeyD"), K("F6")]),
             new("Страница", "Назад", "Alt+←", "back", [A("ArrowLeft")], Native: true),
@@ -172,6 +173,7 @@ public sealed partial class MainWindow
         {
             case "newtab": OpenStart(); break;
             case "window": OpenWindow(from: this); break;
+            case "incognito": OpenIncognito(this); break;
             case "reopen": ReopenClosedTab(); break;
             case "close": if (_active != null) CloseTab(_active); break;
             case "next": CycleTab(1); break;
@@ -223,7 +225,8 @@ public sealed partial class MainWindow
 
     private static void SwitchToMainProfile()
     {
-        if (Session.Config.Profiles.FirstOrDefault(p => p.IsDefault) is { } main) _ = App.SwitchProfileAsync(main);
+        if (Session.Config.Profiles.FirstOrDefault(p => p.IsDefault) is { } main)
+            _ = ChooseProfileAsync(main, fromIncognito: FocusedAny is { IsIncognito: true });
     }
 
     /// <summary>

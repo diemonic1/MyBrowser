@@ -54,6 +54,7 @@ public sealed partial class MainWindow
 
     private void UpdateSyncButton()
     {
+        if (IsIncognito) return; // в окне инкогнито ни кнопки, ни кольца, ни пункта меню
         var phase = SyncHub.Phase;
         var color = SyncColor(phase);
         _syncButton.Visibility = phase == SyncPhase.Off ? Visibility.Collapsed : Visibility.Visible;
@@ -70,7 +71,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Кнопки синхронизации нет — её состояние показывает кольцо вокруг значка профиля.</summary>
-    private bool SyncRingShown => !_ui.ShowQuickButtons && SyncHub.Phase != SyncPhase.Off;
+    private bool SyncRingShown => !IsIncognito && !_ui.ShowQuickButtons && SyncHub.Phase != SyncPhase.Off;
 
     /// <summary>Пункт меню профиля: стрелочки цвета состояния.</summary>
     private Look.MenuItem SyncMenuItem(Action click)

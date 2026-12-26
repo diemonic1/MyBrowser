@@ -111,7 +111,7 @@ public sealed class VideoWindow : Window
         presenter.IsMinimizable = presenter.IsMaximizable = false;
         AppWindow.SetPresenter(presenter);
         AppWindow.IsShownInSwitchers = false;
-        Title = "Видео - MyBrowser";
+        Title = Hidden ? MainWindow.IncognitoTitle : "Видео - MyBrowser";
         _fullScreenGuard = new FullScreenGuard(_hwnd);
         DpiGuard.Attach(_hwnd, () => _placing);
         Native.DarkFrame(_hwnd, 0x00333333);
@@ -189,9 +189,10 @@ public sealed class VideoWindow : Window
     }
 
     /// <summary>Профиль закрывается или программа завершается.</summary>
-    public static void CloseAll()
+    /// <param name="of">Только видео со страницы этого владельца; null — любое.</param>
+    public static void CloseAll(TabContext? of = null)
     {
-        try { _open?.CloseOnce(); } catch (Exception ex) { Journal.Log(ex); }
+        try { if (of == null || _open?._view.Context == of) _open?.CloseOnce(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
     // ───────────────────────────── сообщения скрипта ─────────────────────────────
@@ -217,6 +218,9 @@ public sealed class VideoWindow : Window
         }
     }
 
+    /// <summary>Видео со страницы инкогнито: название страницы — не в заголовок окна.</summary>
+    private bool Hidden => _view.Context.Kind == PageOwnerKind.Incognito;
+
     private void OnOpenerChanged(CoreWebView2 sender, object e) => ShowState();
 
     /// <summary>Название страницы — в окно с видео.</summary>
@@ -227,7 +231,7 @@ public sealed class VideoWindow : Window
         {
             if (_page is not { } page || Opener is not { } from) return;
             var title = from.DocumentTitle ?? "";
-            if (title.Length > 0) Title = title + " - MyBrowser";
+            if (title.Length > 0 && !Hidden) Title = title + " - MyBrowser";
             page.PostWebMessageAsString("title|" + title);
         }
         catch (Exception ex) { Journal.Log(ex); }

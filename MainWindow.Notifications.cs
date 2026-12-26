@@ -85,6 +85,7 @@ public sealed partial class MainWindow
         Grid.SetColumn(_notifyPanel, 1);
         Root.Children.Add(_notifyPanel);
         UpdateBell();
+        if (IsIncognito) AppWindow.Closing += (_, e) => { if (AsksBeforeClose()) e.Cancel = true; };
         if (!_isPrimary) return;
 
         // Режим «не беспокоить» кончился сам — звук возвращается, колокольчик перерисовывается.
@@ -100,7 +101,7 @@ public sealed partial class MainWindow
         _tray.SetVisible(!_ui.HideTrayIcon);
         _tray.OpenRequested += BringToFront;
         _tray.SettingsRequested += () => OpenSettings();
-        _tray.ExitRequested += App.ExitApp;
+        _tray.ExitRequested += AskAndExit;
         Closed += (_, _) =>
         {
             Site.NotificationPosted -= OnAppNotification;
@@ -146,7 +147,7 @@ public sealed partial class MainWindow
     {
         if (HideInsteadOfClose()) return;
         if (_isPrimary) App.ExitApp(); // выход сам дождётся шифрования профиля с паролем и закроет окна
-        else Close();
+        else if (!AsksBeforeClose()) Close();
     }
 
     private static object? DecodeDataUrl(string? url)
@@ -178,6 +179,7 @@ public sealed partial class MainWindow
 
     private void ToggleNotifyPanel()
     {
+        if (IsIncognito) return;
         if (_notifyPanel.IsOpen)
         {
             _notifyPanel.Hide();

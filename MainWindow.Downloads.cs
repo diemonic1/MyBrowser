@@ -53,7 +53,7 @@ public sealed partial class MainWindow
         _downloadsButton.Margin = new Thickness(_ui.AddressBarIconSpacing, 0, 0, 0);
         Grid.SetColumn(_downloadsButton, 6);
         bar.Children.Add(_downloadsButton);
-        Hint.Attach(_downloadsButton, () => Downloads.ActiveCount > 0 ? $"Загрузки: качается {Downloads.ActiveCount}" : "Загрузки", this, () => HintSide.Below);
+        Hint.Attach(_downloadsButton, () => WindowDownloads.ActiveCount > 0 ? $"Загрузки: качается {WindowDownloads.ActiveCount}" : "Загрузки", this, () => HintSide.Below);
     }
 
     /// <summary>Слои над страницей: список загрузок и короткое сообщение. Зовётся из BuildOverlays.</summary>
@@ -64,13 +64,13 @@ public sealed partial class MainWindow
             Downloads.Init(DispatcherQueue);
             Downloads.Hwnd = _hwnd;
             Downloads.Ui = () => _ui;
-            Downloads.Retry = (url, context) => (Focused ?? this).RetryDownload(url, context);
+            Downloads.Retry = (url, context) => (HostFor(context) ?? this).RetryDownload(url, context);
         }
         Downloads.Notice += ShowDownloadNotice;
-        Downloads.Changed += UpdateDownloadsButton;
+        WatchDownloads();
         Closed += (_, _) =>
         {
-            Downloads.Changed -= UpdateDownloadsButton;
+            if (_watchedDownloads != null) _watchedDownloads.Changed -= UpdateDownloadsButton;
             Downloads.Notice -= ShowDownloadNotice;
         };
 
@@ -92,12 +92,24 @@ public sealed partial class MainWindow
             if (_noticeTimer is { IsRunning: false } t && _downloadNotice.Visibility == Visibility.Visible) { t.Interval = TimeSpan.FromSeconds(1); t.Start(); }
         };
 
-        _downloadsPanel = new DownloadsPanel(this);
+        _downloadsPanel = new DownloadsPanel(this, () => WindowDownloads);
         _downloadsPanel.SettingsRequested += () => OpenSettings("Загрузки");
         Grid.SetRow(_downloadsPanel, 3);
         Grid.SetColumn(_downloadsPanel, 1);
         Root.Children.Add(_downloadsPanel);
         UpdateDownloadsButton();
+    }
+
+    /// <summary>Загрузки, которые показывает это окно: открытого профиля или сессии инкогнито.</summary>
+    private DownloadList WindowDownloads => _incognito?.Downloads ?? Downloads.Open;
+    private DownloadList? _watchedDownloads;
+
+    /// <summary>Следить за списком этого окна; у инкогнито после падения движка он новый.</summary>
+    private void WatchDownloads()
+    {
+        if (_watchedDownloads != null) _watchedDownloads.Changed -= UpdateDownloadsButton;
+        _watchedDownloads = WindowDownloads;
+        _watchedDownloads.Changed += UpdateDownloadsButton;
     }
 
     private void ToggleDownloads()
@@ -152,11 +164,11 @@ public sealed partial class MainWindow
     private void UpdateDownloadsButton()
     {
         ApplyDownloadsIcon();
-        var active = Downloads.ActiveCount;
+        var active = WindowDownloads.ActiveCount;
         _downloadsButton.Visibility = _ui.DownloadButton switch
         {
             DownloadButtonMode.Never => Visibility.Collapsed,
-            DownloadButtonMode.WhenActive => active > 0 || Downloads.AnyNew ? Visibility.Visible : Visibility.Collapsed,
+            DownloadButtonMode.WhenActive => active > 0 || WindowDownloads.AnyNew ? Visibility.Visible : Visibility.Collapsed,
             _ => Visibility.Visible,
         };
         _downloadsBadge.Visibility = active > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -168,6 +180,8 @@ public sealed partial class MainWindow
     /// <summary>Загрузки страницы — в менеджер. Для вкладки, открытой ради «Скачать снова», вкладка закрывается, когда загрузка началась.</summary>
     private void WireDownloads(CoreWebView2 cw, TabContext context, BrowserTab? tab, Func<nint>? window = null)
     {
+        // Основное окно, от которого обычно открывается «Сохранить как», при работе в инкогнито бывает спрятано.
+        if (window == null && IsIncognito) window = () => Host(tab)._hwnd;
         if (tab == null)
         {
             Downloads.Attach(cw, context, () => false, () => { }, window);
@@ -177,7 +191,7 @@ public sealed partial class MainWindow
         {
             Host(tab)._retryTabs.Remove(tab);
             DispatcherQueue.TryEnqueue(() => { if (!tab.Removed) Host(tab).CloseTab(tab); });
-        });
+        }, window);
     }
 
     private void RetryDownload(string url, TabContext context)
@@ -191,8 +205,8 @@ public sealed partial class MainWindow
     /// <summary>Короткое сообщение в правом верхнем углу страницы: загрузка началась / закончилась (щелчок — открыть).</summary>
     private void ShowDownloadNotice(DownloadRecord d, bool finished)
     {
-        // Сообщение — только в окне, с которым сейчас работают (не во всех окнах сразу).
-        if (Focused != this || !AppWindow.IsVisible || _presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized || _downloadsPanel.IsOpen) return;
+        // Сообщение — только в одном окне: с которым работают, а о загрузке инкогнито — в окне инкогнито.
+        if ((d.List?.Owner is { } owner ? HostFor(owner) : Focused) != this || !AppWindow.IsVisible || _presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized || _downloadsPanel.IsOpen) return;
         var (glyph, title) = !finished ? ("", "Скачивается")
             : d.State == DownloadState.Completed ? ("", "Скачано") : ("", "Не удалось скачать");
         var text = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };

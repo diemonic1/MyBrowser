@@ -70,7 +70,8 @@ public static class TabloPage
     private static readonly List<WeakReference<CoreWebView2>> Pages = new();
 
     /// <summary>Подключает табло к вкладке или стартовой странице. <paramref name="open"/> — открыть адрес закладки (адрес, в новой вкладке).</summary>
-    public static void Attach(CoreWebView2 cw, Action<string, bool> open)
+    /// <param name="keeps">Правки на самой странице (плитки, обои) сохраняются в профиль; у инкогнито живут до её закрытия.</param>
+    public static void Attach(CoreWebView2 cw, bool keeps, Action<string, bool> open)
     {
         Pages.RemoveAll(p => !p.TryGetTarget(out _));
         Pages.Add(new WeakReference<CoreWebView2>(cw));
@@ -92,7 +93,7 @@ public static class TabloPage
             string? message;
             try { message = e.TryGetWebMessageAsString(); } catch { return; /* не строка */ }
             if (message == null || !message.StartsWith(Prefix, StringComparison.Ordinal) || !IsPage(e.Source)) return;
-            try { OnMessage(cw, message[Prefix.Length..], open, asked); }
+            try { OnMessage(cw, message[Prefix.Length..], keeps, open, asked); }
             catch (Exception ex) { Journal.Log(ex); }
         };
     }
@@ -344,6 +345,12 @@ public static class TabloPage
         else _show = show;
     }
 
+    /// <summary>
+    /// Открыт другой профиль (или никакой): табло в окнах инкогнито пережили смену и показывают ещё прежний. Остальные страницы закрыты вместе
+    /// со своим профилем.
+    /// </summary>
+    public static void ProfileChanged() => Broadcast(null);
+
     private static void Broadcast(CoreWebView2? except)
     {
         var message = DataJson();
@@ -360,11 +367,12 @@ public static class TabloPage
 
     // ───────────────────────────── сообщения страницы ─────────────────────────────
 
-    private static void OnMessage(CoreWebView2 cw, string json, Action<string, bool> open, Asked asked)
+    private static void OnMessage(CoreWebView2 cw, string json, bool keeps, Action<string, bool> open, Asked asked)
     {
         if (JsonNode.Parse(json) is not JsonObject m) return;
         switch (m["op"]?.ToString())
         {
+            case "save" or "wallpaper" when !keeps: break;
             case "save" when m["settings"] is JsonObject settings && Data() is { } data:
                 if (JsonNode.DeepEquals(settings, data.Settings)) return;
                 data.Settings = (JsonObject)settings.DeepClone();

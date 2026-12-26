@@ -35,6 +35,11 @@ public sealed partial class MainWindow
     public void OpenSettings(string? section = null, bool activate = true)
     {
         if (Session.Profile == null) return;
+        if (IsIncognito) // настройки — программы и профиля: их место в обычном окне
+        {
+            Focused?.OpenSettings(section, activate);
+            return;
+        }
         if (_settingsPage == null)
         {
             _settingsPage = new SettingsPage { Host = new SettingsHost(this), Visibility = Visibility.Collapsed };

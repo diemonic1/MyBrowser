@@ -37,13 +37,16 @@ public sealed class DownloadsPanel : Grid
     private readonly List<Action> _unsubscribe = new();
     private bool _pending;
 
+    private readonly Func<DownloadList> _downloads;
     public bool IsOpen => Visibility == Visibility.Visible;
     /// <summary>Нажали «Показать в папке» и т. п. — карточка закрывается.</summary>
     public event Action? Closed;
 
-    public DownloadsPanel(Window owner)
+    /// <param name="list">Чьи загрузки показывать: открытого профиля или сессии инкогнито. Меняется, только пока список закрыт.</param>
+    public DownloadsPanel(Window owner, Func<DownloadList> list)
     {
         _owner = owner;
+        _downloads = list;
         Visibility = Visibility.Collapsed;
         Background = new SolidColorBrush(Colors.Transparent);
         PointerPressed += (_, e) =>
@@ -76,7 +79,7 @@ public sealed class DownloadsPanel : Grid
         var folder = Look.IconButton("", 32, 30, 15, "", () => { Hide(); Downloads.OpenFolder(); });
         Hint.Attach(folder, "Открыть папку загрузок", owner, HintSide.Below);
         buttons.Children.Add(folder);
-        buttons.Children.Add(LinkButton("Очистить список", Downloads.Clear));
+        buttons.Children.Add(LinkButton("Очистить список", () => _downloads().Clear()));
         head.Children.Add(buttons);
         root.Children.Add(head);
 
@@ -204,8 +207,8 @@ public sealed class DownloadsPanel : Grid
         _card.Width = Math.Clamp(ui.DownloadsWidth, MinW, Math.Max(MinW, maxW));
         _card.Height = Math.Clamp(ui.DownloadsHeight, MinH, Math.Max(MinH, maxH));
         Fill();
-        Downloads.Items.CollectionChanged += ItemsChanged;
-        Downloads.CheckFiles(); // на месте ли скачанные файлы — в фоне
+        _downloads().Items.CollectionChanged += ItemsChanged;
+        _downloads().CheckFiles(); // на месте ли скачанные файлы — в фоне
         Motion.SetOpacity(_card, 0);
         Motion.SetTranslation(_card, new System.Numerics.Vector3(0, -8, 0));
         Motion.Fade(_card, 1, Motion.Show);
@@ -215,7 +218,7 @@ public sealed class DownloadsPanel : Grid
     public void Hide()
     {
         if (!IsOpen) return;
-        Downloads.Items.CollectionChanged -= ItemsChanged;
+        _downloads().Items.CollectionChanged -= ItemsChanged;
         foreach (var u in _unsubscribe) u();
         _unsubscribe.Clear();
         _rows.Clear();
@@ -236,12 +239,12 @@ public sealed class DownloadsPanel : Grid
     private void Fill()
     {
         var target = new List<UIElement>();
-        foreach (var d in Downloads.Items)
+        foreach (var d in _downloads().Items)
         {
             if (!_rows.TryGetValue(d, out var row)) _rows[d] = row = Row(d);
             target.Add(row);
         }
-        if (Downloads.Items.Count == 0) target.Add(_empty);
+        if (_downloads().Items.Count == 0) target.Add(_empty);
         var wanted = new HashSet<UIElement>(target);
         foreach (var gone in _rows.Where(r => !wanted.Contains(r.Value)).Select(r => r.Key).ToList()) _rows.Remove(gone);
         for (var i = _list.Children.Count - 1; i >= 0; i--)

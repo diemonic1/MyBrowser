@@ -15,11 +15,29 @@ public static class Journal
     /// <summary>Куда писать вместо файла (у открытого профиля с паролем журнал — внутри зашифрованных данных); null — в errors.log.</summary>
     public static Action<string>? Sink { get; set; }
 
+    /// <summary>
+    /// Открыто инкогнито: из сообщений убираются адреса, пути и имена (<see cref="ErrorReports.Clean"/>), стек остаётся. Какая страница виновата,
+    /// по ошибке не узнать, поэтому — из всех.
+    /// </summary>
+    internal static bool HideDetails { get; set; }
+
+    private static string Text(Exception? ex)
+    {
+        if (!HideDetails || ex == null) return ex?.ToString() ?? "";
+        var lines = new List<string>();
+        for (var x = ex; x != null && lines.Count < 20; x = x.InnerException)
+        {
+            lines.Add(x.GetType().FullName + ": " + ErrorReports.Clean(x.Message));
+            if (x.StackTrace is { } stack) lines.Add(stack);
+        }
+        return string.Join("\n", lines);
+    }
+
     public static void Log(Exception? ex)
     {
         try
         {
-            var text = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {ex}\n\n";
+            var text = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {Text(ex)}\n\n";
             if (Sink is { } sink) sink(text);
             else WriteFile(text);
         }

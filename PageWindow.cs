@@ -285,13 +285,16 @@ public sealed class PageWindow : Window
         _site.Text = host.Length > 0 ? host : _openerSite;
         var named = !string.IsNullOrWhiteSpace(title) && !title.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase);
         _title.Text = named ? title!.Trim() : "";
-        Title = (named ? title!.Trim() : _site.Text) + " - MyBrowser";
+        Title = Hidden ? MainWindow.IncognitoTitle : (named ? title!.Trim() : _site.Text) + " - MyBrowser";
     }
+
+    /// <summary>Окно со страницей инкогнито: на панели задач и в Alt+Tab — без сайта, названия и значка.</summary>
+    private bool Hidden => View.Context.Kind == PageOwnerKind.Incognito;
 
     /// <summary>Значок сайта — на панели задач и в Alt+Tab.</summary>
     public void ShowIcon(byte[] png)
     {
-        if (IsClosed || Native.IconFromPng(png) is not (var icon and not 0)) return;
+        if (IsClosed || Hidden || Native.IconFromPng(png) is not (var icon and not 0)) return;
         AppWindow.SetIcon(Win32Interop.GetIconIdFromIcon(icon));
         if (_taskbarIcon != 0) Native.DestroyIcon(_taskbarIcon);
         _taskbarIcon = icon;
@@ -323,10 +326,11 @@ public sealed class PageWindow : Window
     }
 
     /// <summary>Профиль закрывается: его страниц остаться не должно.</summary>
-    public static void CloseAll()
+    /// <param name="of">Только окна страниц этого владельца; null — все.</param>
+    public static void CloseAll(TabContext? of = null)
     {
-        VideoWindow.CloseAll();
-        foreach (var w in Open.ToList())
+        VideoWindow.CloseAll(of);
+        foreach (var w in Open.Where(w => of == null || w.View.Context == of).ToList())
             try { w.Close(); } catch (Exception ex) { Journal.Log(ex); }
     }
 

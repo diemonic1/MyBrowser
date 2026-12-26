@@ -135,7 +135,7 @@ public sealed class PreviousSessionException() : Exception("Данные про�
 /// <summary>
 /// Куда идут ошибки, пока программа имеет дело с профилем с паролем. Такой профиль открыт — в его зашифрованные файлы. Из него ушли, но движок
 /// ещё завершается (следующий профиль уже открыт) — тоже в них: чьё это сообщение, не узнать, а в общий журнал чужое попасть не должно.
-/// Пока такой профиль открыт или закрывается, отчёты об ошибках не отправляются.
+/// Пока такой профиль открыт или закрывается, отчёты об ошибках не отправляются; пока открыто инкогнито — тоже (<see cref="Incognito"/>).
 /// </summary>
 public static class PrivateJournal
 {
@@ -171,11 +171,28 @@ public static class PrivateJournal
         }
     }
 
+    private static bool _incognito;
+
+    /// <summary>Идёт сессия инкогнито (или её движок ещё завершается): отчёты об ошибках не отправляются, в журнале нет адресов и имён.</summary>
+    public static bool Incognito
+    {
+        get { lock (Lock) return _incognito; }
+        set
+        {
+            lock (Lock)
+            {
+                Journal.HideDetails = _incognito = value;
+                Apply();
+            }
+        }
+    }
+
     private static void Apply()
     {
         var on = _open != null || Leaving.Count > 0;
         Journal.Sink = on ? Write : null;
-        if (ErrorReports.Paused != on) ErrorReports.Paused = on;
+        var paused = on || _incognito;
+        if (ErrorReports.Paused != paused) ErrorReports.Paused = paused;
     }
 
     private static void Write(string text)

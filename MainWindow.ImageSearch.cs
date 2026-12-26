@@ -306,7 +306,7 @@ public sealed partial class MainWindow
         {
             var found = await ContextImageSrcAsync(cw);
             if (UsableImageSrc(found)) InsertImageItems(cw, e, context, found, openUrl, fromApp);
-            else Journal.Log(new Exception($"Меню картинки без адреса: вид {target.Kind}, страница {ExtensionMenus.Safe(() => target.PageUri)}"));
+            else Journal.Log(new Exception($"Меню картинки без адреса: вид {target.Kind}"));
         }
         catch (Exception ex) { Journal.Log(ex); }
     }

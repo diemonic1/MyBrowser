@@ -15,7 +15,8 @@ namespace MyBrowser.Next;
 public static class MediaControls
 {
     /// <summary>Что известно о странице, которая может играть: сам движок страницы и подписи для панели.</summary>
-    public sealed record Source(CoreWebView2 Page, Func<string> Url, Func<string> Title, Func<string> Name);
+    /// <param name="Hidden">Страница инкогнито: панель Windows видна всем, поэтому на ней ни названия, ни сайта, ни обложки.</param>
+    public sealed record Source(CoreWebView2 Page, Func<string> Url, Func<string> Title, Func<string> Name, bool Hidden = false);
 
     /// <summary>Скрипт страницы: запоминает обработчики mediaSession и отдаёт, что играет.</summary>
     public const string PageScript = """
@@ -172,12 +173,17 @@ public static class MediaControls
         if (playing) _poll?.Start();
         else _poll?.Stop();
 
-        var url = page.Url();
-        var key = json + "|" + url;
+        var key = page.Hidden ? "incognito" : json + "|" + page.Url();
         if (key == _lastInfo) return;
         _lastInfo = key;
         var d = _smtc.DisplayUpdater;
         d.Type = MediaPlaybackType.Music;
+        if (page.Hidden)
+        {
+            (d.MusicProperties.Title, d.MusicProperties.Artist, d.MusicProperties.AlbumTitle, d.Thumbnail) = (MainWindow.IncognitoTitle, "", "", null);
+            d.Update();
+            return;
+        }
         var title = info.title.Length > 0 ? info.title : info.doc.Length > 0 ? info.doc : page.Title();
         d.MusicProperties.Title = title ?? "";
         d.MusicProperties.Artist = info.artist.Length > 0 ? info.artist : page.Name();

@@ -138,7 +138,11 @@ internal static class ImageDrag
         {
             if (await BytesAsync(cw, src, from) is not { } bytes || Extension(bytes) is not { } ext) return;
             if (ext is ".webp" or ".avif" && await PngAsync(bytes) is { } png) (bytes, ext) = (png, ".png");
-            var path = await Task.Run(() => Save(bytes, NameOf(src) + ext));
+            var context = (page as PageView)?.Context;
+            var hidden = context?.Kind == PageOwnerKind.Incognito;
+            var path = await Task.Run(() => Save(bytes, (hidden ? "картинка" : NameOf(src)) + ext));
+            if (hidden) Hidden.Add((context!, Path.GetDirectoryName(path)!));
+            if (hidden && context!.IsClosed) Forget(context); // пока записывали, инкогнито закрыли
             var file = await StorageFile.GetFileFromPathAsync(path);
             var preview = await PreviewAsync(bytes);
             // Пока картинку готовили, кнопку могли отпустить.
@@ -268,6 +272,22 @@ internal static class ImageDrag
         var path = Path.Combine(dir, name);
         File.WriteAllBytes(path, bytes);
         return path;
+    }
+
+    /// <summary>Картинки со страниц инкогнито: удаляются вместе с сессией, а не через час. Только в потоке интерфейса.</summary>
+    private static readonly List<(TabContext Owner, string Folder)> Hidden = new();
+
+    /// <summary>Сессия инкогнито кончилась: её картинок на диске быть не должно. Занятые удалит следующий запуск программы.</summary>
+    internal static void Forget(TabContext owner)
+    {
+        var folders = Hidden.Where(h => h.Owner == owner).Select(h => h.Folder).ToList();
+        Hidden.RemoveAll(h => h.Owner == owner);
+        if (folders.Count == 0) return;
+        _ = Task.Run(() =>
+        {
+            foreach (var folder in folders)
+                try { Directory.Delete(folder, true); } catch { /* ещё читают */ }
+        });
     }
 
     /// <summary>Удаляет перенесённые раньше картинки; при запуске программы — все.</summary>

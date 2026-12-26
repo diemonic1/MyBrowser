@@ -105,7 +105,7 @@ public static class Notice
 {
     private static DialogHost? Visible()
     {
-        var w = MainWindow.Focused;
+        var w = MainWindow.FocusedAny;
         return w != null && w.IsOnScreen ? w.Dialogs : null;
     }
 

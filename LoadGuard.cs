@@ -111,7 +111,7 @@ internal sealed class LoadGuard
             }
             if (!stalled && ++_blanks > BlankReloads) { _done = true; return; } // такая уж страница
             if (stalled) _stalls++;
-            Journal.Log(new Exception($"{_site.Name}: страница пустая ({(stalled ? "загрузка зависла" : "загрузилась без содержимого")}) — перезагружаем"));
+            Journal.Log(new Exception($"Приложение: страница пустая ({(stalled ? "загрузка зависла" : "загрузилась без содержимого")}) — перезагружаем"));
             _startedAt = now;
             _visibleSince = null;
             // Адрес ещё не открылся (страница пустая about:blank) — перезагружать нечего, открываем заново.
