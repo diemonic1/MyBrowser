@@ -289,6 +289,7 @@ public sealed partial class MainWindow
         WatchDownloads();
         UpdateDownloadsButton();
         var fresh = CreateHome();
+        StartOpening();
         OpenFrame();
         RestoreTabs(tabs, active);
         _ = StartHomeAsync(fresh);

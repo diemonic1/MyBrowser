@@ -123,7 +123,7 @@ public sealed class Site
     public Windows.UI.Color LetterColor => ColorText.ForName(Name);
 
     /// <summary>Страница приложения (null — не загружена в память).</summary>
-    public WebView2? View { get; private set; }
+    public PageView? View { get; private set; }
 
     public bool IsAlive => View != null;
 
@@ -205,7 +205,7 @@ public sealed class Site
         return view;
     }
 
-    private async Task LoadAsync(WebView2 view)
+    private async Task LoadAsync(PageView view)
     {
         try
         {

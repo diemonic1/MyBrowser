@@ -496,6 +496,7 @@ public sealed partial class MainWindow : Window
         _loadingText = new TextBlock
         {
             FontSize = 13, FontFamily = Look.UiFont, Foreground = Look.Brush(Look.Muted), HorizontalAlignment = HorizontalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 460,
         };
         _loading = new StackPanel
         {
@@ -506,30 +507,114 @@ public sealed partial class MainWindow : Window
         _loading.Children.Add(_loadingSpinner);
         _loading.Children.Add(_loadingText);
         _loading.Children.Add(_loadingBar = new LoadBar());
+        _loadingBar.Moved += UpdateLoading;
         return _loading;
     }
 
+    /// <summary>Открытие профиля или инкогнито в этом окне; null — ничего не открывается: обычные вкладки, переходы и ещё одно окно открытого профиля.</summary>
+    private OpenProgress? _opening;
+    private long _openingSince, _loadingShownAt;
+    /// <summary>Первая страница, которая так и не подключилась к движку: на её месте — что случилось.</summary>
+    private WebView2? _failed;
+
+    /// <summary>Быстрое открытие надписью не мигает: она появляется, если к этому времени показывать ещё нечего.</summary>
+    private const int LoadingAfterMs = 300;
+
+    /// <summary>Окно начинает открывать профиль или инкогнито. Вызывать сразу после <see cref="CreateHome"/>.</summary>
+    private void StartOpening()
+    {
+        var context = WindowContext;
+        var opening = _opening = new OpenProgress(IsIncognito, context.SessionExtensions != null, context.Engine.Unpacking);
+        _openingSince = Environment.TickCount64;
+        if (_loadingShown && _openingSince - _loadingShownAt < 100) HideLoading(); // показана в этом же кадре, пока окно меняло профиль, — её никто не видел
+        UpdateLoading();
+        _ = WatchOpeningAsync(opening, context);
+    }
+
+    private async Task WatchOpeningAsync(OpenProgress opening, TabContext context)
+    {
+        try
+        {
+            var showing = ShowInTimeAsync(opening);
+            await context.Engine.Env;
+            opening.Done(OpenStage.Data);
+            UpdateLoading();
+            if (context.SessionExtensions is { } extensions)
+            {
+                await extensions.ReadyAsync();
+                opening.Done(OpenStage.Extensions);
+                UpdateLoading();
+            }
+            await showing;
+        }
+        catch (OperationCanceledException) { /* профиль закрыли раньше, чем подготовился движок */ }
+        catch { /* движок не запустился: в журнале это уже есть, а скажет об этом страница, которой он нужен */ }
+    }
+
+    private async Task ShowInTimeAsync(OpenProgress opening)
+    {
+        await Task.Delay(LoadingAfterMs + 20);
+        if (_opening == opening) UpdateLoading();
+    }
+
+    /// <summary>Страница подключена: движок этого окна работает.</summary>
+    private void EngineStarted(TabContext context)
+    {
+        if (_opening == null || context != WindowContext) return;
+        _opening.Done(OpenStage.Engine);
+        UpdateLoading();
+    }
+
+    /// <summary>Первой странице окна есть что показать — или показывать нечего и ждать её незачем.</summary>
+    private void FirstPageReady()
+    {
+        if (_firstPage.TrySetResult()) OpenTrace.Step($"окно {_vw}: первой странице есть что показать");
+        if (_opening == null) return;
+        _opening = null;
+        UpdateLoading();
+    }
+
+    /// <summary>Страница не подключилась и со второго раза. Во время открытия на её месте была бы пустота — вместо неё сказано, что случилось.</summary>
+    private void Fail(WebView2? view)
+    {
+        if (view == null || _opening == null || view != CurrentView) return;
+        _failed = view;
+        UpdateLoading();
+    }
+
     /// <summary>
-    /// Надпись о подготовке — только пока открывается профиль: его ещё нет или данные движка распаковываются. С первого же кадра. Обычная
+    /// Надпись и полоска — только пока открывается профиль или инкогнито, до тех пор, пока первой странице окна есть что показать. Обычная
     /// загрузка страницы ничего поверх неё не показывает: о ней говорит значок вкладки.
     /// </summary>
     internal void UpdateLoading()
     {
         if (_loading == null || _closed) return;
-        var opening = CurrentView == null;
-        var show = opening || ActiveContext.Engine.Preparing && _active is not ({ IsSettings: true } or { Drawn: true });
-        _loadingBar.Watch(show ? ActiveContext.Engine.Unpacking : null);
-        if (show) _loadingText.Text = opening ? "Подготавливаю профиль…" : "Открываю данные сайтов…";
+        var none = CurrentView == null;
+        var failed = !none && _failed == CurrentView;
+        // Профиля ещё нет или его данные распаковываются — это надолго, надпись сразу. Уже показана — не пропадает.
+        var show = none || failed || _opening != null && _active is not { IsSettings: true }
+            && (_loadingShown || WindowContext.Engine.Preparing || Environment.TickCount64 - _openingSince >= LoadingAfterMs);
+        _loadingBar.Watch(show && !none && !failed ? _opening : null);
+        if (show) _loadingText.Text = none ? "Подготавливаю профиль…" : failed ? FailedText : _opening!.Text;
+        _loadingSpinner.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
         if (_loadingShown == show) return;
-        _loadingShown = show;
-        _loading.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (show)
-        {
-            TabStrip.Spin(_loadingSpinner);
-            Motion.VisualOf(_loadingSpinner).CenterPoint = new System.Numerics.Vector3(12, 12, 0);
-        }
-        else Motion.VisualOf(_loadingSpinner).StopAnimation("RotationAngleInDegrees");
+        if (!show) { HideLoading(); return; }
+        _loadingShown = true;
+        _loading.Visibility = Visibility.Visible;
+        _loadingShownAt = Environment.TickCount64;
+        if (_opening != null) OpenTrace.Step($"окно {_vw}: показана надпись об открытии");
+        TabStrip.Spin(_loadingSpinner);
+        Motion.VisualOf(_loadingSpinner).CenterPoint = new System.Numerics.Vector3(12, 12, 0);
     }
+
+    private void HideLoading()
+    {
+        _loadingShown = false;
+        _loading.Visibility = Visibility.Collapsed;
+        Motion.VisualOf(_loadingSpinner).StopAnimation("RotationAngleInDegrees");
+    }
+
+    private const string FailedText = "Страница не открылась: браузерный движок не ответил.\nЗакройте это окно и откройте снова. Не поможет — перезапустите MyBrowser через значок в трее.";
 
     /// <summary>Стартовая уже что-то показывает (или не открылась).</summary>
     private bool _homeDrawn;
@@ -561,7 +646,7 @@ public sealed partial class MainWindow : Window
         }
         var w = Host(tab);
         if (view != w.CurrentView) return;
-        if (w._firstPage.TrySetResult()) OpenTrace.Step($"окно {w._vw}: первой странице есть что показать");
+        w.FirstPageReady();
     }
 
     /// <summary>
@@ -724,6 +809,7 @@ public sealed partial class MainWindow : Window
         ExtensionsHub.Pinned = Session.Data.PinnedExtensions;
         RenderExtensionsBar(); // закреплённые видны сразу, а запускаются расширения позже
         var home = CreateHome();
+        StartOpening();
         _savedFrames = frames;
         OpenFrame();
         RestoreSession();
@@ -821,8 +907,10 @@ public sealed partial class MainWindow : Window
         {
             if (_active is { IsSettings: false }) await Task.WhenAny(_homeGo.Task, FirstPageAsync(home));
             if (_home != home) return;
+            OpenTrace.Step($"окно {_vw}: подключаю стартовую");
             await home.Context.Engine.AttachAsync(home);
             if (_home != home) return; // профиль уже сменили
+            EngineStarted(home.Context);
             var cw = home.CoreWebView2;
             AttachCommon(home, null);
             AttachImageMenu(cw, home.Context, () => home, address => OpenTab(address, home.Context, activate: true), () => this, fromApp: false);
@@ -848,13 +936,21 @@ public sealed partial class MainWindow : Window
             cw.Navigate(UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl);
             if (_active == null) FocusAttachedPage(home);
         }
-        catch (OperationCanceledException) { /* профиль закрыли раньше, чем подготовился движок */ }
+        catch (OperationCanceledException) when (LeftAlone(home)) { /* профиль закрыли раньше, чем подготовился движок */ }
         catch (Exception ex)
         {
             Journal.Log(ex);
+            Fail(home);
             MarkDrawn(home, null); // показывать нечего, но и ждать тоже
         }
     }
+
+    /// <summary>
+    /// Подключение отменено, и это правильно: страницу или профиль закрыли, или его данные не распаковались (об этом скажет App). Отмена у живой
+    /// страницы — ошибка: однажды стартовая инкогнито так оставалась чёрной, и в журнале не было ничего.
+    /// </summary>
+    private bool LeftAlone(PageView page) =>
+        _closed || App.IsExiting || page.Gone.IsCompleted || page.Context.IsClosed || !page.Context.Engine.Env.IsCompletedSuccessfully || page.Context.Engine.IsClosed;
 
     /// <summary>Пока страница подключалась к движку, фокус ей было не отдать. Подключилась — отдать, если его никуда больше не перевели.</summary>
     private void FocusAttachedPage(WebView2 view)
@@ -1022,6 +1118,7 @@ public sealed partial class MainWindow : Window
             if (tab.Removed) return;
             await engine.AttachAsync(tab.View);
             if (tab.Removed) return;
+            Host(tab).EngineStarted(tab.Context);
             var cw = tab.View.CoreWebView2;
             // Вкладку можно перенести в другое окно — обработчики обращаются к окну, где она сейчас (Host), а не к этому.
             AttachCommon(tab.View, tab);
@@ -1111,7 +1208,7 @@ public sealed partial class MainWindow : Window
             }
             if (Host(tab) is var host && tab == host._active) host.FocusAttachedPage(tab.View);
         }
-        catch (OperationCanceledException) { /* профиль или вкладку закрыли раньше, чем подготовился движок: адрес и название вкладки не трогаем — они сохранятся */ }
+        catch (OperationCanceledException) when (tab.Removed || LeftAlone(tab.View)) { /* профиль или вкладку закрыли раньше, чем подготовился движок: адрес и название вкладки не трогаем — они сохранятся */ }
         catch (Exception ex)
         {
             Journal.Log(ex);
@@ -1123,6 +1220,7 @@ public sealed partial class MainWindow : Window
                 tab.Title = "Ошибка: " + ex.Message;
                 w._strip.Refresh(tab);
                 if (tab == w._active) { w.UpdateReloadGlyph(); w.SetTitle(TitleOf(tab)); }
+                w.Fail(tab.View);
                 MarkDrawn(tab.View, tab);
             }
         }
@@ -1244,7 +1342,7 @@ public sealed partial class MainWindow : Window
         if (tab == null) _homeGo.TrySetResult(); // стартовую открыли раньше, чем до неё дошла очередь
         UpdateLoading();
         if (CurrentView is not { } view) return; // профиль закрывается — показывать нечего
-        if (tab is { IsSettings: true } or { Drawn: true } || tab == null && _homeDrawn) _firstPage.TrySetResult(); // ждать загрузки не нужно
+        if (tab is { IsSettings: true } or { Drawn: true } || tab == null && _homeDrawn) FirstPageReady(); // ждать загрузки не нужно
         // Фокус уходит с прежней страницы (или из строки адреса) до того, как её спрячут, — см. _focusHolder.
         if (focusAddress) TakeAddressFocus();
         else _focusHolder.Focus(FocusState.Programmatic);

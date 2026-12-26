@@ -6,22 +6,23 @@ using Microsoft.UI.Xaml.Controls;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Полоска под «Открываю данные сайтов…»: сколько данных профиля с паролем уже распаковано (<see cref="UnpackProgress"/>). Место под неё есть
-/// всегда, видна она только пока идёт распаковка: появление и уход ничего не сдвигают. Дошла до конца — гаснет; распаковка сорвалась или из
-/// профиля ушли — пропадает сразу.
+/// Полоска под надписью об открытии профиля или инкогнито: сколько шагов сделано (<see cref="OpenProgress"/>), а при распаковке данных —
+/// сколько файлов записано. Место под неё есть всегда: появление и уход ничего не сдвигают.
 /// </summary>
 internal sealed class LoadBar : Grid
 {
     private const float BarWidth = 180;
-    /// <summary>Как часто спрашивать, сколько распаковано, — 14 раз в секунду. Между вопросами полоску ведёт композиция.</summary>
+    /// <summary>Как часто спрашивать, сколько сделано, — 14 раз в секунду. Между вопросами полоску ведёт композиция.</summary>
     private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(70);
 
     private readonly Border _fill;
     private readonly DispatcherQueueTimer _timer;
-    /// <summary>Чью распаковку показывает; другой профиль или повторное открытие — другой объект, и полоска начинается заново.</summary>
-    private UnpackProgress? _progress;
+    /// <summary>Чьё открытие показывает; другой профиль или повторное открытие — другой объект, и полоска начинается заново.</summary>
+    private OpenProgress? _progress;
     private double _shown;
-    private bool _visible, _finished;
+
+    /// <summary>Полоска сдвинулась: вместе с шагом меняется и надпись.</summary>
+    public event Action? Moved;
 
     public LoadBar()
     {
@@ -38,51 +39,28 @@ internal sealed class LoadBar : Grid
         _timer.Tick += (_, _) => Update();
     }
 
-    /// <summary>Показывать ход <paramref name="progress"/>; null — нечего (движок запустился, распаковка сорвалась).</summary>
-    public void Watch(UnpackProgress? progress)
+    /// <summary>Показывать ход <paramref name="progress"/>; null — нечего.</summary>
+    public void Watch(OpenProgress? progress)
     {
         if (progress == _progress) return;
-        Reset();
         _progress = progress;
+        _shown = 0;
+        Motion.SetOpacity(this, progress != null ? 1 : 0);
         if (progress == null) { _timer.Stop(); return; }
         _fill.Background = Look.Brush(Look.Accent);
-        Update();
+        // Надпись могла появиться, когда часть шагов уже сделана: полоска начинается с них, а не догоняет.
+        _shown = progress.Value;
+        Motion.SetTranslation(_fill, At(_shown));
         _timer.Start();
-    }
-
-    private void Reset()
-    {
-        _visible = _finished = false;
-        _shown = 0;
-        Motion.SetOpacity(this, 0);
-        Motion.SetTranslation(_fill, new Vector3(-BarWidth, 0, 0));
     }
 
     private void Update()
     {
-        if (_finished || _progress?.Value is not { } value) return; // ещё ждёт запечатывания прошлого сеанса — только надпись
-        if (!_visible)
-        {
-            _visible = true;
-            Motion.Fade(this, 1, Motion.Show);
-        }
-        if (value >= 1) { Finish(); return; }
-        if (value - _shown < 0.002) return;
+        if (_progress?.Value is not { } value || value - _shown < 0.002) return;
         _shown = value;
-        Move(value, 160);
+        Motion.Translate(_fill, At(value), TimeSpan.FromMilliseconds(160));
+        Moved?.Invoke();
     }
 
-    private void Move(double value, int ms) => Motion.Translate(_fill, new Vector3((float)(value - 1) * BarWidth, 0, 0), TimeSpan.FromMilliseconds(ms));
-
-    private async void Finish()
-    {
-        if (_finished) return;
-        _finished = true;
-        _timer.Stop();
-        Move(1, 160);
-        var of = _progress;
-        await Task.Delay(220);
-        // За это время могли открыть другой профиль — его полоску не гасить.
-        if (_finished && _progress == of) Motion.Fade(this, 0, Motion.Hide);
-    }
+    private static Vector3 At(double value) => new((float)(value - 1) * BarWidth, 0, 0);
 }

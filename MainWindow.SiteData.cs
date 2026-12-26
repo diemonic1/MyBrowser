@@ -7,7 +7,7 @@ namespace MyBrowser.Next;
 public sealed partial class MainWindow
 {
     /// <summary>Скрытая страница для «Данных сайтов», если в профиле ещё не открыто ни одной (обычно не нужна).</summary>
-    private WebView2? _siteDataView;
+    private PageView? _siteDataView;
 
     /// <summary>Движок текущего профиля: любая открытая страница — у всех приложений и вкладок профиля он общий.</summary>
     public async Task<CoreWebView2?> SiteDataViewAsync()

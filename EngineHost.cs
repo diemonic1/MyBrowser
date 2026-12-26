@@ -197,11 +197,17 @@ public sealed class EngineHost
     // ───────────────────────────── страницы ─────────────────────────────
 
     /// <summary>Подключает страницу, у которой свой порядок подключения (мост расширений), — с тем же учётом, что <see cref="AttachAsync"/>.</summary>
-    internal async Task<T> TrackAsync<T>(Func<Task<T>> attach)
+    internal async Task<CoreWebView2> TrackAsync(Func<Task<CoreWebView2>> attach)
     {
         ThrowIfClosed();
         _attaching++;
-        try { return await attach(); }
+        try
+        {
+            var cw = await attach();
+            // Мост бывает единственной страницей движка: без номера процесса закрытие решило бы, что движка нет, и не стало бы его ждать.
+            if (BrowserPid == 0) BrowserPid = (int)cw.BrowserProcessId;
+            return cw;
+        }
         finally { _attaching--; }
     }
 
@@ -243,35 +249,32 @@ public sealed class EngineHost
         throw new OperationCanceledException("Профиль уже закрыт.");
     }
 
+    /// <summary>Дольше страница не подключается — что-то сломалось: первый раз — запись в журнал и ещё одна попытка, потом — ошибка.</summary>
+    private static readonly TimeSpan AttachLimit = TimeSpan.FromSeconds(20);
+
     /// <summary>
-    /// Подключает страницу к движку в профиле «main». Страница уже должна стоять в окне. Профиль или страницу закрыли, пока движок готовился, —
-    /// <see cref="OperationCanceledException"/>: это не ошибка.
+    /// Подключает страницу к движку в профиле «main». Профиль или страницу закрыли, пока движок готовился, — <see cref="OperationCanceledException"/>:
+    /// это не ошибка. Любой другой исход — либо подключённая страница, либо исключение: ждать вечно вызвавший не будет.
     /// </summary>
-    internal async Task AttachAsync(WebView2 view)
+    internal async Task AttachAsync(PageView view)
     {
         if (IsClosed) throw new OperationCanceledException("Профиль закрыт — страницу открывать негде.");
         // Уже подключена (OpenBlankAsync отдаёт готовую страницу вкладке или окну): повторное подключение WebView2 считает ошибкой —
         // параметры каждый раз новый объект, и он говорит «already initialized with different options».
         if (view.CoreWebView2 != null) return;
-        var waited = !Env.IsCompleted;
-        var env = await Env;
+        await Env;
+        await InWindowAsync(view);
         ThrowIfClosed();
-        if (waited && view.Parent == null) throw new OperationCanceledException("Страницу закрыли раньше, чем она подключилась.");
+        ThrowIfGone(view);
         // Чьё окно движка какое — сразу, пока страница ни с кем не делила фокус (PageHost).
         var window = PageHost.WindowOf(view);
         var hosts = PageHost.HostsIn(window);
-        _attaching++;
-        try
-        {
-            await view.EnsureCoreWebView2Async(env, MainProfile(env));
-            if (view.CoreWebView2 is { } created) PageCreated(created);
-        }
+        try { await ConnectAsync(view); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             if (!IsClosed) SetPreparing(false); // движок не запустился: папка уже готова, ждать нечего
             throw;
         }
-        finally { _attaching--; }
         if (view.CoreWebView2 == null) throw new OperationCanceledException("Страницу закрыли, пока она подключалась.");
         OpenTrace.Once("движок: первая страница подключена");
         if (window != 0)
@@ -279,7 +282,7 @@ public sealed class EngineHost
             PageHost.Claim(view, window, hosts);
             if (PageHost.WindowOf(view) is not 0 and var now && now != window) PageHost.MoveTo(view, now); // перенесли, пока подключалась
         }
-        if (view is PageView page) page.TraceAfterAttach();
+        view.TraceAfterAttach();
         if (!IsClosed)
         {
             SetPreparing(false);
@@ -293,6 +296,62 @@ public sealed class EngineHost
         }
         ErrorPage.Attach(view.CoreWebView2);
         view.DefaultBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 0x16, 0x16, 0x16);
+    }
+
+    /// <summary>
+    /// Дождаться, пока страница встанет в окно. Её только что добавили — до первой раскладки окна у неё нет ни окна, ни даже Parent, и по ним
+    /// её не отличить от закрытой (docs/ARCHITECTURE.md, п. 73): закрытая говорит о себе сама (<see cref="PageView.Gone"/>).
+    /// </summary>
+    private async Task InWindowAsync(PageView view)
+    {
+        if (view.IsLoaded || view.Gone.IsCompleted) return;
+        var loaded = new TaskCompletionSource();
+        void OnLoaded(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => loaded.TrySetResult();
+        view.Loaded += OnLoaded;
+        try
+        {
+            // Не встала в окно за это время (такого не бывает) — подключиться она может и так.
+            if (!view.IsLoaded) await Task.WhenAny(loaded.Task, view.Gone, _closed.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        }
+        finally { view.Loaded -= OnLoaded; }
+    }
+
+    private static void ThrowIfGone(PageView view)
+    {
+        if (view.Gone.IsCompleted) throw new OperationCanceledException("Страницу закрыли раньше, чем она подключилась.");
+    }
+
+    private async Task ConnectAsync(PageView view)
+    {
+        Task? connecting = null;
+        for (var last = false; ; last = true)
+        {
+            connecting ??= CreateCoreAsync(view, await Env);
+            await Task.WhenAny(connecting, view.Gone, _closed.Task, Task.Delay(AttachLimit));
+            if (connecting.IsCompletedSuccessfully) return;
+            ThrowIfGone(view);
+            if (IsClosed) throw new OperationCanceledException("Профиль уже закрыт.");
+            var problem = connecting.IsCompleted ? connecting.Exception?.GetBaseException() ?? new OperationCanceledException()
+                : new TimeoutException($"Страница не подключилась к движку за {AttachLimit.TotalSeconds:0} с.");
+            if (last || problem is OperationCanceledException) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(problem);
+            Journal.Log(problem);
+            OpenTrace.Step("движок: страница не подключилась, ещё одна попытка");
+            if (connecting.IsCompleted) connecting = null; // ещё подключается — второй раз не начать, только подождать ещё
+        }
+    }
+
+    /// <summary>Считается подключающейся, пока не кончит на самом деле: папку, которую открывает WebView2, запечатывать нельзя.</summary>
+    private async Task CreateCoreAsync(PageView view, CoreWebView2Environment env)
+    {
+        _attaching++;
+        try
+        {
+            await view.EnsureCoreWebView2Async(env, MainProfile(env));
+            if (view.CoreWebView2 is { } created) PageCreated(created);
+        }
+        // Ответа уже никто не ждёт — ошибка не должна остаться незамеченной и всплыть потом как чужая.
+        catch (Exception) when (view.Gone.IsCompleted || IsClosed) { }
+        finally { _attaching--; }
     }
 
     // ───────────────────────────── завершение ─────────────────────────────

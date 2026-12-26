@@ -433,6 +433,7 @@ public sealed partial class MainWindow
         RebuildSidebar();
         UpdateBell();
         var home = CreateHome();
+        if (adopt == null && (IsIncognito || restore != null)) StartOpening();
         OpenFrame();
         RenderBookmarks(); // закладки прочитаны до появления окна: события «изменились» для него не будет
         RenderExtensionsBar();
@@ -446,7 +447,7 @@ public sealed partial class MainWindow
         {
             if (adopt != null)
             {
-                _firstPage.TrySetResult(); // её страница уже загружена
+                FirstPageReady(); // её страница уже загружена
                 AdoptTab(adopt);
                 return;
             }

@@ -32,6 +32,18 @@ public partial class PageView : WebView2
     /// <summary>Чья это страница: какой движок её открывает и куда она пишет. Один на всю её жизнь.</summary>
     public TabContext Context { get; }
 
+    private readonly TaskCompletionSource _gone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Страницу закрыли: подключать её к движку уже не надо.</summary>
+    public Task Gone => _gone.Task;
+
+    /// <summary>Сам WebView2 не говорит, что его закрыли, поэтому страницы закрываются только отсюда.</summary>
+    public new void Close()
+    {
+        _gone.TrySetResult();
+        base.Close();
+    }
+
     public PageView(TabContext context)
     {
         Context = context;
