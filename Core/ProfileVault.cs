@@ -222,8 +222,9 @@ public static class ProfileVault
     }
 
     /// <summary>Распаковывает vault браузерного движка в новую рабочую папку (зашифрованную EFS, скрытую).</summary>
-    public static void UnsealFolder(string vaultPath, string folder, byte[] privateKey)
+    public static UnsealStats UnsealFolder(string vaultPath, string folder, byte[] privateKey)
     {
+        var stats = new UnsealStats();
         PrepareWorkFolder(folder);
         var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         byte[]? cookieKey = null;
@@ -243,8 +244,11 @@ public static class ProfileVault
                 var target = Path.GetFullPath(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar)));
                 if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { read(Stream.Null); continue; }
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                using var outFile = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
-                read(outFile);
+                stats.Add(path, length);
+                stats.Disk.Start();
+                var outFile = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
+                stats.Disk.Stop();
+                using (var timed = new TimedStream(outFile, stats.Disk)) read(timed);
             }
         }
         // На другом компьютере (или у другого пользователя Windows) ключ cookie из профиля не открывается — шифруем его заново.
@@ -254,6 +258,39 @@ public static class ProfileVault
             if (!CookieKey.CanRead(localState)) CookieKey.Write(localState, cookieKey);
             CryptographicOperations.ZeroMemory(cookieKey);
         }
+        return stats;
+    }
+
+    /// <summary>Запись файла с учётом времени: сколько из распаковки ушло на диск (вместе с шифрованием EFS), а сколько — на чтение архива.</summary>
+    private sealed class TimedStream(Stream to, System.Diagnostics.Stopwatch watch) : Stream
+    {
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            watch.Start();
+            try { to.Write(buffer, offset, count); }
+            finally { watch.Stop(); }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                watch.Start();
+                try { to.Dispose(); }
+                finally { watch.Stop(); }
+            }
+            base.Dispose(disposing);
+        }
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
     }
 
     /// <summary>Рабочая папка: создаётся, шифруется EFS (новые файлы в ней шифруются Windows) и прячется.</summary>
@@ -571,6 +608,35 @@ public static class ProfileVault
         BitConverter.TryWriteBytes(nonce.AsSpan(4), counter);
         return nonce;
     }
+}
+
+/// <summary>Что было в архиве движка и сколько времени ушло на запись файлов (журнал <see cref="OpenTrace"/>).</summary>
+public sealed class UnsealStats
+{
+    private readonly Dictionary<string, (int Files, long Bytes)> _groups = new();
+
+    public int Files { get; private set; }
+    public long Bytes { get; private set; }
+    /// <summary>Из них маленьких, до 64 КБ.</summary>
+    public int Small { get; private set; }
+    /// <summary>Создание, запись и закрытие файлов.</summary>
+    public System.Diagnostics.Stopwatch Disk { get; } = new();
+
+    internal void Add(string path, long length)
+    {
+        Files++;
+        Bytes += length;
+        if (length <= 64 * 1024) Small++;
+        // Только раздел профиля движка (EBWebView/WV2Profile_main/<раздел>/…): глубже в названиях папок бывают адреса сайтов.
+        var parts = path.Split('/');
+        var group = parts.Length > 3 && parts[1].StartsWith("WV2Profile_") ? parts[2] : "прочее";
+        var g = _groups.GetValueOrDefault(group);
+        _groups[group] = (g.Files + 1, g.Bytes + length);
+    }
+
+    /// <summary>Самые многочисленные разделы: «Service Worker 120 файлов 15,2 МБ; …».</summary>
+    public string Top(int count = 8) => string.Join("; ", _groups.OrderByDescending(g => g.Value.Files).Take(count)
+        .Select(g => $"{g.Key} {g.Value.Files} ф. {g.Value.Bytes / 1048576.0:0.0} МБ"));
 }
 
 /// <summary>

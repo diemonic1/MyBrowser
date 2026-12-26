@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -68,6 +69,24 @@ public sealed partial class MainWindow
         catch { return false; } // окно уже закрыто
     }
 
+    /// <summary>Смена вида рамки — в журнал открытия (OpenTrace): что изменилось и кто это вызвал.</summary>
+    private void TraceFrameChange(string what, string why) => OpenTrace.Step($"рамка окна {_vw}: {what} — {why}");
+
+    /// <summary>
+    /// Журнал открытия: сделанное сейчас дошло до экрана. Rendering приходит перед кадром, поэтому считается второй: первый кадр уже отдан.
+    /// </summary>
+    internal static void TraceFrame(string step)
+    {
+        var frames = 0;
+        void Next(object? sender, object e)
+        {
+            if (++frames < 2) return;
+            CompositionTarget.Rendering -= Next;
+            OpenTrace.Step(step);
+        }
+        CompositionTarget.Rendering += Next;
+    }
+
     /// <summary>Прозрачность слоя рамки: в видимом окне — плавно, в скрытом — сразу (анимация там может не дойти до конца).</summary>
     private void FrameFade(UIElement e, float to, int ms, Action? done = null)
     {
@@ -80,7 +99,7 @@ public sealed partial class MainWindow
     /// Сила окрашивания: затемнение поверх картинки. В полную силу — на стартовой странице; светлые страницы не окрашивают совсем.
     /// Анимацию запускаем, только если цель другая: ApplyTint зовут часто, а каждая новая анимация перерисовывает весь фон.
     /// </summary>
-    private void ApplyTint()
+    private void ApplyTint([CallerMemberName] string why = "")
     {
         if (_frameBg == null) return;
         var k = Math.Clamp(_ui.SidebarTint, 0, 1);
@@ -91,21 +110,28 @@ public sealed partial class MainWindow
         if (_shadeTarget is not { } st || Math.Abs(st - shade) > 0.001)
         {
             _shadeTarget = shade;
+            TraceFrameChange($"затемнение картинки -> {shade:0.00}", why);
             FrameFade(_frameShade, (float)shade, 220);
         }
         var color = ColorText.Parse(_ui.FrameColor, Look.Bar);
-        if (_frameSolid.Background is SolidColorBrush b && b.Color != color) b.Color = color;
+        if (_frameSolid.Background is SolidColorBrush b && b.Color != color)
+        {
+            b.Color = color;
+            TraceFrameChange($"цвет -> {color}", why);
+        }
         var solid = onStart ? 0.0 : 1.0;
         if (_solidTarget != solid)
         {
             _solidTarget = solid;
+            TraceFrameChange($"сплошной цвет -> {solid:0}", why);
             FrameFade(_frameSolid, (float)solid, 220);
         }
     }
 
     /// <summary>Новая картинка рамки плавно проявляется поверх старой.</summary>
-    private void ShowFrameImage(ImageSource image)
+    private void ShowFrameImage(ImageSource image, string why)
     {
+        TraceFrameChange("новая картинка, проявление 280 мс", why);
         var (front, back) = _frameFrontA ? (_frameA, _frameB) : (_frameB, _frameA);
         // Новая — выше старой в стопке; старая остаётся непрозрачной, пока новая не проявилась.
         _frameBg.Children.Remove(back);
@@ -203,12 +229,14 @@ public sealed partial class MainWindow
                 if (_frameLocked) await SaveFrameCacheAsync(px, w, h);
                 return;
             }
+            var change = _framePixels == null ? "первый снимок стартовой"
+                : $"снимок стартовой изменился на {(_framePixels.Length == px.Length ? Difference(_framePixels, px) : 255)} из 255";
             _framePixels = px;
             var bitmap = new WriteableBitmap(w, h);
             using (var buffer = bitmap.PixelBuffer.AsStream()) buffer.Write(px, 0, px.Length);
             bitmap.Invalidate();
             _frameImage = bitmap;
-            ShowFrameImage(bitmap);
+            ShowFrameImage(bitmap, $"{change}, дорисована — {(settled ? "да" : "нет")}, светлая — {(light ? "да" : "нет")}");
             ApplyTint();
             if (_frameLocked) await SaveFrameCacheAsync(px, w, h);
         }
@@ -320,14 +348,14 @@ public sealed partial class MainWindow
             _frameImage = image;
             _frameLight = false;
             _lastLightReading = null;
-            ShowFrameImage(image);
+            ShowFrameImage(image, "сохранённая картинка (frame.png)");
             ApplyTint();
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Профиль закрывается: снимок прежнего профиля больше не нужен.</summary>
-    private void ResetFrame()
+    private void ResetFrame([CallerMemberName] string why = "")
     {
         _frameImage = null;
         _framePixels = null;
@@ -340,6 +368,7 @@ public sealed partial class MainWindow
         _sampling = null;
         _frameShow++;
         if (_frameBg == null) return;
+        TraceFrameChange("картинка убрана сразу", why);
         _frameA.Source = null;
         _frameB.Source = null;
         Motion.SetOpacity(_frameA, 0);

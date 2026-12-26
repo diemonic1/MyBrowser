@@ -102,6 +102,8 @@ public sealed partial class MainWindow : Window
         AppWindow.Changed += (_, e) =>
         {
             if (e.DidSizeChange || e.DidPresenterChange) UpdateMaxButton();
+            if (e.DidSizeChange || e.DidPresenterChange || e.DidVisibilityChange)
+                OpenTrace.Step($"окно {_vw}: {(AppWindow.IsVisible ? "видно" : "скрыто")}, {_presenter.State}, {AppWindow.Size.Width}x{AppWindow.Size.Height}");
             if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) RememberPlace();
             // Окно свернули (в том числе Win+↓) или убрали в трей: попап с его боковой панели не висит над пустым местом.
             if ((e.DidPresenterChange || e.DidVisibilityChange) && !Shown && (_sidebarWindow ?? Primary) == this) _edge?.ClosePopupFrom(PopupSource.Sidebar);
@@ -551,7 +553,8 @@ public sealed partial class MainWindow : Window
                 var target = e.Uri;
                 DispatcherQueue.TryEnqueue(() => { if (!TryOpenInBackground(null, target)) OpenTab(target, activate: true); });
             };
-            cw.NavigationCompleted += (_, _) => { _homeReady = true; _startLoadedAt = DateTime.UtcNow; if (_active == null) QueueTint(); };
+            OpenTrace.Once("стартовая: подключена");
+            cw.NavigationCompleted += (_, _) => { OpenTrace.Once("стартовая: загружена"); _homeReady = true; _startLoadedAt = DateTime.UtcNow; if (_active == null) QueueTint(); };
             cw.Navigate(UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl);
             if (_active == null) FocusAttachedPage(home);
         }
@@ -718,8 +721,10 @@ public sealed partial class MainWindow : Window
             // Страница закрывает себя сама (window.close() после входа): движок спрашивает только о том, что ей закрывать можно.
             cw.WindowCloseRequested += (_, _) => DispatcherQueue.TryEnqueue(() => { if (!tab.Removed) Host(tab).CloseTab(tab); });
             cw.NavigationStarting += (_, _) => { var w = Host(tab); tab.Loading = true; w._strip.Refresh(tab); w.UpdateReloadGlyph(); };
+            OpenTrace.Once("вкладка: первая подключена");
             cw.NavigationCompleted += (_, e) =>
             {
+                OpenTrace.Once("вкладка: первая загружена");
                 var w = Host(tab);
                 tab.Loading = false;
                 w._strip.Refresh(tab);
@@ -817,7 +822,7 @@ public sealed partial class MainWindow : Window
         WireDownloads(cw, tab);
         WireTabNotifications(cw, tab);
         AttachPageExtras(cw, tab, null);
-        if (tab == null) TabloPage.OnWallpaper(cw, () => { if (_home == view) RetakeFrame(); });
+        if (tab == null) TabloPage.OnWallpaper(cw, () => { if (_home == view) { OpenTrace.Step("стартовая: обои загрузились"); RetakeFrame(); } });
         TabloPage.Attach(cw, (url, newTab) => DispatcherQueue.TryEnqueue(() =>
         {
             var w = Host(tab);
@@ -1436,6 +1441,11 @@ public sealed partial class MainWindow : Window
     {
         _closedAway = false;
         _inTray = false;
+        if (_maximizeOnShow)
+        {
+            OpenTrace.Begin("первый показ окон из трея");
+            TraceFrame("кадр показанного окна нарисован");
+        }
         if (_isPrimary) ShowTrayWindows(); // сначала они, потом основное — оно окажется сверху
         if (_maximizeOnShow)
         {

@@ -108,12 +108,17 @@ public partial class App : Application
         }
         try
         {
+            using (var me = System.Diagnostics.Process.GetCurrentProcess())
+                OpenTrace.Begin("запуск программы", System.Diagnostics.Stopwatch.GetTimestamp() - (long)((DateTime.Now - me.StartTime).TotalSeconds * System.Diagnostics.Stopwatch.Frequency));
+            OpenTrace.Step("интерфейс Windows App SDK готов");
             // Первый запуск после переезда с WPF-версии: резервная копия данных рядом с ними.
             await NextStore.EnsureBackupAsync();
             // Рабочие папки профилей с паролем, оставшиеся после падения, — запечатать до всего остального.
             await Task.Run(ProfileRecovery.SealOrphans);
             if (_exiting) return;
+            OpenTrace.Step("прошлый сеанс проверен (резервная копия, незапечатанные папки)");
             Session.Load();
+            OpenTrace.Step("настройки прочитаны");
             if (Session.Config.ErrorReports == true) ErrorReports.Allow(ErrorConsent.Version);
             Engine.HardwareAcceleration = Session.Ui.HardwareAcceleration;
 
@@ -127,9 +132,12 @@ public partial class App : Application
                 await FailStartAsync("MyBrowser не смог запуститься", ex.Message + "\n\nПодробности — в errors.log в папке данных.");
                 return;
             }
+            OpenTrace.Step("окно построено");
             // «Запускаться свёрнутым в трей»: окно строится (страницам нужен хозяин), но на экран не выходит.
             // «--monitor N», «--window», «--window-per-monitor» и адреса показывают окно всё равно.
             if (MainWindow.StartsHidden) _main.ActivateHidden(); else _main.Activate();
+            OpenTrace.Step(MainWindow.StartsHidden ? "окно создано скрытым (трей)" : "окно показано");
+            MainWindow.TraceFrame("первый кадр окна нарисован");
             _edge = new EdgeController(Session.Ui, url => (MainWindow.Focused ?? _main).OpenUrl(url), () => (MainWindow.Focused ?? _main).BringToFront());
             Downloads.OpenPopup = () => _edge?.OpenPopup ?? 0;
             Apps.Edge = _edge;
@@ -172,8 +180,10 @@ public partial class App : Application
     /// <summary>Открывает профиль: его данные, свой движок, приложения на панелях и вкладки.</summary>
     private static void OpenProfile(ProfileInfo profile, ProfileFiles? files = null, string? webFolder = null)
     {
+        OpenTrace.Step($"открываю профиль: основной — {(profile.IsDefault ? "да" : "нет")}, с паролем — {(profile.HasPassword ? "да" : "нет")}");
         ErrorReports.Paused = files is VaultFiles;
         Session.Open(profile, files);
+        OpenTrace.Step($"данные профиля прочитаны: вкладок {Session.Data.Tabs.Count}, окон {Session.Data.Windows.Count}, приложений {Session.Data.Sites.Count}");
         // Ошибки, пока открыт профиль с паролем, пишутся в его зашифрованные файлы, а не в общий журнал.
         Journal.Sink = Session.Files is VaultFiles vault
             ? text => { try { vault.AppendLog("errors.log", text); } catch { /* журнал не критичен */ } }
@@ -182,6 +192,8 @@ public partial class App : Application
         Apps.Load(Session.Files!, Session.Data.Sites);
         _main!.OpenProfile(profile, Apps.All);
         _edge!.SetSites(Apps.All);
+        OpenTrace.Step("приложения, закладки и вкладки построены");
+        MainWindow.TraceFrame("кадр с вкладками нарисован");
         MainWindow.RestoreWindows();
         SyncHub.ProfileChanged(profile.Id);
     }
@@ -199,6 +211,7 @@ public partial class App : Application
             if (key == null) return false;
             // Прошлый сеанс не запечатался — сначала он, иначе откроется старая копия.
             if (!await ProfileSealing.EnsureAsync(p)) return false;
+            OpenTrace.Step("прошлый сеанс запечатан — можно распаковывать");
             if (await ProfileSealing.UnsealAsync(p, key) is not var (files, work, recovered)) return false;
             _workFolder = work;
             ProfileRecovery.StartGuard(work);
@@ -232,12 +245,14 @@ public partial class App : Application
         var old = Session.Profile;
         var files = Session.Files;
         await SyncHub.PauseAsync();
+        OpenTrace.Step("закрытие прежнего: синхронизация остановлена");
         SyncHub.ForgetKeys();
         Session.Close(); // вкладки всех окон сохранены — дополнительные окна закрываются (как в WPF-версии)
         MainWindow.CloseSecondaries(MainWindow.SwitchMonitor);
         _edge!.SetSites([]);
         _main!.CloseProfile();
         if (old != null) SyncHub.ProfileChanged(old.Id);
+        OpenTrace.Step("закрытие прежнего: данные сохранены, страницы закрыты");
         if (old is not { HasPassword: true } && !waitEngine)
         {
             Engine.Close();
@@ -245,13 +260,18 @@ public partial class App : Application
             return;
         }
         await Engine.CloseAndWaitAsync();
+        OpenTrace.Step("закрытие прежнего: движок завершился");
         Journal.Sink = null;
         // Шифрование и запись — в фоне. Не записалось — данные не теряются: VaultFiles держит их и повторяет запись.
         if (files is VaultFiles vault) await Task.Run(vault.Close);
         await Task.Run(() => SaveQueue.Flush());
+        OpenTrace.Step("закрытие прежнего: хранилище записано");
         if (_workFolder != null) ProfileSealing.Start(old!, _workFolder);
         _workFolder = null;
     }
+
+    /// <summary>Когда нажали «Открыть» с последним паролем и сколько он проверялся — отсюда считается время открытия (OpenTrace).</summary>
+    private static (long From, TimeSpan Took) _passwordAccepted;
 
     /// <summary>Спрашивает пароль профиля; возвращает закрытый ключ (затереть после использования) или null.</summary>
     public static async Task<byte[]?> AskKeyAsync(ProfileInfo p, string heading, string hint)
@@ -259,7 +279,13 @@ public partial class App : Application
         if (_main == null) return null;
         byte[]? key = null;
         var password = await Dialogs.AskPassword(heading, hint,
-            pw => (key = ProfileVault.Unlock(p.Crypto!, pw)) == null ? "Неверный пароль." : null);
+            pw =>
+            {
+                var from = System.Diagnostics.Stopwatch.GetTimestamp();
+                key = ProfileVault.Unlock(p.Crypto!, pw);
+                _passwordAccepted = (from, System.Diagnostics.Stopwatch.GetElapsedTime(from));
+                return key == null ? "Неверный пароль." : null;
+            });
         return password == null ? null : key;
     }
 
@@ -305,6 +331,12 @@ public partial class App : Application
             }
         }
         _switching = true;
+        if (key != null)
+        {
+            OpenTrace.Begin("смена профиля: на профиль с паролем", _passwordAccepted.From);
+            OpenTrace.Step($"окно пароля закрыто (сама проверка пароля — {_passwordAccepted.Took.TotalMilliseconds:0} мс)");
+        }
+        else OpenTrace.Begin(target.IsDefault ? "смена профиля: на основной" : "смена профиля: на другой без пароля");
         // Профиль откроется на том мониторе, где его выбрали. Движок упал — окна возвращаются на свои места.
         MainWindow.SwitchMonitor = again ? null : MainWindow.FocusedMonitor();
         try
@@ -314,8 +346,10 @@ public partial class App : Application
             if (_exiting) return;
             // Профиль работал в фоне — его страницы закрываются, история уведомлений записана; движок открытия его дождётся.
             await BackgroundProfiles.StopAsync(target.Id);
+            OpenTrace.Step("прежний профиль закрыт");
             if (!await OpenAnyAsync(target, key))
             {
+                OpenTrace.Step("профиль не открылся");
                 await Dialogs.Info("Профиль не открылся", ProfileSealing.SealFailed(target.Id)
                     ? "Данные прошлого сеанса профиля «" + target.Name + "» ещё заняты браузерным движком и не зашифровались. " +
                       "Они не потеряны: перезапустите программу — она зашифрует их сама, и профиль откроется. Пока открываю основной."
@@ -419,6 +453,7 @@ public partial class App : Application
         catch (Exception ex) { Journal.Log(ex); }
         EngineWindows.CloseAll();
         SaveQueue.Flush();
+        OpenTrace.Flush();
         Current.Exit();
     }
 }

@@ -30,7 +30,11 @@ public static class ProfileSealing
     {
         var task = Task.Run(() =>
         {
-            try { Seal(p, work); }
+            try
+            {
+                Seal(p, work);
+                OpenTrace.Step("прежний профиль запечатан (в фоне)");
+            }
             catch
             {
                 lock (Failed) Failed[p.Id] = work;
@@ -99,7 +103,12 @@ public static class ProfileSealing
                 var main = ProfileStore.WebVaultPath(p.Id);
                 var recovery = ProfileStore.RecoveryVaultPath(p.Id);
                 var source = File.Exists(recovery) ? recovery : main;
-                if (File.Exists(source)) ProfileVault.UnsealFolder(source, work, key);
+                if (File.Exists(source))
+                {
+                    var stats = ProfileVault.UnsealFolder(source, work, key);
+                    OpenTrace.Step($"движок распакован: файлов {stats.Files} (до 64 КБ — {stats.Small}), {stats.Bytes / 1048576.0:0.0} МБ, из них запись на диск {stats.Disk.ElapsedMilliseconds} мс");
+                    OpenTrace.Step("в архиве: " + stats.Top());
+                }
                 else ProfileVault.PrepareWorkFolder(work);
                 File.WriteAllText(Path.Combine(work, ProfileVault.OwnerFile), JsonSerializer.Serialize(new { Id = p.Id }));
                 if (source == recovery)
@@ -110,6 +119,7 @@ public static class ProfileSealing
                     recovered = true;
                 }
                 files = VaultFiles.Open(p, key);
+                OpenTrace.Step("data.vault прочитан");
             });
         }
         catch (Exception ex)

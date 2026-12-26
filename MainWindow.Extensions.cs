@@ -527,12 +527,14 @@ public sealed partial class MainWindow
             var bridge = new ExtensionBridge();
             _extBridge = bridge;
             var cw = await bridge.StartAsync(env);
+            OpenTrace.Step("расширения: мост подключён");
             if (Engine.EnvironmentTask != envTask || _extBridge != bridge) { bridge.Shutdown(); return; } // профиль уже закрыли
             var rt = new ExtensionRuntime(cw, _extUi ??= new ExtUi(this), data.Extensions, Session.SaveSoon) { Paused = data.ExtensionsPaused };
             ExtensionsHub.ProfileId = profile.Id;
             ExtensionsHub.Pinned = data.PinnedExtensions;
             ExtensionsHub.Runtime = rt;
             await rt.StartAsync();
+            OpenTrace.Step("расширения: готовы");
             if (Engine.EnvironmentTask != envTask) return;
             ExtensionsHub.WatchUnpacked();
             ExtensionsHub.RaiseChanged();

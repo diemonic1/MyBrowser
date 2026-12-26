@@ -66,11 +66,13 @@ public static class Engine
     {
         // Вернулись в профиль, чей движок ещё завершается: новый в той же папке запускаем после него.
         if (Closing.Remove(folder, out var pid)) await WaitForExitAsync(pid, 15);
+        OpenTrace.Step("движок: папка свободна, создаю окружение");
         // Настройки расширений, перенесённые из другого браузера, — пока движок этого профиля не запущен.
         try { ExtensionImport.ApplyPendingData(profile.Id, System.IO.Path.Combine(folder, "EBWebView", "WV2Profile_main")); }
         catch (Exception ex) { Journal.Log(ex); }
         var env = await CoreWebView2Environment.CreateWithOptionsAsync("", folder,
             new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = Args, AreBrowserExtensionsEnabled = true });
+        OpenTrace.Step("движок: окружение создано");
         ControllerCatch.Watch(env);
         return env;
     }
@@ -121,6 +123,7 @@ public static class Engine
         var window = PageHost.WindowOf(view);
         var hosts = PageHost.HostsIn(window);
         await view.EnsureCoreWebView2Async(env, options);
+        OpenTrace.Once("движок: первая страница подключена");
         if (window != 0)
         {
             PageHost.Claim(view, window, hosts);

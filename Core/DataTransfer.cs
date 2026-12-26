@@ -40,6 +40,7 @@ public static class DataTransfer
     internal static readonly HashSet<string> SkipFiles = new(StringComparer.OrdinalIgnoreCase)
     {
         "lockfile", "BrowserMetrics-spare.pma",
+        OpenTrace.FileName, // замеры этого компьютера
     };
 
     private sealed class Manifest
