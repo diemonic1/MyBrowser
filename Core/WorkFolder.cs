@@ -39,22 +39,26 @@ public sealed class WorkFolder
     /// <param name="previous">Запечатывание прошлого сеанса: распаковка ждёт его, иначе открылась бы старая копия; false — не запечатался, открывать нельзя.</param>
     /// <param name="guard">Запуск сторожа: зовётся, когда папка с отметкой уже есть.</param>
     /// <param name="protect">Шифрование пустой папки (в тестах — без EFS).</param>
-    public static WorkFolder Open(ProfileInfo p, byte[] privateKey, Task<bool>? previous = null, Action<string>? guard = null, Action<string>? protect = null)
+    /// <param name="leftoverWait">Сколько ждать движок, который держит папку прошлого запуска.</param>
+    public static WorkFolder Open(ProfileInfo p, byte[] privateKey, Task<bool>? previous = null, Action<string>? guard = null, Action<string>? protect = null,
+        TimeSpan? leftoverWait = null)
     {
         var name = ProfileStore.WorkPrefix + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
         var work = new WorkFolder(p, System.IO.Path.Combine(ProfileStore.WebRoot, name));
         var key = privateKey.ToArray();
-        work.Unpacked = Task.Run(() => work.UnpackAsync(key, previous, guard, protect ?? ProfileVault.PrepareWorkFolder));
+        work.Unpacked = Task.Run(() => work.UnpackAsync(key, previous, guard, protect ?? ProfileVault.PrepareWorkFolder, leftoverWait ?? TimeSpan.FromSeconds(10)));
         return work;
     }
 
-    private async Task UnpackAsync(byte[] key, Task<bool>? previous, Action<string>? guard, Action<string> protect)
+    private async Task UnpackAsync(byte[] key, Task<bool>? previous, Action<string>? guard, Action<string> protect, TimeSpan leftoverWait)
     {
         var ct = _leave.Token;
         try
         {
             // Без отмены: кто ждёт эту папку, должен дождаться и прошлого запечатывания.
             if (previous != null && !await previous) throw new PreviousSessionException();
+            // Прошлый запуск программы тоже мог не запечатать свою папку: в ней данные новее архива, и открытая с архива копия потом легла бы поверх них.
+            if (!ProfileRecovery.SealLeftovers(_id, _publicKey, _stamp, leftoverWait)) throw new PreviousSessionException();
             ct.ThrowIfCancellationRequested();
             var main = ProfileStore.WebVaultPath(_id);
             var recovery = ProfileStore.RecoveryVaultPath(_id);
@@ -80,7 +84,12 @@ public sealed class WorkFolder
                 Recovered = true;
             }
             // Порядок важен: сначала «чья папка», потом снимается отметка — с этого мига папка целая и её запечатают даже после падения.
-            File.WriteAllText(System.IO.Path.Combine(Path, ProfileVault.OwnerFile), JsonSerializer.Serialize(new { Id = _id }));
+            // «Чья» — на диск сразу: выключат питание — папка без неё ничья, и сеанс пропал бы.
+            using (var owner = new FileStream(System.IO.Path.Combine(Path, ProfileVault.OwnerFile), FileMode.Create, FileAccess.Write))
+            {
+                JsonSerializer.Serialize(owner, new { Id = _id });
+                owner.Flush(flushToDisk: true);
+            }
             File.Delete(marker);
             _complete = true;
         }

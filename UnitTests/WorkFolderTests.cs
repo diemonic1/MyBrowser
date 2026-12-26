@@ -231,6 +231,116 @@ public class WorkFolderTests : IClassFixture<VaultTests.Keys>
         Assert.Contains("EBWebView/новое", ProfileVault.ReadFiles(_vault, _keys.Private).Keys);
     }
 
+    // ── Папка прошлого запуска, так и не запечатанная ──
+
+    private string Leftover(string name, string text, DateTime? time = null, string? id = null)
+    {
+        var dir = Path.Combine(ProfileStore.WebRoot, name);
+        TestData.WriteText(dir, "EBWebView/данные", text);
+        TestData.WriteText(dir, ProfileVault.OwnerFile, "{\"Id\":\"" + (id ?? _p.Id) + "\"}");
+        if (time is { } t) SetTime(dir, t, t);
+        return dir;
+    }
+
+    private static void SetTime(string dir, DateTime created, DateTime written)
+    {
+        foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories)) File.SetLastWriteTimeUtc(f, written);
+        Directory.SetCreationTimeUtc(dir, created);
+    }
+
+    private static FileStream Hold(string dir) =>
+        new(Path.Combine(dir, "EBWebView", "lockfile"), FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+
+    private string Data(string vault) => System.Text.Encoding.UTF8.GetString(ProfileVault.ReadFiles(vault, _keys.Private)["EBWebView/данные"]);
+
+    private WorkFolder OpenSoon() => WorkFolder.Open(_p, _keys.Private, protect: _ => { }, leftoverWait: Soon);
+
+    [Fact]
+    public async Task Папка_прошлого_запуска_запечатывается_до_открытия_и_открывается_свежее()
+    {
+        MakeVault(5);
+        Leftover("w-old", "свежее");
+        var foreign = Leftover("w-foreign", "чужое", id: "другой");
+        var work = OpenSoon();
+        await work.Unpacked;
+        Assert.True(work.Recovered);
+        Assert.Equal("свежее", File.ReadAllText(Path.Combine(work.Path, "EBWebView/данные")));
+        Assert.Equal(new[] { foreign, work.Path }.Order(), Folders().Order());
+        await work.SealAsync(Soon);
+        Assert.Equal("свежее", Data(_vault));
+    }
+
+    [Fact]
+    public async Task Папку_прошлого_запуска_держит_движок_профиль_не_открывается_и_запуск_её_не_трогает()
+    {
+        Store.SaveChecked(new AppConfig { Profiles = { _p } });
+        MakeVault(5);
+        var before = File.ReadAllBytes(_vault);
+        var old = Leftover("w-old", "свежее");
+        using (Hold(old))
+        {
+            ProfileRecovery.SealOrphans(Soon); // движок не вышел: раньше папку запечатывали недописанной
+            Assert.Equal([old], Folders());
+            Assert.False(File.Exists(ProfileStore.RecoveryVaultPath(_p.Id)));
+            Assert.True(ProfileRecovery.HasLeftovers(_p.Id));
+            await Assert.ThrowsAsync<PreviousSessionException>(() => OpenSoon().Unpacked);
+            Assert.Equal([old], Folders());
+            Assert.True(before.AsSpan().SequenceEqual(File.ReadAllBytes(_vault)));
+        }
+        var work = OpenSoon();
+        await work.Unpacked;
+        Assert.False(ProfileRecovery.HasLeftovers("нет такого"));
+        Assert.Equal("свежее", File.ReadAllText(Path.Combine(work.Path, "EBWebView/данные")));
+        await work.SealAsync(Soon);
+    }
+
+    [Theory]
+    [InlineData("w-a", "w-b")]
+    [InlineData("w-b", "w-a")]
+    public void Из_двух_папок_побеждает_свежая_а_не_последняя_по_имени(string fresh, string old)
+    {
+        Store.SaveChecked(new AppConfig { Profiles = { _p } });
+        var now = DateTime.UtcNow;
+        Leftover(old, "старое", now.AddHours(-3));
+        Leftover(fresh, "свежее", now.AddHours(-1));
+        ProfileRecovery.SealOrphans(Soon);
+        Assert.Empty(Folders());
+        Assert.Equal("свежее", Data(ProfileStore.RecoveryVaultPath(_p.Id)));
+        Assert.Empty(Directory.GetFiles(ProfileStore.WebRoot, "*.old.vault"));
+    }
+
+    [Fact]
+    public void Порядок_папок_не_ясен_обе_сохраняются()
+    {
+        Store.SaveChecked(new AppConfig { Profiles = { _p } });
+        var now = DateTime.UtcNow;
+        var a = Leftover("w-a", "первая");
+        SetTime(a, now.AddHours(-3), now.AddHours(-1)); // создана раньше, а писали в неё позже
+        var b = Leftover("w-b", "вторая");
+        SetTime(b, now.AddHours(-2), now.AddHours(-2));
+        ProfileRecovery.SealOrphans(Soon);
+        Assert.Empty(Folders());
+        Assert.Equal("вторая", Data(ProfileStore.RecoveryVaultPath(_p.Id)));
+        Assert.Equal("первая", Data(ProfileStore.OldCopyPath(_p.Id, "w-a")));
+        ProfileStore.DeleteAll(_p);
+        Assert.Empty(Directory.GetFiles(ProfileStore.WebRoot, "*.vault"));
+    }
+
+    [Fact]
+    public void Свежую_папку_держит_движок_старую_тоже_не_трогают()
+    {
+        Store.SaveChecked(new AppConfig { Profiles = { _p } });
+        var now = DateTime.UtcNow;
+        var old = Leftover("w-z", "старое", now.AddHours(-3));
+        var fresh = Leftover("w-a", "свежее", now.AddHours(-1));
+        using (Hold(fresh)) ProfileRecovery.SealOrphans(Soon);
+        Assert.Equal([fresh, old], Folders().Order());
+        Assert.False(File.Exists(ProfileStore.RecoveryVaultPath(_p.Id)));
+        SetTime(fresh, now.AddHours(-1), now.AddHours(-1));
+        ProfileRecovery.SealOrphans(Soon);
+        Assert.Equal("свежее", Data(ProfileStore.RecoveryVaultPath(_p.Id)));
+    }
+
     [Fact]
     public async Task Ушли_при_открытии_спасённой_копии_она_остаётся()
     {

@@ -38,11 +38,11 @@ public static class DragTrace
     }
 
     /// <summary>Страница передала событие перетаскивания движку: сколько это заняло.</summary>
-    public static void Forward(string kind, long ms, string where)
+    public static void Forward(string kind, long ms)
     {
         _lastEvent = Environment.TickCount64;
         _events++;
-        if (kind != "over" || ms > 20 || _events % 20 == 0) DebugLog.Write($"DRAG page {kind} {ms}ms n={_events} at {where}");
+        if (kind != "over" || ms > 20 || _events % 20 == 0) DebugLog.Write($"DRAG page {kind} {ms}ms n={_events}");
     }
 
     /// <summary>Долгий такт опроса мыши во время перетаскивания.</summary>

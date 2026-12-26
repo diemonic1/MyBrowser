@@ -190,7 +190,7 @@ internal sealed class TabPreview
             tab.Memory = bytes;
             if (_shown == tab) FillMemory(tab);
         }
-        catch (Exception ex) { DebugLog.Write("MEMORY failed: " + ex.Message); } // страницу закрыли, пока считали
+        catch (Exception ex) { DebugLog.Write("MEMORY failed: " + ex.GetType().Name); } // страницу закрыли, пока считали
     }
 
     /// <summary>
@@ -278,7 +278,7 @@ internal sealed class TabPreview
         catch (Exception ex)
         {
             // Страницу закрыли или она ещё не готова — останется прежний снимок.
-            DebugLog.Write("SHOT failed: " + ex.Message);
+            DebugLog.Write("SHOT failed: " + ex.GetType().Name);
             return false;
         }
         finally { tab.Capturing = false; }

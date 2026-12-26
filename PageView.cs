@@ -110,6 +110,6 @@ public partial class PageView : WebView2
         if (_started < 0) return;
         var ms = Environment.TickCount64 - _started;
         _started = -1;
-        DragTrace.Forward(kind, ms, UrlUtil.HostOf(CoreWebView2?.Source ?? ""));
+        DragTrace.Forward(kind, ms);
     }
 }

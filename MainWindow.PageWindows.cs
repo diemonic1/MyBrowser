@@ -29,7 +29,7 @@ public sealed partial class MainWindow
     {
         if (VideoWindow.TryOpen(e, opener, near, back)) return true; // видео выносят в отдельное окно
         var picture = hint?.Take(e);
-        DebugLog.Write($"NEWWINDOW '{UrlUtil.HostOf(e.Uri ?? "")}' name='{e.Name}' user={e.IsUserInitiated} toolbar={e.WindowFeatures.ShouldDisplayToolbar} picture={picture}");
+        DebugLog.Write($"NEWWINDOW user={e.IsUserInitiated} toolbar={e.WindowFeatures.ShouldDisplayToolbar} picture={picture}");
         if (picture == null && opener != null && !WantsWindow(e) && IsBlankTab(e))
         {
             _ = OpenBlankAsync(e, opener, near, back);

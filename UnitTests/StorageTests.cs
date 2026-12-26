@@ -152,6 +152,8 @@ public class DataTransferTests
         TestData.WriteText(Store.WebDataDir, "WebView2/EBWebView/Default/Cache/big", "кэш");
         TestData.WriteText(Store.WebDataDir, "Profiles/w-open/secret", "открытый профиль с паролем");
         TestData.WriteText(Store.WebDataDir, "ErrorReports/1.json", "{}");
+        TestData.WriteText(Store.Dir, "debug-input.log", "временный журнал мыши");
+        TestData.WriteText(Store.Dir, OpenTrace.FileName, "замеры");
         var zip = NewZip();
         DataTransfer.Export(zip);
         using (var archive = ZipFile.OpenRead(zip))

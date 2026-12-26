@@ -61,6 +61,19 @@ public static class Engine
         var opening = _open = new Opening { Folder = folder ?? ProfileStore.PlainWebDir(profile) };
         opening.Env = CreateAsync(profile, opening, ready);
         SetPreparing(ready is { IsCompleted: false });
+        StopWaitingOnError(opening);
+    }
+
+    /// <summary>Окружение не создалось — ждать больше нечего: снять «готовится». Отмену (не распаковалось, профиль закрыт) обрабатывает App.</summary>
+    private static async void StopWaitingOnError(Opening opening)
+    {
+        try { await opening.Env; }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            if (_open == opening) SetPreparing(false);
+        }
     }
 
     /// <summary>
@@ -209,6 +222,11 @@ public static class Engine
         {
             await view.EnsureCoreWebView2Async(env, options);
             if (view.CoreWebView2 is { } created) opening.BrowserPid = (int)created.BrowserProcessId;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            if (_open == opening) SetPreparing(false); // движок не запустился: папка уже готова, ждать нечего
+            throw;
         }
         finally { opening.Attaching--; }
         if (view.CoreWebView2 == null) throw new OperationCanceledException("Страницу закрыли, пока она подключалась.");

@@ -944,7 +944,7 @@ public sealed partial class MainWindow : Window
     private void Activate(BrowserTab? tab, bool focusAddress = false)
     {
         var old = _active;
-        DebugLog.Write($"ACTIVATE tab '{tab?.Title}' (was '{old?.Title}') by {DebugLog.Stack(5)}");
+        DebugLog.Write($"ACTIVATE tab={tab != null} (was {old != null}) by {DebugLog.Stack(5)}");
         // Уходят со вкладки — снимок для карточки при наведении: движок спрячет страницу только через 200 мс.
         if (old != null && old != tab && !_closingTab) _ = TabPreview.CaptureAsync(old);
         // Видео во весь экран осталось на прежней странице: иначе новая висела бы без панелей, а Esc доставался бы ей, а не видео.

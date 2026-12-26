@@ -262,7 +262,7 @@ public sealed class TabStrip : Grid
     public void Remove(BrowserTab tab)
     {
         if (!_tabs.Remove(tab)) return;
-        DebugLog.Write($"TAB removed '{tab.TitleText.Text}' left={Canvas.GetLeft(tab.Cell):0}");
+        DebugLog.Write($"TAB removed left={Canvas.GetLeft(tab.Cell):0}");
         tab.Removed = true;
         _overButton = false; // закрыли крестиком: ухода курсора с него уже не будет
         tab.Shot = null;
@@ -591,7 +591,7 @@ public sealed class TabStrip : Grid
     private void OnTabPressed(BrowserTab tab, PointerRoutedEventArgs e)
     {
         var props = e.GetCurrentPoint(tab.Cell).Properties;
-        DebugLog.Write($"TAB pressed '{tab.TitleText.Text}' kind={props.PointerUpdateKind} L={props.IsLeftButtonPressed} M={props.IsMiddleButtonPressed} R={props.IsRightButtonPressed} at={e.GetCurrentPoint(_canvas).Position} removed={tab.Removed} src={e.OriginalSource?.GetType().Name}");
+        DebugLog.Write($"TAB pressed kind={props.PointerUpdateKind} L={props.IsLeftButtonPressed} M={props.IsMiddleButtonPressed} R={props.IsRightButtonPressed} at={e.GetCurrentPoint(_canvas).Position} removed={tab.Removed} src={e.OriginalSource?.GetType().Name}");
         e.Handled = true;
         HideHints();
         if (props.IsMiddleButtonPressed)
@@ -657,7 +657,7 @@ public sealed class TabStrip : Grid
     private void OnTabReleased(BrowserTab tab, PointerRoutedEventArgs e)
     {
         var point = e.GetCurrentPoint(tab.Cell);
-        DebugLog.Write($"TAB released '{tab.TitleText.Text}' kind={point.Properties.PointerUpdateKind} at={e.GetCurrentPoint(_canvas).Position} handled={e.Handled}");
+        DebugLog.Write($"TAB released kind={point.Properties.PointerUpdateKind} at={e.GetCurrentPoint(_canvas).Position} handled={e.Handled}");
         if (point.Properties.PointerUpdateKind == Microsoft.UI.Input.PointerUpdateKind.RightButtonReleased)
         {
             e.Handled = true;

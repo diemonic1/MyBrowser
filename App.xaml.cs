@@ -274,7 +274,7 @@ public partial class App : Application
         BackgroundProfiles.Refresh();
     }
 
-    private static string NotOpenedText(ProfileInfo p) => ProfileSealing.SealFailed(p.Id)
+    private static string NotOpenedText(ProfileInfo p) => ProfileSealing.SealFailed(p.Id) || ProfileRecovery.HasLeftovers(p.Id)
         ? "Данные прошлого сеанса профиля «" + p.Name + "» ещё заняты браузерным движком и не зашифровались. " +
           "Они не потеряны: перезапустите программу — она зашифрует их сама, и профиль откроется."
         : "Не удалось открыть профиль «" + p.Name + "»." + (p.HasPassword ? " Его зашифрованные данные не изменились." : "") + "\n\nПодробности — в errors.log.";

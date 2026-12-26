@@ -184,7 +184,10 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
         {
             await SyncHub.PauseAsync();
             if (current) await App.CloseProfileForEditAsync();
-            if (!await ProfileSealing.EnsureAsync(p))
+            // И папки прошлых запусков: без пароля их сочли бы ничьими и удалили.
+            var (publicKey, stamp) = (Convert.FromBase64String(p.Crypto!.PublicKey), p.CreatedUtc);
+            if (!await ProfileSealing.EnsureAsync(p)
+                || !await Task.Run(() => ProfileRecovery.SealLeftovers(p.Id, publicKey, stamp, TimeSpan.FromSeconds(10))))
                 throw new IOException("Данные последнего сеанса профиля не запечатались — снять пароль сейчас нельзя. " +
                                       "Перезапустите программу (она запечатает их сама) и попробуйте снова.");
             var main = ProfileStore.WebVaultPath(p.Id);

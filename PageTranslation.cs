@@ -112,7 +112,7 @@ public sealed class PageTranslation
             From = lang ?? "";
             Set(lang != null ? TranslateState.Offered : TranslateState.None);
         }
-        catch (Exception ex) { DebugLog.Write("TRANSLATE detect: " + ex.Message); /* страница ушла или закрыта */ }
+        catch (Exception ex) { DebugLog.Write("TRANSLATE detect: " + ex.GetType().Name); /* страница ушла или закрыта */ }
     }
 
     private bool Idle(int page) => page == _page && State is (TranslateState.None or TranslateState.Offered);

@@ -255,7 +255,7 @@ public sealed partial class MainWindow
         }
         x = Math.Max(0, Math.Min(x, layerW - size.Width));
         y = Math.Max(0, Math.Min(y, Math.Max(0, layerH - size.Height)));
-        DebugLog.Write($"PANEL place level={panel.Level} folder='{panel.Folder?.Title}' anchor={a} inBar={_bookmarkItems.Children.Contains(panel.Anchor)} -> ({x:0},{y:0})");
+        DebugLog.Write($"PANEL place level={panel.Level} anchor={a} inBar={_bookmarkItems.Children.Contains(panel.Anchor)} -> ({x:0},{y:0})");
         Canvas.SetLeft(panel.Host, x);
         Canvas.SetTop(panel.Host, y);
     }
@@ -319,7 +319,7 @@ public sealed partial class MainWindow
         {
             var p = _panels[i];
             var anchorGone = i == 0 && p.Anchor != _bookmarksMore && !_bookmarkItems.Children.Contains(p.Anchor);
-            DebugLog.Write($"PANELS refresh level={i} folder='{p.Folder?.Title}' force={force} anchorGone={anchorGone} folderGone={p.Folder != null && !all.Contains(p.Folder)}");
+            DebugLog.Write($"PANELS refresh level={i} force={force} anchorGone={anchorGone} folderGone={p.Folder != null && !all.Contains(p.Folder)}");
             if (p.Folder != null && !all.Contains(p.Folder) || anchorGone)
             {
                 ClosePanelsFrom(i);
@@ -517,7 +517,7 @@ public sealed partial class MainWindow
         el.PointerReleased += (_, e) =>
         {
             var kind = e.GetCurrentPoint(el).Properties.PointerUpdateKind;
-            DebugLog.Write($"BOOKMARK released '{node.Title}' kind={kind} inPanel={panel != null} panels={_panels.Count}");
+            DebugLog.Write($"BOOKMARK released kind={kind} inPanel={panel != null} panels={_panels.Count}");
             if (kind == PointerUpdateKind.MiddleButtonReleased)
             {
                 e.Handled = true;
@@ -535,7 +535,7 @@ public sealed partial class MainWindow
         {
             if (_drag != null && !_dropping)
             {
-                DebugLog.Write($"BOOKMARK drag '{_drag.Node.Title}' lost capture panels={_panels.Count}");
+                DebugLog.Write($"BOOKMARK drag lost capture panels={_panels.Count}");
                 CancelDrag();
             }
             else if (_press != null && ReferenceEquals(_press.Element, el)) _press = null;

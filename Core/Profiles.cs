@@ -115,6 +115,8 @@ public static class ProfileStore
     public static string WebRoot => Path.Combine(Store.WebDataDir, "Profiles");
     public static string WebVaultPath(string id) => Path.Combine(WebRoot, id + ".vault");
     public static string RecoveryVaultPath(string id) => Path.Combine(WebRoot, id + ".recovery.vault");
+    /// <summary>Копия сеанса, про который не ясно, старее ли он спасённого (<see cref="ProfileRecovery.SealLeftovers"/>). Сама не открывается.</summary>
+    public static string OldCopyPath(string id, string work) => Path.Combine(WebRoot, id + "." + work + ".old.vault");
     /// <summary>Рабочая папка открытого профиля с паролем начинается с этого (дальше — случайное имя).</summary>
     public const string WorkPrefix = "w-";
 
@@ -234,7 +236,8 @@ public static class ProfileStore
     {
         foreach (var d in new[] { ProfileDir(p.Id), Path.Combine(WebRoot, p.Id) })
             try { if (Directory.Exists(d)) Directory.Delete(d, recursive: true); } catch (Exception ex) { Journal.Log(ex); }
-        foreach (var f in new[] { WebVaultPath(p.Id), RecoveryVaultPath(p.Id) })
+        var old = Directory.Exists(WebRoot) ? Directory.GetFiles(WebRoot, OldCopyPath(p.Id, "*").Split(Path.DirectorySeparatorChar)[^1]) : [];
+        foreach (var f in old.Concat([WebVaultPath(p.Id), RecoveryVaultPath(p.Id)]))
             try { if (File.Exists(f)) File.Delete(f); } catch (Exception ex) { Journal.Log(ex); }
     }
 }
