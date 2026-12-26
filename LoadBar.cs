@@ -38,13 +38,11 @@ internal sealed class LoadBar : Grid
         _timer.Tick += (_, _) => Update();
     }
 
-    /// <summary>Показывать ход <paramref name="progress"/>; null — нечего (распаковка кончилась, сорвалась, страница уже видна).</summary>
+    /// <summary>Показывать ход <paramref name="progress"/>; null — нечего (движок запустился, распаковка сорвалась).</summary>
     public void Watch(UnpackProgress? progress)
     {
         if (progress == _progress) return;
-        // Движок мог запуститься раньше очередного вопроса: полоска всё равно доходит до конца.
-        if (progress == null && _visible && _progress is { Value: >= 1 }) Finish();
-        else if (!_finished || progress != null) Reset();
+        Reset();
         _progress = progress;
         if (progress == null) { _timer.Stop(); return; }
         _fill.Background = Look.Brush(Look.Accent);
@@ -85,6 +83,6 @@ internal sealed class LoadBar : Grid
         var of = _progress;
         await Task.Delay(220);
         // За это время могли открыть другой профиль — его полоску не гасить.
-        if (_finished && (_progress == of || _progress == null)) Motion.Fade(this, 0, Motion.Hide);
+        if (_finished && _progress == of) Motion.Fade(this, 0, Motion.Hide);
     }
 }

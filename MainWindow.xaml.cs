@@ -483,10 +483,9 @@ public sealed partial class MainWindow : Window
     private FontIcon _loadingSpinner = null!;
     private LoadBar _loadingBar = null!;
     private TextBlock _loadingText = null!;
-    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _loadingTimer;
     private bool _loadingShown;
 
-    /// <summary>На месте страницы, которой ещё нет, — что идёт загрузка и чего именно.</summary>
+    /// <summary>На месте страницы, пока профиль открывается, — что именно готовится и сколько уже распаковано.</summary>
     private StackPanel BuildLoading()
     {
         _loadingSpinner = new FontIcon
@@ -511,46 +510,25 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Надпись о загрузке — пока открытой странице нечего показать. При открытии профиля она в самом первом кадре, в остальных случаях —
-    /// через 0,4 с: быстрым страницам она ни к чему.
+    /// Надпись о подготовке — только пока открывается профиль: его ещё нет или данные движка распаковываются. С первого же кадра. Обычная
+    /// загрузка страницы ничего поверх неё не показывает: о ней говорит значок вкладки.
     /// </summary>
     internal void UpdateLoading()
     {
         if (_loading == null || _closed) return;
-        var waiting = CurrentView == null || (_active is { } tab ? tab is { IsSettings: false, Drawn: false } : !_homeDrawn);
-        if (!waiting)
+        var opening = CurrentView == null;
+        var show = opening || ActiveContext.Engine.Preparing && _active is not ({ IsSettings: true } or { Drawn: true });
+        _loadingBar.Watch(show ? ActiveContext.Engine.Unpacking : null);
+        if (show) _loadingText.Text = opening ? "Подготавливаю профиль…" : "Открываю данные сайтов…";
+        if (_loadingShown == show) return;
+        _loadingShown = show;
+        _loading.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show)
         {
-            _loadingTimer?.Stop();
-            _loadingBar.Watch(null);
-            _firstPage.TrySetResult(); // «Настройки» или вкладка, которая ничего не грузит
-            if (!_loadingShown) return;
-            _loadingShown = false;
-            _loading.Visibility = Visibility.Collapsed;
-            Motion.VisualOf(_loadingSpinner).StopAnimation("RotationAngleInDegrees");
-            return;
-        }
-        var engine = ActiveContext.Engine;
-        _loadingText.Text = CurrentView == null ? "Подготавливаю профиль…" : engine.Preparing ? "Открываю данные сайтов…" : "Загружаю страницу…";
-        _loadingBar.Watch(engine.Unpacking);
-        if (_loadingShown) return;
-        if (Motion.IsInstant || engine.Preparing || CurrentView == null) { Show(); return; }
-        if (_loadingTimer == null)
-        {
-            _loadingTimer = DispatcherQueue.CreateTimer();
-            _loadingTimer.Interval = TimeSpan.FromMilliseconds(400);
-            _loadingTimer.IsRepeating = false;
-            _loadingTimer.Tick += (_, _) => { if (!_closed && !_loadingShown) Show(); };
-        }
-        _loadingTimer.Start();
-
-        void Show()
-        {
-            _loadingTimer?.Stop();
-            _loadingShown = true;
-            _loading.Visibility = Visibility.Visible;
             TabStrip.Spin(_loadingSpinner);
             Motion.VisualOf(_loadingSpinner).CenterPoint = new System.Numerics.Vector3(12, 12, 0);
         }
+        else Motion.VisualOf(_loadingSpinner).StopAnimation("RotationAngleInDegrees");
     }
 
     /// <summary>Стартовая уже что-то показывает (или не открылась).</summary>
@@ -559,7 +537,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Открытие профиля в этом окне: первая страница показана; стартовой пора подключаться; стартовая загружена.</summary>
     private TaskCompletionSource _firstPage = Signal(), _homeGo = Signal(), _homeLoaded = Signal();
 
-    /// <summary>Кто ждёт, продолжает позже, а не внутри того, кто сообщил: иначе панель у края строилась бы раньше, чем снимется надпись о загрузке.</summary>
+    /// <summary>Кто ждёт, продолжает позже, а не внутри того, кто сообщил: иначе панель у края строилась бы прямо в обработчике страницы.</summary>
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Всё, что открывается после первой страницы (стартовая, приложения, расширения), запущено.</summary>
@@ -584,12 +562,10 @@ public sealed partial class MainWindow : Window
         var w = Host(tab);
         if (view != w.CurrentView) return;
         if (w._firstPage.TrySetResult()) OpenTrace.Step($"окно {w._vw}: первой странице есть что показать");
-        w.UpdateLoading();
     }
 
     /// <summary>
-    /// Страница показывается, когда её разметка прочитана. Большая страница рисуется раньше, по частям, — тогда надпись снимается через 0,7 с
-    /// после первых данных.
+    /// Странице есть что показать, когда её разметка прочитана. Большая страница рисуется раньше, по частям, — тогда через 0,7 с после первых данных.
     /// </summary>
     private void WatchDrawn(WebView2 view, BrowserTab? tab)
     {
@@ -1268,6 +1244,7 @@ public sealed partial class MainWindow : Window
         if (tab == null) _homeGo.TrySetResult(); // стартовую открыли раньше, чем до неё дошла очередь
         UpdateLoading();
         if (CurrentView is not { } view) return; // профиль закрывается — показывать нечего
+        if (tab is { IsSettings: true } or { Drawn: true } || tab == null && _homeDrawn) _firstPage.TrySetResult(); // ждать загрузки не нужно
         // Фокус уходит с прежней страницы (или из строки адреса) до того, как её спрячут, — см. _focusHolder.
         if (focusAddress) TakeAddressFocus();
         else _focusHolder.Focus(FocusState.Programmatic);
