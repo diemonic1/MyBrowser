@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -129,6 +130,13 @@ public static class ProfileVault
     public const string SealedPrefix = "x-";
     /// <summary>Отметка внутри папки: «уже запечатана, осталось удалить» (удаляется последней).</summary>
     public const string SealedMarker = "sealed.flag";
+    /// <summary>
+    /// Отметка внутри рабочей папки: «распакована не до конца». Кладётся до первого файла, снимается после последнего. Такую папку
+    /// не запечатывают никогда (в ней не все данные, архив целее), её удаляют.
+    /// </summary>
+    public const string UnpackingMarker = "unpacking.flag";
+
+    private static bool IsMarker(string name) => name is OwnerFile or SealedMarker or UnpackingMarker;
 
     /// <summary>
     /// Запечатывает рабочую папку браузерного движка в vault (без кэшей) и удаляет её (<paramref name="deleteAfter"/>).
@@ -138,6 +146,8 @@ public static class ProfileVault
     public static void SealFolder(string folder, string vaultPath, byte[] publicKey, DateTime stamp, bool deleteAfter = true)
     {
         var root = Path.GetFullPath(folder);
+        if (File.Exists(Path.Combine(root, UnpackingMarker)))
+            throw new InvalidOperationException("Папка профиля распакована не до конца — запечатывать её нельзя.");
         var cookieKey = CookieKey.Read(Path.Combine(root, "EBWebView", "Local State"));
         try
         {
@@ -155,7 +165,7 @@ public static class ProfileVault
                     {
                         var name = Path.GetFileName(file);
                         if (DataTransfer.SkipFiles.Contains(name)) continue;
-                        if (dir == root && name is OwnerFile or SealedMarker) continue;
+                        if (dir == root && IsMarker(name)) continue;
                         var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
                         using var src = OpenForSeal(file);
                         if (src == null) continue; // файл исчез, пока шли по папке
@@ -198,7 +208,7 @@ public static class ProfileVault
     public static void DeleteSealed(string folder)
     {
         if (!Directory.Exists(folder)) return;
-        try { File.WriteAllText(Path.Combine(folder, SealedMarker), ""); } catch (Exception ex) { Journal.Log(ex); }
+        try { File.WriteAllText(Path.Combine(folder, SealedMarker), ""); } catch (Exception ex) { PrivateJournal.LogGeneral("Отметка рабочей папки", ex); }
         var target = folder;
         try
         {
@@ -208,7 +218,7 @@ public static class ProfileVault
             Directory.Move(folder, renamed);
             target = renamed;
         }
-        catch (Exception ex) { Journal.Log(ex); } // не переименовалась (что-то занято) — удаляем как есть, отметка уйдёт последней
+        catch (Exception ex) { PrivateJournal.LogGeneral("Рабочая папка не переименовалась", ex); } // не переименовалась (что-то занято) — удаляем как есть, отметка уйдёт последней
         DeleteFolder(target);
     }
 
@@ -224,73 +234,212 @@ public static class ProfileVault
     /// <summary>Распаковывает vault браузерного движка в новую рабочую папку (зашифрованную EFS, скрытую).</summary>
     public static UnsealStats UnsealFolder(string vaultPath, string folder, byte[] privateKey)
     {
-        var stats = new UnsealStats();
         PrepareWorkFolder(folder);
+        return UnpackInto(vaultPath, folder, privateKey);
+    }
+
+    /// <summary>
+    /// Распаковывает vault в уже созданную папку. Архив читает один поток, файлы создают несколько: в папке EFS дорого именно создание файла
+    /// (~8 мс при любом размере, docs/ARCHITECTURE.md, п. 60). Возвращается, только когда все потоки закончили, — и при ошибке, и при отмене:
+    /// папку после этого можно удалять. Архив обрезан или испорчен — исключение.
+    /// Файлы дописываются до самого диска: пропади питание сразу после, целая с виду папка с пустыми файлами запечаталась бы при следующем
+    /// запуске вместо настоящих данных.
+    /// </summary>
+    public static UnsealStats UnpackInto(string vaultPath, string folder, byte[] privateKey, CancellationToken ct = default)
+    {
+        var stats = new UnsealStats();
         var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         byte[]? cookieKey = null;
-        using (var fs = File.OpenRead(vaultPath))
-        using (var dec = new DecryptStream(fs, privateKey))
-        using (var inflate = new DeflateStream(dec, CompressionMode.Decompress))
+        try
         {
-            foreach (var (path, length, read) in ReadArchive(inflate))
+            using (var fs = File.OpenRead(vaultPath))
+            using (var dec = new DecryptStream(fs, privateKey))
+            using (var inflate = new DeflateStream(dec, CompressionMode.Decompress))
+            using (var writer = new ParallelFiles(stats, ct))
             {
-                if (path == CookieKeyEntry)
+                foreach (var (path, length, read) in ReadArchive(inflate))
                 {
-                    var ms = new MemoryStream();
-                    read(ms);
-                    cookieKey = ms.ToArray();
-                    continue;
+                    ct.ThrowIfCancellationRequested();
+                    if (path == CookieKeyEntry)
+                    {
+                        cookieKey = new byte[length];
+                        read(new MemoryStream(cookieKey));
+                        continue;
+                    }
+                    var target = Path.GetFullPath(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar)));
+                    if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase) || IsMarker(path)) { read(Stream.Null); continue; }
+                    stats.Add(path, length);
+                    writer.Write(target, length, read);
                 }
-                var target = Path.GetFullPath(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar)));
-                if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { read(Stream.Null); continue; }
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                stats.Add(path, length);
-                stats.Disk.Start();
-                var outFile = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
-                stats.Disk.Stop();
-                using (var timed = new TimedStream(outFile, stats.Disk)) read(timed);
+                writer.Complete();
             }
+            // На другом компьютере (или у другого пользователя Windows) ключ cookie из профиля не открывается — шифруем его заново.
+            var localState = Path.Combine(root, "EBWebView", "Local State");
+            if (cookieKey != null && !CookieKey.CanRead(localState)) CookieKey.Write(localState, cookieKey);
         }
-        // На другом компьютере (или у другого пользователя Windows) ключ cookie из профиля не открывается — шифруем его заново.
-        var localState = Path.Combine(root, "EBWebView", "Local State");
-        if (cookieKey != null)
+        finally
         {
-            if (!CookieKey.CanRead(localState)) CookieKey.Write(localState, cookieKey);
-            CryptographicOperations.ZeroMemory(cookieKey);
+            if (cookieKey != null) CryptographicOperations.ZeroMemory(cookieKey);
         }
         return stats;
     }
 
-    /// <summary>Запись файла с учётом времени: сколько из распаковки ушло на диск (вместе с шифрованием EFS), а сколько — на чтение архива.</summary>
-    private sealed class TimedStream(Stream to, System.Diagnostics.Stopwatch watch) : Stream
+    /// <summary>
+    /// Запись файлов в несколько потоков. Готовые к записи данные занимают в памяти не больше <see cref="MemoryLimit"/>: дальше чтение архива ждёт.
+    /// Большой файл пишет сам читающий поток, не собирая его в памяти. Dispose дожидается всех потоков.
+    /// </summary>
+    private sealed class ParallelFiles : IDisposable
     {
-        public override void Write(byte[] buffer, int offset, int count)
+        private const long MemoryLimit = 64L << 20;
+        private const long BigFile = 16L << 20;
+
+        private readonly object _lock = new();
+        private readonly Queue<(string Target, byte[] Data)> _queue = new();
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _folders = new(StringComparer.OrdinalIgnoreCase);
+        private readonly UnsealStats _stats;
+        private readonly CancellationToken _ct;
+        private readonly CancellationTokenRegistration _wake;
+        private readonly Thread[] _threads;
+        private long _inMemory;
+        private bool _finished;
+        private Exception? _error;
+
+        public ParallelFiles(UnsealStats stats, CancellationToken ct)
         {
-            watch.Start();
-            try { to.Write(buffer, offset, count); }
-            finally { watch.Stop(); }
+            (_stats, _ct) = (stats, ct);
+            // Половина ядер: остальные нужны интерфейсу, который в это время открывается.
+            _threads = new Thread[Math.Clamp(Environment.ProcessorCount / 2, 2, 8)];
+            stats.Threads = _threads.Length;
+            for (var i = 0; i < _threads.Length; i++)
+                (_threads[i] = new Thread(Work) { IsBackground = true, Name = "Распаковка профиля" }).Start();
+            _wake = ct.Register(() => { lock (_lock) Monitor.PulseAll(_lock); });
         }
 
-        protected override void Dispose(bool disposing)
+        public void Write(string target, long length, Action<Stream> read)
         {
-            if (disposing)
+            if (length > BigFile)
             {
-                watch.Start();
-                try { to.Dispose(); }
-                finally { watch.Stop(); }
+                ThrowIfStopped();
+                var from = Stopwatch.GetTimestamp();
+                EnsureFolder(target);
+                using (var file = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    read(new Cancellable(file, _ct));
+                    file.Flush(flushToDisk: true);
+                }
+                _stats.AddDisk(Stopwatch.GetElapsedTime(from));
+                return;
             }
-            base.Dispose(disposing);
+            lock (_lock)
+            {
+                var from = Stopwatch.GetTimestamp();
+                while (_inMemory > 0 && _inMemory + length > MemoryLimit && _error == null && !_ct.IsCancellationRequested) Monitor.Wait(_lock);
+                _stats.Waited += Stopwatch.GetElapsedTime(from);
+                _inMemory += length;
+            }
+            ThrowIfStopped();
+            var data = new byte[length];
+            read(new MemoryStream(data));
+            lock (_lock)
+            {
+                _queue.Enqueue((target, data));
+                Monitor.PulseAll(_lock);
+            }
         }
 
-        public override bool CanRead => false;
-        public override bool CanSeek => false;
-        public override bool CanWrite => true;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
+        /// <summary>Архив прочитан до конца: дождаться записи всего. Не записалось — исключение.</summary>
+        public void Complete()
+        {
+            var from = Stopwatch.GetTimestamp();
+            Join();
+            _stats.Waited += Stopwatch.GetElapsedTime(from);
+            ThrowIfStopped();
+        }
+
+        private void ThrowIfStopped()
+        {
+            lock (_lock)
+                if (_error != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(_error).Throw();
+            _ct.ThrowIfCancellationRequested();
+        }
+
+        private void Work()
+        {
+            while (true)
+            {
+                (string Target, byte[] Data) job;
+                lock (_lock)
+                {
+                    while (_queue.Count == 0 && !_finished && _error == null && !_ct.IsCancellationRequested) Monitor.Wait(_lock);
+                    if (_error != null || _ct.IsCancellationRequested || _queue.Count == 0) return;
+                    job = _queue.Dequeue();
+                }
+                var from = Stopwatch.GetTimestamp();
+                try
+                {
+                    EnsureFolder(job.Target);
+                    using var file = File.OpenHandle(job.Target, FileMode.Create, FileAccess.Write, FileShare.None);
+                    RandomAccess.Write(file, job.Data, 0);
+                    RandomAccess.FlushToDisk(file); // см. UnpackInto
+                }
+                catch (Exception ex)
+                {
+                    lock (_lock) { _error ??= ex; Monitor.PulseAll(_lock); }
+                    return;
+                }
+                finally
+                {
+                    Array.Clear(job.Data);
+                    _stats.AddDisk(Stopwatch.GetElapsedTime(from));
+                }
+                lock (_lock) { _inMemory -= job.Data.Length; Monitor.PulseAll(_lock); }
+            }
+        }
+
+        /// <summary>Папки создают тоже пишущие потоки: в EFS это так же долго, как файл.</summary>
+        private void EnsureFolder(string target)
+        {
+            var dir = Path.GetDirectoryName(target)!;
+            if (_folders.ContainsKey(dir)) return;
+            Directory.CreateDirectory(dir);
+            _folders[dir] = true;
+        }
+
+        private void Join()
+        {
+            lock (_lock) { _finished = true; Monitor.PulseAll(_lock); }
+            foreach (var t in _threads) t.Join();
+        }
+
+        public void Dispose()
+        {
+            // Чтение архива сорвалось — недописанное уже не нужно.
+            lock (_lock) if (!_finished) _error ??= new OperationCanceledException();
+            Join();
+            _wake.Dispose();
+            foreach (var (_, data) in _queue) Array.Clear(data);
+            _queue.Clear();
+        }
+
+        /// <summary>Большой файл пишется долго — отмена не ждёт его конца.</summary>
+        private sealed class Cancellable(Stream to, CancellationToken ct) : Stream
+        {
+            public override void Write(byte[] buffer, int offset, int count)
+            {
+                ct.ThrowIfCancellationRequested();
+                to.Write(buffer, offset, count);
+            }
+
+            public override bool CanRead => false;
+            public override bool CanSeek => false;
+            public override bool CanWrite => true;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+        }
     }
 
     /// <summary>Рабочая папка: создаётся, шифруется EFS (новые файлы в ней шифруются Windows) и прячется.</summary>
@@ -330,7 +479,7 @@ public static class ProfileVault
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                if (attempt == 9) Journal.Log(ex);
+                if (attempt == 9) PrivateJournal.LogGeneral("Папка профиля не удалилась", ex);
                 else Thread.Sleep(500);
             }
         }
@@ -413,7 +562,8 @@ public static class ProfileVault
         while (true)
         {
             var type = s.ReadByte();
-            if (type <= 0) yield break;
+            if (type < 0) throw new EndOfStreamException("Архив профиля обрывается."); // конец архива — всегда нулевой байт
+            if (type == 0) yield break;
             var lenBuf = new byte[2];
             s.ReadExactly(lenBuf);
             var name = new byte[BitConverter.ToUInt16(lenBuf)];
@@ -619,8 +769,15 @@ public sealed class UnsealStats
     public long Bytes { get; private set; }
     /// <summary>Из них маленьких, до 64 КБ.</summary>
     public int Small { get; private set; }
-    /// <summary>Создание, запись и закрытие файлов.</summary>
-    public System.Diagnostics.Stopwatch Disk { get; } = new();
+    /// <summary>Сколько потоков писало файлы.</summary>
+    public int Threads { get; internal set; }
+    /// <summary>Создание, запись и закрытие файлов — сумма по всем потокам.</summary>
+    public TimeSpan DiskTime => TimeSpan.FromTicks(Interlocked.Read(ref _disk));
+    /// <summary>Сколько чтение архива простояло, дожидаясь записи.</summary>
+    public TimeSpan Waited { get; internal set; }
+
+    private long _disk;
+    internal void AddDisk(TimeSpan took) => Interlocked.Add(ref _disk, took.Ticks);
 
     internal void Add(string path, long length)
     {

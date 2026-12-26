@@ -340,9 +340,8 @@ public sealed partial class MainWindow
     /// <summary>Профили, синхронизация, настройки, уведомления, история: меню кнопки профиля и меню табло.</summary>
     private List<Look.MenuItem> ProfileMenuItems()
     {
-        var sealing = ProfileSealing.PendingIds.ToHashSet();
         var items = Session.Config.Profiles.Select(p => new Look.MenuItem(
-            sealing.Contains(p.Id) ? p.Name + " — сохраняется…" : p.Name, p == Session.Profile, () => _ = App.SwitchProfileAsync(p))
+            ProfileSealing.IsBusy(p) ? p.Name + " — сохраняется…" : p.Name, p == Session.Profile, () => _ = App.SwitchProfileAsync(p))
         {
             Icon = ProfileBadge.Create(p, 16),
             // Как подсказки значков в WPF-версии: что значат галочка и замок

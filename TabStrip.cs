@@ -29,6 +29,8 @@ public sealed class BrowserTab
     public DateTime NotifyQuietUntilUtc;
     /// <summary>Вкладка восстановлена с прошлого раза, страница ещё не загружена — загрузится, когда вкладку откроют.</summary>
     public string? PendingUrl;
+    /// <summary>Адрес набрали, пока страница ждала движок: она откроет его вместо прежнего.</summary>
+    public string? NextUrl;
     /// <summary>
     /// Вкладка открыта в фоне и ещё не показывалась: страница грузится сразу, но видео, аудио и звук страницы ждут
     /// первого показа (<see cref="MainWindow.HoldMediaScript"/>, снимается в Activate).
@@ -510,7 +512,7 @@ public sealed class TabStrip : Grid
         Refresh(tab);
     }
 
-    private static void Spin(UIElement e)
+    internal static void Spin(UIElement e)
     {
         var v = Motion.VisualOf(e);
         if (e is FrameworkElement fe) v.CenterPoint = new Vector3((float)fe.ActualWidth / 2, (float)fe.ActualHeight / 2, 0);

@@ -1,22 +1,22 @@
-using System.Security.Cryptography;
-using System.Text.Json;
-
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Профили с паролем (как в MainWindow.Profiles WPF-версии): пока профиль открыт, его движок работает в рабочей папке
-/// <c>Profiles\w-*</c>; при уходе из профиля папка запечатывается в зашифрованный файл, при входе — распаковывается.
-/// Падение программы закрывает сторож (<see cref="ProfileRecovery"/>).
+/// Профили с паролем: пока профиль открыт, его движок работает в рабочей папке <c>Profiles\w-*</c> (<see cref="WorkFolder"/>); из профиля
+/// ушли — папка запечатывается в зашифрованный файл, вошли — распаковывается. И то и другое идёт в фоне, интерфейс не ждёт.
+/// Падение программы закрывает сторож (<see cref="ProfileRecovery"/>). Зовётся из потока интерфейса.
 /// </summary>
 public static class ProfileSealing
 {
-    /// <summary>Запечатывание профилей, из которых ушли (id → задача).</summary>
-    private static readonly Dictionary<string, Task> Sealing = new();
+    /// <summary>Закрывающийся профиль: его данные записаны; его движок завершился и папка запечатана.</summary>
+    private sealed record Leaving(Task Saved, Task Sealed);
+
+    /// <summary>Профили, из которых ушли (id → что ещё делается).</summary>
+    private static readonly Dictionary<string, Leaving> Sealing = new();
 
     /// <summary>Папки, которые не удалось запечатать (id → папка): в них свежие данные, перед новым открытием запечатывание повторяется.</summary>
-    private static readonly Dictionary<string, string> Failed = new();
+    private static readonly Dictionary<string, WorkFolder> Failed = new();
 
-    public static bool IsBusy(ProfileInfo p) => Sealing.TryGetValue(p.Id, out var t) && !t.IsCompleted;
+    public static bool IsBusy(ProfileInfo p) => Sealing.TryGetValue(p.Id, out var t) && !t.Sealed.IsCompleted;
 
     public static bool SealFailed(string id)
     {
@@ -25,41 +25,54 @@ public static class ProfileSealing
 
     public static IEnumerable<string> PendingIds => Sealing.Keys.ToList();
 
-    /// <summary>Запечатывает рабочую папку профиля в фоне (открытым ключом — пароль не нужен).</summary>
-    public static void Start(ProfileInfo p, string work)
+    /// <summary>За этот запуск уже закрывали профиль с паролем: выход ждёт запечатывания и дописывает то, что не записалось.</summary>
+    public static bool Used { get; private set; }
+
+    /// <summary>
+    /// Из профиля ушли, страницы закрыты: в фоне дождаться движка, записать хранилище и запечатать рабочую папку (открытым ключом — пароль
+    /// не нужен). Папка ещё распаковывалась — распаковка бросается, архив остаётся прежним.
+    /// </summary>
+    /// <param name="engineGone">Движок завершился (или так и не запускался).</param>
+    public static void Start(ProfileInfo p, VaultFiles files, WorkFolder work, Task engineGone)
     {
-        var task = Task.Run(() =>
+        Used = true;
+        work.Leave();
+        var saved = Task.Run(async () =>
+        {
+            files.Flush(); // вкладки и закладки — на диск сразу, не дожидаясь движка
+            try { await engineGone; } catch (Exception ex) { PrivateJournal.LogGeneral("Ожидание движка закрытого профиля", ex); }
+            OpenTrace.Step("прежний профиль: движок завершился (в фоне)");
+            PrivateJournal.Closed(files);
+            files.Close(); // не записалось — данные не теряются: VaultFiles держит их и повторяет запись
+        });
+        var done = Task.Run(async () =>
         {
             try
             {
-                Seal(p, work);
+                await saved;
+                await work.SealAsync(TimeSpan.FromSeconds(30));
                 OpenTrace.Step("прежний профиль запечатан (в фоне)");
             }
-            catch
+            catch (Exception ex)
             {
+                PrivateJournal.LogGeneral("Профиль с паролем не запечатался", ex);
                 lock (Failed) Failed[p.Id] = work;
                 throw;
             }
         });
-        Sealing[p.Id] = task;
-        task.ContinueWith(t => { if (t.Exception != null) Journal.Log(t.Exception); }, TaskScheduler.Default);
-    }
-
-    private static void Seal(ProfileInfo p, string work)
-    {
-        using var lk = ProfileRecovery.Lock(work);
-        if (Directory.Exists(work))
-            ProfileVault.SealFolder(work, ProfileStore.WebVaultPath(p.Id), Convert.FromBase64String(p.Crypto!.PublicKey), p.CreatedUtc);
+        _ = done.ContinueWith(t => _ = t.Exception, TaskScheduler.Default); // ошибка уже в журнале
+        Sealing[p.Id] = new(saved, done);
     }
 
     /// <summary>Ждёт запечатывания профиля; false — не запечаталось (рабочая папка осталась).</summary>
     public static async Task<bool> WaitAsync(string id)
     {
         var ok = true;
-        if (Sealing.TryGetValue(id, out var task))
+        if (Sealing.TryGetValue(id, out var leaving))
         {
-            try { await task; } catch { ok = false; /* ошибка уже в журнале */ }
-            Sealing.Remove(id);
+            try { await leaving.Sealed; } catch { ok = false; /* ошибка уже в журнале */ }
+            // Пока ждали, профиль могли открыть и закрыть ещё раз — ту запись не трогаем.
+            if (Sealing.TryGetValue(id, out var now) && now == leaving) Sealing.Remove(id);
         }
         lock (Failed) if (ok && Failed.ContainsKey(id)) ok = false;
         return ok;
@@ -69,7 +82,7 @@ public static class ProfileSealing
     public static async Task<bool> EnsureAsync(ProfileInfo p)
     {
         if (await WaitAsync(p.Id)) return true;
-        string? work;
+        WorkFolder? work;
         lock (Failed) Failed.TryGetValue(p.Id, out work);
         if (work == null) return false;
         // Файл обычно держит ещё не закрывшийся процесс движка — несколько попыток с паузой.
@@ -77,57 +90,38 @@ public static class ProfileSealing
         {
             try
             {
-                await Task.Run(() => Seal(p, work));
+                await work.SealAsync(TimeSpan.FromSeconds(5));
                 lock (Failed) Failed.Remove(p.Id);
                 return true;
             }
             catch (Exception ex)
             {
-                if (attempt == 3) { Journal.Log(ex); return false; }
+                if (attempt == 3) { PrivateJournal.LogGeneral("Профиль с паролем не запечатался повторно", ex); return false; }
                 await Task.Delay(2000 * attempt);
             }
         }
         return false;
     }
 
-    /// <summary>Распаковывает профиль в новую рабочую папку и открывает его зашифрованные файлы; null — не получилось.</summary>
-    public static async Task<(VaultFiles Files, string Work, bool Recovered)?> UnsealAsync(ProfileInfo p, byte[] key)
+    /// <summary>
+    /// Открывает зашифрованные файлы профиля (настройки, закладки, вкладки, история); null — не получилось. Из профиля только что ушли —
+    /// ждёт записи его данных, но не движка и не запечатывания.
+    /// </summary>
+    public static async Task<VaultFiles?> OpenFilesAsync(ProfileInfo p, byte[] key)
     {
-        var work = Path.Combine(ProfileStore.WebRoot, ProfileStore.WorkPrefix + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant());
-        VaultFiles? files = null;
-        var recovered = false;
         try
         {
-            await Task.Run(() =>
-            {
-                var main = ProfileStore.WebVaultPath(p.Id);
-                var recovery = ProfileStore.RecoveryVaultPath(p.Id);
-                var source = File.Exists(recovery) ? recovery : main;
-                if (File.Exists(source))
-                {
-                    var stats = ProfileVault.UnsealFolder(source, work, key);
-                    OpenTrace.Step($"движок распакован: файлов {stats.Files} (до 64 КБ — {stats.Small}), {stats.Bytes / 1048576.0:0.0} МБ, из них запись на диск {stats.Disk.ElapsedMilliseconds} мс");
-                    OpenTrace.Step("в архиве: " + stats.Top());
-                }
-                else ProfileVault.PrepareWorkFolder(work);
-                File.WriteAllText(Path.Combine(work, ProfileVault.OwnerFile), JsonSerializer.Serialize(new { Id = p.Id }));
-                if (source == recovery)
-                {
-                    // Свежая копия после падения становится основной.
-                    File.Move(recovery, main, overwrite: true);
-                    ProfileVault.Restamp(main, p.CreatedUtc);
-                    recovered = true;
-                }
-                files = VaultFiles.Open(p, key);
-                OpenTrace.Step("data.vault прочитан");
-            });
+            if (Sealing.TryGetValue(p.Id, out var leaving))
+                try { await leaving.Saved; } catch { /* незаписанное осталось в памяти, VaultFiles.Open возьмёт его */ }
+            return await Task.Run(() => VaultFiles.Open(p, key));
         }
         catch (Exception ex)
         {
-            Journal.Log(ex);
-            await ProfileVault.DeleteFolderAsync(work);
+            PrivateJournal.LogGeneral("Данные профиля с паролем не открылись", ex);
             return null;
         }
-        return (files!, work, recovered);
     }
+
+    /// <summary>Начинает распаковку движка профиля в новую рабочую папку — после запечатывания прошлого сеанса.</summary>
+    public static WorkFolder Unpack(ProfileInfo p, byte[] key) => WorkFolder.Open(p, key, EnsureAsync(p), ProfileRecovery.StartGuard);
 }

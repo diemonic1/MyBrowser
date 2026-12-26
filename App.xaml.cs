@@ -124,6 +124,7 @@ public partial class App : Application
 
             UiThread.Init();
             Engine.Died += () => _ = RecoverEngineAsync();
+            Engine.PreparingChanged += () => { foreach (var w in MainWindow.All) try { w.UpdateEngineWait(); } catch (Exception ex) { Journal.Log(ex); } };
             try { _main = new MainWindow(Session.Ui); }
             catch (Exception ex)
             {
@@ -174,21 +175,20 @@ public partial class App : Application
     /// <summary>Окна-вопросы — в окне браузера, с которым сейчас работают.</summary>
     private static DialogHost Dialogs => (MainWindow.Focused ?? _main!).Dialogs;
 
-    /// <summary>Рабочая папка движка открытого профиля с паролем.</summary>
-    private static string? _workFolder;
+    /// <summary>Открытый профиль с паролем: его расшифрованные файлы и рабочая папка движка.</summary>
+    private sealed record SealedProfile(ProfileInfo Profile, VaultFiles Files, WorkFolder Work);
+
+    private static SealedProfile? _sealed;
 
     /// <summary>Открывает профиль: его данные, свой движок, приложения на панелях и вкладки.</summary>
-    private static void OpenProfile(ProfileInfo profile, ProfileFiles? files = null, string? webFolder = null)
+    private static void OpenProfile(ProfileInfo profile, VaultFiles? files = null, WorkFolder? work = null)
     {
         OpenTrace.Step($"открываю профиль: основной — {(profile.IsDefault ? "да" : "нет")}, с паролем — {(profile.HasPassword ? "да" : "нет")}");
-        ErrorReports.Paused = files is VaultFiles;
+        // Ошибки, пока открыт профиль с паролем, пишутся в его зашифрованные файлы, а не в общий журнал, и не отправляются.
+        PrivateJournal.Opened(files);
         Session.Open(profile, files);
         OpenTrace.Step($"данные профиля прочитаны: вкладок {Session.Data.Tabs.Count}, окон {Session.Data.Windows.Count}, приложений {Session.Data.Sites.Count}");
-        // Ошибки, пока открыт профиль с паролем, пишутся в его зашифрованные файлы, а не в общий журнал.
-        Journal.Sink = Session.Files is VaultFiles vault
-            ? text => { try { vault.AppendLog("errors.log", text); } catch { /* журнал не критичен */ } }
-            : null;
-        Engine.Open(profile, webFolder);
+        Engine.Open(profile, work?.Path, work?.Unpacked);
         Apps.Load(Session.Files!, Session.Data.Sites);
         _main!.OpenProfile(profile, Apps.All);
         _edge!.SetSites(Apps.All);
@@ -198,9 +198,13 @@ public partial class App : Application
         SyncHub.ProfileChanged(profile.Id);
     }
 
-    /// <summary>Открывает профиль: без пароля — из его папок, с паролем — распаковав запечатанное закрытым ключом.</summary>
-    private static async Task<bool> OpenAnyAsync(ProfileInfo p, byte[]? key)
+    /// <summary>
+    /// Открывает профиль: без пароля — из его папок, с паролем — из расшифрованных файлов <paramref name="files"/> (их прочитали заранее);
+    /// его движок распаковывается в фоне, страницы ждут. Прежний профиль уже закрыт.
+    /// </summary>
+    private static async Task<bool> OpenAnyAsync(ProfileInfo p, byte[]? key, VaultFiles? files = null)
     {
+        SealedProfile? opened = null;
         try
         {
             if (!p.HasPassword)
@@ -209,65 +213,100 @@ public partial class App : Application
                 return true;
             }
             if (key == null) return false;
-            // Прошлый сеанс не запечатался — сначала он, иначе откроется старая копия.
-            if (!await ProfileSealing.EnsureAsync(p)) return false;
-            OpenTrace.Step("прошлый сеанс запечатан — можно распаковывать");
-            if (await ProfileSealing.UnsealAsync(p, key) is not var (files, work, recovered)) return false;
-            _workFolder = work;
-            ProfileRecovery.StartGuard(work);
+            files ??= await ProfileSealing.OpenFilesAsync(p, key);
+            if (files == null) return false;
+            if (_exiting) { await Task.Run(files.Close); return false; }
+            // Отсюда и до конца — без ожиданий: рабочая папка заводится только вместе с открытым профилем, и выход её не пропустит.
+            _sealed = opened = new SealedProfile(p, files, ProfileSealing.Unpack(p, key));
             SyncHub.SetKey(p.Id, key);
-            try { OpenProfile(p, files, work); }
-            catch
-            {
-                SyncHub.ForgetKeys();
-                await Task.Run(files.Close);
-                ProfileSealing.Start(p, work);
-                _workFolder = null;
-                throw;
-            }
-            if (recovered)
-                _ = Dialogs.Info("Профиль «" + p.Name + "»", "В прошлый раз браузер закрылся с ошибкой, когда был открыт этот профиль. Данные того сеанса восстановлены.");
+            OpenProfile(p, files, opened.Work);
+            WatchUnpack(opened);
             return true;
         }
         catch (Exception ex)
         {
             Journal.Log(ex);
+            if (opened != null && _sealed == opened) await CloseCurrentAsync();
+            else if (opened == null && files != null) await Task.Run(files.Close);
             return false;
         }
     }
 
+    /// <summary>Интерфейс профиля уже открыт, а папка движка распаковывается: не вышло — в профиле оставаться нельзя, открывается основной.</summary>
+    private static async void WatchUnpack(SealedProfile opened)
+    {
+        try
+        {
+            try
+            {
+                await opened.Work.Unpacked;
+                if (opened.Work.Recovered && _sealed == opened && !_exiting)
+                    await Dialogs.Info("Профиль «" + opened.Profile.Name + "»", "В прошлый раз браузер закрылся с ошибкой, когда был открыт этот профиль. Данные того сеанса восстановлены.");
+                return;
+            }
+            catch (OperationCanceledException) { return; } // из профиля уже ушли
+            catch (Exception ex) { PrivateJournal.LogGeneral("Данные сайтов профиля с паролем не распаковались", ex); }
+            OpenTrace.Step("движок не распаковался");
+            while (_switching && !_exiting) await Task.Delay(100); // профиль ещё открывается или его как раз закрывают
+            if (_exiting || _finishing || _sealed != opened) return;
+            await Track(ReturnToMainAsync(opened.Profile));
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    /// <summary>Закрывает профиль, чей движок не распаковался (в его архив ничего не пишется), и открывает основной.</summary>
+    private static async Task ReturnToMainAsync(ProfileInfo failed)
+    {
+        _switching = true;
+        OpenTrace.Begin("возврат на основной: движок не распаковался");
+        try
+        {
+            await CloseCurrentAsync();
+            if (_exiting) return;
+            var main = Session.Config.Profiles.First(p => p.IsDefault);
+            await BackgroundProfiles.StopAsync(main.Id);
+            if (_exiting) return;
+            if (!await OpenAnyAsync(main, null)) { _switching = false; ExitApp(); return; }
+            Session.SaveSoon();
+            _ = Dialogs.Info("Профиль не открылся", NotOpenedText(failed));
+        }
+        finally { _switching = false; }
+        BackgroundProfiles.Refresh();
+    }
+
+    private static string NotOpenedText(ProfileInfo p) => ProfileSealing.SealFailed(p.Id)
+        ? "Данные прошлого сеанса профиля «" + p.Name + "» ещё заняты браузерным движком и не зашифровались. " +
+          "Они не потеряны: перезапустите программу — она зашифрует их сама, и профиль откроется."
+        : "Не удалось открыть профиль «" + p.Name + "»." + (p.HasPassword ? " Его зашифрованные данные не изменились." : "") + "\n\nПодробности — в errors.log.";
+
     /// <summary>
-    /// Закрывает открытый профиль: данные сохраняются, страницы закрываются. У профиля с паролем ждёт, пока движок
-    /// отпустит файлы, дописывает зашифрованное хранилище и запечатывает рабочую папку (в фоне).
+    /// Закрывает открытый профиль: данные сохраняются, страницы закрываются. У профиля с паролем остальное идёт в фоне
+    /// (<see cref="ProfileSealing.Start"/>): дождаться движка, дописать хранилище, запечатать рабочую папку.
     /// </summary>
     private static async Task CloseCurrentAsync(bool waitEngine = false)
     {
-        var old = Session.Profile;
-        var files = Session.Files;
         await SyncHub.PauseAsync();
+        if (_sealed != null) await Engine.SettleAsync();
         OpenTrace.Step("закрытие прежнего: синхронизация остановлена");
+        // Дальше — без ожиданий: профиль закрывает кто-то один (смена профиля или выход), второй увидит, что закрывать нечего.
+        var (old, leaving) = (Session.Profile, _sealed);
+        _sealed = null;
+        if (old == null && leaving == null) return;
         SyncHub.ForgetKeys();
-        Session.Close(); // вкладки всех окон сохранены — дополнительные окна закрываются (как в WPF-версии)
-        MainWindow.CloseSecondaries(MainWindow.SwitchMonitor);
-        _edge!.SetSites([]);
-        _main!.CloseProfile();
-        if (old != null) SyncHub.ProfileChanged(old.Id);
+        if (leaving != null) PrivateJournal.Closing(leaving.Files);
+        // Ошибка на одном шаге не отменяет остальных: папка движка должна быть запечатана в любом случае.
+        void Do(Action step) { try { step(); } catch (Exception ex) { Journal.Log(ex); } }
+        Do(Session.Close); // вкладки всех окон сохранены — дополнительные окна закрываются (как в WPF-версии)
+        Do(() => MainWindow.CloseSecondaries(MainWindow.SwitchMonitor));
+        Do(() => _edge!.SetSites([]));
+        Do(() => _main!.CloseProfile());
+        if (old != null) Do(() => SyncHub.ProfileChanged(old.Id));
         OpenTrace.Step("закрытие прежнего: данные сохранены, страницы закрыты");
-        if (old is not { HasPassword: true } && !waitEngine)
-        {
-            Engine.Close();
-            await Task.Yield();
-            return;
-        }
-        await Engine.CloseAndWaitAsync();
-        OpenTrace.Step("закрытие прежнего: движок завершился");
-        Journal.Sink = null;
-        // Шифрование и запись — в фоне. Не записалось — данные не теряются: VaultFiles держит их и повторяет запись.
-        if (files is VaultFiles vault) await Task.Run(vault.Close);
-        await Task.Run(() => SaveQueue.Flush());
-        OpenTrace.Step("закрытие прежнего: хранилище записано");
-        if (_workFolder != null) ProfileSealing.Start(old!, _workFolder);
-        _workFolder = null;
+        if (leaving != null) ProfileSealing.Start(leaving.Profile, leaving.Files, leaving.Work, Engine.CloseAndWaitAsync());
+        else if (waitEngine) await Engine.CloseAndWaitAsync();
+        else Engine.Close();
+        if (waitEngine) await Task.Run(() => SaveQueue.Flush());
+        await Task.Yield(); // отложенные действия закрытых страниц выполнятся, пока профиль закрыт, а не в следующем
     }
 
     /// <summary>Когда нажали «Открыть» с последним паролем и сколько он проверялся — отсюда считается время открытия (OpenTrace).</summary>
@@ -303,7 +342,7 @@ public partial class App : Application
     /// </summary>
     private static async Task RecoverEngineAsync()
     {
-        if (_switching || _exiting || _main == null || Session.Profile is not { } profile) return;
+        if (_switching || _exiting || _finishing || _main == null || Session.Profile is not { } profile) return;
         EngineDeaths.RemoveAll(t => DateTime.UtcNow - t > TimeSpan.FromMinutes(5));
         EngineDeaths.Add(DateTime.UtcNow);
         if (EngineDeaths.Count > 3)
@@ -330,6 +369,11 @@ public partial class App : Application
                 target = Session.Config.Profiles.First(p => p.IsDefault); // страницы этого профиля уже мертвы — остаться в нём нельзя
             }
         }
+        if (_switching || _exiting) // пока вводили пароль
+        {
+            if (key != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
+            return;
+        }
         _switching = true;
         if (key != null)
         {
@@ -339,34 +383,65 @@ public partial class App : Application
         else OpenTrace.Begin(target.IsDefault ? "смена профиля: на основной" : "смена профиля: на другой без пароля");
         // Профиль откроется на том мониторе, где его выбрали. Движок упал — окна возвращаются на свои места.
         MainWindow.SwitchMonitor = again ? null : MainWindow.FocusedMonitor();
+        await Track(SwitchAsync(target, key, again));
+        BackgroundProfiles.Refresh(); // прежний профиль (если у него включено) продолжает присылать уведомления в фоне
+    }
+
+    /// <summary>Идущая смена профиля: выход дожидается, пока она остановится (она сама видит <see cref="_exiting"/>).</summary>
+    private static Task? _switch;
+
+    private static async Task Track(Task work)
+    {
+        _switch = work;
+        try { await work; }
+        catch (Exception ex) { Journal.Log(ex); }
+        finally { if (_switch == work) _switch = null; }
+    }
+
+    private static async Task SwitchAsync(ProfileInfo target, byte[]? key, bool again)
+    {
+        VaultFiles? files = null;
         try
         {
-            _main.ShowProfileBadge(target); // отклик сразу, пока закрываются страницы
+            _main!.ShowProfileBadge(target); // отклик сразу
+            var failed = false;
+            if (!again)
+            {
+                // Всё, чего надо ждать, — пока прежний профиль ещё на экране: между ним и новым не остаётся пустого окна.
+                // Профиль работал в фоне — его страницы закрываются, история уведомлений записана; движок открытия его дождётся.
+                await BackgroundProfiles.StopAsync(target.Id);
+                if (key != null && !_exiting)
+                {
+                    files = await ProfileSealing.OpenFilesAsync(target, key);
+                    failed = files == null;
+                    OpenTrace.Step(failed ? "data.vault не прочитан" : "data.vault прочитан");
+                }
+                if (_exiting) return;
+            }
             if (Session.Profile != null) await CloseCurrentAsync();
             if (_exiting) return;
-            // Профиль работал в фоне — его страницы закрываются, история уведомлений записана; движок открытия его дождётся.
-            await BackgroundProfiles.StopAsync(target.Id);
+            if (again) await BackgroundProfiles.StopAsync(target.Id);
             OpenTrace.Step("прежний профиль закрыт");
-            if (!await OpenAnyAsync(target, key))
+            var mine = files;
+            files = null; // дальше за файлы отвечает открытый профиль
+            if (failed || !await OpenAnyAsync(target, key, mine))
             {
+                if (_exiting) return;
                 OpenTrace.Step("профиль не открылся");
-                await Dialogs.Info("Профиль не открылся", ProfileSealing.SealFailed(target.Id)
-                    ? "Данные прошлого сеанса профиля «" + target.Name + "» ещё заняты браузерным движком и не зашифровались. " +
-                      "Они не потеряны: перезапустите программу — она зашифрует их сама, и профиль откроется. Пока открываю основной."
-                    : "Не удалось открыть профиль «" + target.Name + "». Открываю основной.\n\nПодробности — в errors.log.");
                 var main = Session.Config.Profiles.First(p => p.IsDefault);
-                if (target.IsDefault || !await OpenAnyAsync(main, null)) { ExitApp(); return; }
+                if (target.IsDefault || !await OpenAnyAsync(main, null)) { _switching = false; ExitApp(); return; }
+                _ = Dialogs.Info("Профиль не открылся", NotOpenedText(target));
             }
             Session.SaveSoon();
         }
-        catch (Exception ex) { Journal.Log(ex); }
         finally
         {
+            // Открыть не успели (выход): в файлах может быть незаписанное с прошлого сеанса.
+            if (files is { } unused) await Task.Run(unused.Close);
             if (key != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
             _switching = false;
             MainWindow.SwitchMonitor = null;
         }
-        BackgroundProfiles.Refresh(); // прежний профиль (если у него включено) продолжает присылать уведомления в фоне
     }
 
     /// <summary>
@@ -414,7 +489,8 @@ public partial class App : Application
         if (_exiting) return;
         _exiting = true;
         // Только что ушли из профиля с паролем — его папка ещё шифруется: выход ждёт этого (иначе «закрылся с ошибкой» и потеря недописанного).
-        if (Session.Profile is { HasPassword: true } || ProfileSealing.PendingIds.Any())
+        // Профиль как раз меняется — сначала смена остановится.
+        if (_sealed != null || ProfileSealing.Used || _switch != null)
             _ = ExitSealedAsync();
         else ExitNow();
     }
@@ -427,6 +503,7 @@ public partial class App : Application
             try { SyncHub.Stop(); } catch (Exception ex) { Journal.Log(ex); }
             try { BackgroundProfiles.CloseAll(); } catch (Exception ex) { Journal.Log(ex); }
             MainWindow.HideAll();
+            if (_switch is { } changing) await Task.WhenAny(changing, Task.Delay(TimeSpan.FromSeconds(45)));
             await CloseCurrentAsync();
             foreach (var id in ProfileSealing.PendingIds) await ProfileSealing.WaitAsync(id);
             await Task.Run(() =>

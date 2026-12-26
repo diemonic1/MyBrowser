@@ -1,0 +1,296 @@
+using System.Security.Cryptography;
+
+namespace MyBrowser.UnitTests;
+
+/// <summary>
+/// Рабочая папка профиля с паролем: интерфейс открывается раньше, чем она распакована, поэтому уйти, выйти или упасть можно в любой миг.
+/// При любом порядке архив остаётся целым, а недораспакованная папка не запечатывается. Без EFS (protect).
+/// </summary>
+public class WorkFolderTests : IClassFixture<VaultTests.Keys>
+{
+    private static readonly DateTime Stamp = new(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+    private static readonly TimeSpan Soon = TimeSpan.FromMilliseconds(400);
+    private readonly VaultTests.Keys _keys;
+    private readonly ProfileInfo _p;
+    private readonly string _vault;
+
+    public WorkFolderTests(VaultTests.Keys keys)
+    {
+        _keys = keys;
+        TestData.ClearStore();
+        _p = new() { Crypto = keys.Crypto, CreatedUtc = Stamp };
+        _vault = ProfileStore.WebVaultPath(_p.Id);
+    }
+
+    private WorkFolder Open(Task<bool>? previous = null, Action<string>? guard = null) =>
+        WorkFolder.Open(_p, _keys.Private, previous, guard, protect: _ => { });
+
+    /// <summary>Архив движка: много мелких файлов в разных папках, пустой и один больше предела памяти для одного файла.</summary>
+    private Dictionary<string, byte[]> MakeVault(int small = 300, string? path = null)
+    {
+        var files = new Dictionary<string, byte[]> { ["EBWebView/Local State"] = "{}"u8.ToArray(), ["EBWebView/пусто"] = [] };
+        for (var i = 0; i < small; i++) files[$"EBWebView/WV2Profile_main/d{i % 17}/s{i % 5}/{i}"] = RandomNumberGenerator.GetBytes(i * 37 % 9000);
+        files["EBWebView/big"] = RandomNumberGenerator.GetBytes((16 << 20) + 12345);
+        ProfileVault.WriteFiles(path ?? _vault, files, _keys.Public, Stamp);
+        return files;
+    }
+
+    private static void Same(Dictionary<string, byte[]> expected, Dictionary<string, byte[]> actual)
+    {
+        Assert.Equal(expected.Keys.Order(), actual.Keys.Order());
+        foreach (var (k, v) in expected) Assert.True(v.AsSpan().SequenceEqual(actual[k]), k);
+    }
+
+    private static string[] Folders() => Directory.Exists(ProfileStore.WebRoot) ? Directory.GetDirectories(ProfileStore.WebRoot) : [];
+
+    [Fact]
+    public async Task Туда_и_обратно_без_потерь_и_новое_сохраняется()
+    {
+        var files = MakeVault();
+        var key = _keys.Private.ToArray();
+        var work = WorkFolder.Open(_p, key, protect: _ => { });
+        Array.Clear(key); // программа затирает свой ключ сразу, распаковка идёт со своей копией
+        await work.Unpacked;
+        Assert.False(File.Exists(Path.Combine(work.Path, ProfileVault.UnpackingMarker)));
+        Assert.True(File.Exists(Path.Combine(work.Path, ProfileVault.OwnerFile)));
+        TestData.WriteText(work.Path, "EBWebView/новое", "вход");
+        files["EBWebView/новое"] = TestData.Bytes("вход");
+
+        await work.SealAsync(Soon);
+        Assert.Empty(Folders());
+        Same(files, ProfileVault.ReadFiles(_vault, _keys.Private));
+        Assert.Equal(Stamp, File.GetLastWriteTimeUtc(_vault));
+        await work.SealAsync(Soon); // второй раз — ничего не портит
+        Same(files, ProfileVault.ReadFiles(_vault, _keys.Private));
+    }
+
+    [Fact]
+    public async Task Архива_ещё_нет_профиль_открывается_пустым_и_запечатывается()
+    {
+        var work = Open();
+        await work.Unpacked;
+        TestData.WriteText(work.Path, "Cookies", "входы");
+        await work.SealAsync(Soon);
+        Assert.Equal(["Cookies"], ProfileVault.ReadFiles(_vault, _keys.Private).Keys);
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.3)]
+    [InlineData(0.95)]
+    public async Task Обрезанный_архив_не_открывается_и_не_меняется(double part)
+    {
+        MakeVault();
+        var whole = File.ReadAllBytes(_vault);
+        await Broken(whole[..(int)(whole.Length * part)]);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(2_000_000)]
+    [InlineData(17_000_000)]
+    public async Task Испорченный_архив_не_открывается_и_не_меняется(int at)
+    {
+        MakeVault();
+        var spoiled = File.ReadAllBytes(_vault);
+        spoiled[at] ^= 1;
+        await Broken(spoiled);
+    }
+
+    private async Task Broken(byte[] vault)
+    {
+        File.WriteAllBytes(_vault, vault);
+        var work = Open();
+        await Assert.ThrowsAnyAsync<Exception>(() => work.Unpacked);
+        Assert.False(work.Unpacked.IsCanceled); // это ошибка, а не уход из профиля: о ней надо сказать
+        await work.SealAsync(Soon);
+        Assert.Empty(Folders());
+        Assert.True(vault.AsSpan().SequenceEqual(File.ReadAllBytes(_vault)));
+    }
+
+    [Fact]
+    public async Task Файл_не_записался_распаковка_срывается_целиком()
+    {
+        // «a» — и файл, и папка: одному из пишущих потоков достанется ошибка.
+        var files = new Dictionary<string, byte[]> { ["a"] = [1] };
+        for (var i = 0; i < 200; i++) files["a/" + i] = [2];
+        ProfileVault.WriteFiles(_vault, files, _keys.Public, Stamp);
+        var before = File.ReadAllBytes(_vault);
+        var work = Open();
+        await Assert.ThrowsAnyAsync<Exception>(() => work.Unpacked);
+        Assert.False(work.Unpacked.IsCanceled);
+        await work.SealAsync(Soon);
+        Assert.Empty(Folders());
+        Assert.True(before.AsSpan().SequenceEqual(File.ReadAllBytes(_vault)));
+    }
+
+    [Fact]
+    public async Task Уход_в_любой_миг_распаковки_архив_не_портит()
+    {
+        var files = MakeVault(600);
+        for (var i = 0; i < 25; i++)
+        {
+            var work = Open();
+            await Task.Delay(i * 4);
+            await work.SealAsync(TimeSpan.FromSeconds(5));
+            Assert.Empty(Folders());
+        }
+        Same(files, ProfileVault.ReadFiles(_vault, _keys.Private));
+    }
+
+    [Fact]
+    public async Task Ушли_сразу_папка_удаляется_а_архив_тот_же()
+    {
+        MakeVault();
+        var before = File.ReadAllBytes(_vault);
+        WorkFolder? work = null;
+        var opened = new TaskCompletionSource();
+        work = Open(guard: _ => { opened.Task.Wait(); work!.Leave(); });
+        opened.SetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => work.Unpacked);
+        Assert.True(work.Unpacked.IsCanceled);
+        await work.SealAsync(Soon);
+        Assert.Empty(Folders());
+        Assert.True(before.AsSpan().SequenceEqual(File.ReadAllBytes(_vault)));
+    }
+
+    [Fact]
+    public async Task Новое_открытие_ждёт_запечатывания_прошлого()
+    {
+        MakeVault(20);
+        var first = Open();
+        await first.Unpacked;
+        TestData.WriteText(first.Path, "EBWebView/новое", "вход");
+        async Task<bool> SealFirst() { await Task.Delay(200); await first.SealAsync(Soon); return true; }
+        var second = Open(SealFirst());
+        await second.Unpacked;
+        Assert.Equal("вход", File.ReadAllText(Path.Combine(second.Path, "EBWebView/новое")));
+        // Ушли и из второго, и сразу открыли третий, не дожидаясь.
+        async Task<bool> SealSecond() { await second.SealAsync(Soon); return true; }
+        var third = Open(SealSecond());
+        await third.SealAsync(Soon); // ушли раньше, чем закончился второй: ждёт его и ничего не пишет
+        Assert.Empty(Folders());
+        Assert.Equal("вход", TestData.Contains(ProfileVault.ReadFiles(_vault, _keys.Private)["EBWebView/новое"], "вход") ? "вход" : "");
+    }
+
+    [Fact]
+    public async Task Прошлый_сеанс_не_запечатался_старая_копия_не_открывается()
+    {
+        MakeVault(5);
+        var work = Open(Task.FromResult(false));
+        await Assert.ThrowsAsync<PreviousSessionException>(() => work.Unpacked);
+        Assert.Empty(Folders());
+    }
+
+    [Fact]
+    public async Task Движок_держит_папку_ничего_не_теряется_и_получается_со_второго_раза()
+    {
+        var files = MakeVault(5);
+        var work = Open();
+        await work.Unpacked;
+        TestData.WriteText(work.Path, "EBWebView/новое", "вход");
+        using (new FileStream(Path.Combine(work.Path, "EBWebView", "lockfile"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            await Assert.ThrowsAsync<IOException>(() => work.SealAsync(Soon));
+        Same(files, ProfileVault.ReadFiles(_vault, _keys.Private));
+        Assert.True(File.Exists(Path.Combine(work.Path, "EBWebView/новое")));
+        await work.SealAsync(Soon);
+        Assert.Contains("EBWebView/новое", ProfileVault.ReadFiles(_vault, _keys.Private).Keys);
+        Assert.Empty(Folders());
+    }
+
+    [Fact]
+    public async Task Падение_посреди_распаковки_папка_удаляется_архив_цел()
+    {
+        Store.SaveChecked(new AppConfig { Profiles = { _p } });
+        var files = MakeVault(5);
+        // Как после падения: отметка и часть файлов, владелец мог быть уже записан.
+        var half = Path.Combine(ProfileStore.WebRoot, "w-half");
+        TestData.WriteText(half, ProfileVault.UnpackingMarker, "");
+        TestData.WriteText(half, "EBWebView/Local State", "{}");
+        TestData.WriteText(half, ProfileVault.OwnerFile, "{\"Id\":\"" + _p.Id + "\"}");
+        Assert.Throws<InvalidOperationException>(() => ProfileVault.SealFolder(half, _vault, _keys.Public, Stamp));
+        Assert.True(Directory.Exists(half));
+        ProfileRecovery.SealOrphans();
+        Assert.Empty(Folders());
+        Assert.False(File.Exists(ProfileStore.RecoveryVaultPath(_p.Id)));
+        Same(files, ProfileVault.ReadFiles(_vault, _keys.Private));
+
+        // А целую папку спасают, и профиль открывается с неё.
+        var work = Open();
+        await work.Unpacked;
+        Assert.False(work.Recovered);
+        TestData.WriteText(work.Path, "EBWebView/новое", "вход");
+        ProfileRecovery.SealOrphans();
+        Assert.Empty(Folders());
+        var again = Open();
+        await again.Unpacked;
+        Assert.True(again.Recovered);
+        Assert.Equal("вход", File.ReadAllText(Path.Combine(again.Path, "EBWebView/новое")));
+        Assert.False(File.Exists(ProfileStore.RecoveryVaultPath(_p.Id)));
+        await again.SealAsync(Soon);
+        Assert.Contains("EBWebView/новое", ProfileVault.ReadFiles(_vault, _keys.Private).Keys);
+    }
+
+    [Fact]
+    public async Task Ушли_при_открытии_спасённой_копии_она_остаётся()
+    {
+        MakeVault(5);
+        var saved = MakeVault(7, ProfileStore.RecoveryVaultPath(_p.Id));
+        WorkFolder? work = null;
+        var opened = new TaskCompletionSource();
+        work = Open(guard: _ => { opened.Task.Wait(); work!.Leave(); });
+        opened.SetResult();
+        await work.SealAsync(Soon);
+        Same(saved, ProfileVault.ReadFiles(ProfileStore.RecoveryVaultPath(_p.Id), _keys.Private));
+        var again = Open();
+        await again.Unpacked;
+        await again.SealAsync(Soon);
+        Same(saved, ProfileVault.ReadFiles(_vault, _keys.Private));
+    }
+
+    [Fact]
+    public void Ошибки_профиля_с_паролем_не_попадают_в_общий_журнал()
+    {
+        var log = Path.Combine(Store.Dir, "errors.log");
+        string General() => File.Exists(log) ? File.ReadAllText(log) : "";
+        VaultFiles Files() => VaultFiles.Open(new() { Crypto = _keys.Crypto, CreatedUtc = Stamp }, _keys.Private);
+        var (a, b) = (Files(), Files());
+        try
+        {
+            PrivateJournal.Opened(a);
+            Assert.True(ErrorReports.Paused);
+            Journal.Log(new Exception("секрет-1"));
+            // Из «a» ушли, открыт профиль без пароля, а движок «a» ещё закрывается.
+            PrivateJournal.Closing(a);
+            PrivateJournal.Opened(null);
+            Assert.True(ErrorReports.Paused);
+            Journal.Log(new Exception("секрет-2"));
+            // Открыли другой профиль с паролем: подробности «a» в нём не остаются.
+            PrivateJournal.Opened(b);
+            Journal.Log(new Exception("секрет-3"));
+            PrivateJournal.Closed(a);
+            Journal.Log(new Exception("секрет-4"));
+            Assert.Contains("секрет-1", a.ReadText("errors.log"));
+            Assert.Contains("секрет-2", a.ReadText("errors.log"));
+            Assert.Contains("System.Exception", b.ReadText("errors.log"));
+            Assert.DoesNotContain("секрет-3", b.ReadText("errors.log"));
+            Assert.Contains("секрет-4", b.ReadText("errors.log"));
+            PrivateJournal.LogGeneral("Не запечатался", new IOException("C:\\секрет-5"));
+            PrivateJournal.Closing(b);
+            PrivateJournal.Closed(b);
+            Assert.False(ErrorReports.Paused);
+            Assert.DoesNotContain("секрет", General());
+            Assert.Contains("Не запечатался: IOException", General());
+            Journal.Log(new Exception("обычная"));
+            Assert.Contains("обычная", General());
+        }
+        finally
+        {
+            PrivateJournal.Closed(a);
+            PrivateJournal.Closed(b);
+            PrivateJournal.Opened(null);
+            a.Discard();
+            b.Discard();
+        }
+    }
+}

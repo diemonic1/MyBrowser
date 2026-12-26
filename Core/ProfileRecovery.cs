@@ -88,6 +88,8 @@ public static class ProfileRecovery
             if (!Directory.Exists(work)) return;
             // Папку уже запечатали, но не успели удалить: это остаток, запечатать его — затереть настоящие данные.
             if (File.Exists(Path.Combine(work, ProfileVault.SealedMarker))) { ProfileVault.DeleteFolder(work); return; }
+            // Программа упала посреди распаковки: в папке не все данные, а новых нет — движок в ней ещё не запускали. Архив целый.
+            if (File.Exists(Path.Combine(work, ProfileVault.UnpackingMarker))) { ProfileVault.DeleteSealed(work); return; }
             DataTransfer.WaitForBrowserExit(Path.Combine(work, "EBWebView", "lockfile"), TimeSpan.FromSeconds(60));
             string? id = null;
             try
@@ -109,6 +111,6 @@ public static class ProfileRecovery
             ProfileVault.SealFolder(work, ProfileStore.RecoveryVaultPath(profile.Id),
                 Convert.FromBase64String(profile.Crypto!.PublicKey), profile.CreatedUtc);
         }
-        catch (Exception ex) { Journal.Log(ex); }
+        catch (Exception ex) { PrivateJournal.LogGeneral("Рабочая папка профиля не запечаталась", ex); }
     }
 }

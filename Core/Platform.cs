@@ -20,21 +20,33 @@ public static class Journal
         try
         {
             var text = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {ex}\n\n";
-            if (Sink is { } sink) { sink(text); return; }
-            // Пишут из разных потоков (фоновая запись, таймеры) — по очереди, иначе строки теряются.
-            lock (Lock)
-            {
-                Directory.CreateDirectory(Store.Dir);
-                var file = Path.Combine(Store.Dir, "errors.log");
-                if (File.Exists(file) && new FileInfo(file).Length > MaxBytes)
-                {
-                    var old = File.ReadAllText(file);
-                    File.WriteAllText(file, old[^(int)(MaxBytes / 2)..]);
-                }
-                File.AppendAllText(file, text);
-            }
+            if (Sink is { } sink) sink(text);
+            else WriteFile(text);
         }
         catch { /* журнал не критичен */ }
+    }
+
+    /// <summary>Строка в общий журнал при любом <see cref="Sink"/>: о профиле с паролем — без путей, имён и адресов (<see cref="PrivateJournal"/>).</summary>
+    internal static void LogGeneral(string text)
+    {
+        try { WriteFile($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {text}\n\n"); }
+        catch { /* журнал не критичен */ }
+    }
+
+    private static void WriteFile(string text)
+    {
+        // Пишут из разных потоков (фоновая запись, таймеры) — по очереди, иначе строки теряются.
+        lock (Lock)
+        {
+            Directory.CreateDirectory(Store.Dir);
+            var file = Path.Combine(Store.Dir, "errors.log");
+            if (File.Exists(file) && new FileInfo(file).Length > MaxBytes)
+            {
+                var old = File.ReadAllText(file);
+                File.WriteAllText(file, old[^(int)(MaxBytes / 2)..]);
+            }
+            File.AppendAllText(file, text);
+        }
     }
 }
 

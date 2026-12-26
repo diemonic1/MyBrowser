@@ -454,6 +454,7 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(content, 1);
         var corner = new CornerRadius(10, 0, 0, 0);
         content.Children.Add(_contentBg = new Border { CornerRadius = corner, Background = new SolidColorBrush(Look.ContentBg) });
+        content.Children.Add(BuildEngineWait()); // под страницами: подключённая страница, настройки и список устройств её закрывают
         // Страницы обрезаются по тому же скруглению (в WinUI страница — часть окна, обрезка работает как у любого элемента).
         content.Children.Add(_contentClip = new Border { CornerRadius = corner, Child = _pages });
 
@@ -461,6 +462,43 @@ public sealed partial class MainWindow : Window
         _linkStatus = LinkStatus.For(content);
         ZoomPopup.Attach(_pages, content);
         Root.Children.Add(content);
+    }
+
+    private StackPanel _engineWait = null!;
+    private FontIcon _engineWaitSpinner = null!;
+
+    /// <summary>Профиль с паролем открыт, а данные его сайтов ещё распаковываются: на месте страницы — что идёт загрузка.</summary>
+    private StackPanel BuildEngineWait()
+    {
+        _engineWaitSpinner = new FontIcon
+        {
+            Glyph = "\uE72C", FontFamily = Look.IconFont, FontSize = 22, Width = 24, Height = 24, Foreground = Look.Brush(Look.Muted),
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        _engineWait = new StackPanel
+        {
+            Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false, Visibility = Visibility.Collapsed,
+        };
+        _engineWait.Children.Add(_engineWaitSpinner);
+        _engineWait.Children.Add(new TextBlock
+        {
+            Text = "Открываю данные сайтов…", FontSize = 13, FontFamily = Look.UiFont, Foreground = Look.Brush(Look.Muted),
+            HorizontalAlignment = HorizontalAlignment.Center,
+        });
+        UpdateEngineWait(); // окно могло открыться, пока движок готовится
+        return _engineWait;
+    }
+
+    internal void UpdateEngineWait()
+    {
+        _engineWait.Visibility = Engine.Preparing ? Visibility.Visible : Visibility.Collapsed;
+        if (Engine.Preparing)
+        {
+            TabStrip.Spin(_engineWaitSpinner);
+            Motion.VisualOf(_engineWaitSpinner).CenterPoint = new System.Numerics.Vector3(12, 12, 0);
+        }
+        else Motion.VisualOf(_engineWaitSpinner).StopAnimation("RotationAngleInDegrees");
     }
 
     // ───────────────────────────── профиль и приложения ─────────────────────────────
@@ -558,6 +596,7 @@ public sealed partial class MainWindow : Window
             cw.Navigate(UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl);
             if (_active == null) FocusAttachedPage(home);
         }
+        catch (OperationCanceledException) { /* профиль закрыли раньше, чем подготовился движок */ }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
@@ -783,7 +822,11 @@ public sealed partial class MainWindow : Window
                 catch (Exception ex) { Journal.Log(ex); }
                 if (tab.Removed) return;
             }
-            if (url != null) cw.Navigate(url);
+            if ((tab.NextUrl ?? url) is { } go)
+            {
+                tab.NextUrl = null;
+                cw.Navigate(go);
+            }
             else
             {
                 tab.Loading = false;
@@ -791,6 +834,7 @@ public sealed partial class MainWindow : Window
             }
             if (Host(tab) is var host && tab == host._active) host.FocusAttachedPage(tab.View);
         }
+        catch (OperationCanceledException) { /* профиль или вкладку закрыли раньше, чем подготовился движок: адрес и название вкладки не трогаем — они сохранятся */ }
         catch (Exception ex)
         {
             Journal.Log(ex);
@@ -1149,8 +1193,16 @@ public sealed partial class MainWindow : Window
         }
         var tab = _active;
         if (tab.View.CoreWebView2 is { } cw) cw.Navigate(url);
-        else if (tab.Loaded is { } loading) // страница ещё подключается к движку — перейдёт, как только готова
-            _ = loading.ContinueWith(_ => DispatcherQueue.TryEnqueue(() => tab.View.CoreWebView2?.Navigate(url)));
+        else if (tab.Loaded != null)
+        {
+            // Страница ещё ждёт движок — уйдёт сразу на новый адрес, как только готова (LoadTabAsync). Адрес — уже у вкладки: закроют профиль
+            // раньше — он сохранится.
+            tab.NextUrl = tab.Url = url;
+            tab.Title = "";
+            _strip.Refresh(tab);
+            ShowAddress(force: true);
+            Session.SaveSoon();
+        }
         tab.View.Focus(FocusState.Programmatic);
     }
 

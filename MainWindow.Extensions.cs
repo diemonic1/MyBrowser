@@ -526,7 +526,7 @@ public sealed partial class MainWindow
             if (Engine.EnvironmentTask != envTask || Session.Data != data) return;
             var bridge = new ExtensionBridge();
             _extBridge = bridge;
-            var cw = await bridge.StartAsync(env);
+            var cw = await Engine.TrackAsync(envTask, () => bridge.StartAsync(env));
             OpenTrace.Step("расширения: мост подключён");
             if (Engine.EnvironmentTask != envTask || _extBridge != bridge) { bridge.Shutdown(); return; } // профиль уже закрыли
             var rt = new ExtensionRuntime(cw, _extUi ??= new ExtUi(this), data.Extensions, Session.SaveSoon) { Paused = data.ExtensionsPaused };
@@ -540,6 +540,7 @@ public sealed partial class MainWindow
             ExtensionsHub.RaiseChanged();
             StartExtensionUpdates();
         }
+        catch (OperationCanceledException) { /* профиль закрыли раньше, чем подготовился движок */ }
         catch (Exception ex) { Journal.Log(ex); }
     }
 

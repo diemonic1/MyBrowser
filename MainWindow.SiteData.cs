@@ -28,6 +28,7 @@ public sealed partial class MainWindow
             await Engine.AttachAsync(_siteDataView);
             return _siteDataView.CoreWebView2;
         }
+        catch (OperationCanceledException) { return null; }
         catch (Exception ex)
         {
             Journal.Log(ex);

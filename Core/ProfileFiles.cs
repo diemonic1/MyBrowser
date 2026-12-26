@@ -329,6 +329,7 @@ public sealed class VaultFiles : ProfileFiles
     {
         lock (_lock)
         {
+            if (_disposed) return; // профиль закрыт и забыт
             var add = Encoding.UTF8.GetBytes(text);
             _files.TryGetValue(path, out var old);
             old ??= [];

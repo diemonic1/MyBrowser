@@ -34,6 +34,7 @@ public static class DataTransfer
         "DawnGraphiteCache", "DawnWebGPUCache", "GPUPersistentCache", "Crashpad", "component_crx_cache",
         "extensions_crx_cache", "Local Traces", "Safe Browsing", "optimization_guide_model_store",
         "ErrorReports", // неотправленные отчёты об ошибках этого компьютера
+        "Shared Dictionary", // словари сжатия страниц — часть кэша, без него бесполезны
         "ScriptCache", // скомпилированный код сервис-воркеров — пересобирается сам
     };
 
