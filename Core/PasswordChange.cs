@@ -264,7 +264,7 @@ public static class PasswordChange
     }
 
     /// <summary>
-    /// Запуск программы, до открытия профилей: закончить прерванные смены пароля. Настройки не прочитались или взяты из резервной копии —
+    /// Запуск программы, до открытия профилей: закончить прерванные смены пароля и удаления профилей. Настройки не прочитались или взяты из резервной копии —
     /// чему верить, неясно, ничего не трогаем.
     /// </summary>
     public static void SettleAll()
@@ -281,6 +281,7 @@ public static class PasswordChange
                 if (ids.Count > 0) Doubt("настройки взяты не из основного файла");
                 return;
             }
+            ProfileStore.FinishDeleted(config);
             foreach (var id in ids)
                 if (config.Profiles.FirstOrDefault(p => p.Id == id) is { } p) Settle(p);
                 else TryDelete(PathOf(id)); // профиля больше нет

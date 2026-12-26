@@ -369,7 +369,7 @@ public partial class App : Application
         // Ошибка на одном шаге не отменяет остальных: папка движка должна быть запечатана в любом случае.
         void Do(Action step) { try { step(); } catch (Exception ex) { Journal.Log(ex); } }
         Do(Session.Close); // вкладки всех окон сохранены — дополнительные окна закрываются (как в WPF-версии)
-        TabContext.CloseProfile();
+        TabContext.CloseProfile(forEdit: waitEngine); // движок ждут только ради смены пароля
         Do(() => MainWindow.CloseSecondaries(MainWindow.SwitchMonitor));
         Do(() => _edge?.SetSites([]));
         Do(() => _main!.CloseProfile());

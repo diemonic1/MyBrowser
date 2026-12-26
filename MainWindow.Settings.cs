@@ -156,6 +156,8 @@ public sealed partial class MainWindow
             if (p == Session.Profile || !Session.Config.Profiles.Contains(p)) return;
             await ProfileSealing.WaitAsync(p.Id); // успели открыть и закрыть ещё раз
             await BackgroundProfiles.StopAsync(p.Id, waitEngine: true); // его фоновый движок отпускает папку до удаления
+            // Был открыт — его движок ещё дописывает cookie: занятая папка не удалилась бы.
+            await EngineHosts.ExitedAsync(ProfileStore.PlainWebDir(p), 30);
             await SyncHub.PauseAsync();
             Session.Config.Profiles.Remove(p);
             if (Session.Config.LastPlainProfileId == p.Id) Session.Config.LastPlainProfileId = Session.Profile?.Id ?? ProfileStore.DefaultId;

@@ -23,7 +23,7 @@ internal static class EngineHosts
     /// <param name="beforeStart">Что сделать с папкой, пока движок не запущен; у уже работающего не вызывается.</param>
     public static EngineHost Open(string folder, bool isPrivate, Task? ready = null, UnpackProgress? progress = null, Action? beforeStart = null)
     {
-        folder = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(folder));
+        folder = Normal(folder);
         ByFolder.TryGetValue(folder, out var last);
         if (last is { CanShare: true })
         {
@@ -40,6 +40,12 @@ internal static class EngineHosts
     {
         if (ByFolder.TryGetValue(host.Folder, out var last) && last == host) ByFolder.Remove(host.Folder);
     }
+
+    /// <summary>Закрытый движок этой папки завершился и отпустил файлы (или прошло <paramref name="seconds"/>) — перед удалением папки.</summary>
+    public static Task ExitedAsync(string folder, int seconds) =>
+        ByFolder.TryGetValue(Normal(folder), out var host) ? host.ExitedAsync(seconds) : Task.CompletedTask;
+
+    private static string Normal(string folder) => System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(folder));
 
     /// <summary>Выход из программы: окна, которые движки открыли сами, закрываются — иначе движки не завершатся.</summary>
     public static void CloseWindows()
@@ -61,6 +67,7 @@ public sealed class EngineHost
     private bool _leaving, _dead, _watched;
     private readonly UnpackProgress? _progress;
     private EngineWindows? _windows;
+    private int _windowsPid;
     /// <summary>Завершение движка (и того, что был в папке до него); есть после закрытия.</summary>
     private Task? _exited;
     /// <summary>Номер процесса выяснен: после закрытия подключавшиеся страницы закончили.</summary>
@@ -160,7 +167,7 @@ public sealed class EngineHost
         }
         finally { _attaching--; }
         OpenTrace.Step("движок: окружение создано");
-        env.BrowserProcessExited += (_, e) => { var kind = e.BrowserProcessExitKind; UiThread.Post(() => ProcessExited(kind)); };
+        env.BrowserProcessExited += (_, e) => { var (kind, pid) = (e.BrowserProcessExitKind, (int)e.BrowserProcessId); UiThread.Post(() => ProcessExited(kind, pid)); };
         ControllerCatch.Watch(env);
         return env;
     }
@@ -171,10 +178,11 @@ public sealed class EngineHost
         if (IsClosed || _leaving) throw new OperationCanceledException("Профиль уже закрыт.");
     }
 
-    private void ProcessExited(CoreWebView2BrowserProcessExitKind kind)
+    private void ProcessExited(CoreWebView2BrowserProcessExitKind kind, int pid)
     {
         if (IsClosed || _dead) return; // отпустили — так и должно быть
-        _dead = true;
+        // Новая страница могла запустить движок заново раньше, чем дошла весть о конце прежнего: сам хост тогда жив, а прежние страницы — нет.
+        _dead = BrowserPid == 0 || pid == BrowserPid;
         if (!_watched) return; // у фоновых профилей страниц на экране нет: движок запустится заново вместе с профилем
         var died = new Exception("Браузерный движок завершился при открытом профиле: " + kind);
         Journal.Log(died);
@@ -202,7 +210,9 @@ public sealed class EngineHost
 
     private void PageCreated(CoreWebView2 cw)
     {
-        BrowserPid = (int)cw.BrowserProcessId;
+        var pid = (int)cw.BrowserProcessId;
+        if (pid != BrowserPid) _dead = false; // после падения окружение запустило новый процесс: его падение тоже надо заметить
+        BrowserPid = pid;
         Engine.FixUserAgent(cw);
     }
 
@@ -264,9 +274,11 @@ public sealed class EngineHost
         if (!IsClosed)
         {
             SetPreparing(false);
-            if (!_watched)
+            if (!_watched || _windowsPid != BrowserPid)
             {
+                CloseWindows();
                 _watched = true;
+                _windowsPid = BrowserPid;
                 _windows = new EngineWindows((uint)BrowserPid, view.CoreWebView2, () => IsPrivate);
             }
         }

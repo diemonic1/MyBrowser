@@ -57,12 +57,22 @@ public sealed class ProfilePageStore(PageOwnerKind kind, ProfileInfo profile, Pr
 
     public override PageOwnerKind Kind { get; } = kind != PageOwnerKind.Incognito ? kind : throw new ArgumentException("У инкогнито свой PageStore.", nameof(kind));
 
+    private bool _forEdit;
+
+    /// <summary>Профиль закрыли, чтобы задать или снять пароль: запоздавшие значки больше не нужны.</summary>
+    public void CloseForEdit()
+    {
+        _forEdit = true;
+        Close();
+    }
+
     /// <summary>
-    /// После закрытия значки ещё дописываются в свой профиль. Кроме одного случая: профиль тем временем удалили или задали ему пароль —
-    /// запоздавший файл лёг бы открытым рядом с зашифрованными данными.
+    /// После закрытия значки ещё дописываются в свой профиль. Кроме случаев, когда профиль тем временем удалили, задали ему пароль или как раз
+    /// задают: запоздавший файл лёг бы открытым рядом с зашифрованными данными, а смена пароля, увидев файл новее проверенных копий,
+    /// не решилась бы удалить открытые (<see cref="PasswordChange"/>).
     /// </summary>
     public override ProfileFiles? Files =>
-        IsClosed && (profile.HasPassword != _hadPassword || files is FolderFiles folder && !Directory.Exists(folder.Root)) ? null : files;
+        IsClosed && (_forEdit || PasswordChange.IsUnfinished(profile.Id) || profile.HasPassword != _hadPassword || files is FolderFiles folder && !Directory.Exists(folder.Root)) ? null : files;
 
     // История и закладки открытого профиля — одни объекты на программу: после смены профиля в них уже данные следующего.
     public override BookmarkStore? Bookmarks => IsClosed ? null : bookmarks;

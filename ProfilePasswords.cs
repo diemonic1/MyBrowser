@@ -34,20 +34,20 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
 
     private async Task EncryptAsync(ProfileInfo p, Func<(ProfileCrypto Crypto, byte[] PrivateKey)> create)
     {
-        string? problem = null;
+        (string Title, string Text)? problem = null;
         if (!await App.RunAloneAsync(async () => problem = await EncryptCoreAsync(p, create))) return;
         BackgroundProfiles.Refresh(); // пароль не задался — фоновые уведомления профиля снова работают
         changed();
-        if (problem != null && !App.IsExiting) await dialogs.Info("Не удалось зашифровать профиль", problem);
+        if (problem is { } said && !App.IsExiting) await dialogs.Info(said.Title, said.Text);
     }
 
     /// <returns>Что не получилось; null — всё в порядке.</returns>
-    private static async Task<string?> EncryptCoreAsync(ProfileInfo p, Func<(ProfileCrypto Crypto, byte[] PrivateKey)> create)
+    private static async Task<(string Title, string Text)?> EncryptCoreAsync(ProfileInfo p, Func<(ProfileCrypto Crypto, byte[] PrivateKey)> create)
     {
         if (p.HasPassword || !Session.Config.Profiles.Contains(p)) return null; // пока вводили пароль
         byte[]? key = null;
         var current = p == Session.Profile;
-        string? problem = null;
+        (string Title, string Text)? problem = null;
         try
         {
             await SyncHub.PauseAsync();
@@ -73,13 +73,15 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
                 p.NotifyInBackground = oldNotify;
                 Session.Config.LastPlainProfileId = oldLast;
             });
-            // 3. Только теперь удаляем открытые данные.
-            await Task.Run(() => PasswordChange.Finish(p));
+            // 3. Только теперь удаляем открытые данные. Не удалились — молчать нельзя: пользователь считает, что без пароля их не прочитать.
+            if (!await Task.Run(() => PasswordChange.Finish(p)))
+                problem = ("Открытые копии остались на диске", "Пароль профиля «" + p.Name + "» задан, данные зашифрованы, но прежние незашифрованные файлы удалились не все.\n\n" +
+                    "Перезапустите программу — она попробует убрать их ещё раз. Почему не вышло, записано в errors.log.");
         }
         catch (Exception ex)
         {
             PrivateJournal.LogGeneral("Профиль не зашифровался", ex);
-            problem = ex.Message + (p.HasPassword ? "" : "\n\nПрофиль остался без пароля, его данные не тронуты.");
+            problem = ("Не удалось зашифровать профиль", ex.Message + (p.HasPassword ? "" : "\n\nПрофиль остался без пароля, его данные не тронуты."));
             if (!p.HasPassword && ex is not UnsureException) await Task.Run(() => PasswordChange.Settle(p));
         }
         await ReopenAsync(p, current, key);

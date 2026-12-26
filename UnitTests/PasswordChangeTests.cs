@@ -259,4 +259,45 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
         ProfileStore.DeleteAll(_p);
         Assert.Empty(Directory.GetFileSystemEntries(ProfileStore.WebRoot));
     }
+
+    [Fact]
+    public void Удалённый_профиль_с_занятым_файлом_доудаляет_следующий_запуск()
+    {
+        var cookies = Path.Combine(Web, "EBWebView", "Default", "Cookies");
+        using (File.Open(cookies, FileMode.Open, FileAccess.Read, FileShare.None)) ProfileStore.DeleteAll(_p);
+        Assert.True(File.Exists(cookies));
+        Assert.False(Directory.Exists(Dir));
+
+        // Настройки ещё помнят профиль — он вернулся: не трогать, отметку снять.
+        File.Copy(Path.Combine(ProfileStore.WebRoot, "p1.deleted"), Path.Combine(ProfileStore.WebRoot, "p2.deleted"));
+        TestData.WriteText(ProfileStore.ProfileDir("p2"), "profile.json", "{}");
+        _config.Profiles.Remove(_p);
+        _config.Profiles.Add(new ProfileInfo { Id = "p2" });
+        Store.SaveChecked(_config);
+        PasswordChange.SettleAll();
+        Assert.Empty(Directory.GetFileSystemEntries(ProfileStore.WebRoot));
+        Assert.True(File.Exists(Path.Combine(ProfileStore.ProfileDir("p2"), "profile.json")));
+        ProfileStore.DeleteAll(new ProfileInfo { Id = "p2" });
+    }
+
+    [Fact]
+    public void Папку_профиля_без_отметки_об_удалении_запуск_не_трогает()
+    {
+        _config.Profiles.Remove(_p);
+        Store.SaveChecked(_config);
+        PasswordChange.SettleAll();
+        AssertOpen();
+    }
+
+    [Fact]
+    public void Доудаление_не_верит_настройкам_из_резервной_копии()
+    {
+        File.WriteAllText(Path.Combine(ProfileStore.WebRoot, "p1.deleted"), "");
+        _config.Profiles.Remove(_p);
+        Store.SaveChecked(_config);
+        Store.SaveChecked(_config);
+        File.WriteAllText(Path.Combine(Store.Dir, "config.json"), "{битый");
+        PasswordChange.SettleAll();
+        AssertOpen();
+    }
 }

@@ -237,14 +237,59 @@ public static class ProfileStore
         return true;
     }
 
-    /// <summary>Удаляет все данные профиля (обе папки, запечатанные копии).</summary>
+    private const string DeletedSuffix = ".deleted";
+    private static string DeletedMark(string id) => Path.Combine(WebRoot, id + DeletedSuffix);
+
+    /// <summary>
+    /// Удаляет все данные профиля (обе папки, запечатанные копии); занятые файлы пробует до 5 секунд. Удалилось не всё — остаётся отметка,
+    /// и остальное уберёт следующий запуск (<see cref="FinishDeleted"/>).
+    /// </summary>
     public static void DeleteAll(ProfileInfo p)
     {
-        foreach (var d in new[] { ProfileDir(p.Id), Path.Combine(WebRoot, p.Id) })
+        try
+        {
+            Directory.CreateDirectory(WebRoot);
+            File.WriteAllText(DeletedMark(p.Id), "");
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        foreach (var d in FoldersOf(p.Id)) ProfileVault.DeleteFolder(d);
+        DeleteLeft(p.Id);
+    }
+
+    /// <summary>
+    /// Запуск программы: доудалить профили, которые удалил пользователь, а файлы были заняты. Только по отметке: папка профиля, которого просто
+    /// нет в списке, может быть единственной копией данных (список пропадал вместе с испорченными настройками).
+    /// </summary>
+    /// <param name="config">Настройки, точно прочитанные из основного файла.</param>
+    internal static void FinishDeleted(AppConfig config)
+    {
+        foreach (var mark in Directory.GetFiles(WebRoot, "*" + DeletedSuffix))
+        {
+            var id = Path.GetFileName(mark)[..^DeletedSuffix.Length];
+            // Профиль снова есть (вернулся с другого устройства) — его данные не трогать.
+            if (!IsSafeId(id) || id == DefaultId || config.Profiles.Any(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase))) TryDelete(mark);
+            else DeleteLeft(id);
+        }
+    }
+
+    private static string[] FoldersOf(string id) => [ProfileDir(id), Path.Combine(WebRoot, id)];
+
+    /// <summary>Одна попытка, без ожиданий; удалено всё — уходит и отметка.</summary>
+    private static void DeleteLeft(string id)
+    {
+        foreach (var d in FoldersOf(id))
             try { if (Directory.Exists(d)) Directory.Delete(d, recursive: true); } catch (Exception ex) { Journal.Log(ex); }
-        var old = Directory.Exists(WebRoot) ? Directory.GetFiles(WebRoot, OldCopyPath(p.Id, "*").Split(Path.DirectorySeparatorChar)[^1]) : [];
-        foreach (var f in old.Concat([WebVaultPath(p.Id), RecoveryVaultPath(p.Id)]))
-            try { if (File.Exists(f)) File.Delete(f); } catch (Exception ex) { Journal.Log(ex); }
-        PasswordChange.Forget(p.Id);
+        var old = Directory.Exists(WebRoot) ? Directory.GetFiles(WebRoot, OldCopyPath(id, "*").Split(Path.DirectorySeparatorChar)[^1]) : [];
+        var clean = true;
+        foreach (var f in old.Concat([WebVaultPath(id), RecoveryVaultPath(id)])) clean &= TryDelete(f);
+        PasswordChange.Forget(id);
+        if (clean && !FoldersOf(id).Any(Directory.Exists)) TryDelete(DeletedMark(id));
+    }
+
+    private static bool TryDelete(string file)
+    {
+        try { File.Delete(file); return true; } // файла нет — не ошибка
+        catch (DirectoryNotFoundException) { return true; }
+        catch (Exception ex) { Journal.Log(ex); return false; }
     }
 }

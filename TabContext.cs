@@ -54,5 +54,10 @@ public sealed class TabContext(PageStore store, EngineHost engine, DownloadList 
             engine, MyBrowser.Next.Downloads.Open, profile);
 
     /// <summary>Данные профиля сохранены и отпущены: его страницы, которые ещё не ответили, никуда не пишут.</summary>
-    public static void CloseProfile() => Open.Store.Close();
+    /// <param name="forEdit">Закрыт ради смены пароля: и запоздавшие значки в его папку не пишутся.</param>
+    public static void CloseProfile(bool forEdit = false)
+    {
+        if (forEdit && Open.Store is ProfilePageStore store) store.CloseForEdit();
+        else Open.Store.Close();
+    }
 }

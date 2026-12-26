@@ -76,6 +76,25 @@ public class PageStoreTests
     }
 
     [Fact]
+    public void Пока_профилю_задают_пароль_запоздавший_значок_не_пишется()
+    {
+        TestData.ClearStore();
+        var profile = Profile("edit");
+        var open = Open(profile, new FolderFiles(TestData.NewFolder()), new BrowsingHistory());
+        open.CloseForEdit();
+        Assert.Null(open.Files); // и до отметки, и после неё
+
+        // Профиль закрыли раньше, обычным образом, а пароль задают теперь.
+        var before = Open(profile, new FolderFiles(TestData.NewFolder()), new BrowsingHistory());
+        before.Close();
+        Assert.NotNull(before.Files);
+        Directory.CreateDirectory(ProfileStore.WebRoot);
+        File.WriteAllText(Path.Combine(ProfileStore.WebRoot, "edit.change.json"), "{}");
+        Assert.True(PasswordChange.IsUnfinished("edit"));
+        Assert.Null(before.Files);
+    }
+
+    [Fact]
     public void Удалённый_профиль_запоздавшим_значком_не_воскресает()
     {
         var files = new FolderFiles(TestData.NewFolder());
