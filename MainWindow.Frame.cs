@@ -21,7 +21,11 @@ public sealed partial class MainWindow
     private Image _frameA = null!, _frameB = null!;
     private Border _frameShade = null!, _frameSolid = null!;
     private ImageSource? _frameImage;
-    private bool _frameLight, _frameLocked, _frameFrontA, _sampling;
+    private bool _frameLight, _frameLocked, _frameFrontA;
+    /// <summary>Идущий замер; null — замера нет. Смена профиля его забывает: снимок закрытой страницы может не вернуться никогда.</summary>
+    private object? _sampling;
+    /// <summary>Номер последней показанной картинки: проявление прежней, оборванное новой, ничего больше не прячет.</summary>
+    private int _frameShow;
     private bool? _lastLightReading;
     private byte[]? _framePixels;
     private DateTime? _startLoadedAt;
@@ -107,9 +111,12 @@ public sealed partial class MainWindow
         _frameBg.Children.Remove(back);
         _frameBg.Children.Insert(2, back);
         back.Source = image;
+        // Картинки сменились чаще, чем за 280 мс: SetOpacity обрывает прежнее проявление, и его «готово» прятало бы новую картинку,
+        // а «готово» новой — прежнюю: рамка оставалась совсем без картинки.
+        var show = ++_frameShow;
         Motion.SetOpacity(front, 1);
         Motion.SetOpacity(back, 0);
-        FrameFade(back, 1, 280, () => { if (back.Source == image) Motion.SetOpacity(front, 0); });
+        FrameFade(back, 1, 280, () => { if (show == _frameShow) Motion.SetOpacity(front, 0); });
         _frameFrontA = !_frameFrontA;
     }
 
@@ -155,7 +162,7 @@ public sealed partial class MainWindow
     {
         // Фон рамки берётся только со стартовой страницы и один раз: когда она загрузилась, дорисовалась и перестала меняться,
         // снимок фиксируется. Последний снимок хранится в frame.png в файлах профиля — с ним рамка окрашена сразу при запуске.
-        if (_frameLocked || _ui.SidebarTint <= 0.001 || _sampling || !WindowShowing()) return;
+        if (_frameLocked || _ui.SidebarTint <= 0.001 || _sampling != null || !WindowShowing()) return;
         if (_active != null || _startLoadedAt is not { } loaded || _home is not { } home || home.CoreWebView2 is not { } cw) return;
         var now = DateTime.UtcNow;
         // От позднего из трёх: загрузилась, стала видна, показали окно. До этого страница могла не рисоваться.
@@ -163,7 +170,7 @@ public sealed partial class MainWindow
         var settled = now - since > TimeSpan.FromSeconds(2.5);
         // Страница всё ещё меняется (часы, догружаются обои) — дольше этого не ждём: фиксируем, что есть.
         var final = now - since > TimeSpan.FromSeconds(12);
-        _sampling = true;
+        var sampling = _sampling = new object();
         var generation = _tintGeneration;
         try
         {
@@ -210,7 +217,7 @@ public sealed partial class MainWindow
             // Страница ещё не готова — попробуем при следующем замере. В журнал — только первый сбой за сеанс профиля.
             if (!_tintErrorLogged) { _tintErrorLogged = true; Journal.Log(ex); }
         }
-        finally { _sampling = false; }
+        finally { if (_sampling == sampling) _sampling = null; }
     }
 
     /// <summary>Снимок страницы → маленькая размытая картинка рамки. light — края страницы светлые.</summary>
@@ -306,8 +313,10 @@ public sealed partial class MainWindow
     {
         try
         {
-            if (Session.Files?.Read(FrameCacheFile) is not { } bytes) { ApplyTint(); return; }
+            var files = Session.Files;
+            if (files?.Read(FrameCacheFile) is not { } bytes) { ApplyTint(); return; }
             var image = await TabIcons.DecodeAsync(bytes);
+            if (Session.Files != files || _framePixels != null) return; // профиль уже сменили или страницу успели снять — снимок свежее
             _frameImage = image;
             _frameLight = false;
             _lastLightReading = null;
@@ -328,6 +337,8 @@ public sealed partial class MainWindow
         _startLoadedAt = null;
         _tintErrorLogged = false;
         _tintGeneration++;
+        _sampling = null;
+        _frameShow++;
         if (_frameBg == null) return;
         _frameA.Source = null;
         _frameB.Source = null;

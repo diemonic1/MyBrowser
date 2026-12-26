@@ -234,7 +234,7 @@ public partial class App : Application
         await SyncHub.PauseAsync();
         SyncHub.ForgetKeys();
         Session.Close(); // вкладки всех окон сохранены — дополнительные окна закрываются (как в WPF-версии)
-        MainWindow.CloseSecondaries();
+        MainWindow.CloseSecondaries(MainWindow.SwitchMonitor);
         _edge!.SetSites([]);
         _main!.CloseProfile();
         if (old != null) SyncHub.ProfileChanged(old.Id);
@@ -305,6 +305,8 @@ public partial class App : Application
             }
         }
         _switching = true;
+        // Профиль откроется на том мониторе, где его выбрали. Движок упал — окна возвращаются на свои места.
+        MainWindow.SwitchMonitor = again ? null : MainWindow.FocusedMonitor();
         try
         {
             _main.ShowProfileBadge(target); // отклик сразу, пока закрываются страницы
@@ -328,6 +330,7 @@ public partial class App : Application
         {
             if (key != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
             _switching = false;
+            MainWindow.SwitchMonitor = null;
         }
         BackgroundProfiles.Refresh(); // прежний профиль (если у него включено) продолжает присылать уведомления в фоне
     }

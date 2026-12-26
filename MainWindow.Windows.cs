@@ -488,7 +488,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Закрывает все дополнительные окна (смена профиля, выход). Вкладки к этому моменту уже сохранены.</summary>
-    public static void CloseSecondaries()
+    /// <param name="monitor">Монитор окна, из которого меняют профиль: основное окно (оно остаётся одно) переходит туда; null — не двигать.</param>
+    public static void CloseSecondaries(Native.Monitor? monitor = null)
     {
         var wasShown = All.Any(w => !w._isPrimary && w.Shown);
         foreach (var w in All.Where(w => !w._isPrimary).ToList())
@@ -497,7 +498,62 @@ public sealed partial class MainWindow
             catch (Exception ex) { Journal.Log(ex); }
         }
         // Работали в дополнительном окне, а основное спрятано: после смены профиля браузер не должен пропасть с экрана.
-        if (wasShown && !App.IsExiting && Primary is { } p && !p.Shown) p.BringToFront();
+        if (App.IsExiting || Primary is not { } p) return;
+        if (monitor == null || Native.MonitorOf(p._hwnd)?.Handle == monitor.Handle)
+        {
+            if (wasShown && !p.Shown) p.BringToFront();
+            return;
+        }
+        Native.Cloak(p._hwnd, true); // спрятанное окно не мелькнёт на прежнем мониторе
+        try
+        {
+            p.LeavePageFullScreen();
+            if (p._maximizeOnShow) p.MoveToMonitor(monitor); // ещё не показывали — развернётся сразу там
+            if (!p.Shown) p.BringToFront();
+            if (Native.MonitorOf(p._hwnd)?.Handle != monitor.Handle) p.MoveToMonitor(monitor);
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        finally { Native.Cloak(p._hwnd, false); }
+        p.BringToFront();
+    }
+
+    /// <summary>Монитор окна, из которого сейчас меняют профиль; null — профиль открывают не из окна (запуск, падение движка, трей).</summary>
+    internal static Native.Monitor? SwitchMonitor { get; set; }
+
+    /// <summary>Монитор окна, с которым работают; null — ни одного на экране.</summary>
+    internal static Native.Monitor? FocusedMonitor() => Focused is { Shown: true } w ? Native.MonitorOf(w._hwnd) : null;
+
+    /// <summary>
+    /// Вернулись в профиль, где было несколько окон: основное — туда, где стояло в нём, иначе оно встало бы на одном мониторе с дополнительным.
+    /// Если на мониторе, с которого меняли профиль, ни одно из окон не появится, — основное остаётся на нём.
+    /// </summary>
+    private void ReturnToPlace(List<WindowState> windows)
+    {
+        if (SwitchMonitor is not { } from || windows.Count < 2 || windows[0].Place is not { } place || !Shown) return;
+        var monitors = Native.Monitors();
+        Native.Monitor? Of(WindowPlace p) => monitors.FirstOrDefault(m => m.Bounds.Contains(new Native.POINT { X = p.MonitorX, Y = p.MonitorY }));
+        if (!windows.Any(w => w is { Minimized: false, InTray: false, Place: { } p } && Of(p)?.Handle == from.Handle)) return;
+        if (Of(place) is not { } monitor || monitor.Handle == Native.MonitorOf(_hwnd)?.Handle) return;
+        try
+        {
+            if (place.Maximized)
+            {
+                MoveToMonitor(monitor);
+                if (_presenter.State != OverlappedPresenterState.Maximized) _presenter.Maximize();
+                return;
+            }
+            _placing = true;
+            bool placed;
+            try
+            {
+                if (_presenter.State == OverlappedPresenterState.Maximized) _presenter.Restore();
+                placed = PlaceNormal(place);
+            }
+            finally { _placing = false; }
+            if (!placed) MoveToMonitor(monitor);
+            RememberPlace();
+        }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Выход: страницы всех окон закрываются штатно (движок дописывает данные), окна закрываются.</summary>

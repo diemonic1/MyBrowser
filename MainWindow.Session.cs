@@ -135,6 +135,7 @@ public sealed partial class MainWindow
         else if (data.Windows.Count > 0)
         {
             _windowsToRestore = data.Windows.Skip(1).ToList();
+            ReturnToPlace(data.Windows);
             RestoreTabs(data.Windows[0].Tabs, data.Windows[0].Active);
         }
         else RestoreTabs(data.Tabs, data.ActiveTab); // данные прежней версии: вкладки всех окон одним списком
