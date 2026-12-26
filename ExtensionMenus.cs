@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Microsoft.UI.Xaml;
 using Microsoft.Web.WebView2.Core;
 
 namespace MyBrowser.Next;
@@ -122,7 +123,7 @@ public static class ExtensionMenus
             else if (kinds.Contains("video")) info["mediaType"] = "video";
             else if (kinds.Contains("audio")) info["mediaType"] = "audio";
 
-            List<CoreWebView2ContextMenuItem> Build(JsonObject? parent)
+            List<CoreWebView2ContextMenuItem> Build(JsonObject? parent, bool icons = false)
             {
                 var list = new List<CoreWebView2ContextMenuItem>();
                 foreach (var item in Children(all, parent).Where(Match))
@@ -139,7 +140,7 @@ public static class ExtensionMenus
                         : type == "checkbox" ? CoreWebView2ContextMenuItemKind.CheckBox
                         : type == "radio" ? CoreWebView2ContextMenuItemKind.Radio
                         : CoreWebView2ContextMenuItemKind.Command;
-                    var m = PageMenu.Item(cw, title, kind);
+                    var m = PageMenu.Item(cw, title, kind, icons ? Icon : null);
                     m.IsEnabled = Enabled(item);
                     if (kind is CoreWebView2ContextMenuItemKind.CheckBox or CoreWebView2ContextMenuItemKind.Radio)
                         m.IsChecked = item["checked"]?.GetValueKind() == JsonValueKind.True;
@@ -156,11 +157,15 @@ public static class ExtensionMenus
                 return list;
             }
 
-            var top = Build(null);
+            FrameworkElement Icon() => PageMenu.ExtensionIcon(e2);
+
+            // Значок расширения — у его единственного пункта или у подменю с его именем; внутри подменю значков нет, как в Chrome.
+            var single = Children(all, null).Count(Match) == 1;
+            var top = Build(null, icons: single);
             if (top.Count == 0) continue;
             if (top.Count == 1) { blocks.Add(top[0]); continue; }
             // Несколько пунктов одного расширения — подменю с его именем, как в Chrome.
-            var group = PageMenu.Item(cw, ExtensionsHub.DisplayName(e2).Replace("&", "&&"), CoreWebView2ContextMenuItemKind.Submenu);
+            var group = PageMenu.Item(cw, ExtensionsHub.DisplayName(e2).Replace("&", "&&"), CoreWebView2ContextMenuItemKind.Submenu, Icon);
             foreach (var x in top) group.Children.Add(x);
             blocks.Add(group);
         }

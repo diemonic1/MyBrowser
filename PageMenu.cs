@@ -28,7 +28,7 @@ public static class PageMenu
         Locked.Clear();
     }
 
-    /// <summary>Значки своих пунктов (аватарки профилей) по номеру команды: движку их отдать нельзя, он знает только картинки.</summary>
+    /// <summary>Значки своих пунктов (аватарки профилей, значки расширений) по номеру команды: движку их отдать нельзя, он знает только картинки.</summary>
     private static readonly Dictionary<int, Func<FrameworkElement>> Badges = new();
     /// <summary>Пункты с замком: перед открытием спросят пароль.</summary>
     private static readonly HashSet<int> Locked = new();
@@ -37,7 +37,7 @@ public static class PageMenu
     /// Свой пункт меню. Создавать только так: пункт, на который в программе никто не ссылается, сборщик мусора убирает вместе с его
     /// CustomItemSelected, хотя в меню он остаётся, — и нажатие на него иногда ничего не делало (docs/ARCHITECTURE.md, п. 52).
     /// </summary>
-    /// <param name="badge">Значок 16×16.</param>
+    /// <param name="badge">Значок 16×16: готовый значок (<see cref="IconElement"/>) или любой элемент.</param>
     /// <param name="locked">Справа — замок.</param>
     public static CoreWebView2ContextMenuItem Item(CoreWebView2 cw, string label, CoreWebView2ContextMenuItemKind kind, Func<FrameworkElement>? badge = null, bool locked = false)
     {
@@ -213,6 +213,7 @@ public static class PageMenu
             if (x.Kind == CoreWebView2ContextMenuItemKind.Submenu)
             {
                 var sub = new MenuFlyoutSubItem { Text = text, IsEnabled = x.IsEnabled, Icon = IconOf(x.Name) };
+                if (Badges.TryGetValue(x.CommandId, out var subBadge)) SetBadge(sub, subBadge);
                 Fill(sub.Items, x.Children, choose);
                 to.Add(sub);
                 continue;
@@ -235,11 +236,21 @@ public static class PageMenu
 
     /// <summary>
     /// Ставит на место значка пункта готовый элемент. Свойство Icon принимает только значки (глиф, картинку), а аватарка — круг с картинкой или
-    /// буквой: пустой глиф держит место, а содержимое его поля меняется, когда пункт построен.
+    /// буквой: пустой глиф держит место, а содержимое его поля меняется, когда пункт построен. Обычный значок ставится сразу.
     /// </summary>
-    private static void SetBadge(MenuFlyoutItem item, Func<FrameworkElement> badge)
+    private static void SetBadge(MenuFlyoutItemBase item, Func<FrameworkElement> badge)
     {
-        item.Icon = Glyph(" ");
+        void SetIcon(IconElement icon)
+        {
+            if (item is MenuFlyoutSubItem sub) sub.Icon = icon;
+            else if (item is MenuFlyoutItem plain) plain.Icon = icon;
+        }
+        if (badge() is IconElement ready)
+        {
+            SetIcon(ready);
+            return;
+        }
+        SetIcon(Glyph(" "));
         item.Loaded += (_, _) =>
         {
             try { if (Find<ContentPresenter>(item, "IconContent") is { Content: IconElement } place) place.Content = badge(); }
@@ -271,6 +282,10 @@ public static class PageMenu
 
     /// <summary>Подпись движка: «&amp;» перед буквой — её быстрая клавиша, «&amp;&amp;» — сам знак.</summary>
     private static string Label(string label) => label.Replace("&&", "\u0001").Replace("&", "").Replace('\u0001', '&');
+
+    /// <summary>Значок расширения для его пункта; картинки нет — «кусочек пазла».</summary>
+    internal static IconElement ExtensionIcon(ExtensionEntry e) =>
+        ExtensionsHub.Icon(e) is { } image ? new ImageIcon { Source = image, Width = 16, Height = 16 } : Glyph("\uEA86");
 
     private static FontIcon Glyph(string glyph) => new() { Glyph = glyph, FontFamily = Look.IconFont };
 
