@@ -226,8 +226,8 @@ public partial class App : Application
         PrivateJournal.Opened(files);
         Session.Open(profile, files, ready);
         OpenTrace.Step($"данные профиля прочитаны: вкладок {Session.Data.Tabs.Count}, окон {Session.Data.Windows.Count}, приложений {Session.Data.Sites.Count}");
-        Engine.Open(profile, work?.Path, work?.Unpacked, work?.Progress);
-        Apps.Load(Session.Files!, Session.Data.Sites);
+        TabContext.OpenProfile(profile, Session.Files!, Engine.Open(profile, work?.Path, work?.Unpacked, work?.Progress));
+        Apps.Load(TabContext.Open, Session.Data.Sites);
         _main!.OpenProfile(profile, Apps.All, ready?.Frames ?? SavedFrames.None);
         _edge?.SetSites(Apps.All); // при запуске панель строится позже и берёт приложения сама
         OpenTrace.Step("приложения, закладки и вкладки построены");
@@ -369,6 +369,7 @@ public partial class App : Application
         // Ошибка на одном шаге не отменяет остальных: папка движка должна быть запечатана в любом случае.
         void Do(Action step) { try { step(); } catch (Exception ex) { Journal.Log(ex); } }
         Do(Session.Close); // вкладки всех окон сохранены — дополнительные окна закрываются (как в WPF-версии)
+        TabContext.CloseProfile();
         Do(() => MainWindow.CloseSecondaries(MainWindow.SwitchMonitor));
         Do(() => _edge?.SetSites([]));
         Do(() => _main!.CloseProfile());
@@ -657,12 +658,13 @@ public partial class App : Application
         try { BackgroundProfiles.CloseAll(); }
         catch (Exception ex) { Journal.Log(ex); }
         Session.Close();
+        TabContext.CloseProfile();
         Hint.Close();
         try { _edge?.Dispose(); }
         catch (Exception ex) { Journal.Log(ex); }
         try { MainWindow.ShutdownAll(); }
         catch (Exception ex) { Journal.Log(ex); }
-        EngineWindows.CloseAll();
+        EngineHosts.CloseWindows();
         SaveQueue.Flush();
         OpenTrace.Flush();
         Current.Exit();

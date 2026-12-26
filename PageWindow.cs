@@ -102,12 +102,12 @@ public sealed class PageWindow : Window
 
     public static IReadOnlyList<PageWindow> All => Open;
 
+    /// <param name="view">Страница окна: новая или уже созданная.</param>
     /// <param name="near">Окно, рядом с которым открыть.</param>
-    /// <param name="view">Уже созданная страница (null — новая).</param>
     /// <param name="back">«Вернуться на вкладку» — кнопка «картинки в картинке»; null — возвращаться некуда.</param>
-    public PageWindow(bool picture, int width, int height, nint near, WebView2? opener, string openerSite, int vw, Action? back, PageView? view = null)
+    public PageWindow(PageView view, bool picture, int width, int height, nint near, WebView2? opener, string openerSite, int vw, Action? back)
     {
-        View = view ?? new PageView();
+        View = view;
         IsPicture = picture;
         Opener = opener;
         Vw = vw;
@@ -183,7 +183,7 @@ public sealed class PageWindow : Window
         Host.Children.Add(View);
         PageHost.MoveTo(View, Hwnd);
         View.Visibility = Visibility.Visible;
-        await Engine.AttachAsync(View);
+        await View.Context.Engine.AttachAsync(View);
         if (!IsClosed && !IsPicture) View.Focus(FocusState.Programmatic);
         return !IsClosed;
     }

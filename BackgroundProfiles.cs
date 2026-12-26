@@ -73,17 +73,7 @@ public static class BackgroundProfiles
             Hosts.Remove(host.Profile.Id);
             try
             {
-                var pid = await host.StopAsync();
-                if (waitEngine && pid != 0)
-                {
-                    try
-                    {
-                        using var process = System.Diagnostics.Process.GetProcessById(pid);
-                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-                        await process.WaitForExitAsync(cts.Token);
-                    }
-                    catch (ArgumentException) { /* уже завершился */ }
-                }
+                if (await host.StopAsync() is { } engine && waitEngine) await engine.ExitedAsync(20);
             }
             catch (Exception ex) { Journal.Log(ex); }
         }
@@ -106,8 +96,7 @@ public static class BackgroundProfiles
         private readonly Dictionary<string, DateTime> _quietUntil = new();
         private List<NotificationRecord> _notifications = new();
         private Microsoft.UI.Dispatching.DispatcherQueueTimer? _saveTimer;
-        private string _folder = "";
-        private int _browserPid;
+        private EngineHost? _engine;
         private volatile bool _stopped;
         private Task _start = Task.CompletedTask;
 
@@ -122,24 +111,17 @@ public static class BackgroundProfiles
                 var sites = data.Sites.Where(s => (s.Preload || s.KeepAlive) && !string.IsNullOrWhiteSpace(s.Url)).ToList();
                 if (sites.Count == 0 || ParentWindow?.Invoke() is not { } parent || parent == 0) return;
 
-                _folder = ProfileStore.PlainWebDir(Profile);
-                var env = await CoreWebView2Environment.CreateWithOptionsAsync("", _folder,
-                    new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = Engine.Args, AreBrowserExtensionsEnabled = true });
-                if (_stopped) return;
+                var engine = _engine = EngineHosts.Open(ProfileStore.PlainWebDir(Profile), isPrivate: false);
                 foreach (var sc in sites)
                 {
                     if (_stopped) return;
                     _apps[sc.Id] = (sc.Name, LoadIcon(sc));
-                    var options = env.CreateCoreWebView2ControllerOptions();
-                    options.ProfileName = "main"; // входы этого профиля — там же, где у его открытых страниц
-                    var controller = await env.CreateCoreWebView2ControllerAsync(CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)parent), options);
+                    var controller = await engine.CreatePageAsync(parent);
                     if (_stopped) { controller.Close(); return; }
                     _pages.Add(controller);
                     controller.IsVisible = false;
                     var cw = controller.CoreWebView2;
-                    try { _browserPid = (int)cw.BrowserProcessId; } catch { /* не важно */ }
                     cw.IsMuted = Site.MuteAudio();
-                    Engine.FixUserAgent(cw);
                     cw.NewWindowRequested += (_, e) => e.Handled = true; // ссылки из фона никуда не открываются
                     cw.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
                     var siteId = sc.Id;
@@ -227,16 +209,25 @@ public static class BackgroundProfiles
             catch (Exception ex) { Journal.Log(ex); }
         }
 
-        /// <summary>Закрывает страницы; движок завершится сам — открытие этого профиля дождётся его (Engine.MarkClosing).</summary>
-        /// <returns>Номер процесса движка (0 — не запускался).</returns>
-        public async Task<int> StopAsync()
+        /// <summary>Закрывает страницы; движок завершится сам — открытие этого профиля дождётся его (<see cref="EngineHosts"/>).</summary>
+        /// <returns>Движок (null — не запускался).</returns>
+        public async Task<EngineHost?> StopAsync()
         {
             _stopped = true;
             SaveNotifications(); // профиль сейчас откроют — его история должна быть уже на диске
+            var engine = _engine;
+            if (engine is { Env.IsCompleted: false }) ReleaseEngine(); // ещё ждёт прежний движок своей папки — смену профиля этим не держать
             try { await _start; } catch { /* ошибка запуска уже в журнале */ }
-            var pid = _browserPid;
+            engine ??= _engine;
             Close();
-            return pid;
+            return engine;
+        }
+
+        private void ReleaseEngine()
+        {
+            var engine = _engine;
+            _engine = null;
+            engine?.Release();
         }
 
         public void Close()
@@ -246,8 +237,7 @@ public static class BackgroundProfiles
             foreach (var c in _pages)
                 try { c.Close(); } catch (Exception ex) { Journal.Log(ex); }
             _pages.Clear();
-            Engine.MarkClosing(_folder, _browserPid);
-            _browserPid = 0;
+            ReleaseEngine();
         }
     }
 }

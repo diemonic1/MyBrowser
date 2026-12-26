@@ -9,36 +9,33 @@ namespace MyBrowser.Next;
 /// Пустое окно прячется, а не закрывается: после закрытия такого окна движок однажды упал вместе со всеми страницами.
 /// Кто его открыл — пишется в журнал. Окно с настоящей страницей (вход в аккаунт расширения) остаётся на экране.
 /// </summary>
-internal static class EngineWindows
+internal sealed class EngineWindows
 {
     /// <summary>Страница открывается не сразу: сначала окно пустое у всех.</summary>
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(3);
 
-    private static uint _pid;
-    private static CoreWebView2? _page;
-    private static Native.ProcessWindowWatcher? _watcher;
+    private readonly uint _pid;
+    private readonly Func<bool> _isPrivate;
+    private CoreWebView2? _page;
+    private Native.ProcessWindowWatcher? _watcher;
     /// <summary>Замеченные окна: спрятано ли.</summary>
-    private static readonly Dictionary<nint, bool> Seen = new();
+    private readonly Dictionary<nint, bool> Seen = new();
 
     /// <summary>Следить за окнами этого движка. Вызывать в потоке интерфейса; <paramref name="page"/> — любая его страница (для журнала).</summary>
-    public static void Watch(uint pid, CoreWebView2 page)
+    /// <param name="isPrivate">Заголовки и адреса в журнал не писать.</param>
+    public EngineWindows(uint pid, CoreWebView2 page, Func<bool> isPrivate)
     {
-        Stop();
         _pid = pid;
+        _isPrivate = isPrivate;
         _page = page;
         _watcher = new Native.ProcessWindowWatcher(pid, OnShown, OnRenamed);
     }
 
     /// <summary>Страницы профиля закрыты: оставшиеся окна движка закрыть, иначе он не завершится и будет держать папку профиля.</summary>
-    public static void CloseAll()
+    public void Close()
     {
         foreach (var hwnd in Seen.Keys)
             if (Native.ProcessId(hwnd) == _pid) Native.RequestClose(hwnd); // номер окна мог достаться другой программе
-        Stop();
-    }
-
-    private static void Stop()
-    {
         _watcher?.Dispose();
         _watcher = null;
         _page = null;
@@ -47,7 +44,7 @@ internal static class EngineWindows
 
     private static bool IsBlank(string title) => title.Length == 0 || title.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase);
 
-    private static async void OnShown(nint hwnd)
+    private async void OnShown(nint hwnd)
     {
         try
         {
@@ -61,7 +58,7 @@ internal static class EngineWindows
             Seen[hwnd] = false;
             var watcher = _watcher;
             var opened = DateTime.Now;
-            var targets = await DescribeAsync(); // сразу: скрытая страница, открывшая окно, может скоро закрыться
+            var targets = _isPrivate() ? "" : await DescribeAsync(); // сразу: скрытая страница, открывшая окно, может скоро закрыться
             await Task.Delay(Settle);
             if (_watcher != watcher || !Native.IsStandalonePageWindow(hwnd)) return;
             var title = Native.WindowTitle(hwnd);
@@ -72,13 +69,13 @@ internal static class EngineWindows
                 Seen[hwnd] = true;
                 Native.HideWindow(hwnd);
             }
-            Journal.Log(new Exception($"Движок сам открыл окно «{title}» в {opened:HH:mm:ss}{(blank ? " — пустое, спрятано" : "")}.\n{targets}"));
+            Journal.Log(new Exception($"Движок сам открыл окно{(_isPrivate() ? "" : " «" + title + "»")} в {opened:HH:mm:ss}{(blank ? " — пустое, спрятано" : "")}.\n{targets}"));
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>В спрятанном окне всё-таки открылась страница — вернуть его на экран.</summary>
-    private static void OnRenamed(nint hwnd)
+    private void OnRenamed(nint hwnd)
     {
         if (!Seen.TryGetValue(hwnd, out var hidden) || !hidden || IsBlank(Native.WindowTitle(hwnd))) return;
         Seen[hwnd] = false;
@@ -86,7 +83,7 @@ internal static class EngineWindows
     }
 
     /// <summary>Пустые страницы и страницы, открытые другими (с адресом открывшей), и работающие фоновые страницы расширений.</summary>
-    private static async Task<string> DescribeAsync()
+    private async Task<string> DescribeAsync()
     {
         try
         {

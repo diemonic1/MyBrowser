@@ -31,7 +31,7 @@ public sealed class VideoWindow : Window
     [DllImport("comctl32.dll")] private static extern bool RemoveWindowSubclass(nint hwnd, SubclassProc proc, nuint id);
     [DllImport("comctl32.dll")] private static extern nint DefSubclassProc(nint hwnd, uint msg, nint wParam, nint lParam);
 
-    private readonly PageView _view = new() { AllowDrop = false };
+    private readonly PageView _view;
     private readonly Grid _root = new() { Background = Look.Brush(Microsoft.UI.Colors.Black) };
     private readonly WebView2 _opener;
     private readonly Action? _back;
@@ -63,15 +63,15 @@ public sealed class VideoWindow : Window
     /// <summary>Это окно открывает наш скрипт — забрать его себе. false — обычное окно сайта.</summary>
     /// <param name="near">Окно, на мониторе которого показать видео.</param>
     /// <param name="back">Показать страницу с видео (окно, вкладка); null — некуда.</param>
-    public static bool TryOpen(CoreWebView2NewWindowRequestedEventArgs e, WebView2? opener, nint near, Action? back)
+    public static bool TryOpen(CoreWebView2NewWindowRequestedEventArgs e, TabContext context, WebView2? opener, nint near, Action? back)
     {
         if (opener == null || e.Name?.StartsWith(Prefix, StringComparison.Ordinal) != true) return false;
         e.Handled = true;
-        _ = OpenAsync(e, opener, near, back);
+        _ = OpenAsync(e, context, opener, near, back);
         return true;
     }
 
-    private static async Task OpenAsync(CoreWebView2NewWindowRequestedEventArgs e, WebView2 opener, nint near, Action? back)
+    private static async Task OpenAsync(CoreWebView2NewWindowRequestedEventArgs e, TabContext context, WebView2 opener, nint near, Action? back)
     {
         var deferral = e.GetDeferral();
         VideoWindow? window = null;
@@ -79,7 +79,7 @@ public sealed class VideoWindow : Window
         {
             _open?.Close();
             var (w, h) = e.WindowFeatures is { HasSize: true, Width: > 0, Height: > 0 } f ? (f.Width, f.Height) : (480u, 270u);
-            window = new VideoWindow(opener, back, near, w, h);
+            window = new VideoWindow(context, opener, back, near, w, h);
             if (await window.StartAsync() && window._page is { } page) e.NewWindow = page;
             else window.Close();
         }
@@ -97,9 +97,10 @@ public sealed class VideoWindow : Window
 
     // ───────────────────────────── окно ─────────────────────────────
 
-    private VideoWindow(WebView2 opener, Action? back, nint near, double width, double height)
+    private VideoWindow(TabContext context, WebView2 opener, Action? back, nint near, double width, double height)
     {
         _open = this;
+        _view = new PageView(context) { AllowDrop = false };
         _opener = opener;
         _back = back;
         _ratio = width / height;
@@ -129,7 +130,7 @@ public sealed class VideoWindow : Window
         if (!await _loaded.Task) return false;
         _root.Children.Add(_view);
         PageHost.MoveTo(_view, _hwnd);
-        await Engine.AttachAsync(_view);
+        await _view.Context.Engine.AttachAsync(_view);
         if (_closed || _view.CoreWebView2 is not { } cw) return false;
         _page = cw;
         cw.Settings.IsStatusBarEnabled = false;

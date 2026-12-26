@@ -366,7 +366,7 @@ public sealed class DownloadsPanel : Grid
         {
             if (e.Handled || !d.FileExists) return;
             Hide();
-            Downloads.Open(d);
+            Downloads.OpenFile(d);
         };
         row.RightTapped += (_, e) =>
         {
@@ -379,7 +379,7 @@ public sealed class DownloadsPanel : Grid
 
     private List<Look.MenuItem> MenuOf(DownloadRecord d) => new()
     {
-        new("Открыть", false, () => { Hide(); Downloads.Open(d); }) { Enabled = d.FileExists },
+        new("Открыть", false, () => { Hide(); Downloads.OpenFile(d); }) { Enabled = d.FileExists },
         new("Показать в папке", false, () => Downloads.ShowInFolder(d)),
         Look.MenuItem.Separator,
         new("Скачать снова", false, () => Downloads.Again(d)) { Enabled = d.Url.Length > 0 },

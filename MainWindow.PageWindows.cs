@@ -22,21 +22,22 @@ public sealed partial class MainWindow
     /// Открывает окно сайта отдельным окном, если это всплывающее окно или «картинка в картинке». Пустое окно тоже забирает:
     /// что это, выяснится после открытия (<see cref="OpenBlankAsync"/>). false — обычная ссылка, её место — вкладка.
     /// </summary>
+    /// <param name="context">Чья страница открывает окно: окно — её же владельца.</param>
     /// <param name="opener">Страница, которая открывает окно.</param>
     /// <param name="near">Окно, рядом с которым его показать.</param>
     /// <param name="back">Показать открывшую страницу (кнопка «картинки в картинке»).</param>
-    private bool TryOpenPageWindow(CoreWebView2NewWindowRequestedEventArgs e, PictureHint? hint, WebView2? opener, nint near, Action? back)
+    private bool TryOpenPageWindow(CoreWebView2NewWindowRequestedEventArgs e, PictureHint? hint, TabContext context, WebView2? opener, nint near, Action? back)
     {
-        if (VideoWindow.TryOpen(e, opener, near, back)) return true; // видео выносят в отдельное окно
+        if (VideoWindow.TryOpen(e, context, opener, near, back)) return true; // видео выносят в отдельное окно
         var picture = hint?.Take(e);
         DebugLog.Write($"NEWWINDOW user={e.IsUserInitiated} toolbar={e.WindowFeatures.ShouldDisplayToolbar} picture={picture}");
         if (picture == null && opener != null && !WantsWindow(e) && IsBlankTab(e))
         {
-            _ = OpenBlankAsync(e, opener, near, back);
+            _ = OpenBlankAsync(e, context, opener, near, back);
             return true;
         }
         if (picture == null && (!WantsWindow(e) || IsSettingsLink(e.Uri))) return false;
-        _ = OpenPageWindowAsync(e, picture, opener, near, back);
+        _ = OpenPageWindowAsync(e, picture, context, opener, near, back);
         return true;
     }
 
@@ -49,18 +50,18 @@ public sealed partial class MainWindow
     /// не отдано движку, открывшая страница стоит. Поэтому страница создаётся без места на экране, и сразу после этого
     /// открывшая отвечает, её ли это «картинка».
     /// </summary>
-    private async Task OpenBlankAsync(CoreWebView2NewWindowRequestedEventArgs e, WebView2 opener, nint near, Action? back)
+    private async Task OpenBlankAsync(CoreWebView2NewWindowRequestedEventArgs e, TabContext context, WebView2 opener, nint near, Action? back)
     {
         var byUser = e.IsUserInitiated;
         var after = _active;
         var deferral = e.GetDeferral();
-        var view = new PageView { Visibility = Visibility.Collapsed };
+        var view = new PageView(context) { Visibility = Visibility.Collapsed };
         var given = false;
         try
         {
             _pages.Children.Add(view);
             var hosts = PageHost.HostsIn(_hwnd);
-            await Engine.AttachAsync(view);
+            await context.Engine.AttachAsync(view);
             PageHost.Claim(view, _hwnd, hosts);
             e.NewWindow = view.CoreWebView2;
             given = true;
@@ -80,11 +81,11 @@ public sealed partial class MainWindow
             if (picture)
             {
                 _pages.Children.Remove(view);
-                window = new PageWindow(true, 0, 0, near, opener, SiteOf(opener), ++_extWindowSeq, back, view);
+                window = new PageWindow(view, true, 0, 0, near, opener, SiteOf(opener), ++_extWindowSeq, back);
                 if (await window.StartAsync()) AttachPageWindow(window, view.CoreWebView2);
                 return;
             }
-            var tab = OpenTab(null, activate: byUser, after: after, hold: !byUser, view: view);
+            var tab = OpenTab(null, context, activate: byUser, after: after, hold: !byUser, view: view);
             if (tab.Loaded != null) await tab.Loaded;
             // Открывшая страница могла уже заполнить вкладку или отправить на адрес — до того, как к ней подключились обработчики.
             if (tab.Removed || TryCore(view) is not { } cw) return;
@@ -130,7 +131,7 @@ public sealed partial class MainWindow
         catch { return ""; } // страницу закрыли
     }
 
-    private async Task OpenPageWindowAsync(CoreWebView2NewWindowRequestedEventArgs e, (int Width, int Height)? picture, WebView2? opener, nint near, Action? back)
+    private async Task OpenPageWindowAsync(CoreWebView2NewWindowRequestedEventArgs e, (int Width, int Height)? picture, TabContext context, WebView2? opener, nint near, Action? back)
     {
         var deferral = e.GetDeferral();
         PageWindow? window = null;
@@ -138,7 +139,7 @@ public sealed partial class MainWindow
         {
             var (width, height) = picture ?? (0, 0);
             if (picture == null && e.WindowFeatures is { HasSize: true } f) (width, height) = ((int)f.Width, (int)f.Height);
-            window = new PageWindow(picture != null, width, height, near, opener, SiteOf(opener), ++_extWindowSeq, back);
+            window = new PageWindow(new PageView(context), picture != null, width, height, near, opener, SiteOf(opener), ++_extWindowSeq, back);
             window.ShowTitle(e.Uri, null);
             if (await window.StartAsync() && TryCore(window.View) is { } cw)
             {
@@ -166,8 +167,9 @@ public sealed partial class MainWindow
         cw.DocumentTitleChanged += (_, _) => window.ShowTitle(cw.Source, cw.DocumentTitle);
         cw.SourceChanged += (_, _) => window.ShowTitle(cw.Source, cw.DocumentTitle);
         ScriptDialogs.Attach(cw, () => window.IsClosed ? null : window.Dialogs, window.Reveal);
-        WireDownloads(cw, null);
-        AttachImageMenu(cw, () => window.View, address => (Focused ?? this).OpenUrl(address), fromApp: true);
+        var context = window.View.Context;
+        WireDownloads(cw, context, null);
+        AttachImageMenu(cw, context, () => window.View, address => (Focused ?? this).OpenUrl(address, context), fromApp: true);
         AttachExtensionMenu(cw, () => window.EngineWindow);
         _ = AddKeyScriptAsync(cw);
         if (!window.IsPicture) VideoWindow.Attach(cw);
@@ -195,7 +197,7 @@ public sealed partial class MainWindow
             };
             cw.NavigationCompleted += (_, e) =>
             {
-                if (e.IsSuccess && IsWebUrl(cw.Source ?? "")) Session.History.Record(cw.Source!, cw.DocumentTitle ?? "", null);
+                if (e.IsSuccess && IsWebUrl(cw.Source ?? "")) context.Store.RecordVisit(cw.Source!, cw.DocumentTitle ?? "", null);
             };
         }
         // Окно из окна: снова окно или вкладка в браузере.
@@ -216,9 +218,9 @@ public sealed partial class MainWindow
                 DispatcherQueue.TryEnqueue(() => OpenApp(link, from, byUser));
                 return;
             }
-            if (w.TryOpenPageWindow(e, hint, window.View, window.Hwnd, () => { if (!window.IsClosed) Native.ForceForeground(window.Hwnd); })) return;
+            if (w.TryOpenPageWindow(e, hint, context, window.View, window.Hwnd, () => { if (!window.IsClosed) Native.ForceForeground(window.Hwnd); })) return;
             if (e.IsUserInitiated) w.BringToFront();
-            _ = w.OpenLinkedTabAsync(e, after: w._active);
+            _ = w.OpenLinkedTabAsync(e, context, after: w._active);
         };
         window.Closed += (_, _) =>
         {

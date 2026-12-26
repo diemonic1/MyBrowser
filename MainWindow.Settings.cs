@@ -46,7 +46,7 @@ public sealed partial class MainWindow
         var reopened = false;
         if (_settingsTab == null || _settingsTab.Removed)
         {
-            var tab = new BrowserTab { IsSettings = true, Url = UrlUtil.SettingsUrl, Title = "Настройки", Page = page };
+            var tab = new BrowserTab(WindowContext) { IsSettings = true, Url = UrlUtil.SettingsUrl, Title = "Настройки", Page = page };
             _settingsTab = tab;
             _pages.Children.Add(page);
             var index = _active != null ? _strip.Tabs.ToList().IndexOf(_active) + 1 : _strip.Tabs.Count;
@@ -330,7 +330,7 @@ public sealed partial class MainWindow
                 return;
             }
             TabloPage.Show(null, show);
-            w.OpenTab(UiSettings.DefaultStartUrl, activate: true);
+            w.OpenTab(UiSettings.DefaultStartUrl, w.WindowContext, activate: true);
         }
 
         public void ReloadAllApps()

@@ -47,6 +47,8 @@ public sealed class DownloadRecord : Notify
     [JsonIgnore] public double Speed { get => _speed; set { if (Set(ref _speed, value)) Changed(); } }
 
     [JsonIgnore] public CoreWebView2DownloadOperation? Operation { get; set; }
+    /// <summary>Список, где эта загрузка; null — убрана из него.</summary>
+    [JsonIgnore] internal DownloadList? List { get; set; }
     [JsonIgnore] public long LastBytes { get; set; }
     [JsonIgnore] public DateTime LastTick { get; set; }
     /// <summary>
@@ -109,11 +111,8 @@ public sealed class DownloadRecord : Notify
     }
 }
 
-/// <summary>
-/// Менеджер загрузок: все скачивания со страниц профиля (вкладки, приложения). Встроенное окно загрузок движка не
-/// показывается — файлы сохраняются в папку из настроек, список — в файлах профиля (downloads.json).
-/// </summary>
-public static class Downloads
+/// <summary>Загрузки одного владельца страниц (<see cref="TabContext"/>): хранятся в его файлах (downloads.json); файлов нет — только в памяти.</summary>
+public sealed class DownloadList
 {
     private const string FileName = "downloads.json";
     private const int Max = 300;
@@ -125,22 +124,121 @@ public static class Downloads
         Converters = { new JsonStringEnumConverter() },
     };
 
-    private static ProfileFiles? _files;
-    private static DispatcherQueue _ui = null!;
-    private static DispatcherQueueTimer _saveTimer = null!, _speedTimer = null!;
+    private ProfileFiles? _files;
+    private readonly UiTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(2) };
 
     /// <summary>Загрузки, новые — первыми.</summary>
-    public static ObservableCollection<DownloadRecord> Items { get; } = new();
+    public ObservableCollection<DownloadRecord> Items { get; } = new();
+
+    /// <summary>Чьи это загрузки: «Скачать снова» открывает страницу этого владельца.</summary>
+    internal TabContext? Owner { get; set; }
 
     /// <summary>Что-то поменялось: число идущих загрузок, новые файлы, список.</summary>
-    public static event Action? Changed;
+    public event Action? Changed;
+
+    public DownloadList() => _saveTimer.Tick += (_, _) => Flush();
+
+    public int ActiveCount => Items.Count(d => d.State == DownloadState.InProgress);
+    public bool AnyNew => Items.Any(d => d.IsNew);
+
+    /// <summary>Открывает список из этих файлов; прежние загрузки отменяются. null — закрыть.</summary>
+    public void Reload(ProfileFiles? files)
+    {
+        Flush();
+        foreach (var d in Items.ToList())
+        {
+            try { d.Operation?.Cancel(); } catch { /* уже */ }
+            Downloads.Forget(d);
+            d.List = null; // последние события отменённой загрузки следующему профилю не нужны
+        }
+        _files = files;
+        Items.Clear();
+        try
+        {
+            if (files?.ReadJson<List<DownloadRecord>>(FileName, Json) is { } list)
+                foreach (var d in list)
+                {
+                    // Прерванные закрытием программы — ошибка (докачать можно кнопкой «Скачать снова»).
+                    if (d.IsActive) { d.State = DownloadState.Failed; d.Error = "прервано закрытием браузера"; }
+                    d.List = this;
+                    Items.Add(d);
+                }
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        RaiseChanged();
+    }
+
+    private void Touch()
+    {
+        if (_files != null) _saveTimer.Start(); // заново: пишем через 2 секунды после последнего изменения
+    }
+
+    public void Flush()
+    {
+        _saveTimer.Stop();
+        if (_files == null) return;
+        try { _files.WriteText(FileName, JsonSerializer.Serialize(Items.ToList(), Json)); }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    internal void RaiseChanged()
+    {
+        Changed?.Invoke();
+        Touch();
+    }
+
+    internal void Add(DownloadRecord d)
+    {
+        d.List = this;
+        Items.Insert(0, d);
+        while (Items.Count > Max) Items.RemoveAt(Items.Count - 1);
+        RaiseChanged();
+    }
+
+    internal void Remove(DownloadRecord d)
+    {
+        Items.Remove(d);
+        RaiseChanged();
+    }
+
+    /// <summary>Очистить список: уходят законченные, идущие остаются; новых файлов больше нет.</summary>
+    public void Clear()
+    {
+        var active = Items.Where(d => d.IsActive).ToList();
+        Items.Clear();
+        foreach (var d in active) Items.Add(d);
+        foreach (var d in Items) d.IsNew = false;
+        RaiseChanged();
+    }
+}
+
+/// <summary>
+/// Менеджер загрузок: все скачивания со страниц (вкладки, приложения). Встроенное окно загрузок движка не показывается — файлы
+/// сохраняются в папку из настроек. Кнопка и панель показывают список открытого профиля (<see cref="Open"/>).
+/// </summary>
+public static class Downloads
+{
+    private static DispatcherQueue _ui = null!;
+    private static DispatcherQueueTimer _speedTimer = null!;
+
+    /// <summary>Загрузки, которые сейчас качаются, — всех владельцев.</summary>
+    private static readonly HashSet<DownloadRecord> Running = new();
+
+    /// <summary>Загрузки открытого профиля.</summary>
+    public static DownloadList Open { get; } = new();
+
+    /// <inheritdoc cref="DownloadList.Items"/>
+    public static ObservableCollection<DownloadRecord> Items => Open.Items;
+
+    /// <summary>В загрузках открытого профиля что-то поменялось.</summary>
+    public static event Action? Changed { add => Open.Changed += value; remove => Open.Changed -= value; }
 
     /// <summary>Загрузка началась (false) или закончилась — успешно или нет (true): для короткого сообщения в окне.</summary>
     public static event Action<DownloadRecord, bool>? Notice;
 
     public static Func<UiSettings> Ui { get; set; } = () => new UiSettings();
-    /// <summary>Скачать снова: открыть адрес в фоновой вкладке (она закроется сама, когда начнётся загрузка).</summary>
-    public static Action<string> Retry { get; set; } = _ => { };
+    /// <summary>Скачать снова: открыть адрес в фоновой вкладке (она закроется сама, когда начнётся загрузка) того же владельца.</summary>
+    internal static Action<string, TabContext> Retry { get; set; } = (_, _) => { };
     /// <summary>Окно, от которого открываются окна выбора файла (задаёт главное окно).</summary>
     public static nint Hwnd { get; set; }
     /// <summary>Открытый попап приложения (0 — закрыт): он поверх всех, поэтому окно сохранения открывается от него, иначе оказалось бы под ним.</summary>
@@ -149,18 +247,14 @@ public static class Downloads
     public static void Init(DispatcherQueue ui)
     {
         _ui = ui;
-        _saveTimer = ui.CreateTimer();
-        _saveTimer.Interval = TimeSpan.FromSeconds(2);
-        _saveTimer.IsRepeating = false;
-        _saveTimer.Tick += (_, _) => Flush();
         _speedTimer = ui.CreateTimer();
         _speedTimer.Interval = TimeSpan.FromSeconds(1);
         _speedTimer.IsRepeating = true;
         _speedTimer.Tick += (_, _) => UpdateSpeed();
     }
 
-    public static int ActiveCount => Items.Count(d => d.State == DownloadState.InProgress);
-    public static bool AnyNew => Items.Any(d => d.IsNew);
+    public static int ActiveCount => Open.ActiveCount;
+    public static bool AnyNew => Open.AnyNew;
 
     /// <summary>Папка для загрузок: из настроек или «Загрузки» Windows.</summary>
     public static string Folder()
@@ -193,31 +287,9 @@ public static class Downloads
         var path = System.IO.Path.Combine(folder, name);
         var stem = System.IO.Path.GetFileNameWithoutExtension(name);
         var ext = System.IO.Path.GetExtension(name);
-        for (var i = 1; File.Exists(path) || Items.Any(d => d.IsActive && string.Equals(d.Path, path, StringComparison.OrdinalIgnoreCase)); i++)
+        for (var i = 1; File.Exists(path) || Running.Any(d => d.IsActive && string.Equals(d.Path, path, StringComparison.OrdinalIgnoreCase)); i++)
             path = System.IO.Path.Combine(folder, $"{stem} ({i}){ext}");
         return path;
-    }
-
-    // ───────────────────────────── хранение ─────────────────────────────
-
-    public static void Reload(ProfileFiles? files)
-    {
-        Flush();
-        foreach (var d in Items.Where(d => d.Operation != null)) try { d.Operation!.Cancel(); } catch { /* уже */ }
-        _files = files;
-        Items.Clear();
-        try
-        {
-            if (files?.ReadJson<List<DownloadRecord>>(FileName, Json) is { } list)
-                foreach (var d in list)
-                {
-                    // Прерванные закрытием программы — ошибка (докачать можно кнопкой «Скачать снова»).
-                    if (d.IsActive) { d.State = DownloadState.Failed; d.Error = "прервано закрытием браузера"; }
-                    Items.Add(d);
-                }
-        }
-        catch (Exception ex) { Journal.Log(ex); }
-        RaiseChanged();
     }
 
     /// <summary>Проверяет в фоне, на месте ли скачанные файлы (при открытии списка загрузок).</summary>
@@ -232,35 +304,14 @@ public static class Downloads
         });
     }
 
-    public static void Touch()
-    {
-        if (_saveTimer == null) return;
-        _saveTimer.Stop();
-        _saveTimer.Start();
-    }
-
-    public static void Flush()
-    {
-        _saveTimer?.Stop();
-        if (_files == null) return;
-        try { _files.WriteText(FileName, JsonSerializer.Serialize(Items.ToList(), Json)); }
-        catch (Exception ex) { Journal.Log(ex); }
-    }
-
-    private static void RaiseChanged()
-    {
-        Changed?.Invoke();
-        Touch();
-    }
-
     // ───────────────────────────── загрузки со страниц ─────────────────────────────
 
     /// <summary>
-    /// Подключает страницу: её загрузки идут в менеджер. <paramref name="retryTab"/> — страница открыта только ради
+    /// Подключает страницу: её загрузки идут в список её владельца. <paramref name="retryTab"/> — страница открыта только ради
     /// повторной загрузки; <paramref name="closePage"/> закрывает её, когда загрузка началась.
     /// <paramref name="window"/> — окно, где сейчас страница (0 — не на экране): от него открывается «Сохранить как».
     /// </summary>
-    public static void Attach(CoreWebView2 cw, Func<bool> retryTab, Action closePage, Func<nint>? window = null)
+    internal static void Attach(CoreWebView2 cw, TabContext context, Func<bool> retryTab, Action closePage, Func<nint>? window = null)
     {
         cw.DownloadStarting += async (_, e) =>
         {
@@ -273,6 +324,8 @@ public static class Downloads
                 if (Ui().DownloadAsk)
                 {
                     var picked = await PickPathAsync(suggested, window?.Invoke() ?? 0);
+                    // Пока выбирали, куда сохранить, профиль закрыли: записывать загрузку некуда.
+                    if (context.IsClosed) { e.Cancel = true; return; }
                     if (picked == null) { e.Cancel = true; if (retryTab()) closePage(); return; }
                     e.ResultFilePath = picked;
                 }
@@ -284,9 +337,7 @@ public static class Downloads
                     State = DownloadState.InProgress, Operation = op, LastTick = DateTime.UtcNow,
                 };
                 Track(record, op);
-                Items.Insert(0, record);
-                while (Items.Count > Max) Items.RemoveAt(Items.Count - 1);
-                RaiseChanged();
+                context.Downloads.Add(record);
                 Notice?.Invoke(record, false);
                 if (retryTab()) closePage();
             }
@@ -378,16 +429,21 @@ public static class Downloads
                     break;
             }
             record.Speed = 0;
-            RaiseChanged();
+            if (!record.IsActive) Running.Remove(record);
+            record.List?.RaiseChanged();
         };
+        Running.Add(record);
         _speedTimer.Start();
     }
+
+    /// <summary>Профиль закрыли: событий от этой загрузки можно и не дождаться.</summary>
+    internal static void Forget(DownloadRecord d) => Running.Remove(d);
 
     private static void UpdateSpeed()
     {
         var now = DateTime.UtcNow;
         var any = false;
-        foreach (var d in Items)
+        foreach (var d in Running)
         {
             if (d.State != DownloadState.InProgress) continue;
             any = true;
@@ -425,18 +481,17 @@ public static class Downloads
     {
         long size = 0;
         try { size = new System.IO.FileInfo(path).Length; } catch { /* нет */ }
-        Items.Insert(0, new DownloadRecord
+        Open.Add(new DownloadRecord
         {
             Url = url, Path = path, TotalBytes = size, ReceivedBytes = size, State = DownloadState.Completed,
             FinishedUtc = DateTime.UtcNow, IsNew = true,
         });
-        RaiseChanged();
     }
 
     // ───────────────────────────── действия ─────────────────────────────
 
     /// <summary>Открыть скачанный файл (и он больше не новый).</summary>
-    public static void Open(DownloadRecord d)
+    public static void OpenFile(DownloadRecord d)
     {
         MarkSeen(d);
         if (!File.Exists(d.Path)) { ShowInFolder(d); return; }
@@ -465,13 +520,13 @@ public static class Downloads
     {
         if (!d.IsNew) return;
         d.IsNew = false;
-        RaiseChanged();
+        d.List?.RaiseChanged();
     }
 
     public static void Pause(DownloadRecord d)
     {
         if (d.Operation == null) return;
-        try { d.Operation.Pause(); d.State = DownloadState.Paused; d.Speed = 0; RaiseChanged(); } catch { /* уже */ }
+        try { d.Operation.Pause(); d.State = DownloadState.Paused; d.Speed = 0; d.List?.RaiseChanged(); } catch { /* уже */ }
     }
 
     public static void Resume(DownloadRecord d)
@@ -484,8 +539,9 @@ public static class Downloads
                 d.State = DownloadState.InProgress;
                 d.LastBytes = d.ReceivedBytes;
                 d.LastTick = DateTime.UtcNow;
+                Running.Add(d);
                 _speedTimer.Start();
-                RaiseChanged();
+                d.List?.RaiseChanged();
                 return;
             }
             catch { /* ниже */ }
@@ -498,26 +554,18 @@ public static class Downloads
     /// <summary>Скачать заново (строка уходит из списка — придёт новая).</summary>
     public static void Again(DownloadRecord d)
     {
-        if (d.IsActive) Cancel(d);
-        Items.Remove(d);
-        RaiseChanged();
-        if (Uri.TryCreate(d.Url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https") Retry(d.Url);
+        var owner = d.List?.Owner;
+        Remove(d);
+        if (owner != null && Uri.TryCreate(d.Url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https") Retry(d.Url, owner);
     }
 
     public static void Remove(DownloadRecord d)
     {
         if (d.IsActive) Cancel(d);
-        Items.Remove(d);
-        RaiseChanged();
+        d.List?.Remove(d);
+        d.List = null;
     }
 
-    /// <summary>Очистить список: уходят законченные, идущие остаются; новых файлов больше нет.</summary>
-    public static void Clear()
-    {
-        var active = Items.Where(d => d.IsActive).ToList();
-        Items.Clear();
-        foreach (var d in active) Items.Add(d);
-        foreach (var d in Items) d.IsNew = false;
-        RaiseChanged();
-    }
+    /// <inheritdoc cref="DownloadList.Clear"/>
+    public static void Clear() => Open.Clear();
 }

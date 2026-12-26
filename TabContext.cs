@@ -1,0 +1,58 @@
+using Microsoft.UI.Xaml.Media.Imaging;
+
+namespace MyBrowser.Next;
+
+/// <summary>
+/// Владелец страницы: каким движком её открывать и куда писать историю, значки, загрузки, звук сайтов. Есть у каждой страницы
+/// (<see cref="PageView.Context"/>) и не меняется, пока она жива: вкладку переносят в другое окно — владелец едет с ней.
+/// Ссылка, новое окно страницы, копия вкладки, поиск по картинке получают владельца той страницы, откуда их открыли; «+», строка адреса,
+/// закладки, история — владельца окна (<see cref="MainWindow.WindowContext"/>). Везде это обязательный параметр: забытый владелец —
+/// ошибка сборки, а не запись не туда.
+/// </summary>
+public sealed class TabContext(PageStore store, EngineHost engine, DownloadList downloads, ProfileInfo? profile)
+{
+    /// <summary>Цвет инкогнито.</summary>
+    public const string IncognitoColor = "#A93DE8";
+
+    public PageStore Store { get; } = store;
+    public EngineHost Engine { get; } = engine;
+    public DownloadList Downloads { get; } = downloads;
+    /// <summary>Профиль страницы; null — инкогнито.</summary>
+    public ProfileInfo? Profile { get; } = profile;
+
+    public PageOwnerKind Kind => Store.Kind;
+    /// <summary>Профиль закрыли: новые страницы не открываются, прежние не пишут.</summary>
+    public bool IsClosed => Store.IsClosed;
+    /// <summary>Страница профиля, открытого сейчас: только такие вкладки сохраняются, видны расширениям и пишут в историю уведомлений.</summary>
+    public bool IsOpenProfile => Kind == PageOwnerKind.OpenProfile && !IsClosed;
+
+    public string Name => Profile?.Name ?? "Инкогнито";
+    public string Color => Profile is { } p ? ProfileColor.Of(p) : IncognitoColor;
+
+    /// <summary>Сохранённый значок страницы: списки и кэш значков — открытого профиля, у остальных читается из своих файлов.</summary>
+    public Task<BitmapImage?> IconForAsync(string url) => IsOpenProfile ? Icons.ForBookmarkAsync(url) : TabIcons.LoadAsync(Store.Files, url);
+
+    // ───────────────────────────── открытый профиль ─────────────────────────────
+
+    /// <summary>
+    /// Владелец страниц открытого профиля. Профиля сейчас нет — последний закрытый (или <see cref="EngineHost.None"/>): страницу он не откроет
+    /// и ничего не запишет.
+    /// </summary>
+    public static TabContext Open { get; private set; } = None();
+
+    private static TabContext None()
+    {
+        var store = new IncognitoPageStore(() => []);
+        store.Close();
+        return new TabContext(store, EngineHost.None, new DownloadList(), null);
+    }
+
+    /// <summary>Профиль открыт (<see cref="Session.Open"/>), его движок запускается: дальше страницы — его.</summary>
+    public static void OpenProfile(ProfileInfo profile, ProfileFiles files, EngineHost engine) =>
+        MyBrowser.Next.Downloads.Open.Owner = Open = new TabContext(
+            new ProfilePageStore(PageOwnerKind.OpenProfile, profile, files, Session.History, Session.Bookmarks, () => Session.Ui.MutedSites, Session.SaveSoon),
+            engine, MyBrowser.Next.Downloads.Open, profile);
+
+    /// <summary>Данные профиля сохранены и отпущены: его страницы, которые ещё не ответили, никуда не пишут.</summary>
+    public static void CloseProfile() => Open.Store.Close();
+}

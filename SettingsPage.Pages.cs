@@ -753,7 +753,7 @@ public sealed partial class SettingsPage
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         if (d.FileExists)
         {
-            buttons.Children.Add(SmallIcon("", "Открыть", () => Downloads.Open(d)));
+            buttons.Children.Add(SmallIcon("", "Открыть", () => Downloads.OpenFile(d)));
             buttons.Children.Add(SmallIcon("", "Показать в папке", () => Downloads.ShowInFolder(d)));
         }
         else if (!d.IsActive && d.Url.Length > 0)

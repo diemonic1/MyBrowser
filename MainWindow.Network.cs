@@ -125,7 +125,7 @@ public sealed partial class MainWindow
         };
     }
 
-    private void OnAppPageReady(Site site, CoreWebView2 cw) => AttachPageExtras(cw, null, site);
+    private void OnAppPageReady(Site site, CoreWebView2 cw) => AttachPageExtras(cw, site.Context, null, site);
 
     /// <summary>Событие сети (фоновый поток): запоминаем, стала ли сеть другой, и ждём, пока всё уляжется.</summary>
     private void OnNetworkEvent()
@@ -248,9 +248,9 @@ public sealed partial class MainWindow
         var near = app.View?.XamlRoot?.ContentIslandEnvironment is { } island ? Microsoft.UI.Win32Interop.GetWindowFromWindowId(island.AppWindowId) : 0;
         if (near == 0 || !Native.IsWindowVisible(near)) near = (Focused ?? this)._hwnd;
         // Вынесли видео приложения: «вернуться» открывает приложение там же, где по щелчку на уведомлении.
-        if (VideoWindow.TryOpen(e, app.View, near, () => OpenFromNotification(app, null))) return;
+        if (VideoWindow.TryOpen(e, app.Context, app.View, near, () => OpenFromNotification(app, null))) return;
         // «Картинка в картинке» попап не заслоняет; всплывающее окно (вход) открылось бы под ним — попап убирается.
-        if (TryOpenPageWindow(e, app.Picture, app.View, near, null))
+        if (TryOpenPageWindow(e, app.Picture, app.Context, app.View, near, null))
         {
             if (PageWindow.All.LastOrDefault() is { IsPicture: false }) _edge?.ClosePopup();
             return;
@@ -273,6 +273,6 @@ public sealed partial class MainWindow
             _edge?.ClosePopup();
             w.BringToFront();
         }
-        _ = w.OpenLinkedTabAsync(e, after: w._active);
+        _ = w.OpenLinkedTabAsync(e, app.Context, after: w._active);
     }
 }

@@ -342,7 +342,7 @@ public sealed partial class MainWindow
         if (_lastPopupClosedExt == id && DateTime.UtcNow - _lastPopupClosedUtc < TimeSpan.FromMilliseconds(350)) return;
         _extPopup?.Close();
         _extPanel.Hide();
-        var page = new ExtensionPage(ExtensionPageKind.Popup, id) { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        var page = new ExtensionPage(ExtensionPageKind.Popup, id, WindowContext) { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         _extPopup = page;
         TrackPage(page);
         void Place()
@@ -378,7 +378,7 @@ public sealed partial class MainWindow
     {
         var engine = 0;
         page.EngineWindow += w => { engine = w; _extPopups[w] = owner ?? _vw; ExtensionsHub.Runtime?.StateChanged(); };
-        page.OpenInTab += url => OpenTab(url, activate: true, after: _active);
+        page.OpenInTab += url => OpenTab(url, page.Context, activate: true, after: _active);
         page.OpenApp += (url, byUser) => OpenAppLink(url, "chrome-extension://" + page.ExtensionId, byUser);
         page.Closed += () =>
         {
@@ -397,14 +397,14 @@ public sealed partial class MainWindow
         BringToFront();
         // Настройки расширения — всегда отдельной вкладкой с её адресом (уже открыты — переходим на неё).
         if (_strip.Tabs.FirstOrDefault(t => string.Equals(t.Url, url, StringComparison.OrdinalIgnoreCase)) is { } opened) { Activate(opened); return; }
-        OpenTab(url, activate: true);
+        OpenTab(url, WindowContext, activate: true);
     }
 
     private void OpenExtensionSidePanel(string id, string url)
     {
         if (_extSide is { } open && open.ExtensionId == id) return;
         _extSide?.Close();
-        var page = new ExtensionPage(ExtensionPageKind.SidePanel, id)
+        var page = new ExtensionPage(ExtensionPageKind.SidePanel, id, WindowContext)
         {
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Stretch, Margin = new Thickness(0, 4, 12, 12),
         };
@@ -428,6 +428,8 @@ public sealed partial class MainWindow
     /// <summary>Регистрирует страницу как «вкладку» для chrome.tabs (по окну движка); tab == null — стартовая страница.</summary>
     private async Task RegisterExtHostAsync(CoreWebView2 cw, BrowserTab? tab)
     {
+        // Движок расширений один — открытого профиля. Страниц других движков он не видит, а номера окон у движков совпадают.
+        if (!(tab?.Context ?? WindowContext).IsOpenProfile) return;
         try
         {
             if (await ExtensionRuntime.WindowIdAsync(cw) is not { } w) return;
@@ -525,11 +527,12 @@ public sealed partial class MainWindow
     /// <summary>Запуск движка расширений профиля: скрытая страница-мост и сверка с библиотекой.</summary>
     private async Task StartExtensionsAsync()
     {
-        if (Engine.EnvironmentTask is not { } envTask || Session.Profile is not { } profile) return;
+        var context = WindowContext;
+        if (!context.IsOpenProfile || context.Profile is not { } profile) return;
         var data = Session.Data;
         try
         {
-            var env = await envTask;
+            var env = await context.Engine.Env;
             try
             {
                 var version = env.BrowserVersionString.Split(' ')[0];
@@ -538,19 +541,19 @@ public sealed partial class MainWindow
             catch { /* версия по умолчанию */ }
             await ExtensionsHub.RefreshDevAsync(); // правки в папках dev-расширений, пока программа была закрыта (диск — в фоне)
             await Task.Run(ExtensionLibrary.UpgradeShims); // программа обновилась — свежий мост в копиях расширений
-            if (Engine.EnvironmentTask != envTask || Session.Data != data) return;
+            if (context.IsClosed || Session.Data != data) return;
             var bridge = new ExtensionBridge();
             _extBridge = bridge;
-            var cw = await Engine.TrackAsync(envTask, () => bridge.StartAsync(env));
+            var cw = await context.Engine.TrackAsync(() => bridge.StartAsync(env));
             OpenTrace.Step("расширения: мост подключён");
-            if (Engine.EnvironmentTask != envTask || _extBridge != bridge) { bridge.Shutdown(); return; } // профиль уже закрыли
+            if (context.IsClosed || _extBridge != bridge) { bridge.Shutdown(); return; } // профиль уже закрыли
             var rt = new ExtensionRuntime(cw, _extUi ??= new ExtUi(this), data.Extensions, Session.SaveSoon) { Paused = data.ExtensionsPaused };
             ExtensionsHub.ProfileId = profile.Id;
             ExtensionsHub.Pinned = data.PinnedExtensions;
             ExtensionsHub.Runtime = rt;
             await rt.StartAsync();
             OpenTrace.Step("расширения: готовы");
-            if (Engine.EnvironmentTask != envTask) return;
+            if (context.IsClosed) return;
             RunWaitingClick();
             ExtensionsHub.WatchUnpacked();
             ExtensionsHub.RaiseChanged();
@@ -672,7 +675,7 @@ public sealed partial class MainWindow
             var win = Target(vw, w);
             if (IsSettingsLink(url)) { win.OpenSettingsLink(url); return 0; } // адрес настроек — наши настройки, а не страница движка
             if (AppLinks.Is(url)) { win.OpenAppLink(url, "chrome-extension://", byUser: false); return 0; } // какое расширение — здесь не известно
-            var tab = win.OpenTab(url, active, after: win._active);
+            var tab = win.OpenTab(url, win.WindowContext, active, after: win._active);
             if (tab.Loaded != null) await tab.Loaded;
             if (tab.EngineWindow == 0 && tab.View.CoreWebView2 is { } cw) await win.RegisterExtHostAsync(cw, tab);
             return tab.EngineWindow;
@@ -705,7 +708,7 @@ public sealed partial class MainWindow
                 var url = urls.FirstOrDefault() ?? "about:blank";
                 var ext = url.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) ? url[19..].Split('/')[0] : "";
                 var vw = ++_extWindowSeq;
-                var win = new ExtensionWindow(ext, width, height, left, top, (Focused ?? w)._hwnd);
+                var win = new ExtensionWindow(ext, w.WindowContext, width, height, left, top, (Focused ?? w)._hwnd);
                 w._extWindows[vw] = win;
                 w.TrackPage(win.Page, vw);
                 win.ActiveChanged += () => ExtensionsHub.Runtime?.StateChanged();
@@ -726,8 +729,8 @@ public sealed partial class MainWindow
             }
             // Новое окно открыть нельзя (профиль меняется) — вкладки в окне, с которым работают.
             var target = Focused ?? w;
-            var tab = target.OpenTab(urls.FirstOrDefault() ?? target._ui.StartUrl, activate: focused);
-            foreach (var u in urls.Skip(1)) target.OpenTab(u, activate: false, after: tab);
+            var tab = target.OpenTab(urls.FirstOrDefault() ?? target._ui.StartUrl, target.WindowContext, activate: focused);
+            foreach (var u in urls.Skip(1)) target.OpenTab(u, target.WindowContext, activate: false, after: tab);
             if (tab.Loaded != null) await tab.Loaded;
             return target._vw;
         }

@@ -64,7 +64,7 @@ public sealed partial class MainWindow
             Downloads.Init(DispatcherQueue);
             Downloads.Hwnd = _hwnd;
             Downloads.Ui = () => _ui;
-            Downloads.Retry = url => (Focused ?? this).RetryDownload(url);
+            Downloads.Retry = (url, context) => (Focused ?? this).RetryDownload(url, context);
         }
         Downloads.Notice += ShowDownloadNotice;
         Downloads.Changed += UpdateDownloadsButton;
@@ -166,23 +166,23 @@ public sealed partial class MainWindow
     // ───────────────────────────── страницы ─────────────────────────────
 
     /// <summary>Загрузки страницы — в менеджер. Для вкладки, открытой ради «Скачать снова», вкладка закрывается, когда загрузка началась.</summary>
-    private void WireDownloads(CoreWebView2 cw, BrowserTab? tab, Func<nint>? window = null)
+    private void WireDownloads(CoreWebView2 cw, TabContext context, BrowserTab? tab, Func<nint>? window = null)
     {
         if (tab == null)
         {
-            Downloads.Attach(cw, () => false, () => { }, window);
+            Downloads.Attach(cw, context, () => false, () => { }, window);
             return;
         }
-        Downloads.Attach(cw, () => Host(tab)._retryTabs.Contains(tab), () =>
+        Downloads.Attach(cw, context, () => Host(tab)._retryTabs.Contains(tab), () =>
         {
             Host(tab)._retryTabs.Remove(tab);
             DispatcherQueue.TryEnqueue(() => { if (!tab.Removed) Host(tab).CloseTab(tab); });
         });
     }
 
-    private void RetryDownload(string url)
+    private void RetryDownload(string url, TabContext context)
     {
-        var tab = OpenTab(url, activate: false, after: _active);
+        var tab = OpenTab(url, context, activate: false, after: _active);
         _retryTabs.Add(tab);
     }
 
@@ -232,7 +232,7 @@ public sealed partial class MainWindow
         _noticeHovered = false;
         HideDownloadNotice();
         if (d == null) return;
-        if (d.FileExists) Downloads.Open(d);
+        if (d.FileExists) Downloads.OpenFile(d);
         else ToggleDownloads();
     }
 

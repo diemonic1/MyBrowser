@@ -330,7 +330,7 @@ public sealed partial class MainWindow
             e.Handled = true;
             SetAddressText(fill);
             HideSuggestions();
-            OpenFromAddress(AddressTarget(fill), newTab: false);
+            OpenFromAddress(AddressTarget(fill), newTab: false, WindowContext);
         };
         _suggestRows.Add(hover);
         _suggestFill.Add(fill);
@@ -522,6 +522,6 @@ public sealed partial class MainWindow
         var q = _address.Text.Trim();
         if (q.Length == 0) { FocusAddress(); return; }
         HideSuggestions();
-        OpenFromAddress(b.Builtin ? AddressTarget(q) : b.UrlFor(q), newTab);
+        OpenFromAddress(b.Builtin ? AddressTarget(q) : b.UrlFor(q), newTab, WindowContext);
     }
 }

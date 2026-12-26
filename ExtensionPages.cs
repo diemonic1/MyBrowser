@@ -50,7 +50,7 @@ public sealed class ExtensionPage : Grid
         """;
 
     private readonly ExtensionPageKind _kind;
-    private readonly WebView2 _view = new PageView();
+    private readonly PageView _view;
     private readonly Border _frame = new();
     private readonly TextBlock _title = new();
     private bool _sized, _closed, _revealQueued;
@@ -77,8 +77,12 @@ public sealed class ExtensionPage : Grid
 
     public const double SideMinWidth = 260;
 
-    public ExtensionPage(ExtensionPageKind kind, string extId)
+    /// <summary>Чья страница.</summary>
+    public TabContext Context => _view.Context;
+
+    public ExtensionPage(ExtensionPageKind kind, string extId, TabContext context)
     {
+        _view = new PageView(context);
         _kind = kind;
         ExtensionId = extId;
         var color = kind == ExtensionPageKind.Popup ? Colors.White : Color.FromArgb(255, 0x2A, 0x2A, 0x2A);
@@ -161,7 +165,7 @@ public sealed class ExtensionPage : Grid
     {
         try
         {
-            await Engine.AttachAsync(_view);
+            await _view.Context.Engine.AttachAsync(_view);
             if (_closed) return;
             _view.DefaultBackgroundColor = _kind == ExtensionPageKind.Popup ? Colors.White : Color.FromArgb(255, 0x2A, 0x2A, 0x2A);
             var cw = _view.CoreWebView2;

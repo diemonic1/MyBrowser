@@ -12,10 +12,11 @@ public sealed partial class MainWindow
     /// <summary>Движок текущего профиля: любая открытая страница — у всех приложений и вкладок профиля он общий.</summary>
     public async Task<CoreWebView2?> SiteDataViewAsync()
     {
-        var views = _strip.Tabs.Select(t => t.View).Append(_home).Concat(Apps.All.Select(s => s.View)).Append(_siteDataView);
+        var context = WindowContext;
+        var views = _strip.Tabs.Where(t => t.Context == context).Select(t => (WebView2)t.View).Append(_home).Concat(Apps.All.Select(s => s.View)).Append(_siteDataView);
         foreach (var view in views)
             if (view?.CoreWebView2 is { } cw) return cw;
-        if (Engine.EnvironmentTask == null) return null;
+        if (context.IsClosed) return null;
         try
         {
             if (_siteDataView != null)
@@ -23,9 +24,9 @@ public sealed partial class MainWindow
                 _pages.Children.Remove(_siteDataView);
                 try { _siteDataView.Close(); } catch { /* уже закрыта */ }
             }
-            _siteDataView = new WebView2 { Visibility = Visibility.Collapsed };
+            _siteDataView = new PageView(context) { Visibility = Visibility.Collapsed };
             _pages.Children.Add(_siteDataView);
-            await Engine.AttachAsync(_siteDataView);
+            await context.Engine.AttachAsync(_siteDataView);
             return _siteDataView.CoreWebView2;
         }
         catch (OperationCanceledException) { return null; }

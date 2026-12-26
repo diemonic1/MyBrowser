@@ -18,7 +18,7 @@ public sealed partial class MainWindow
         _history = new HistoryPanel(this, HistoryIconAsync);
         Grid.SetRow(_history, 3);
         Grid.SetColumn(_history, 1);
-        _history.OpenRequested += url => OpenTab(url, activate: true, after: _active);
+        _history.OpenRequested += url => OpenTab(url, WindowContext, activate: true, after: _active);
         _history.ConfirmClear = async () => await _dialogs.Choose("Очистить историю?",
             $"Удалится вся история просмотров профиля «{Session.Profile?.Name}».", "Очистить", "Отмена") == 0;
         Root.Children.Add(_history);
@@ -60,11 +60,11 @@ public sealed partial class MainWindow
             {
                 if (site.View?.Parent is Panel host) LinkStatus.For(host).Set(ExtensionMenus.Safe(() => cw.StatusBarText));
             };
-            AttachImageMenu(cw, () => site.View, address => (Focused ?? this).OpenUrl(address), fromApp: true);
+            AttachImageMenu(cw, site.Context, () => site.View, address => (Focused ?? this).OpenUrl(address, site.Context), fromApp: true);
             AttachExtensionMenu(cw, () => ExtAppWindow(site));
             _ = RegisterExtAppAsync(site, cw);
             cw.NotificationReceived += (_, e) => OnAppEngineNotification(site, e);
-            WireDownloads(cw, null, () => site is { IsInPopup: true, View: { } page } ? PageHost.WindowOf(page) : 0);
+            WireDownloads(cw, site.Context, null, () => site is { IsInPopup: true, View: { } page } ? PageHost.WindowOf(page) : 0);
         };
     }
 

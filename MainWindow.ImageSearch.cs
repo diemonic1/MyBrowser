@@ -57,7 +57,7 @@ public sealed partial class MainWindow
         """;
 
     /// <summary>Стартовая страница: следим за вставкой картинки.</summary>
-    private void AttachPasteImageSearch(CoreWebView2 cw)
+    private void AttachPasteImageSearch(CoreWebView2 cw, TabContext context)
     {
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(PasteScript);
         cw.DOMContentLoaded += (_, _) => ApplyPasteImageSearch(cw);
@@ -67,7 +67,7 @@ public sealed partial class MainWindow
             try { message = e.TryGetWebMessageAsString(); }
             catch { return; }
             if (message != PasteMessage || !_ui.PasteImageSearch) return;
-            DispatcherQueue.TryEnqueue(() => _ = SearchImageFromClipboardAsync());
+            DispatcherQueue.TryEnqueue(() => _ = SearchImageFromClipboardAsync(context));
         };
     }
 
@@ -84,10 +84,10 @@ public sealed partial class MainWindow
     private void SearchDroppedImage(PageView page, Func<MainWindow> owner) => page.Files.Unwanted = files =>
         _ui.PasteImageSearch && UrlUtil.IsStartPage(page.CoreWebView2?.Source ?? "", _ui.StartUrl)
         && files.FirstOrDefault(f => ImageExtensions.Contains(Path.GetExtension(f))) is { } image
-            ? ("Найти по картинке", () => _ = owner().SearchImageFileAsync(image))
+            ? ("Найти по картинке", () => _ = owner().SearchImageFileAsync(image, page.Context))
             : null;
 
-    private async Task SearchImageFileAsync(string path)
+    private async Task SearchImageFileAsync(string path, TabContext context)
     {
         try
         {
@@ -96,31 +96,31 @@ public sealed partial class MainWindow
                 using var stream = new InMemoryRandomAccessStream();
                 await stream.WriteAsync((await File.ReadAllBytesAsync(path)).AsBuffer());
                 stream.Seek(0);
-                if (await ScaledPngAsync(stream) is { } image) await SearchImageGoogleAsync(image);
+                if (await ScaledPngAsync(stream) is { } image) await SearchImageGoogleAsync(image, context);
             }
             // Файл бросает на сайт сама программа: буфер обмена остаётся каким был.
-            else if (await OpenYandexImagesAsync() is { View: PageView page }) await page.Files.GiveAsync(path);
+            else if (await OpenYandexImagesAsync(context) is { View: PageView page }) await page.Files.GiveAsync(path);
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    private async Task SearchImageFromClipboardAsync()
+    private async Task SearchImageFromClipboardAsync(TabContext context)
     {
         try
         {
             if (_ui.ImageSearchEngine == ImageSearchEngine.Google)
             {
-                if (await ClipboardImagePngAsync() is { } image) await SearchImageGoogleAsync(image);
+                if (await ClipboardImagePngAsync() is { } image) await SearchImageGoogleAsync(image, context);
             }
-            else await SearchImageYandexPasteAsync();
+            else await SearchImageYandexPasteAsync(context);
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Яндекс Картинки: открываем сайт в новой вкладке и вставляем картинку из буфера настоящей вставкой движка.</summary>
-    private async Task SearchImageYandexPasteAsync()
+    private async Task SearchImageYandexPasteAsync(TabContext context)
     {
-        if (await OpenYandexImagesAsync() is not { } tab || tab.View.CoreWebView2 is not { } cw) return;
+        if (await OpenYandexImagesAsync(context) is not { } tab || tab.View.CoreWebView2 is not { } cw) return;
         // Настоящая вставка движка (команда paste), как от Ctrl+V: страница получает картинку из системного буфера.
         const string key = "\"modifiers\":2,\"key\":\"v\",\"code\":\"KeyV\",\"windowsVirtualKeyCode\":86,\"nativeVirtualKeyCode\":86";
         await cw.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", "{\"type\":\"rawKeyDown\"," + key + ",\"commands\":[\"paste\"]}");
@@ -128,9 +128,10 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Новая вкладка с Яндекс Картинками, готовая принять картинку; null — не загрузилась или её закрыли.</summary>
-    private async Task<BrowserTab?> OpenYandexImagesAsync()
+    private async Task<BrowserTab?> OpenYandexImagesAsync(TabContext context)
     {
-        var tab = OpenTab(ImageSearch.YandexPage, activate: true, after: _active);
+        if (context.IsClosed) return null; // пока читали картинку, профиль сменили
+        var tab = OpenTab(ImageSearch.YandexPage, context, activate: true, after: _active);
         if (tab.Loaded != null) await tab.Loaded;
         if (tab.Removed || tab.View.CoreWebView2 is not { } cw) return null;
 
@@ -158,18 +159,19 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Картинка отправляется в Google Lens формой (как «Найти через Google» в Chrome), новая вкладка открывает результаты.</summary>
-    private async Task SearchImageGoogleAsync((byte[] Png, int Width, int Height) image)
+    private async Task SearchImageGoogleAsync((byte[] Png, int Width, int Height) image, TabContext context)
     {
-        var tab = OpenTab(null, activate: true, after: _active);
+        if (context.IsClosed) return;
+        var tab = OpenTab(null, context, activate: true, after: _active);
         if (tab.Loaded != null) await tab.Loaded;
-        if (tab.Removed || tab.View.CoreWebView2 is not { } cw || Engine.EnvironmentTask is not { } envTask) return;
+        if (tab.Removed || tab.View.CoreWebView2 is not { } cw) return;
 
         var form = ImageSearch.GoogleUpload(image.Png, image.Width, image.Height);
         using var body = new InMemoryRandomAccessStream();
         await body.WriteAsync(form.Body.AsBuffer());
         body.Seek(0);
 
-        var env = await envTask;
+        var env = await context.Engine.Env;
         var request = env.CreateWebResourceRequest(form.Url, "POST", body, "Content-Type: " + form.ContentType);
         if (_active == tab) tab.View.Focus(FocusState.Programmatic);
         cw.NavigateWithWebResourceRequest(request);
@@ -235,14 +237,16 @@ public sealed partial class MainWindow
     // ───────────────────────────── пункты меню картинки на странице ─────────────────────────────
 
     /// <summary>
-    /// Подключает пункты к меню страницы <paramref name="cw"/>. <paramref name="openUrl"/> — как открыть адрес «в новой
+    /// Подключает пункты к меню страницы <paramref name="cw"/>. <paramref name="open"/> — как открыть адрес «в новой
     /// вкладке» (из вкладки — рядом с ней, и браузер сразу переключается на неё); <paramref name="fromApp"/> — страница в приложении:
     /// браузер показывается сам, а адрес открывается сразу.
     /// </summary>
+    /// <param name="context">Чья страница: всё, что из неё ищут и открывают, — того же владельца.</param>
     /// <param name="tab">Вкладка страницы: меню строит окно, где она сейчас (вкладку могли перенести в другое окно).</param>
     /// <param name="view">Элемент страницы: у него открывается меню программы (<see cref="PageMenu"/>).</param>
-    private void AttachImageMenu(CoreWebView2 cw, Func<FrameworkElement?> view, Action<string> openUrl, bool fromApp, BrowserTab? tab = null)
+    private void AttachImageMenu(CoreWebView2 cw, TabContext context, Func<FrameworkElement?> view, Action<string> open, bool fromApp, BrowserTab? tab = null)
     {
+        void openUrl(string url) { if (!context.IsClosed) open(url); }
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(ContextImageScript);
         TrackFrames(cw);
         ImageDrag.Attach(cw, view);
@@ -257,7 +261,7 @@ public sealed partial class MainWindow
             try { if (tab != null) AddScreenshotItem(cw, e, tab); }
             catch (Exception ex) { Journal.Log(ex); }
             var images = Task.CompletedTask;
-            try { images = Host(tab).AddImageItemsAsync(cw, e, openUrl, fromApp); }
+            try { images = Host(tab).AddImageItemsAsync(cw, e, context, openUrl, fromApp); }
             catch (Exception ex) { Journal.Log(ex); }
             _ = PageMenu.ShowAsync(cw, e, view(), images, openUrl, CopyText);
         };
@@ -285,7 +289,7 @@ public sealed partial class MainWindow
     /// сайта) вид цели бывает не «картинка». Поиск по картинке есть всегда, даже если поиск из буфера на стартовой выключен;
     /// сайт — тот же, что выбран для него в настройках (Яндекс Картинки или Google).
     /// </summary>
-    private async Task AddImageItemsAsync(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, Action<string> openUrl, bool fromApp)
+    private async Task AddImageItemsAsync(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, TabContext context, Action<string> openUrl, bool fromApp)
     {
         var target = e.ContextMenuTarget;
         var at = ImageItemsIndex(e.MenuItems);
@@ -293,7 +297,7 @@ public sealed partial class MainWindow
         var src = target.HasSourceUri ? ExtensionMenus.Safe(() => target.SourceUri) ?? "" : "";
         if (UsableImageSrc(src))
         {
-            InsertImageItems(cw, e, src, openUrl, fromApp);
+            InsertImageItems(cw, e, context, src, openUrl, fromApp);
             return;
         }
         // Движок часто отдаёт картинку без адреса (VK, russianfood): адрес берём у самой страницы — скрипт
@@ -301,7 +305,7 @@ public sealed partial class MainWindow
         try
         {
             var found = await ContextImageSrcAsync(cw);
-            if (UsableImageSrc(found)) InsertImageItems(cw, e, found, openUrl, fromApp);
+            if (UsableImageSrc(found)) InsertImageItems(cw, e, context, found, openUrl, fromApp);
             else Journal.Log(new Exception($"Меню картинки без адреса: вид {target.Kind}, страница {ExtensionMenus.Safe(() => target.PageUri)}"));
         }
         catch (Exception ex) { Journal.Log(ex); }
@@ -398,7 +402,7 @@ public sealed partial class MainWindow
         return best;
     }
 
-    private void InsertImageItems(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, string src, Action<string> openUrl, bool fromApp)
+    private void InsertImageItems(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, TabContext context, string src, Action<string> openUrl, bool fromApp)
     {
         var target = e.ContextMenuTarget;
         var items = e.MenuItems;
@@ -419,7 +423,7 @@ public sealed partial class MainWindow
         search.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() =>
         {
             if (fromApp) BringToFront();
-            _ = SearchImageFromPageAsync(src, page);
+            _ = SearchImageFromPageAsync(src, page, context);
         });
         items.Insert(at++, search);
         items.Insert(at, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
@@ -430,14 +434,14 @@ public sealed partial class MainWindow
     /// (если её не скачать — Lens ищет по её адресу). Яндекс — поиск по адресу картинки (Яндекс сам её берёт);
     /// картинку, встроенную в страницу (data:), — как со стартовой: через буфер обмена и вставку в Яндекс Картинки.
     /// </summary>
-    private async Task SearchImageFromPageAsync(string src, string page)
+    private async Task SearchImageFromPageAsync(string src, string page, TabContext context)
     {
         try
         {
             var web = !src.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
             if (_ui.ImageSearchEngine == ImageSearchEngine.Yandex && web)
             {
-                OpenTab(ImageSearch.YandexByAddress(src), activate: true, after: _active);
+                OpenTab(ImageSearch.YandexByAddress(src), context, activate: true, after: _active);
                 return;
             }
             byte[]? bytes = null;
@@ -477,8 +481,8 @@ public sealed partial class MainWindow
 
             if (_ui.ImageSearchEngine == ImageSearchEngine.Google)
             {
-                if (png is { } image) await SearchImageGoogleAsync(image);
-                else if (web) OpenTab(ImageSearch.GoogleByAddress(src), activate: true, after: _active);
+                if (png is { } image) await SearchImageGoogleAsync(image, context);
+                else if (web && !context.IsClosed) OpenTab(ImageSearch.GoogleByAddress(src), context, activate: true, after: _active);
                 return;
             }
             // Яндекс и картинка, встроенная в страницу: как со стартовой — вставкой из буфера.
@@ -490,7 +494,7 @@ public sealed partial class MainWindow
             package.SetBitmap(RandomAccessStreamReference.CreateFromStream(clip));
             Clipboard.SetContent(package);
             Clipboard.Flush();
-            await SearchImageYandexPasteAsync();
+            await SearchImageYandexPasteAsync(context);
         }
         catch (Exception ex) { Journal.Log(ex); }
     }

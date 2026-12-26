@@ -781,8 +781,7 @@ public sealed partial class MainWindow : Window
     {
         var first = _firstPage;
         if (_active is { IsSettings: true }) return true;
-        if (Engine.EnvironmentTask is { } engine)
-            try { await engine; } catch { return _home == home; } // не запустился — об этом скажут те, кому он нужен
+        try { await home.Context.Engine.Env; } catch { return _home == home; } // не запустился — об этом скажут те, кому он нужен
         await Task.WhenAny(first.Task, Task.Delay(4000));
         return _home == home;
     }
@@ -806,6 +805,9 @@ public sealed partial class MainWindow : Window
 
     // ───────────────────────────── стартовая страница и вкладки ─────────────────────────────
 
+    /// <summary>Чьи страницы открывает само окно: «+», строка адреса, закладки, история. Ссылки со страницы берут владельца страницы.</summary>
+    internal TabContext WindowContext => TabContext.Open;
+
     private WebView2? CurrentView => _active?.View ?? _home;
 
     /// <summary>
@@ -815,7 +817,7 @@ public sealed partial class MainWindow : Window
     private PageView CreateHome()
     {
         TabloPage.Warm();
-        var home = new PageView();
+        var home = new PageView(WindowContext);
         _home = home;
         _homeReady = _homeDrawn = false;
         (_firstPage, _homeGo, _homeLoaded) = (Signal(), Signal(), Signal());
@@ -830,12 +832,12 @@ public sealed partial class MainWindow : Window
         {
             if (_active is { IsSettings: false }) await Task.WhenAny(_homeGo.Task, FirstPageAsync(home));
             if (_home != home) return;
-            await Engine.AttachAsync(home);
+            await home.Context.Engine.AttachAsync(home);
             if (_home != home) return; // профиль уже сменили
             var cw = home.CoreWebView2;
             AttachCommon(home, null);
-            AttachImageMenu(cw, () => home, address => OpenTab(address, activate: true), fromApp: false);
-            AttachPasteImageSearch(cw);
+            AttachImageMenu(cw, home.Context, () => home, address => OpenTab(address, home.Context, activate: true), fromApp: false);
+            AttachPasteImageSearch(cw, home.Context);
             SearchDroppedImage(home, () => this);
             var ownNavigation = true; // самый первый переход — загрузка самой стартовой; дальше любой чужой адрес — ссылка
             cw.NavigationStarting += (_, e) =>
@@ -845,7 +847,7 @@ public sealed partial class MainWindow : Window
                 if (e.IsRedirected || UrlUtil.IsStartPage(e.Uri, _ui.StartUrl)) return;
                 e.Cancel = true;
                 var target = e.Uri;
-                DispatcherQueue.TryEnqueue(() => { if (_home == home && !TryOpenInBackground(null, target)) OpenTab(target, activate: true); });
+                DispatcherQueue.TryEnqueue(() => { if (_home == home && !TryOpenInBackground(null, target, home.Context)) OpenTab(target, home.Context, activate: true); });
             };
             OpenTrace.Once("стартовая: подключена");
             cw.NavigationCompleted += (_, _) => { OpenTrace.Once("стартовая: загружена"); _homeReady = true; _homeLoaded.TrySetResult(); _startLoadedAt = DateTime.UtcNow; if (_active == null) QueueTint(); };
@@ -867,9 +869,12 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Открывает адрес в новой вкладке (после открытой) и показывает окно.</summary>
-    public void OpenUrl(string url)
+    public void OpenUrl(string url) => OpenUrl(url, WindowContext);
+
+    /// <param name="context">Чья страница просит открыть адрес.</param>
+    internal void OpenUrl(string url, TabContext context)
     {
-        OpenTab(url, activate: true);
+        OpenTab(url, context, activate: true);
         BringToFront();
     }
 
@@ -877,12 +882,12 @@ public sealed partial class MainWindow : Window
     /// Открывает вкладку. <paramref name="url"/> — null: страница подключается к движку, но никуда не переходит
     /// (дальше с ней работает вызвавший — например, отправляет картинку в поиск); ждать — <see cref="BrowserTab.Loaded"/>.
     /// </summary>
-    private BrowserTab OpenTab(string? url, bool activate, BrowserTab? after = null, bool hold = false, PageView? view = null)
+    /// <param name="context">Чья вкладка: владелец страницы, с которой её открыли, а если открывает само окно — <see cref="WindowContext"/>.</param>
+    private BrowserTab OpenTab(string? url, TabContext context, bool activate, BrowserTab? after = null, bool hold = false, PageView? view = null)
     {
         // view — страница, которую уже создали и поставили в окно (OpenBlankAsync).
-        var tab = view == null
-            ? new BrowserTab { Url = url ?? "", Loading = true, Owner = this, Held = hold && !activate }
-            : new BrowserTab { Url = url ?? "", Loading = true, Owner = this, Held = hold && !activate, View = view };
+        var tab = view == null ? new BrowserTab(context) : new BrowserTab(view);
+        (tab.Url, tab.Loading, tab.Owner, tab.Held) = (url ?? "", true, this, hold && !activate);
         tab.Drawn = url == null; // страницу открывает вызвавший, она может остаться и пустой — ждать нечего
         if (view == null) _pages.Children.Add(tab.View);
         var anchor = after ?? _active;
@@ -898,9 +903,9 @@ public sealed partial class MainWindow : Window
     /// но видео, аудио и звук страницы не запускаются, пока вкладку не покажут (<see cref="BrowserTab.Held"/>, WPF: PreloadTabAsync).
     /// Название до загрузки — из закладки (или сайт), значок — сохранённый для этого адреса.
     /// </summary>
-    private BrowserTab OpenBackgroundTab(string url, string? title, BrowserTab? after)
+    private BrowserTab OpenBackgroundTab(string url, string? title, TabContext context, BrowserTab? after)
     {
-        var tab = OpenTab(url, activate: false, after: after, hold: true);
+        var tab = OpenTab(url, context, activate: false, after: after, hold: true);
         tab.Title = string.IsNullOrWhiteSpace(title) ? UrlUtil.HostOf(url) : title.Trim();
         _strip.Refresh(tab);
         _ = PendingIconAsync(tab);
@@ -992,30 +997,30 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            var icon = await Icons.ForBookmarkAsync(tab.Url);
+            var icon = await tab.Context.IconForAsync(tab.Url);
             if (icon != null && !tab.Removed && tab.Icon.Source == null) Host(tab)._strip.SetIcon(tab, icon);
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Запись в историю профиля: вкладка открыла страницу (стартовая и пустые не записываются).</summary>
+    /// <summary>Запись в историю владельца вкладки: она открыла страницу (стартовая и пустые не записываются).</summary>
     private void RecordHistory(BrowserTab tab)
     {
-        if (tab.Removed || !IsSaved(tab) || UrlUtil.IsStartPage(tab.Url, _ui.StartUrl)) return;
-        Session.History.Record(tab.Url, tab.Title, null);
+        if (tab.Removed || !IsSaved(tab.Url) || UrlUtil.IsStartPage(tab.Url, _ui.StartUrl)) return;
+        tab.Context.Store.RecordVisit(tab.Url, tab.Title, null);
     }
 
     private async Task LoadTabAsync(BrowserTab tab, string? url)
     {
         try
         {
-            await Engine.AttachAsync(tab.View);
+            await tab.Context.Engine.AttachAsync(tab.View);
             if (tab.Removed) return;
             var cw = tab.View.CoreWebView2;
             // Вкладку можно перенести в другое окно — обработчики обращаются к окну, где она сейчас (Host), а не к этому.
             AttachCommon(tab.View, tab);
-            AttachImageMenu(cw, () => tab.View, address => Host(tab).OpenTab(address, activate: true, after: tab), fromApp: false, tab);
-            if (tab.View is PageView page) SearchDroppedImage(page, () => Host(tab)); // стартовая бывает и обычной вкладкой
+            AttachImageMenu(cw, tab.Context, () => tab.View, address => Host(tab).OpenTab(address, tab.Context, activate: true, after: tab), fromApp: false, tab);
+            SearchDroppedImage(tab.View, () => Host(tab)); // стартовая бывает и обычной вкладкой
             WireTabAudio(tab, cw);
             WireTranslation(tab, cw);
             // Страница закрывает себя сама (window.close() после входа): движок спрашивает только о том, что ей закрывать можно.
@@ -1038,7 +1043,7 @@ public sealed partial class MainWindow : Window
                 var w = Host(tab);
                 tab.Title = cw.DocumentTitle ?? "";
                 w._strip.Refresh(tab);
-                Session.History.UpdateTitle(tab.Url, tab.Title);
+                tab.Context.Store.UpdateTitle(tab.Url, tab.Title);
                 if (tab == w._active) { w.UpdateAddressTitle(); w.Title = TitleOf(tab); }
             };
             cw.SourceChanged += (_, _) =>
@@ -1057,17 +1062,17 @@ public sealed partial class MainWindow : Window
                 {
                     using var stream = await cw.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
                     if (stream == null || stream.Size == 0) { Host(tab)._strip.SetIcon(tab, null); return; }
-                    var (url, files) = (tab.Url, Session.Files);
+                    var (url, store) = (tab.Url, tab.Context.Store);
                     using var memory = new System.IO.MemoryStream();
                     await stream.AsStreamForRead().CopyToAsync(memory);
                     var png = memory.ToArray();
                     var icon = await TabIcons.DecodeAsync(png);
                     Host(tab)._strip.SetIcon(tab, icon);
                     if (tab.Removed) return;
-                    TabIcons.Save(files, url, png);
+                    TabIcons.Save(store.Files, url, png);
                     // Страница-закладка — значок и за её адресом: у страниц одного сайта он бывает свой.
                     // Адрес закладки может отличаться от адреса вкладки (Notion переадресует на другой домен) — пишем за адресом закладки.
-                    foreach (var saved in Session.Bookmarks.UrlsOfPage(url)) BookmarkIcons.SavePage(files, saved, png);
+                    foreach (var saved in store.Bookmarks?.UrlsOfPage(url) ?? []) BookmarkIcons.SavePage(store.Files, saved, png);
                 }
                 catch (Exception ex) { Journal.Log(ex); }
             };
@@ -1120,21 +1125,21 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Общее у стартовой страницы и вкладок: адрес ссылки, новые окна, кнопки «назад» и «вперёд».</summary>
-    private void AttachCommon(WebView2 view, BrowserTab? tab)
+    private void AttachCommon(PageView view, BrowserTab? tab)
     {
         var cw = view.CoreWebView2;
         cw.Settings.IsStatusBarEnabled = false;
         WatchDrawn(view, tab);
         AttachExtensions(view, tab);
-        WireDownloads(cw, tab);
+        WireDownloads(cw, view.Context, tab);
         WireTabNotifications(cw, tab);
-        AttachPageExtras(cw, tab, null);
+        AttachPageExtras(cw, view.Context, tab, null);
         if (tab == null) TabloPage.OnWallpaper(cw, () => { if (_home == view) { OpenTrace.Step("стартовая: обои загрузились"); RetakeFrame(); } });
         TabloPage.Attach(cw, (url, newTab) => DispatcherQueue.TryEnqueue(() =>
         {
             if (tab == null ? _home != view : tab.Removed) return; // страницу уже закрыли, а профиль могли и сменить
             var w = Host(tab);
-            if (tab == w._active) w.OpenFromAddress(url, newTab); // страница, на которой щёлкнули, — та, что на экране
+            if (tab == w._active) w.OpenFromAddress(url, newTab, view.Context); // страница, на которой щёлкнули, — та, что на экране
         }));
         cw.ContainsFullScreenElementChanged += (_, _) => DispatcherQueue.TryEnqueue(() => Host(tab).SetPageFullScreen(view, cw.ContainsFullScreenElement));
         cw.StatusBarTextChanged += (_, _) => { if (Host(tab) is var w && view == w.CurrentView) w.ShowLinkStatus(cw.StatusBarText); };
@@ -1155,14 +1160,14 @@ public sealed partial class MainWindow : Window
             }
             // Средняя кнопка и Ctrl+щелчок — вкладка в фоне, открытая остаётся на месте (скрипт клавиш шлёт «bgopen» заранее).
             // Это обычный переход по адресу: связь с открывшей страницей ему не нужна.
-            if (w.TryOpenInBackground(tab, e.Uri)) { e.Handled = true; return; }
-            if (w.TryOpenPageWindow(e, hint, view, w._hwnd, () =>
+            if (w.TryOpenInBackground(tab, e.Uri, view.Context)) { e.Handled = true; return; }
+            if (w.TryOpenPageWindow(e, hint, view.Context, view, w._hwnd, () =>
                 {
                     var now = Host(tab);
                     now.BringToFront();
                     if (tab is { Removed: false } && now._active != tab) now.Activate(tab);
                 })) return;
-            _ = w.OpenLinkedTabAsync(e, after: tab);
+            _ = w.OpenLinkedTabAsync(e, view.Context, after: tab);
         };
     }
 
@@ -1172,7 +1177,7 @@ public sealed partial class MainWindow : Window
     /// (window.opener, postMessage), и вход через всплывающее окно возвращается в сайт (WPF: OnNewWindow). Окно, которое страница
     /// открыла сама, без щелчка, экран не забирает: вкладка появляется в фоне.
     /// </summary>
-    internal async Task OpenLinkedTabAsync(CoreWebView2NewWindowRequestedEventArgs e, BrowserTab? after)
+    internal async Task OpenLinkedTabAsync(CoreWebView2NewWindowRequestedEventArgs e, TabContext context, BrowserTab? after)
     {
         if (IsSettingsLink(e.Uri))
         {
@@ -1185,7 +1190,7 @@ public sealed partial class MainWindow : Window
         {
             var url = e.Uri;
             // Окно, открытое страницей без щелчка, встаёт в фоне — и, как любая фоновая вкладка, молчит до показа.
-            var tab = OpenTab(null, activate: e.IsUserInitiated, after: after ?? _active, hold: true);
+            var tab = OpenTab(null, context, activate: e.IsUserInitiated, after: after ?? _active, hold: true);
             if (!string.IsNullOrEmpty(url) && url != "about:blank") { tab.Url = url; tab.Loading = true; _strip.Refresh(tab); }
             if (tab.Loaded != null) await tab.Loaded;
             if (!tab.Removed && TryCore(tab.View) is { } created) e.NewWindow = created;
@@ -1316,7 +1321,7 @@ public sealed partial class MainWindow : Window
     private void OpenStart(bool focusAddress = true)
     {
         if (_ui.StartMode == StartTabMode.Single) { Activate(null, focusAddress); return; }
-        var tab = OpenTab(StartUrl, activate: false);
+        var tab = OpenTab(StartUrl, WindowContext, activate: false);
         Activate(tab, focusAddress);
     }
 
@@ -1429,7 +1434,7 @@ public sealed partial class MainWindow : Window
             var text = _address.Text.Trim();
             if (text.Length == 0) return;
             _programmaticText = _address.Text; // набранное отправлено: дальше строка снова следует за страницей
-            OpenFromAddress(AddressTarget(text), newTab: false);
+            OpenFromAddress(AddressTarget(text), newTab: false, WindowContext);
         }
         else if (e.Key == VirtualKey.Escape)
         {
@@ -1444,7 +1449,8 @@ public sealed partial class MainWindow : Window
     private string AddressTarget(string text) => AppLinks.IsTyped(text) ? text.Trim() : UrlUtil.NormalizeAddress(text, _ui.SearchEngine);
 
     /// <summary>Открывает адрес из строки: на открытой вкладке (на стартовой странице — в новой) или в новой вкладке.</summary>
-    private void OpenFromAddress(string url, bool newTab)
+    /// <param name="context">Чьей будет новая вкладка; на открытой адрес открывает её владелец.</param>
+    private void OpenFromAddress(string url, bool newTab, TabContext context)
     {
         HideSuggestions();
         if (UrlUtil.IsSettings(url))
@@ -1455,7 +1461,7 @@ public sealed partial class MainWindow : Window
         if (AppLinks.Is(url)) { OpenAppLink(url, null, byUser: true); return; }
         if (_active == null || _active.IsSettings || newTab) // вкладка «Настройки» — не страница: адрес открывается новой вкладкой
         {
-            OpenTab(url, activate: true, after: _active);
+            OpenTab(url, context, activate: true, after: _active);
             return;
         }
         var tab = _active;

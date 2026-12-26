@@ -45,7 +45,7 @@ public sealed partial class MainWindow
 
         row.Children.Add(_strip);
         _deviceStrip = new DeviceTabStrip(this, _strip, _ui) { Visibility = Visibility.Collapsed };
-        _deviceStrip.Opened += tab => OpenTab(tab.Url, activate: true, after: _strip.Tabs.LastOrDefault());
+        _deviceStrip.Opened += tab => OpenTab(tab.Url, WindowContext, activate: true, after: _strip.Tabs.LastOrDefault());
         _deviceStrip.Closed += tab => { if (_device is { } d) SyncHub.CloseOtherTab(d, tab); };
         _deviceStrip.NewTabClicked += () => { ShowDevice(null); OpenStart(); };
         _deviceStrip.SizeChanged += (_, _) => QueueCaption();

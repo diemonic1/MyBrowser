@@ -46,13 +46,13 @@ public sealed partial class MainWindow
         return string.Join('.', parts[^Math.Min(take, parts.Length)..]);
     }
 
-    private bool IsSiteMuted(string? url) => SiteKey(url) is { } key && _ui.MutedSites.Contains(key);
+    private bool IsSiteMuted(BrowserTab tab, string? url) => SiteKey(url) is { } key && tab.Context.Store.IsMuted(key);
 
     /// <summary>Правило «насовсем» для открытого во вкладке сайта: выключить звук или снять выключение, сделанное правилом.</summary>
     private void ApplySiteMute(BrowserTab tab)
     {
         if (tab.View.CoreWebView2 is not { } cw) return;
-        if (IsSiteMuted(cw.Source))
+        if (IsSiteMuted(tab, cw.Source))
         {
             tab.MutedBySite = true;
             if (!cw.IsMuted) cw.IsMuted = true;
@@ -112,10 +112,9 @@ public sealed partial class MainWindow
         if (tab.View.CoreWebView2 is not { } cw) return;
         if (cw.IsMuted)
         {
-            if (SiteKey(cw.Source) is { } key && _ui.MutedSites.Remove(key))
+            if (SiteKey(cw.Source) is { } key && tab.Context.Store.SetMuted(key, false))
             {
-                Session.SaveSoon();
-                ForEachSiteTab(key, t =>
+                ForEachSiteTab(key, tab, t =>
                 {
                     t.MutedBySite = false;
                     if (t != tab && t.View.CoreWebView2 is { } other) { other.IsMuted = false; t.IsMuted = false; }
@@ -133,10 +132,8 @@ public sealed partial class MainWindow
     private void SetSiteMuted(BrowserTab tab, bool muted)
     {
         if (SiteKey(tab.View.CoreWebView2?.Source ?? tab.Url) is not { } key) return;
-        if (muted) { if (!_ui.MutedSites.Contains(key)) _ui.MutedSites.Add(key); }
-        else _ui.MutedSites.Remove(key);
-        Session.SaveSoon();
-        ForEachSiteTab(key, t =>
+        tab.Context.Store.SetMuted(key, muted);
+        ForEachSiteTab(key, tab, t =>
         {
             if (t.View.CoreWebView2 is not { } cw) return;
             t.MutedBySite = muted;
@@ -146,10 +143,12 @@ public sealed partial class MainWindow
         });
     }
 
-    private void ForEachSiteTab(string key, Action<BrowserTab> act)
+    /// <summary>Вкладки этого сайта, для которых правило то же, что у <paramref name="like"/> (у профилей оно общее, у инкогнито своё).</summary>
+    private void ForEachSiteTab(string key, BrowserTab like, Action<BrowserTab> act)
     {
+        var muted = like.Context.Store.IsMuted(key);
         foreach (var t in _strip.Tabs.ToList())
-            if (SiteKey(t.View.CoreWebView2?.Source ?? t.Url) == key) act(t);
+            if (SiteKey(t.View.CoreWebView2?.Source ?? t.Url) == key && t.Context.Store.IsMuted(key) == muted) act(t);
     }
 
     /// <summary>Правая кнопка по динамику: выключить звук вкладки и «Отключить звук насовсем (сайт)».</summary>
@@ -162,7 +161,7 @@ public sealed partial class MainWindow
         };
         if (key != null)
         {
-            var already = _ui.MutedSites.Contains(key);
+            var already = tab.Context.Store.IsMuted(key);
             items.Add(new($"Отключить звук насовсем ({key})", already, () => SetSiteMuted(tab, !already)));
         }
         Look.Menu(items).ShowAt(button, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });

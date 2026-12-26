@@ -16,7 +16,19 @@ namespace MyBrowser.Next;
 /// <summary>Вкладка браузера: своя страница и её «таблетка» в полосе вкладок (как BrowserTab в WPF-версии).</summary>
 public sealed class BrowserTab
 {
-    public WebView2 View { get; init; } = new PageView { Visibility = Visibility.Collapsed };
+    public PageView View { get; }
+    /// <summary>Чья это вкладка. Переносят в другое окно — остаётся прежним.</summary>
+    public TabContext Context => View.Context;
+
+    public BrowserTab(TabContext context) : this(new PageView(context) { Visibility = Visibility.Collapsed }) { }
+
+    /// <summary>Страницу уже создали и поставили в окно.</summary>
+    public BrowserTab(PageView view)
+    {
+        View = view;
+        NewCell();
+    }
+
     /// <summary>Постоянный, пока вкладка открыта, и после перезапуска тот же: по нему её закрывают с другого устройства.</summary>
     public string Id = Guid.NewGuid().ToString("N");
     public string Title = "";
@@ -95,8 +107,6 @@ public sealed class BrowserTab
     /// <summary>Вкладка переезжает в другое окно: её страница спрятана, пока движок не отпустит прежнее окно (<see cref="MainWindow.SettleAsync"/>).</summary>
     internal bool Settling;
     internal int SettleVersion;
-
-    public BrowserTab() => NewCell();
 
     /// <summary>Новая «таблетка» (у прежней обработчики полосы прежнего окна); значок вкладки сохраняется.</summary>
     internal void NewCell()

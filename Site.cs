@@ -1,273 +1,9 @@
-﻿using System.Text.RegularExpressions;
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
 
 namespace MyBrowser.Next;
-
-/// <summary>
-/// Браузерный движок профиля. Все страницы профиля — в одном профиле WebView2 «main» (как в WPF-версии):
-/// вошли в аккаунт один раз — вход работает и в приложениях, и во вкладках.
-/// </summary>
-public static class Engine
-{
-    /// <summary>Те же аргументы движка, что у WPF-версии (MainWindow.BaseBrowserArgs + Gpu.BrowserArgs).</summary>
-    private const string BaseArgs =
-        "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows " +
-        "--disable-features=HardwareMediaKeyHandling";
-
-    /// <summary>Одно открытие движка: страницы, которые его ждали, узнают по нему, что профиль за это время закрыли.</summary>
-    private sealed class Opening
-    {
-        public string Folder = "";
-        public Task<CoreWebView2Environment> Env = null!;
-        public int BrowserPid;
-        /// <summary>Сколько страниц подключается прямо сейчас: движок уже запускается, а номера его процесса ещё нет.</summary>
-        public int Attaching;
-        /// <summary>Сколько уже распаковано; null — распаковывать нечего.</summary>
-        public UnpackProgress? Progress;
-        /// <summary>Из профиля уходят — новые страницы не подключаются.</summary>
-        public bool Leaving;
-        public bool Watched;
-    }
-
-    private static Opening? _open;
-
-    /// <summary>Окружение движка открытого профиля (нужно, чтобы собрать запрос с телом, например отправку картинки в поиск).</summary>
-    public static Task<CoreWebView2Environment>? EnvironmentTask => _open?.Env;
-
-    /// <summary>Движок открытого профиля завершился сам (упал): все его страницы мертвы, профиль надо открыть заново.</summary>
-    public static event Action? Died;
-
-    /// <summary>Папка движка ещё распаковывается: страницы ждут, пока не подключится первая.</summary>
-    public static bool Preparing { get; private set; }
-    public static event Action? PreparingChanged;
-
-    /// <summary>Ход распаковки у открытого сейчас профиля; у каждого открытия свой объект.</summary>
-    public static UnpackProgress? Unpacking => Preparing ? _open?.Progress : null;
-
-    private static void SetPreparing(bool on)
-    {
-        if (Preparing == on) return;
-        Preparing = on;
-        PreparingChanged?.Invoke();
-    }
-
-    /// <summary>Движки закрытых профилей, которые ещё завершаются (папка → номер процесса).</summary>
-    private static readonly Dictionary<string, int> Closing = new(StringComparer.OrdinalIgnoreCase);
-
-    public static bool HardwareAcceleration { get; set; } = true;
-
-    /// <summary>Движок этого профиля: у каждого профиля своя папка — входы одного профиля не видны другим.</summary>
-    /// <param name="ready">Папка ещё готовится (профиль с паролем распаковывается): движок запускается после неё, страницы ждут.</param>
-    public static void Open(ProfileInfo profile, string? folder = null, Task? ready = null, UnpackProgress? progress = null)
-    {
-        var opening = _open = new Opening { Folder = folder ?? ProfileStore.PlainWebDir(profile), Progress = progress };
-        opening.Env = CreateAsync(profile, opening, ready);
-        SetPreparing(ready is { IsCompleted: false });
-        StopWaitingOnError(opening);
-    }
-
-    /// <summary>Окружение не создалось — ждать больше нечего: снять «готовится». Отмену (не распаковалось, профиль закрыт) обрабатывает App.</summary>
-    private static async void StopWaitingOnError(Opening opening)
-    {
-        try { await opening.Env; }
-        catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            Journal.Log(ex);
-            if (_open == opening) SetPreparing(false);
-        }
-    }
-
-    /// <summary>
-    /// Закрывает движок и ждёт, пока он завершится и отпустит файлы (профилю с паролем после этого запечатывают рабочую папку).
-    /// </summary>
-    public static async Task CloseAndWaitAsync()
-    {
-        if (_open is not { } opening) return;
-        Close();
-        // Страница как раз подключалась — номер процесса станет известен, когда закончит.
-        for (var i = 0; i < 100 && opening.Attaching > 0; i++) await Task.Delay(100);
-        if (opening.BrowserPid == 0) opening.BrowserPid = await FindBrowserAsync(opening);
-        if (opening.BrowserPid == 0) return; // движок так и не запускался
-        await WaitForExitAsync(opening.BrowserPid, 30);
-        Closing.Remove(opening.Folder);
-    }
-
-    /// <summary>
-    /// Дождаться страниц, которые подключаются прямо сейчас (недолго), и больше не подключать новых: закрытая посреди подключения страница
-    /// могла бы запустить движок уже после того, как папку начали запечатывать. Папка ещё не готова — ждать нечего.
-    /// </summary>
-    public static async Task SettleAsync()
-    {
-        if (_open is not { } opening) return;
-        opening.Leaving = true;
-        for (var i = 0; i < 100 && opening.Attaching > 0; i++) await Task.Delay(30);
-    }
-
-    /// <summary>Номер процесса движка этого открытия, если он запущен, а ни одна страница его не сообщила; 0 — не запущен.</summary>
-    private static async Task<int> FindBrowserAsync(Opening opening)
-    {
-        try
-        {
-            if (!opening.Env.IsCompletedSuccessfully) return 0;
-            var env = await opening.Env;
-            return env.GetProcessInfos().FirstOrDefault(p => p.Kind == CoreWebView2ProcessKind.Browser)?.ProcessId ?? 0;
-        }
-        catch (Exception ex) { Journal.Log(ex); return 0; }
-    }
-
-    /// <summary>Все страницы профиля закрыты: движок завершится сам. Ждать его не надо — следующий профиль в другой папке.</summary>
-    public static void Close()
-    {
-        if (_open is { BrowserPid: not 0 } opening) Closing[opening.Folder] = opening.BrowserPid;
-        EngineWindows.CloseAll();
-        _open = null;
-        SetPreparing(false);
-    }
-
-    private static async Task<CoreWebView2Environment> CreateAsync(ProfileInfo profile, Opening opening, Task? ready)
-    {
-        var folder = opening.Folder;
-        if (ready != null)
-        {
-            // Не распаковалась или из профиля ушли — для ждущих страниц это одно и то же: открывать их негде (об ошибке скажет App).
-            try { await ready; } catch { throw new OperationCanceledException("Папка движка не готова."); }
-            ThrowIfClosed(opening);
-        }
-        // Вернулись в профиль, чей движок ещё завершается: новый в той же папке запускаем после него.
-        if (Closing.Remove(folder, out var pid)) await WaitForExitAsync(pid, 15);
-        OpenTrace.Step("движок: папка свободна, создаю окружение");
-        // Настройки расширений, перенесённые из другого браузера, — пока движок этого профиля не запущен.
-        try { ExtensionImport.ApplyPendingData(profile.Id, System.IO.Path.Combine(folder, "EBWebView", "WV2Profile_main")); }
-        catch (Exception ex) { Journal.Log(ex); }
-        CoreWebView2Environment env;
-        opening.Attaching++; // закрытие профиля дождётся: папку нельзя запечатывать, пока её открывает WebView2
-        try
-        {
-            env = await CoreWebView2Environment.CreateWithOptionsAsync("", folder,
-                new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = Args, AreBrowserExtensionsEnabled = true });
-        }
-        finally { opening.Attaching--; }
-        OpenTrace.Step("движок: окружение создано");
-        ControllerCatch.Watch(env);
-        return env;
-    }
-
-    /// <summary>Пока ждали движок, профиль закрыли: запускать его в этой папке уже нельзя.</summary>
-    private static void ThrowIfClosed(Opening opening)
-    {
-        if (_open != opening || opening.Leaving) throw new OperationCanceledException("Профиль уже закрыт.");
-    }
-
-    /// <summary>Аргументы движка (общие для открытого профиля и фоновых — <see cref="BackgroundProfiles"/>).</summary>
-    internal static string Args => BaseArgs + (HardwareAcceleration
-        ? " --enable-prefer-compositing-to-lcd-text --enable-features=CompositeBackgroundAttachmentFixed"
-        : " --disable-gpu --disable-gpu-compositing --disable-gpu-rasterization");
-
-    /// <summary>Движок этой папки ещё завершается — дождаться (фоновый профиль отпускает папку перед открытием).</summary>
-    internal static void MarkClosing(string folder, int pid) { if (pid != 0) Closing[folder] = pid; }
-
-    private static async Task WaitForExitAsync(int pid, int seconds)
-    {
-        try
-        {
-            using var p = System.Diagnostics.Process.GetProcessById(pid);
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
-            await p.WaitForExitAsync(cts.Token);
-        }
-        catch (ArgumentException) { /* уже завершился */ }
-        catch (Exception ex) { Journal.Log(ex); }
-    }
-
-    /// <summary>
-    /// Браузер представляется сайтам без «Edg/» (WPF: WireAsync): иначе Google на главной предлагает «Выбирайте Chrome»,
-    /// а часть сайтов ведёт себя как в Edge. Для вкладок, приложений и фоновых профилей.
-    /// </summary>
-    internal static void FixUserAgent(CoreWebView2 cw)
-    {
-        try { cw.Settings.UserAgent = EdgeToken.Replace(cw.Settings.UserAgent ?? "", ""); }
-        catch (Exception ex) { Journal.Log(ex); }
-    }
-
-    private static readonly Regex EdgeToken = new(@"\s+Edg/[\d.]+", RegexOptions.Compiled);
-
-    /// <summary>Подключает к движку страницу, у которой свой порядок подключения (мост расширений), — с тем же учётом, что <see cref="AttachAsync"/>.</summary>
-    internal static async Task<T> TrackAsync<T>(Task<CoreWebView2Environment> env, Func<Task<T>> attach)
-    {
-        if (_open is not { } opening || opening.Env != env || opening.Leaving) throw new OperationCanceledException("Профиль уже закрыт.");
-        opening.Attaching++;
-        try { return await attach(); }
-        finally { opening.Attaching--; }
-    }
-
-    /// <summary>
-    /// Подключает страницу к движку в профиле «main». Страница уже должна стоять в окне. Профиль или страницу закрыли, пока движок готовился, —
-    /// <see cref="OperationCanceledException"/>: это не ошибка.
-    /// </summary>
-    public static async Task AttachAsync(WebView2 view)
-    {
-        if (_open is not { } opening) throw new OperationCanceledException("Профиль закрыт — страницу открывать негде.");
-        // Уже подключена (OpenBlankAsync отдаёт готовую страницу вкладке или окну): повторное подключение WebView2 считает ошибкой —
-        // параметры каждый раз новый объект, и он говорит «already initialized with different options».
-        if (view.CoreWebView2 != null) return;
-        var waited = !opening.Env.IsCompleted;
-        var env = await opening.Env;
-        ThrowIfClosed(opening);
-        if (waited && view.Parent == null) throw new OperationCanceledException("Страницу закрыли раньше, чем она подключилась.");
-        var options = env.CreateCoreWebView2ControllerOptions();
-        options.ProfileName = "main";
-        // Чьё окно движка какое — сразу, пока страница ни с кем не делила фокус (PageHost).
-        var window = PageHost.WindowOf(view);
-        var hosts = PageHost.HostsIn(window);
-        opening.Attaching++;
-        try
-        {
-            await view.EnsureCoreWebView2Async(env, options);
-            if (view.CoreWebView2 is { } created) opening.BrowserPid = (int)created.BrowserProcessId;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            if (_open == opening) SetPreparing(false); // движок не запустился: папка уже готова, ждать нечего
-            throw;
-        }
-        finally { opening.Attaching--; }
-        if (view.CoreWebView2 == null) throw new OperationCanceledException("Страницу закрыли, пока она подключалась.");
-        OpenTrace.Once("движок: первая страница подключена");
-        if (window != 0)
-        {
-            PageHost.Claim(view, window, hosts);
-            if (PageHost.WindowOf(view) is not 0 and var now && now != window) PageHost.MoveTo(view, now); // перенесли, пока подключалась
-        }
-        if (view is PageView page) page.TraceAfterAttach();
-        if (_open == opening)
-        {
-            SetPreparing(false);
-            if (!opening.Watched)
-            {
-                opening.Watched = true;
-                env.BrowserProcessExited += (_, e) =>
-                {
-                    var kind = e.BrowserProcessExitKind;
-                    UiThread.Post(() =>
-                    {
-                        if (_open != opening) return; // профиль закрыли — так и должно быть
-                        var died = new Exception("Браузерный движок завершился при открытом профиле: " + kind);
-                        Journal.Log(died);
-                        if (kind == CoreWebView2BrowserProcessExitKind.Failed) ErrorReports.Report(died, kind: "EngineDied");
-                        Died?.Invoke();
-                    });
-                };
-                EngineWindows.Watch((uint)opening.BrowserPid, view.CoreWebView2);
-            }
-        }
-        FixUserAgent(view.CoreWebView2);
-        ErrorPage.Attach(view.CoreWebView2);
-        view.DefaultBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 0x16, 0x16, 0x16);
-    }
-}
 
 /// <summary>
 /// Приложение — сайт, закреплённый на панелях (как PinnedSite в WPF-версии). Страница создаётся при первом открытии
@@ -277,8 +13,12 @@ public sealed class Site
 {
     private readonly SiteConfig _config;
 
-    public Site(SiteConfig config, ProfileFiles files)
+    /// <summary>Чьё приложение: все его страницы — этого владельца.</summary>
+    public TabContext Context { get; }
+
+    public Site(SiteConfig config, TabContext context)
     {
+        Context = context;
         _config = config;
         // Свои иконки для сервисов, чей значок с сайта плохо смотрится (как IconService.Builtin в WPF-версии) — главнее всего.
         if (BuiltinIcon(StartUrl) is { } builtin)
@@ -286,7 +26,7 @@ public sealed class Site
             Icon = new BitmapImage(new Uri(builtin)) { DecodePixelType = DecodePixelType.Logical };
             IconWidth = int.MaxValue; // favicon сайта её не заменит
         }
-        else if (files is FolderFiles folder && folder.PathOf(Store.IconFile(Id)) is var path && System.IO.File.Exists(path))
+        else if (context.Store.Files is FolderFiles folder && folder.PathOf(Store.IconFile(Id)) is var path && System.IO.File.Exists(path))
         {
             Icon = new BitmapImage(new Uri(path)) { DecodePixelType = DecodePixelType.Logical };
             IconWidth = PngWidth(path); // чтобы значок со страницы не заменил сохранённый логотип мельче его
@@ -357,7 +97,7 @@ public sealed class Site
         try
         {
             if (BuiltinIcon(StartUrl) is { } builtin) return System.IO.File.ReadAllBytes(builtin);
-            return Icon != null ? Session.Files?.Read(Store.IconFile(Id)) : null;
+            return Icon != null ? Context.Store.Files?.Read(Store.IconFile(Id)) : null;
         }
         catch (Exception ex) { Journal.Log(ex); return null; }
     }
@@ -457,7 +197,7 @@ public sealed class Site
     public WebView2 EnsureView(Panel host)
     {
         if (View != null) return View;
-        var view = new PageView { Visibility = Visibility.Collapsed };
+        var view = new PageView(Context) { Visibility = Visibility.Collapsed };
         View = view;
         host.Children.Add(view);
         Changed?.Invoke();
@@ -469,7 +209,7 @@ public sealed class Site
     {
         try
         {
-            await Engine.AttachAsync(view);
+            await Context.Engine.AttachAsync(view);
             if (View != view) return;
             var cw = view.CoreWebView2;
             PageReady?.Invoke(this, cw);
@@ -506,14 +246,14 @@ public sealed class Site
             {
                 _titleBadge = BadgeParser.Parse(cw.DocumentTitle);
                 UpdateBadge();
-                if (View == view) Session.History.UpdateTitle(cw.Source ?? "", cw.DocumentTitle ?? "");
+                if (View == view) Context.Store.UpdateTitle(cw.Source ?? "", cw.DocumentTitle ?? "");
             };
             // Открыли страницу в приложении — в историю профиля (как в WPF-версии: только успешные загрузки).
             cw.NavigationCompleted += (_, e) =>
             {
                 // Стартовая страница, открытая в приложении, в историю не попадает (как во вкладках).
                 if (e.IsSuccess && View == view && !UrlUtil.IsStartPage(cw.Source, Session.Ui.StartUrl))
-                    Session.History.Record(cw.Source ?? "", cw.DocumentTitle ?? "", Id);
+                    Context.Store.RecordVisit(cw.Source ?? "", cw.DocumentTitle ?? "", Id);
             };
             LoadGuard.Watch(this, view);
             view.CoreWebView2.Navigate(StartUrl);

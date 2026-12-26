@@ -25,10 +25,10 @@ public sealed class ExtensionWindow : Window
     /// <summary>Окно стало активным или перестало (для chrome.windows: какое окно в фокусе).</summary>
     public event Action? ActiveChanged;
 
-    public ExtensionWindow(string extId, int? width, int? height, int? left, int? top, nint owner)
+    public ExtensionWindow(string extId, TabContext context, int? width, int? height, int? left, int? top, nint owner)
     {
         Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        Page = new ExtensionPage(ExtensionPageKind.Window, extId);
+        Page = new ExtensionPage(ExtensionPageKind.Window, extId, context);
         var root = new Grid { Background = new SolidColorBrush(Dark) };
         root.Children.Add(Page);
         Content = root;

@@ -322,7 +322,7 @@ public sealed partial class MainWindow
             {
                 if (show) Activate(tab);
             }
-            else tab = show ? OpenTab(url, activate: true, after: last) : OpenBackgroundTab(url, null, last);
+            else tab = show ? OpenTab(url, WindowContext, activate: true, after: last) : OpenBackgroundTab(url, null, WindowContext, last);
             last = tab;
         }
     }

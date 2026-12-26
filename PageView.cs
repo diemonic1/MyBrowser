@@ -29,8 +29,12 @@ public partial class PageView : WebView2
     /// <summary>Файлы, которые тащат над страницей.</summary>
     internal FileDrop Files => _drop;
 
-    public PageView()
+    /// <summary>Чья это страница: какой движок её открывает и куда она пишет. Один на всю её жизнь.</summary>
+    public TabContext Context { get; }
+
+    public PageView(TabContext context)
     {
+        Context = context;
         _drop = new FileDrop(this);
         _wheel = new WheelGlide(this);
         AllowDrop = true;

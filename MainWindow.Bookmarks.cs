@@ -298,7 +298,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Новая закладка на открытую страницу: её значок сразу запоминается за адресом страницы, а не только за сайтом.</summary>
-    private static async Task SavePageIconAsync(BrowserTab? tab, string url)
+    /// <param name="owner">Чья закладка.</param>
+    private static async Task SavePageIconAsync(BrowserTab? tab, string url, TabContext owner)
     {
         try
         {
@@ -307,7 +308,7 @@ public sealed partial class MainWindow
             if (stream == null || stream.Size == 0) return;
             using var memory = new MemoryStream();
             await stream.AsStreamForRead().CopyToAsync(memory);
-            BookmarkIcons.SavePage(Session.Files, url, memory.ToArray());
+            BookmarkIcons.SavePage(owner.Store.Files, url, memory.ToArray());
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
@@ -429,7 +430,7 @@ public sealed partial class MainWindow
         var title = _active.View.CoreWebView2?.DocumentTitle ?? _active.Title;
         Session.Bookmarks.Bar.Add(BookmarkNode.Link(string.IsNullOrWhiteSpace(title) ? UrlUtil.HostOf(url) : title.Trim(), url));
         Session.Bookmarks.Save();
-        _ = SavePageIconAsync(_active, url);
+        _ = SavePageIconAsync(_active, url, WindowContext);
         // Звёздочка загорается сразу (Changed), а на самой панели закладка появляется, если панель видна; иначе — короткий отклик.
         Motion.Scale(_starGlyph, 1.35f, Motion.PressIn, () => Motion.Scale(_starGlyph, 1f, Motion.PressOut));
     }
@@ -438,15 +439,15 @@ public sealed partial class MainWindow
 
     private void OpenBookmark(string url, bool newTab)
     {
-        if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false); return; } // закладка на настройки
+        if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false, WindowContext); return; } // закладка на настройки
         if (!IsBookmarkable(url)) return;
-        if (!IsWebUrl(url)) { OpenFromAddress(url, newTab); return; } // страница расширения — тем же путём, что из строки адреса
+        if (!IsWebUrl(url)) { OpenFromAddress(url, newTab, WindowContext); return; } // страница расширения — тем же путём, что из строки адреса
         if (!newTab && _active is { } tab && tab.View.CoreWebView2 is { } cw)
         {
             cw.Navigate(url);
             tab.View.Focus(FocusState.Programmatic);
         }
-        else OpenTab(url, activate: true, after: _active);
+        else OpenTab(url, WindowContext, activate: true, after: _active);
     }
 
     /// <summary>Последняя вкладка, открытая в фоне средней кнопкой, и вкладка, из которой её открыли: следующие встают за ней по порядку.</summary>
@@ -456,12 +457,12 @@ public sealed partial class MainWindow
     /// <summary>Средняя кнопка по закладке: новая вкладка в фоне, открытая сейчас остаётся на месте (как в Chrome).</summary>
     private void OpenBookmarkInBackground(string url, string? title = null)
     {
-        if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false); return; } // настройки — не страница, в фон их не отправить
+        if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false, WindowContext); return; } // настройки — не страница, в фон их не отправить
         if (!IsBookmarkable(url)) return;
         DebugLog.Write($"OPEN background panels={_panels.Count}");
         var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } ? _backgroundTail : _active;
         // Страница расширения — обычной вкладкой (её адрес понимает только движок); сайт — грузится сразу, видео и звук ждут показа.
-        var tab = IsWebUrl(url) ? OpenBackgroundTab(url, title, after) : OpenTab(url, activate: false, after: after);
+        var tab = IsWebUrl(url) ? OpenBackgroundTab(url, title, WindowContext, after) : OpenTab(url, WindowContext, activate: false, after: after);
         _backgroundTail = tab;
         _backgroundFrom = _active;
     }

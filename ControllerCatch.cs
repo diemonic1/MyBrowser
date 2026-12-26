@@ -34,7 +34,6 @@ internal static class ControllerCatch
             _create = (delegate* unmanaged[Stdcall]<nint, nint, nint, nint*, int>)old[Slot];
             table[Slot] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, nint, nint*, int>)&Create;
             Patched.Add((nint)table);
-            lock (Fresh) Fresh.Clear(); // номера страниц у каждого движка свои
             *self = table;
         }
         catch (Exception ex) { Journal.Log(ex); }
@@ -43,13 +42,14 @@ internal static class ControllerCatch
     /// <summary>Контроллер только что подключённой страницы; null — не поймали.</summary>
     public static CoreWebView2Controller? Take(CoreWebView2 page)
     {
-        var id = page.FrameId; // CoreWebView2 у контроллера — каждый раз новый объект, сравнивать можно только номер
+        // CoreWebView2 у контроллера — каждый раз новый объект, сравнивать можно только номер; у каждого движка номера свои.
+        var (id, engine) = (page.FrameId, page.BrowserProcessId);
         lock (Fresh)
         {
             for (var i = 0; i < Fresh.Count; i++)
             {
                 var c = Fresh[i];
-                try { if (c.CoreWebView2.FrameId != id) continue; }
+                try { if (c.CoreWebView2.FrameId != id || c.CoreWebView2.BrowserProcessId != engine) continue; }
                 catch { Fresh.RemoveAt(i--); continue; } // страницу закрыли раньше, чем она подключилась
                 Fresh.RemoveAt(i);
                 return c;

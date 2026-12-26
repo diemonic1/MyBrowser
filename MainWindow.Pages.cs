@@ -24,7 +24,7 @@ public sealed partial class MainWindow
     /// <paramref name="tab"/> — вкладка (null у стартовой страницы и приложений), <paramref name="site"/> — приложение.
     /// Вызывается один раз для страницы сразу после подключения к движку, до первого перехода.
     /// </summary>
-    private void AttachPageExtras(CoreWebView2 cw, BrowserTab? tab, Site? site)
+    private void AttachPageExtras(CoreWebView2 cw, TabContext context, BrowserTab? tab, Site? site)
     {
         // Ссылка на chrome://settings… (и edge://settings…) в странице открывает наши настройки, а не страницу движка (WPF: OnNavigationStarting).
         cw.NavigationStarting += (_, e) =>
@@ -59,7 +59,7 @@ public sealed partial class MainWindow
         });
         AttachKeys(cw, tab, site);
         VideoWindow.Attach(cw);
-        _ = SelectionPopup.AttachAsync(cw, text => Host(tab).SearchSelection(text, fromApp: tab == null && site != null), CopyText);
+        _ = SelectionPopup.AttachAsync(cw, text => Host(tab).SearchSelection(text, context, fromApp: tab == null && site != null), CopyText);
         _ = MediaControls.AttachAsync(new MediaControls.Source(
             cw,
             () => tab?.Url is { Length: > 0 } url ? url : cw.Source ?? "",
@@ -100,9 +100,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Лупа над выделенным текстом: поиск в новой вкладке рядом с открытой.</summary>
-    private void SearchSelection(string text, bool fromApp)
+    private void SearchSelection(string text, TabContext context, bool fromApp)
     {
-        OpenTab(UrlUtil.SearchUrl(_ui.SearchEngine, text), activate: true, after: _active);
+        OpenTab(UrlUtil.SearchUrl(_ui.SearchEngine, text), context, activate: true, after: _active);
         if (fromApp) BringToFront(); // искали из приложения (попап, окно) — показываем браузер
     }
 

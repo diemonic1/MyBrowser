@@ -110,7 +110,8 @@ public sealed partial class MainWindow
 
     // ───────────────────────────── вкладки между запусками ─────────────────────────────
 
-    private static bool IsSaved(BrowserTab tab) => IsSaved(tab.Url);
+    /// <summary>Вкладку запоминает открытый профиль: на диске и для других устройств.</summary>
+    private static bool IsSaved(BrowserTab tab) => tab.Context.IsOpenProfile && IsSaved(tab.Url);
     private static bool IsSaved(string url) => url.StartsWith("http", StringComparison.OrdinalIgnoreCase) || UrlUtil.IsFile(url);
 
     /// <summary>Дополнительные окна, которые осталось вернуть вслед за основным (<see cref="RestoreWindows"/>).</summary>
@@ -129,7 +130,7 @@ public sealed partial class MainWindow
         _windowsToRestore = new();
         if (!_launchReady && !LaunchOptions.RestoresSession)
         {
-            _closedTabs.AddRange(data.Tabs.Select(t => t.Url).Where(IsSaved).TakeLast(25));
+            _closedTabs.AddRange(data.Tabs.Select(t => t.Url).Where(IsSaved).TakeLast(25).Select(url => (url, WindowContext)));
             RestoreTabs([], -1);
         }
         else if (data.Windows.Count > 0)
@@ -147,7 +148,7 @@ public sealed partial class MainWindow
     /// </summary>
     private void RestoreTabs(List<TabState> tabs, int activeIndex)
     {
-        var files = Session.Files;
+        var context = WindowContext;
         BrowserTab? active = null;
         var saved = tabs.Where(t => IsSaved(t.Url) || t.Url == UrlUtil.SettingsUrl).ToList();
         var activeState = tabs.ElementAtOrDefault(activeIndex);
@@ -161,12 +162,12 @@ public sealed partial class MainWindow
                 if (state == activeState) active = _settingsTab;
                 continue;
             }
-            var tab = new BrowserTab { Url = state.Url, Title = state.Title, PendingUrl = state.Url, Reaction = state.Reaction };
+            var tab = new BrowserTab(context) { Url = state.Url, Title = state.Title, PendingUrl = state.Url, Reaction = state.Reaction };
             if (TabRequests.IsId(state.Id)) tab.Id = state.Id!;
             _pages.Children.Add(tab.View);
             _strip.Add(tab, _strip.Tabs.Count);
             if (state == activeState) active = tab;
-            _ = RestoreIconAsync(tab, files);
+            _ = RestoreIconAsync(tab);
         }
         // «Сколько угодно» стартовых: единственной стартовой страницы на экране нет — открыта вкладка (последняя или новая стартовая).
         if (active == null && _ui.StartMode == StartTabMode.Multiple)
@@ -177,9 +178,9 @@ public sealed partial class MainWindow
         Activate(active);
     }
 
-    private async Task RestoreIconAsync(BrowserTab tab, ProfileFiles? files)
+    private async Task RestoreIconAsync(BrowserTab tab)
     {
-        var icon = await TabIcons.LoadAsync(files, tab.Url);
+        var icon = await TabIcons.LoadAsync(tab.Context.Store.Files, tab.Url);
         // Страница могла успеть загрузиться и поставить свой значок — он свежее.
         if (icon != null && !tab.Removed && tab.Icon.Source == null) _strip.SetIcon(tab, icon);
     }
@@ -200,23 +201,24 @@ public sealed partial class MainWindow
     /// <summary>Вкладки в порядке, в котором их открывали (последняя — открытая сейчас).</summary>
     private readonly List<BrowserTab> _recent = new();
 
-    /// <summary>Только что закрытые вкладки (адреса), последняя — в конце: Ctrl+Shift+T возвращает.</summary>
-    private readonly List<string> _closedTabs = new();
+    /// <summary>Только что закрытые вкладки (адрес и чья), последняя — в конце: Ctrl+Shift+T возвращает тому же владельцу.</summary>
+    private readonly List<(string Url, TabContext Context)> _closedTabs = new();
 
     private void RememberClosed(BrowserTab tab)
     {
-        if (!IsSaved(tab) && !tab.IsSettings) return; // «Настройки» Ctrl+Shift+T тоже возвращает
-        _closedTabs.Add(tab.Url);
+        if (!tab.Context.Store.KeepsPages || !IsSaved(tab.Url) && !tab.IsSettings) return; // «Настройки» Ctrl+Shift+T тоже возвращает
+        _closedTabs.Add((tab.Url, tab.Context));
         if (_closedTabs.Count > 25) _closedTabs.RemoveAt(0);
     }
 
     private void ReopenClosedTab()
     {
+        _closedTabs.RemoveAll(t => t.Context.IsClosed);
         if (_closedTabs.Count == 0) return;
-        var url = _closedTabs[^1];
+        var (url, context) = _closedTabs[^1];
         _closedTabs.RemoveAt(_closedTabs.Count - 1);
         if (url == UrlUtil.SettingsUrl) OpenSettings();
-        else OpenTab(url, activate: true);
+        else OpenTab(url, context, activate: true);
     }
 
     // ───────────────────────────── меню вкладки ─────────────────────────────
@@ -253,7 +255,7 @@ public sealed partial class MainWindow
         if (items.Count > before) items.Add(Look.MenuItem.Separator);
         if (!tab.IsSettings)
         {
-            items.Add(new("Дублировать вкладку", false, () => OpenTab(tab.Url, activate: true, after: tab)) { Glyph = "\uE8C8" });
+            items.Add(new("Дублировать вкладку", false, () => OpenTab(tab.Url, tab.Context, activate: true, after: tab)) { Glyph = "\uE8C8" });
             if (NextMonitor() != null)
                 items.Add(new("Перенести на другой монитор", false, () => MoveTabToOtherMonitor(tab)) { Glyph = "\uE7F4" });
             items.Add(Look.MenuItem.Separator);

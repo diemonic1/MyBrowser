@@ -226,7 +226,7 @@ public sealed partial class MainWindow
         DispatcherQueue.TryEnqueue(() =>
         {
             // Страница только загрузилась и досылает уведомления о том, что пришло до неё, — не показываем.
-            if (DateTime.UtcNow < site.NotifyQuietUntilUtc) return;
+            if (DateTime.UtcNow < site.NotifyQuietUntilUtc || site.Context.IsClosed) return;
             try
             {
                 using var doc = JsonDocument.Parse(json);
@@ -293,6 +293,7 @@ public sealed partial class MainWindow
         {
             var n = e.Notification;
             var avatar = await LoadAvatarAsync(n.IconUri);
+            if (tab.Context.IsClosed) return; // профиль сменили: в истории уведомлений уже другой
             var record = new NotificationRecord
             {
                 App = Uri.TryCreate(e.SenderOrigin, UriKind.Absolute, out var origin) ? origin.Host : e.SenderOrigin ?? "",
@@ -302,13 +303,16 @@ public sealed partial class MainWindow
                 TimeUtc = DateTime.UtcNow,
             };
             n.ReportShown();
-            _notifier.Show(record, tab.Icon.Source, () =>
+            void Click()
             {
                 try { n.ReportClicked(); } catch { /* страница закрыта */ }
                 var w = Host(tab);
                 w.BringToFront();
                 if (w._strip.Tabs.Contains(tab)) w.Activate(tab);
-            });
+            }
+            // История уведомлений — открытого профиля: страницы других владельцев в неё не пишут.
+            if (tab.Context.IsOpenProfile) _notifier.Show(record, tab.Icon.Source, Click);
+            else _notifier.ShowToast(record, tab.Icon.Source, Click);
         }
         catch (Exception ex) { Journal.Log(ex); /* уведомление необязательно */ }
         finally { deferral.Complete(); }
@@ -327,6 +331,7 @@ public sealed partial class MainWindow
         {
             var n = e.Notification;
             var avatar = await LoadAvatarAsync(n.IconUri);
+            if (site.Context.IsClosed) return;
             var record = new NotificationRecord
             {
                 SiteId = site.Id,
@@ -396,7 +401,7 @@ public sealed partial class MainWindow
     {
         // Даём приложению время прислать своё уведомление (Telegram, Discord…) — тогда своё не нужно.
         await Task.Delay(TimeSpan.FromSeconds(4));
-        if (site.Badge <= previous) return;
+        if (site.Badge <= previous || site.Context.IsClosed) return;
         if (_lastSiteNotice.TryGetValue(site.Id, out var noticed) && noticed > roseAt - TimeSpan.FromSeconds(10)) return;
         // Приложение сейчас перед глазами — уведомлять незачем.
         if (site.IsInPopup) return;

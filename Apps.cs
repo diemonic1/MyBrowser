@@ -18,15 +18,15 @@ public static class Apps
 
     public static EdgeController? Edge { get; set; }
 
-    public static void Load(ProfileFiles files, IEnumerable<SiteConfig> configs) =>
-        All = configs.Where(s => !string.IsNullOrWhiteSpace(s.Url)).Select(s => new Site(s, files)).ToList();
+    public static void Load(TabContext context, IEnumerable<SiteConfig> configs) =>
+        All = configs.Where(s => !string.IsNullOrWhiteSpace(s.Url)).Select(s => new Site(s, context)).ToList();
 
     public static Site Add(string url, string name, string? iconUrl, bool extra, byte[]? png)
     {
         var sc = new SiteConfig { Id = Guid.NewGuid().ToString("N"), Url = url, Name = name, IconUrl = iconUrl, Extra = extra };
         if (png != null) Session.Files?.Write(Store.IconFile(sc.Id), png);
         Session.Data.Sites.Add(sc);
-        var site = new Site(sc, Session.Files!);
+        var site = new Site(sc, TabContext.Open);
         All.Add(site);
         Session.SaveSoon();
         Changed?.Invoke();
@@ -54,7 +54,7 @@ public static class Apps
     {
         var list = new List<Site>();
         foreach (var c in configs.Where(c => !string.IsNullOrWhiteSpace(c.Url)))
-            list.Add(All.FirstOrDefault(s => s.Config == c) ?? new Site(c, Session.Files!));
+            list.Add(All.FirstOrDefault(s => s.Config == c) ?? new Site(c, TabContext.Open));
         var added = list.Except(All).ToList();
         foreach (var gone in All.Except(list).ToList())
         {
@@ -177,7 +177,7 @@ public static class Apps
             }
 
             if (best == null || best.Width <= site.IconWidth || !All.Contains(site)) return;
-            Session.Files?.Write(Store.IconFile(site.Id), best.Png);
+            site.Context.Store.Files?.Write(MyBrowser.Store.IconFile(site.Id), best.Png);
             site.SetIcon(await TabIcons.DecodeAsync(best.Png), best.Width);
             Changed?.Invoke();
         }
@@ -191,7 +191,7 @@ public static class Apps
         {
             var r = await IconFetch.FetchBestAsync(site.StartUrl, site.IconUrl);
             if (r == null || r.Width <= site.IconWidth || !All.Contains(site)) return;
-            Session.Files?.Write(Store.IconFile(site.Id), r.Png);
+            site.Context.Store.Files?.Write(MyBrowser.Store.IconFile(site.Id), r.Png);
             using var stream = new InMemoryRandomAccessStream();
             await stream.WriteAsync(r.Png.AsBuffer());
             stream.Seek(0);

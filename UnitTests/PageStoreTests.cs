@@ -1,0 +1,119 @@
+namespace MyBrowser.UnitTests;
+
+/// <summary>Владелец страницы: каждая запись попадает своему профилю, инкогнито не пишет ничего.</summary>
+public class PageStoreTests
+{
+    private const string Url = "https://a.ru/";
+    private readonly List<string> _muted = ["m.ru"];
+    private int _saves;
+
+    private static ProfileInfo Profile(string id) => new() { Id = id, Name = id };
+
+    private ProfilePageStore Open(ProfileInfo profile, ProfileFiles files, BrowsingHistory history, PageOwnerKind kind = PageOwnerKind.OpenProfile) =>
+        new(kind, profile, files, history, new BookmarkStore(), () => _muted, () => _saves++);
+
+    [Fact]
+    public void Запоздавшие_записи_не_попадают_в_следующий_профиль()
+    {
+        var history = new BrowsingHistory(); // один на программу, как Session.History
+        var (first, second) = (new FolderFiles(TestData.NewFolder()), new FolderFiles(TestData.NewFolder()));
+        history.Reload(first);
+        var a = Open(Profile("a"), first, history);
+        a.RecordVisit(Url, "", null);
+        history.Reload(null);
+        a.Close();
+        history.Reload(second);
+        var b = Open(Profile("b"), second, history);
+        b.RecordVisit(Url, "", "app");
+
+        a.RecordVisit("https://late.ru/", "поздно", null);
+        a.UpdateTitle(Url, "чужой заголовок");
+        history.Reload(null);
+
+        var (inFirst, inSecond) = (Assert.Single(BrowsingHistory.Load(first)), Assert.Single(BrowsingHistory.Load(second)));
+        Assert.Equal((Url, ""), (inFirst.Url, inFirst.Title));
+        Assert.Equal((Url, "", "app"), (inSecond.Url, inSecond.Title, inSecond.SiteId));
+        Assert.Null(a.Bookmarks);
+        Assert.False(a.KeepsPages);
+        Assert.NotNull(b.Bookmarks);
+    }
+
+    [Fact]
+    public void Другой_профиль_пишет_себе_пока_открыт_этот()
+    {
+        var (mine, other) = (new FolderFiles(TestData.NewFolder()), new FolderFiles(TestData.NewFolder()));
+        var (mineHistory, otherHistory) = (new BrowsingHistory(), new BrowsingHistory());
+        mineHistory.Reload(mine);
+        otherHistory.Reload(other);
+        var store = Open(Profile("b"), other, otherHistory, PageOwnerKind.OtherProfile);
+        store.RecordVisit(Url, "", null);
+        store.UpdateTitle(Url, "Заголовок");
+        otherHistory.Reload(null);
+        mineHistory.Reload(null);
+        Assert.Empty(BrowsingHistory.Load(mine));
+        Assert.Equal("Заголовок", Assert.Single(BrowsingHistory.Load(other)).Title);
+        Assert.Same(other, store.Files);
+    }
+
+    [Fact]
+    public void Значок_после_закрытия_дописывается_своему_профилю()
+    {
+        var files = new FolderFiles(TestData.NewFolder());
+        var store = Open(Profile("a"), files, new BrowsingHistory());
+        store.Close();
+        Assert.Same(files, store.Files);
+    }
+
+    [Fact]
+    public void Значок_после_закрытия_не_ложится_рядом_с_зашифрованными_данными()
+    {
+        var profile = Profile("a");
+        var store = Open(profile, new FolderFiles(TestData.NewFolder()), new BrowsingHistory());
+        store.Close();
+        profile.Crypto = new ProfileCrypto();
+        Assert.True(profile.HasPassword);
+        Assert.Null(store.Files);
+    }
+
+    [Fact]
+    public void Удалённый_профиль_запоздавшим_значком_не_воскресает()
+    {
+        var files = new FolderFiles(TestData.NewFolder());
+        var store = Open(Profile("a"), files, new BrowsingHistory());
+        store.Close();
+        Directory.Delete(files.Root, true);
+        Assert.Null(store.Files);
+    }
+
+    [Fact]
+    public void Звук_сайтов_профиля_хранится_в_общих_настройках()
+    {
+        var store = Open(Profile("a"), new FolderFiles(TestData.NewFolder()), new BrowsingHistory());
+        Assert.True(store.IsMuted("m.ru"));
+        Assert.True(store.SetMuted("a.ru", true));
+        Assert.False(store.SetMuted("a.ru", true));
+        Assert.True(store.SetMuted("m.ru", false));
+        Assert.Equal(["a.ru"], _muted);
+        Assert.Equal(2, _saves);
+    }
+
+    [Fact]
+    public void Инкогнито_ничего_не_хранит()
+    {
+        var store = new IncognitoPageStore(() => _muted);
+        store.RecordVisit(Url, "Заголовок", null);
+        store.UpdateTitle(Url, "Заголовок");
+        Assert.True(store.IsMuted("m.ru"));
+        Assert.True(store.SetMuted("m.ru", false));
+        Assert.True(store.SetMuted("a.ru", true));
+        Assert.Equal((false, true), (store.IsMuted("m.ru"), store.IsMuted("a.ru")));
+        Assert.Equal(["m.ru"], _muted);
+        Assert.Equal((null, null, false), (store.Files, (object?)store.Bookmarks, store.KeepsPages));
+        store.Close();
+        Assert.Equal((true, false), (store.IsMuted("m.ru"), store.IsMuted("a.ru")));
+    }
+
+    [Fact]
+    public void Профиль_не_может_назваться_инкогнито() =>
+        Assert.Throws<ArgumentException>(() => Open(Profile("a"), new FolderFiles(TestData.NewFolder()), new BrowsingHistory(), PageOwnerKind.Incognito));
+}

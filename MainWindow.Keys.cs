@@ -158,7 +158,7 @@ public sealed partial class MainWindow
             }
             catch { return; } // буфер занят другой программой
             e.Handled = true;
-            _ = SearchImageFromClipboardAsync();
+            _ = SearchImageFromClipboardAsync(WindowContext);
         };
         Root.KeyboardAccelerators.Add(paste);
         ApplyProfileHotkey();
@@ -247,14 +247,14 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Ссылку открыли средней кнопкой или Ctrl+щелчком — вкладка в фоне после открытой (и после прежних фоновых). Иначе false.</summary>
-    private bool TryOpenInBackground(BrowserTab? source, string url)
+    private bool TryOpenInBackground(BrowserTab? source, string url, TabContext context)
     {
         // source == null — стартовая страница: её ссылки тоже можно открыть в фоне.
         if (_backgroundHost == null || _backgroundHost != (object?)source && !(source == null && _backgroundHost == StartKey) || DateTime.UtcNow >= _backgroundUntil) return false;
         _backgroundHost = null;
         // Несколько ссылок подряд встают друг за другом (общие _backgroundTail/_backgroundFrom — как у закладок).
         var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } tail ? tail : source ?? _active;
-        _backgroundTail = IsWebUrl(url) ? OpenBackgroundTab(url, null, after) : OpenTab(url, activate: false, after: after);
+        _backgroundTail = IsWebUrl(url) ? OpenBackgroundTab(url, null, context, after) : OpenTab(url, context, activate: false, after: after);
         _backgroundFrom = _active;
         return true;
     }

@@ -137,9 +137,15 @@ public static class BookmarkIcons
 {
     private const string Dir = "bookmark-icons/";
     private const string PinnedFile = Dir + "pinned.txt";
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> Latest = new();
-    private static HashSet<string>? _pinned;
-    private static ProfileFiles? _pinnedOf;
+
+    /// <summary>Прочитанное и ещё пишущееся — отдельно у каждых файлов: одна и та же страница бывает открыта из разных профилей.</summary>
+    private sealed class State
+    {
+        public HashSet<string>? Pinned;
+        public readonly Dictionary<string, byte[]> Latest = new();
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ProfileFiles, State> States = new();
 
     public static string FileOf(string url)
     {
@@ -147,22 +153,24 @@ public static class BookmarkIcons
         return Dir + "p_" + Convert.ToHexString(digest).ToLowerInvariant() + ".png";
     }
 
-    private static HashSet<string> Pinned()
+    private static HashSet<string> Pinned(ProfileFiles files)
     {
-        var files = Session.Files;
-        if (_pinned != null && _pinnedOf == files) return _pinned;
-        _pinnedOf = files;
-        _pinned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var state = States.GetOrCreateValue(files);
+        if (state.Pinned is { } known) return known;
+        var pinned = state.Pinned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            foreach (var line in (files?.ReadText(PinnedFile) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                _pinned.Add(line);
+            foreach (var line in (files.ReadText(PinnedFile) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                pinned.Add(line);
         }
         catch (Exception ex) { Journal.Log(ex); }
-        return _pinned;
+        return pinned;
     }
 
-    public static bool IsPinned(string url) => Pinned().Contains(BookmarkStore.Key(url));
+    /// <summary>Закреплена ли иконка закладки открытого профиля.</summary>
+    public static bool IsPinned(string url) => Session.Files is { } files && IsPinned(files, url);
+
+    private static bool IsPinned(ProfileFiles files, string url) => Pinned(files).Contains(BookmarkStore.Key(url));
 
     /// <summary>Иконка закладки сейчас: закреплённая или значок самой страницы, иначе значок сайта. Читать не в потоке интерфейса.</summary>
     public static byte[]? CurrentBytes(ProfileFiles? files, string url, bool pinned)
@@ -177,10 +185,11 @@ public static class BookmarkIcons
     /// </summary>
     public static void SavePage(ProfileFiles? files, string url, byte[] png)
     {
-        if (files == null || BookmarkStore.Key(url).Length == 0 || IsPinned(url)) return;
+        if (files == null || BookmarkStore.Key(url).Length == 0 || IsPinned(files, url)) return;
         var path = FileOf(url);
         // Сайт может сменить значок дважды подряд (Notion: сначала общий, потом значок страницы) — остаться должен последний.
-        Latest[path] = png;
+        var latest = States.GetOrCreateValue(files).Latest;
+        lock (latest) latest[path] = png;
         _ = SaveAsync();
 
         async Task SaveAsync()
@@ -189,9 +198,9 @@ public static class BookmarkIcons
             {
                 var same = await Task.Run(() =>
                 {
-                    lock (Latest)
+                    lock (latest)
                     {
-                        if (Latest.TryGetValue(path, out var last) && last != png) return true;
+                        if (latest.TryGetValue(path, out var last) && last != png) return true;
                         if (files.Read(path) is { } old && old.AsSpan().SequenceEqual(png)) return true;
                         files.Write(path, png);
                         return false;
@@ -209,7 +218,7 @@ public static class BookmarkIcons
         if (Session.Files is not { } files) return;
         var path = FileOf(url);
         await Task.Run(() => files.Write(path, png));
-        if (Pinned().Add(BookmarkStore.Key(url))) await SaveListAsync(files);
+        if (Pinned(files).Add(BookmarkStore.Key(url))) await SaveListAsync(files);
         Icons.Forget(url);
     }
 
@@ -217,13 +226,13 @@ public static class BookmarkIcons
     public static async Task UnpinAsync(string url)
     {
         if (Session.Files is not { } files) return;
-        if (Pinned().Remove(BookmarkStore.Key(url))) await SaveListAsync(files);
+        if (Pinned(files).Remove(BookmarkStore.Key(url))) await SaveListAsync(files);
         Icons.Forget(url);
     }
 
     private static Task SaveListAsync(ProfileFiles files)
     {
-        var text = string.Join('\n', Pinned());
+        var text = string.Join('\n', Pinned(files));
         return Task.Run(() => files.WriteText(PinnedFile, text));
     }
 
@@ -241,7 +250,6 @@ public static class BookmarkIcons
     /// <summary>Профиль сменился — список закреплённых другой.</summary>
     public static void Reset()
     {
-        _pinned = null;
-        _pinnedOf = null;
+        if (Session.Files is { } files) States.GetOrCreateValue(files).Pinned = null;
     }
 }
