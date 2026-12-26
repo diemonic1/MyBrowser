@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Shapes;
 
 namespace MyBrowser.Next;
 
-/// <summary>Круглая аватарка профиля: картинка из его папки или буква на цветном кружке (как ProfileBadge в WPF-версии).</summary>
+/// <summary>Круглая аватарка профиля: картинка из его папки или буква на кружке цвета профиля (<see cref="ProfileColor"/>).</summary>
 public static class ProfileBadge
 {
     /// <summary>Масштаб монитора последнего показанного значка: следующий сразу грузится в нужном размере.</summary>
@@ -57,13 +57,14 @@ public static class ProfileBadge
             return circle;
         }
         var name = p.Name.Trim();
+        var color = ProfileColor.Of(p);
         return new Border
         {
             Width = size, Height = size, CornerRadius = new CornerRadius(size / 2),
-            Background = new SolidColorBrush(ColorText.ForName(name)),
+            Background = new SolidColorBrush(ColorText.Parse(color, Colors.Gray)),
             Child = new TextBlock
             {
-                Text = name.Length > 0 ? name[..1].ToUpperInvariant() : "?", Foreground = new SolidColorBrush(Colors.White),
+                Text = name.Length > 0 ? name[..1].ToUpperInvariant() : "?", Foreground = new SolidColorBrush(ProfileColor.NeedsDarkLetter(color) ? ColorHelper.FromArgb(255, 0x1A, 0x1A, 0x1A) : Colors.White),
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = Math.Max(8, size * 0.5),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             },

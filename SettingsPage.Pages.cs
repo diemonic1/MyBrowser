@@ -266,7 +266,14 @@ public sealed partial class SettingsPage
     {
         var host = Host!;
         var avatar = new HandGrid { Width = 30, Height = 30, Background = Look.Brush(Colors.Transparent) };
-        avatar.Children.Add(ProfileBadge.Create(p, 30));
+        var colorFace = new Border { CornerRadius = new CornerRadius(5), BorderBrush = Look.Brush(Color.FromArgb(0x44, 255, 255, 255)), BorderThickness = new Thickness(1) };
+        void Paint()
+        {
+            avatar.Children.Clear();
+            avatar.Children.Add(ProfileBadge.Create(p, 30));
+            colorFace.Background = Look.Brush(ColorText.Parse(ProfileColor.Of(p), Colors.Gray));
+        }
+        Paint();
         avatar.Tapped += (_, _) => host.ChangeProfileAvatar(p);
 
         var flags = new List<string>();
@@ -277,6 +284,22 @@ public sealed partial class SettingsPage
         if (p.NotifyInBackground) flags.Add("уведомления в фоне");
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var colorCell = new HandGrid { Width = 26, Height = 26, Padding = new Thickness(2), Background = Look.Brush(Colors.Transparent), VerticalAlignment = VerticalAlignment.Center };
+        colorCell.Children.Add(colorFace);
+        Tip(colorCell, "Цвет профиля");
+        colorCell.Tapped += (_, e) =>
+        {
+            e.Handled = true;
+            Hint.HideNow();
+            // «Отмена» в палитре возвращает показанный цвет: если он был по умолчанию, выбранным он от этого не становится.
+            var (chosen, shown) = (p.Color, ProfileColor.Of(p));
+            ShowPalette(colorCell, shown, false, v =>
+            {
+                host.SetProfileColor(p, v == shown ? chosen : v);
+                Paint();
+            });
+        };
+        buttons.Children.Add(colorCell);
         Action? rename = null;
         if (p != host.CurrentProfile)
         {
@@ -293,6 +316,12 @@ public sealed partial class SettingsPage
             };
             if (System.IO.File.Exists(ProfileStore.AvatarPath(p.Id)))
                 items.Add(new("Убрать аватарку", false, () => host.RemoveProfileAvatar(p)));
+            if (p.Color != null)
+                items.Add(new("Вернуть цвет по умолчанию", false, () =>
+                {
+                    host.SetProfileColor(p, null);
+                    Paint();
+                }));
             if (!p.HasPassword)
             {
                 items.Add(Look.MenuItem.Separator);
@@ -319,7 +348,7 @@ public sealed partial class SettingsPage
         Tip(avatar, "Сменить аватарку");
         Add(ListRow(avatar, p.Name, flags.Count > 0 ? string.Join(" · ", flags) : "без пароля", name => host.RenameProfile(p, name), buttons, p.Name,
                 start => rename = start),
-            p.Name + " " + string.Join(" ", flags));
+            p.Name + " цвет профиля " + string.Join(" ", flags));
     }
 
     // ───────────────────────────── Приложения ─────────────────────────────

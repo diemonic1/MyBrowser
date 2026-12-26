@@ -50,6 +50,8 @@ public interface ISettingsHost
     void SetProfileBackgroundNotify(ProfileInfo p, bool on);
     void ChangeProfileAvatar(ProfileInfo p);
     void RemoveProfileAvatar(ProfileInfo p);
+    /// <summary>null — вернуть цвет по умолчанию. Страницу настроек не перестраивает: цвет меняют, пока открыта палитра.</summary>
+    void SetProfileColor(ProfileInfo p, string? color);
     void DeleteProfile(ProfileInfo p);
     void SwitchProfile(ProfileInfo p);
     void SetProfilePassword(ProfileInfo p);

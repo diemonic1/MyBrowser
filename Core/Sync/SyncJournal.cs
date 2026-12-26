@@ -21,7 +21,7 @@ public sealed class SyncReport
         "site" => "приложения",
         "h" => "история",
         "ui" => "настройки",
-        "profile" or "pcrypto" or "avatar" => "профили",
+        "profile" or "pcrypto" or "pcolor" or "avatar" => "профили",
         "ext" or "exh" => "расширения",
         "f" => key.StartsWith("f/" + SyncState.TabloDir, StringComparison.Ordinal) ? "стартовая страница" : "значки",
         _ => key == "pins" ? "расширения" : "порядок закладок и приложений",

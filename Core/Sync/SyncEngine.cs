@@ -313,7 +313,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
 
     private async Task SyncCommonAsync(Dictionary<string, Outgoing> output, CancellationToken ct)
     {
-        _common ??= ReadLocal<SyncState>("common.json") ?? new SyncState { IsNew = true };
+        _common ??= ReadLocal<SyncState>("common.json")?.FromDisk() ?? new SyncState { IsNew = true };
         var state = _common;
         var documents = await NewDocumentsAsync("c", state, null, ct);
         var blobs = new Dictionary<string, Func<byte[]?>>();
@@ -343,7 +343,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         lock (state)
         {
             state.IsNew = false;
-            WriteLocal("common.json", state);
+            WriteLocal("common.json", state.ForDisk());
             text = Document(state);
         }
         output["c"] = new(text, null);

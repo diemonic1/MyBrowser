@@ -452,6 +452,15 @@ public sealed partial class MainWindow
             Changed();
         }
 
+        public void SetProfileColor(ProfileInfo p, string? color)
+        {
+            if (p.Color == color) return;
+            p.Color = color;
+            // У профиля с картинкой цвет на значке не виден — не перечитывать её на каждое движение в палитре.
+            if (p == Session.Profile && !File.Exists(ProfileStore.AvatarPath(p.Id))) ShowSynced(p);
+            Session.SaveSoon();
+        }
+
         private ProfilePasswords? _passwords;
         private ProfilePasswords Passwords => _passwords ??= new ProfilePasswords(w._dialogs, () => w._settingsPage?.RefreshPage());
         public void SetProfilePassword(ProfileInfo p) => Passwords.Set(p);

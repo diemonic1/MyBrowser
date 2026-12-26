@@ -7,7 +7,7 @@ namespace MyBrowser;
 /// <summary>
 /// Профиль браузера — свой набор приложений, вкладок, закладок, истории, уведомлений и свой браузерный движок
 /// (входы в аккаунты одного профиля не видны другим). Настройки интерфейса и панелей общие.
-/// Имя и аватарка публичны (лежат открыто), всё остальное у профиля с паролем хранится только зашифрованным (ProfileVault).
+/// Имя, цвет и аватарка публичны (лежат открыто), всё остальное у профиля с паролем хранится только зашифрованным (ProfileVault).
 /// </summary>
 public sealed class ProfileInfo
 {
@@ -18,6 +18,9 @@ public sealed class ProfileInfo
     /// <summary>Получать уведомления этого профиля, пока открыт другой (только у профиля без пароля).</summary>
     public bool NotifyInBackground { get; set; }
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+    /// <summary>Выбранный руками цвет («#RRGGBB»), лежит открыто, как и имя; null — не выбран, тогда он вычисляется (<see cref="ProfileColor.Of"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Color { get; set; }
     /// <summary>Ключи профиля с паролем; null — пароля нет.</summary>
     public ProfileCrypto? Crypto { get; set; }
 
@@ -98,6 +101,9 @@ public static class ProfileStore
 {
     public const string DefaultId = "default";
     public const string DataFile = "profile.json";
+
+    /// <summary>Id профиля приходит и из облака, а попадает в пути.</summary>
+    public static bool IsSafeId(string id) => id.Length is > 0 and <= 64 && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     public static readonly JsonSerializerOptions Json = new()
     {

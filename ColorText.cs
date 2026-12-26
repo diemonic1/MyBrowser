@@ -27,7 +27,7 @@ public static class ColorText
         Color.FromArgb(255, 0xD1, 0x9A, 0x66), Color.FromArgb(255, 0xA0, 0x7A, 0xE0), Color.FromArgb(255, 0x4F, 0xB3, 0xC9),
     ];
 
-    /// <summary>Цвет кружка с буквой по имени приложения или профиля (как BrandBrush в WPF-версии).</summary>
+    /// <summary>Цвет кружка с буквой по имени приложения (как BrandBrush в WPF-версии).</summary>
     public static Color ForName(string name)
     {
         var h = 0;

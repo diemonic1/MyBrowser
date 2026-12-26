@@ -382,7 +382,11 @@ public static class SyncHub
                     "Удалить его и здесь — со всеми приложениями, входами в аккаунты, закладками и историей? Это нельзя отменить. " +
                     "Если оставить, профиль вернётся и на другие устройства.", "Удалить", "Оставить");
                 if (answer == 0) await MainWindow.DeleteProfileAsync(p);
-                else if (answer == 1) engine.Restore(item);
+                else if (answer == 1)
+                {
+                    engine.Restore(item);
+                    engine.Restore(ProfileColor.Key + id); // удалён вместе с профилем
+                }
                 Touch();
             }
         }
@@ -459,6 +463,13 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
                 m["profile/" + p.Id] = SyncProfile.Text(new SharedProfile { Name = p.Name, NotifyInBackground = p.NotifyInBackground, CreatedUtc = p.CreatedUtc });
                 if (p.Crypto != null) m["pcrypto/" + p.Id] = SyncProfile.Text(p.Crypto);
             }
+            if (!dry && !Session.Config.KnowsProfileColors)
+            {
+                Session.Config.KnowsProfileColors = true;
+                if (ProfileColor.Restore(Session.Config.Profiles, state)) SyncHub.Applying(() => ShowColors(Session.Config.Profiles));
+                Session.SaveSoon();
+            }
+            ProfileColor.Capture(Session.Config.Profiles, m);
             return m;
         });
         foreach (var id in map.Keys.Where(k => k.StartsWith("profile/")).Select(k => k[8..]).ToList())
@@ -556,7 +567,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
     {
         var text = new System.Text.StringBuilder();
         foreach (var (name, p) in UiProps) text.Append(name).Append('=').Append(JsonSerializer.Serialize(p.GetValue(Session.Ui), p.PropertyType, SyncProfile.Json)).Append('\n');
-        foreach (var p in Session.Config.Profiles) text.Append(p.Id).Append(p.Name).Append(p.NotifyInBackground).Append(p.Crypto?.PublicKey).Append(p.Crypto?.Salt).Append('\n');
+        foreach (var p in Session.Config.Profiles) text.Append(p.Id).Append(p.Name).Append(p.Color).Append(p.NotifyInBackground).Append(p.Crypto?.PublicKey).Append(p.Crypto?.Salt).Append('\n');
         if (Session.Files is { } files)
             foreach (var (k, v) in new SyncProfile
                      {
@@ -604,7 +615,11 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         return done;
     }
 
-    private static bool SafeId(string id) => id.Length is > 0 and <= 64 && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+    private static void ShowColors(IReadOnlyCollection<ProfileInfo> changed)
+    {
+        if (Session.Profile is { } open && changed.Contains(open)) MainWindow.ShowSynced(open);
+        MainWindow.RefreshSettingsPages();
+    }
 
     private static void ApplyProfiles(IReadOnlyDictionary<string, string?> changes, HashSet<string> done)
     {
@@ -615,7 +630,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
             var id = k[8..];
             done.Add(k);
             // Удалили на другом устройстве — здесь спросим (SyncHub.AskDeletedProfilesAsync): вместе с ним пропадут входы в аккаунты.
-            if (value == null || !SafeId(id) || JsonSerializer.Deserialize<SharedProfile>(value, SyncProfile.Json) is not { } r) continue;
+            if (value == null || !ProfileStore.IsSafeId(id) || JsonSerializer.Deserialize<SharedProfile>(value, SyncProfile.Json) is not { } r) continue;
             var p = profiles.FirstOrDefault(x => x.Id == id);
             if (p == null)
             {
@@ -647,6 +662,11 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
             MainWindow.RefreshSettingsPages();
             BackgroundProfiles.Refresh();
         }
+        // После профилей: новый приходит вместе со своим цветом.
+        var colored = ProfileColor.Apply(profiles, changes, done, id => SyncHub.Engine is { } engine && engine.CommonValue("profile/" + id) == null);
+        if (colored.Count == 0) return;
+        Store.SaveChecked(Session.Config);
+        ShowColors(colored);
     }
 
     private static void ApplySettings(IReadOnlyDictionary<string, string?> changes, HashSet<string> done)

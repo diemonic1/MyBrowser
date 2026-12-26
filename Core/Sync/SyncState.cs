@@ -42,6 +42,9 @@ public sealed class SyncItem
     [JsonIgnore] public string? Expected => HasL ? L : X ? null : V;
     [JsonIgnore] public string? Shared => X ? null : V;
 
+    /// <summary>Настоящие L, HasL и P, пока запись лежит на диске под видом неизвестной (<see cref="SyncState.ForDisk"/>).</summary>
+    [JsonPropertyName("own"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SyncItem? Own { get; set; }
+
     public void SetLocal(string? value)
     {
         HasL = value != Shared;
@@ -75,6 +78,36 @@ public sealed class SyncState
     /// запись приняла версия программы, которая этих файлов не знала.
     /// </summary>
     private static bool TabloWaits(string key, SyncItem it) => it is { HasL: true, L: null, X: false } && IsTablo(key);
+
+    /// <summary>
+    /// Состояние для записи на диск. Прежнюю версию программы могут запустить на тех же данных: записи, которой она не знает, у неё нет,
+    /// и она удалила бы её на всех устройствах. Поэтому такие записи лежат как неизвестные (раздел 6.6 протокола), а настоящие отметки — рядом,
+    /// в поле, которое прежняя версия отбросит. Тогда здесь запись применится заново.
+    /// </summary>
+    public SyncState ForDisk()
+    {
+        if (!Items.Any(Hides)) return this;
+        return new SyncState
+        {
+            Seen = Seen,
+            Items = Items.ToDictionary(i => i.Key, i => !Hides(i) ? i.Value : new SyncItem
+            {
+                V = i.Value.V, S = i.Value.S, D = i.Value.D, HasL = true, P = true,
+                Own = new SyncItem { L = i.Value.L, HasL = i.Value.HasL, P = i.Value.P },
+            }),
+        };
+    }
+
+    private static bool Hides(KeyValuePair<string, SyncItem> i) =>
+        i.Key.StartsWith(ProfileColor.Key, StringComparison.Ordinal) && i.Value is { X: false, Expected: not null };
+
+    /// <summary>Обратно после <see cref="ForDisk"/>.</summary>
+    public SyncState FromDisk()
+    {
+        foreach (var it in Items.Values)
+            if (it.Own is { } own) (it.L, it.HasL, it.P, it.Own) = (own.L, own.HasL, own.P, null);
+        return this;
+    }
 
     /// <summary>
     /// Находит, что изменилось на устройстве с прошлого раза. <paramref name="join"/> — первая синхронизация с уже

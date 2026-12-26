@@ -91,6 +91,15 @@ public class SyncVectorsTests
         Assert.Equal(S(v["id"]), HistoryEntry.LegacyId(S(v["url"]), time));
     }
 
+    [Fact]
+    public void Цвет_профиля()
+    {
+        var v = Vectors["profileColor"]!;
+        Assert.Equal(v["palette"]!.AsArray().Select(S), ProfileColor.Palette);
+        Assert.All(v["defaults"]!.AsArray(), x => Assert.Equal((S(x!["hashHex"]), S(x["color"])), (ProfileColor.HashOf(S(x["id"])).ToString("x8"), ProfileColor.Default(S(x["id"])))));
+        Assert.All(v["records"]!.AsArray(), x => Assert.Equal(x!["color"]?.ToString(), ProfileColor.Read(x["value"]!.ToJsonString())));
+    }
+
     public static TheoryData<string> Names(string part)
     {
         var data = new TheoryData<string>();
@@ -128,5 +137,5 @@ public class SyncVectorsTests
 
     [Fact]
     public void Все_примеры_проверяются() =>
-        Assert.Equal(new[] { "about", "deriveKey", "diff", "hash", "legacyHistoryId", "merge", "passwordProfile", "s3Requests", "sealedFiles" }, Vectors.Select(v => v.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "about", "deriveKey", "diff", "hash", "legacyHistoryId", "merge", "passwordProfile", "profileColor", "s3Requests", "sealedFiles" }, Vectors.Select(v => v.Key).Order(StringComparer.Ordinal));
 }
