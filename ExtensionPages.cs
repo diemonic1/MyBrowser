@@ -66,6 +66,8 @@ public sealed class ExtensionPage : Grid
     /// <summary>Ссылка на приложение компьютера (ссылка, был ли щелчок).</summary>
     public event Action<string, bool>? OpenApp;
     public event Action? Closed;
+    /// <summary>Страница подключилась к движку и может взять фокус.</summary>
+    public event Action? Attached;
     /// <summary>Размер попапа изменился — слой ставит его на место заново.</summary>
     public event Action? Resized;
     /// <summary>Заголовок страницы (для окна расширения).</summary>
@@ -216,6 +218,7 @@ public sealed class ExtensionPage : Grid
                     catch { /* уже закрыли */ }
                 };
             cw.Navigate(url);
+            Attached?.Invoke();
             try { if (await ExtensionRuntime.WindowIdAsync(cw) is { } w) EngineWindow?.Invoke(w); } catch { /* не важно */ }
         }
         catch (Exception ex)
@@ -254,6 +257,13 @@ public sealed class ExtensionPage : Grid
         Height = _h + 2;
         Resized?.Invoke();
         Motion.Fade(this, 1, Motion.Show);
+        _view.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Отдаёт клавиатуру странице, если она уже подключена к движку и фокус ещё не у неё.</summary>
+    public void FocusPage()
+    {
+        if (_closed || _view.CoreWebView2 == null || _view.FocusState != FocusState.Unfocused) return;
         _view.Focus(FocusState.Programmatic);
     }
 

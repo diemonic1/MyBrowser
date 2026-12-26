@@ -721,7 +721,7 @@ public sealed partial class MainWindow
 
         public void FocusWindow(int? vw)
         {
-            if (vw is { } v && w._extWindows.TryGetValue(v, out var win)) win.Activate();
+            if (vw is { } v && w._extWindows.TryGetValue(v, out var win)) win.BringToFront();
             else if (vw != null && PageWindow.All.FirstOrDefault(x => x.Vw == vw) is { } page) page.Activate();
             else Target(vw, w).BringToFront();
         }

@@ -69,8 +69,11 @@ public sealed class ExtensionWindow : Window
         Activated += (_, e) =>
         {
             IsActive = e.WindowActivationState != WindowActivationState.Deactivated;
+            if (IsActive) Page.FocusPage();
             ActiveChanged?.Invoke();
         };
+        // Окно показано раньше, чем страница подключилась к движку: фокус она берёт, как только сможет.
+        Page.Attached += () => { if (!_closing && IsActive) Page.FocusPage(); };
         Closed += (_, _) =>
         {
             _closing = true;
@@ -78,9 +81,18 @@ public sealed class ExtensionWindow : Window
         };
     }
 
+    /// <summary>Поднимает уже открытое окно и отдаёт ему клавиатуру (chrome.windows.update с focused).</summary>
+    public void BringToFront()
+    {
+        Activate();
+        Native.ForceForeground(Hwnd);
+    }
+
     public void Start(string url, bool focused)
     {
         AppWindow.Show(focused);
+        // Клавиатура — сразу окну: в нём вводят мастер-пароль или PIN-код (Bitwarden), а щёлкали по странице браузера.
+        if (focused) Native.ForceForeground(Hwnd);
         _ = Page.StartAsync(url);
     }
 }
