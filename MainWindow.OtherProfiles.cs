@@ -110,16 +110,14 @@ public sealed partial class MainWindow
         var menu = PageMenu.Item(cw, "Открыть в другом профиле", CoreWebView2ContextMenuItemKind.Submenu);
         foreach (var p in profiles)
         {
-            var can = p == Session.Profile || OtherProfileTabs.CanOpen(p, Session.Profile);
-            var item = PageMenu.Item(cw, p.Name.Replace("&", "&&") + (can ? "" : " — с паролем, пока недоступен"), CoreWebView2ContextMenuItemKind.Command,
-                () => ProfileBadge.Create(p, 16));
-            item.IsEnabled = can;
-            if (can)
-                item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() =>
-                {
-                    try { open(p); }
-                    catch (Exception ex) { Journal.Log(ex); }
-                });
+            // Замок — пароль ещё спросят: у открытого в окне и у того, чья вкладка уже есть, его нет.
+            var locked = p.HasPassword && p != Session.Profile && !OtherProfiles.IsUnlocked(p.Id);
+            var item = PageMenu.Item(cw, p.Name.Replace("&", "&&"), CoreWebView2ContextMenuItemKind.Command, () => ProfileBadge.Create(p, 16), locked);
+            item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() =>
+            {
+                try { open(p); }
+                catch (Exception ex) { Journal.Log(ex); }
+            });
             menu.Children.Add(item);
         }
         return menu;

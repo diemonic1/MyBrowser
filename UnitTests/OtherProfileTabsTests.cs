@@ -45,6 +45,10 @@ public class OtherProfileTabsTests
         Assert.Null(OtherProfileTabs.Read(Saved("gone"), All, Main));
         Assert.Null(OtherProfileTabs.Read(Saved("locked"), All, Main));
         Assert.False(OtherProfileTabs.CanOpen(Locked, Main));
+        Assert.True(OtherProfileTabs.CanOpen(Locked, Main, unlocked: true)); // пароль ввели — открыть можно, запомнить всё равно нельзя
+        Assert.False(OtherProfileTabs.CanOpen(Locked, Locked, unlocked: true));
+        Assert.False(OtherProfileTabs.CanRemember(Locked));
+        Assert.True(OtherProfileTabs.CanRemember(Work));
         Assert.False(OtherProfileTabs.CanOpen(Main, Main));
         Assert.True(OtherProfileTabs.CanOpen(Main, Work));
     }

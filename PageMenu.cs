@@ -25,20 +25,25 @@ public static class PageMenu
     {
         Items.GetOrCreateValue(cw).Clear();
         Badges.Clear(); // меню на экране одно
+        Locked.Clear();
     }
 
     /// <summary>Значки своих пунктов (аватарки профилей) по номеру команды: движку их отдать нельзя, он знает только картинки.</summary>
     private static readonly Dictionary<int, Func<FrameworkElement>> Badges = new();
+    /// <summary>Пункты с замком: перед открытием спросят пароль.</summary>
+    private static readonly HashSet<int> Locked = new();
 
     /// <summary>
     /// Свой пункт меню. Создавать только так: пункт, на который в программе никто не ссылается, сборщик мусора убирает вместе с его
     /// CustomItemSelected, хотя в меню он остаётся, — и нажатие на него иногда ничего не делало (docs/ARCHITECTURE.md, п. 52).
     /// </summary>
     /// <param name="badge">Значок 16×16.</param>
-    public static CoreWebView2ContextMenuItem Item(CoreWebView2 cw, string label, CoreWebView2ContextMenuItemKind kind, Func<FrameworkElement>? badge = null)
+    /// <param name="locked">Справа — замок.</param>
+    public static CoreWebView2ContextMenuItem Item(CoreWebView2 cw, string label, CoreWebView2ContextMenuItemKind kind, Func<FrameworkElement>? badge = null, bool locked = false)
     {
         var item = cw.Environment.CreateContextMenuItem(label, null, kind);
         if (badge != null) Badges[item.CommandId] = badge;
+        if (locked) Locked.Add(item.CommandId);
         Items.GetOrCreateValue(cw).Add(item);
         return item;
     }
@@ -221,6 +226,7 @@ public static class PageMenu
             if (!string.IsNullOrEmpty(x.ShortcutKeyDescription)) item.KeyboardAcceleratorTextOverride = x.ShortcutKeyDescription;
             var id = x.CommandId;
             if (Badges.TryGetValue(id, out var badge)) SetBadge(item, badge);
+            if (Locked.Contains(id)) SetLock(item);
             item.Click += (_, _) => choose(id);
             to.Add(item);
         }
@@ -236,19 +242,31 @@ public static class PageMenu
         item.Icon = Glyph(" ");
         item.Loaded += (_, _) =>
         {
-            try { if (Find(item) is { Content: IconElement } place) place.Content = badge(); }
+            try { if (Find<ContentPresenter>(item, "IconContent") is { Content: IconElement } place) place.Content = badge(); }
             catch (Exception ex) { Journal.Log(ex); }
         };
+    }
 
-        static ContentPresenter? Find(DependencyObject root)
+    /// <summary>Замок справа, на месте сочетания клавиш: у этого поля своего шрифта значков нет, он ставится, когда пункт построен.</summary>
+    private static void SetLock(MenuFlyoutItem item)
+    {
+        item.KeyboardAcceleratorTextOverride = "\uE72E";
+        item.Loaded += (_, _) =>
         {
-            for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root); i++)
-            {
-                var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
-                if (child is ContentPresenter { Name: "IconContent" } found || (found = Find(child)!) != null) return found;
-            }
-            return null;
+            try { if (Find<TextBlock>(item, "KeyboardAcceleratorTextBlock") is { } text) text.FontFamily = Look.IconFont; }
+            catch (Exception ex) { Journal.Log(ex); }
+        };
+    }
+
+    private static T? Find<T>(DependencyObject root, string name) where T : FrameworkElement
+    {
+        for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T found && found.Name == name) return found;
+            if (Find<T>(child, name) is { } inside) return inside;
         }
+        return null;
     }
 
     /// <summary>Подпись движка: «&amp;» перед буквой — её быстрая клавиша, «&amp;&amp;» — сам знак.</summary>

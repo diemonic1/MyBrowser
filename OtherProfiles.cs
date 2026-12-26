@@ -68,7 +68,13 @@ internal static class OtherProfiles
                         return;
                     }
                     PrivateJournal.OpenedInTab(files);
-                    Live[profile.Id] = new OtherProfile(profile, vault);
+                    try { Live[profile.Id] = new OtherProfile(profile, vault); }
+                    catch
+                    {
+                        ProfileSealing.Start(vault, EngineHosts.ExitedAsync(vault.Work.Path, 30)); // без владельца расшифрованным не остаётся
+                        failed = true;
+                        throw;
+                    }
                 }
                 var other = Live[profile.Id];
                 other.Enter(seat);
