@@ -1,11 +1,9 @@
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
-using Windows.Graphics.Imaging;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Storage.Streams;
 using Color = Windows.UI.Color;
 
@@ -16,20 +14,23 @@ namespace MyBrowser.Next;
 // панелей»). Сила окрашивания — настройка «Окрашивание» (SidebarTint). Порт ApplyTint/SampleTintAsync WPF-версии.
 public sealed partial class MainWindow
 {
-    private const string FrameCacheFile = "frame.png";
-
     private Grid _frameBg = null!;
     private Image _frameA = null!, _frameB = null!;
     private Border _frameShade = null!, _frameSolid = null!;
-    private ImageSource? _frameImage;
+    /// <summary>Картинка, которая сейчас в рамке; null — её нет.</summary>
+    private FramePicture? _framePicture;
+    /// <summary>Последняя картинка открытого профиля (frame.png): новое окно окрашено ею с первого кадра.</summary>
+    private static FramePicture? _savedFrame;
     private bool _frameLight, _frameLocked, _frameFrontA;
     /// <summary>Идущий замер; null — замера нет. Смена профиля его забывает: снимок закрытой страницы может не вернуться никогда.</summary>
     private object? _sampling;
     /// <summary>Номер последней показанной картинки: проявление прежней, оборванное новой, ничего больше не прячет.</summary>
     private int _frameShow;
-    private bool? _lastLightReading;
-    private byte[]? _framePixels;
+    /// <summary>Прошлый замер стартовой: рамка меняется, только когда два подряд одинаковы.</summary>
+    private (FramePicture Picture, bool Light)? _lastSample;
     private DateTime? _startLoadedAt;
+    /// <summary>Стартовая сообщила, что обои на месте: дорисовки остаётся ждать меньше.</summary>
+    private bool _wallpaperShown;
     // Когда стартовая стала видна (переключились на неё) и когда показали окно (из трея, из свёрнутого): спрятанная страница
     // не рисуется, и первые снимки после показа — пустые или старые. Считать страницу «дорисованной» можно только от позднего из трёх.
     private DateTime _homeShownAt, _windowShownAt;
@@ -90,7 +91,7 @@ public sealed partial class MainWindow
     /// <summary>Прозрачность слоя рамки: в видимом окне — плавно, в скрытом — сразу (анимация там может не дойти до конца).</summary>
     private void FrameFade(UIElement e, float to, int ms, Action? done = null)
     {
-        if (WindowShowing()) { Motion.Fade(e, to, TimeSpan.FromMilliseconds(ms), done); return; }
+        if (WindowShowing() && !_cloaked) { Motion.Fade(e, to, TimeSpan.FromMilliseconds(ms), done); return; }
         Motion.SetOpacity(e, to);
         done?.Invoke();
     }
@@ -103,7 +104,7 @@ public sealed partial class MainWindow
     {
         if (_frameBg == null) return;
         var k = Math.Clamp(_ui.SidebarTint, 0, 1);
-        var visible = _frameImage != null && !_frameLight && k > 0.001;
+        var visible = _framePicture != null && !_frameLight && k > 0.001;
         var show = visible ? Math.Clamp(0.12 + k * 1.05, 0, 1) : 0;
         var onStart = _active == null;
         var shade = 1 - show;
@@ -128,27 +129,31 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Новая картинка рамки плавно проявляется поверх старой.</summary>
-    private void ShowFrameImage(ImageSource image, string why)
+    /// <summary>
+    /// Новая картинка рамки плавно проявляется поверх старой. Окна ещё не видно или профиль как раз сменяется — встаёт сразу
+    /// (<see cref="FrameFade"/>).
+    /// </summary>
+    private void ShowFramePicture(FramePicture picture, string why)
     {
-        TraceFrameChange("новая картинка, проявление 280 мс", why);
+        TraceFrameChange("новая картинка", why);
+        _framePicture = picture;
         var (front, back) = _frameFrontA ? (_frameA, _frameB) : (_frameB, _frameA);
         // Новая — выше старой в стопке; старая остаётся непрозрачной, пока новая не проявилась.
         _frameBg.Children.Remove(back);
         _frameBg.Children.Insert(2, back);
-        back.Source = image;
+        back.Source = picture.ToBitmap();
         // Картинки сменились чаще, чем за 280 мс: SetOpacity обрывает прежнее проявление, и его «готово» прятало бы новую картинку,
         // а «готово» новой — прежнюю: рамка оставалась совсем без картинки.
         var show = ++_frameShow;
         Motion.SetOpacity(front, 1);
         Motion.SetOpacity(back, 0);
-        FrameFade(back, 1, 280, () => { if (show == _frameShow) Motion.SetOpacity(front, 0); });
         _frameFrontA = !_frameFrontA;
+        FrameFade(back, 1, 280, () => { if (show == _frameShow) Motion.SetOpacity(front, 0); });
     }
 
     /// <summary>
-    /// Окрашивание после переключения или загрузки стартовой, показа окна: замеры, пока снимок не зафиксирован — сначала часто
-    /// (страница дорисовывается не сразу), потом раз в 1,5 с, как таймер WPF-версии. Раньше серия была одна, на 4 с: если окно
+    /// Окрашивание после переключения или загрузки стартовой, показа окна: замеры, пока снимок не зафиксирован — сначала
+    /// чаще, потом раз в 1,5 с, как таймер WPF-версии. Раньше серия была одна, на 4 с: если окно
     /// в это время было скрыто (запуск в трее) или стартовая ещё грузила обои, рамка так и оставалась неокрашенной.
     /// Новый вызов отменяет старую серию; серия кончается, когда снимок зафиксирован или открыта вкладка.
     /// </summary>
@@ -162,7 +167,7 @@ public sealed partial class MainWindow
         DispatcherQueue.TryEnqueue(async () =>
         {
             var started = DateTime.UtcNow;
-            foreach (var delay in new[] { 60, 350, 900 }.Concat(Enumerable.Repeat(1500, int.MaxValue)))
+            foreach (var delay in Enumerable.Repeat(700, 6).Concat(Enumerable.Repeat(1500, int.MaxValue)))
             {
                 await Task.Delay(delay);
                 if (generation != _tintGeneration || _frameLocked || _active != null || _ui.SidebarTint <= 0.001) return;
@@ -179,7 +184,8 @@ public sealed partial class MainWindow
     private void RetakeFrame()
     {
         _frameLocked = false;
-        _lastLightReading = null;
+        _lastSample = null;
+        _wallpaperShown = true;
         _startLoadedAt = DateTime.UtcNow;
         QueueTint();
     }
@@ -187,13 +193,14 @@ public sealed partial class MainWindow
     private async Task SampleTintAsync()
     {
         // Фон рамки берётся только со стартовой страницы и один раз: когда она загрузилась, дорисовалась и перестала меняться,
-        // снимок фиксируется. Последний снимок хранится в frame.png в файлах профиля — с ним рамка окрашена сразу при запуске.
+        // снимок фиксируется. До этого рамка не меняется: в ней картинка с прошлого раза (frame.png), и первые, недорисованные снимки
+        // её только портили бы. Дорисованная стартовая такая же — не меняется и потом.
         if (_frameLocked || _ui.SidebarTint <= 0.001 || _sampling != null || !WindowShowing()) return;
         if (_active != null || _startLoadedAt is not { } loaded || _home is not { } home || home.CoreWebView2 is not { } cw) return;
         var now = DateTime.UtcNow;
         // От позднего из трёх: загрузилась, стала видна, показали окно. До этого страница могла не рисоваться.
         var since = new[] { loaded, _homeShownAt, _windowShownAt }.Max();
-        var settled = now - since > TimeSpan.FromSeconds(2.5);
+        var settled = now - since > TimeSpan.FromSeconds(_wallpaperShown ? 1.5 : 2.5);
         // Страница всё ещё меняется (часы, догружаются обои) — дольше этого не ждём: фиксируем, что есть.
         var final = now - since > TimeSpan.FromSeconds(12);
         var sampling = _sampling = new object();
@@ -209,36 +216,35 @@ public sealed partial class MainWindow
                 stream.Seek(0);
                 await stream.ReadAsync(jpeg.AsBuffer(), (uint)jpeg.Length, InputStreamOptions.None);
             }
-            var shot = await DecodeFrameAsync(jpeg);
-            if (shot is not { } frame || _frameLocked || _active != null || _home != home) return;
-            var (px, w, h, light) = frame;
-
-            // Светлая страница или нет — меняем, только когда страница дорисовалась или два замера подряд сказали одно и то же:
-            // иначе пока страница грузится (сначала белая, потом с обоями) рамка то пропадает, то появляется — мигает.
-            if (settled || light == _lastLightReading) _frameLight = light;
-            _lastLightReading = light;
-            // Страница не изменилась с прошлого замера (снимки отличаются только шумом сжатия).
-            var same = _framePixels != null && _framePixels.Length == px.Length && Difference(_framePixels, px) < 10;
-            // Фиксируем, только когда страница перестала меняться: раньше снимок фиксировался через 2,5 с после загрузки,
-            // даже если обои стартовой ещё не пришли — и рамка до следующего запуска оставалась неокрашенной.
+            var shot = await FramePicture.FromShotAsync(jpeg);
+            if (shot is not { } sample || _frameLocked || _active != null || _home != home) return;
+            var stable = _lastSample is { } last && last.Light == sample.Light && last.Picture.Same(sample.Picture);
+            _lastSample = sample;
             // Пока снимали, серию начали заново (обои пришли) — этот снимок устарел, его не фиксируем.
-            if (settled && (same || final) && generation == _tintGeneration) _frameLocked = true;
-            if (same)
+            if (!settled || !(stable || final) || generation != _tintGeneration) return;
+            _frameLocked = true;
+            var (picture, light) = sample;
+            if (light)
             {
+                TraceFrameChange("не окрашивается", "стартовая дорисована, она светлая");
+                _frameLight = true;
+                _savedFrame = null;
                 ApplyTint();
-                if (_frameLocked) await SaveFrameCacheAsync(px, w, h);
+                Session.Files?.Delete(FramePicture.File);
                 return;
             }
-            var change = _framePixels == null ? "первый снимок стартовой"
-                : $"снимок стартовой изменился на {(_framePixels.Length == px.Length ? Difference(_framePixels, px) : 255)} из 255";
-            _framePixels = px;
-            var bitmap = new WriteableBitmap(w, h);
-            using (var buffer = bitmap.PixelBuffer.AsStream()) buffer.Write(px, 0, px.Length);
-            bitmap.Invalidate();
-            _frameImage = bitmap;
-            ShowFrameImage(bitmap, $"{change}, дорисована — {(settled ? "да" : "нет")}, светлая — {(light ? "да" : "нет")}");
+            var changed = _framePicture is not { } shown || _frameLight || !shown.Same(picture);
+            var difference = _framePicture?.Difference(picture);
+            var text = $"стартовая дорисована, отличие от картинки в рамке: {(difference is { } d ? $"среднее {d.Mean:0.0}, наибольшее {d.Max} из 255" : "картинки не было")}";
+            if (!changed)
+            {
+                OpenTrace.Step($"рамка окна {_vw}: не меняется — {text}");
+                return;
+            }
+            _frameLight = false;
+            ShowFramePicture(picture, text);
             ApplyTint();
-            if (_frameLocked) await SaveFrameCacheAsync(px, w, h);
+            await SaveFrameAsync(picture);
         }
         catch (Exception ex)
         {
@@ -248,140 +254,57 @@ public sealed partial class MainWindow
         finally { if (_sampling == sampling) _sampling = null; }
     }
 
-    /// <summary>Снимок страницы → маленькая размытая картинка рамки. light — края страницы светлые.</summary>
-    private static async Task<(byte[] Px, int W, int H, bool Light)?> DecodeFrameAsync(byte[] jpeg)
-    {
-        using var stream = new InMemoryRandomAccessStream();
-        await stream.WriteAsync(jpeg.AsBuffer());
-        stream.Seek(0);
-        var decoder = await BitmapDecoder.CreateAsync(stream);
-        const int width = 48;
-        var height = Math.Max(4, (int)Math.Round(decoder.PixelHeight * (double)width / Math.Max(1, decoder.PixelWidth)));
-        var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
-            new BitmapTransform { ScaledWidth = width, ScaledHeight = (uint)height, InterpolationMode = BitmapInterpolationMode.Fant },
-            ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
-        var px = data.DetachPixelData();
-        int w = width, h = height;
-        if (px.Length < w * h * 4) return null;
-
-        // Белая (светлая) страница рамку не окрашивает: проверяем края, которые и видны в рамке.
-        double lum = 0;
-        var n = 0;
-        for (var y = 0; y < h; y++)
-            for (var x = 0; x < w; x++)
-            {
-                if (x > 2 && y > 2) continue;
-                var o = (y * w + x) * 4;
-                lum += (0.0722 * px[o] + 0.7152 * px[o + 1] + 0.2126 * px[o + 2]) / 255;
-                n++;
-            }
-        var light = n > 0 && lum / n > 0.6;
-        await Task.Run(() => { BoxBlur(px, w, h, 1); BoxBlur(px, w, h, 1); });
-        return (px, w, h, light);
-    }
-
-    private static int Difference(byte[] a, byte[] b)
-    {
-        var max = 0;
-        for (var i = 0; i < a.Length; i++)
-        {
-            if ((i & 3) == 3) continue;
-            var d = Math.Abs(a[i] - b[i]);
-            if (d > max) max = d;
-        }
-        return max;
-    }
-
-    /// <summary>Размытие маленькой картинки: при растяжении на окно получаются мягкие градиенты без ступенек.</summary>
-    private static void BoxBlur(byte[] px, int w, int h, int r)
-    {
-        var tmp = new byte[px.Length];
-        for (var pass = 0; pass < 2; pass++)
-        {
-            var from = pass == 0 ? px : tmp;
-            var to = pass == 0 ? tmp : px;
-            for (var y = 0; y < h; y++)
-                for (var x = 0; x < w; x++)
-                {
-                    int b = 0, g = 0, rr = 0, c = 0;
-                    for (var d = -r; d <= r; d++)
-                    {
-                        var xx = pass == 0 ? Math.Clamp(x + d, 0, w - 1) : x;
-                        var yy = pass == 0 ? y : Math.Clamp(y + d, 0, h - 1);
-                        var o = (yy * w + xx) * 4;
-                        b += from[o]; g += from[o + 1]; rr += from[o + 2]; c++;
-                    }
-                    var t = (y * w + x) * 4;
-                    to[t] = (byte)(b / c); to[t + 1] = (byte)(g / c); to[t + 2] = (byte)(rr / c); to[t + 3] = 255;
-                }
-        }
-    }
-
-    private async Task SaveFrameCacheAsync(byte[] px, int w, int h)
+    private async Task SaveFrameAsync(FramePicture picture)
     {
         try
         {
-            var files = Session.Files;
-            if (files == null) return;
-            if (_frameLight) { files.Delete(FrameCacheFile); return; }
-            using var stream = new InMemoryRandomAccessStream();
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, (uint)w, (uint)h, 96, 96, px);
-            await encoder.FlushAsync();
-            var bytes = new byte[stream.Size];
-            stream.Seek(0);
-            await stream.ReadAsync(bytes.AsBuffer(), (uint)bytes.Length, InputStreamOptions.None);
-            files.Write(FrameCacheFile, bytes);
+            if (Session.Files is not { } files) return;
+            // Картинка на профиль одна, а у дополнительного окна другие пропорции: пиши и оно — окна перекрашивали бы друг друга.
+            if (!_isPrimary && _savedFrame != null) return;
+            _savedFrame = picture;
+            var png = await picture.ToPngAsync();
+            if (Session.Files == files) files.Write(FramePicture.File, png);
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Профиль открыт: последний снимок рамки из файлов профиля — рамка окрашена сразу.</summary>
-    private async Task LoadFrameCacheAsync()
+    /// <summary>Открыли профиль или новое окно: рамка сразу такая, какой была в прошлый раз (<see cref="_savedFrame"/>), без проявления.</summary>
+    private void OpenFrame()
     {
-        try
-        {
-            var files = Session.Files;
-            if (files?.Read(FrameCacheFile) is not { } bytes) { ApplyTint(); return; }
-            var image = await TabIcons.DecodeAsync(bytes);
-            if (Session.Files != files || _framePixels != null) return; // профиль уже сменили или страницу успели снять — снимок свежее
-            _frameImage = image;
-            _frameLight = false;
-            _lastLightReading = null;
-            ShowFrameImage(image, "сохранённая картинка (frame.png)");
-            ApplyTint();
-        }
-        catch (Exception ex) { Journal.Log(ex); }
-    }
-
-    /// <summary>Профиль закрывается: снимок прежнего профиля больше не нужен.</summary>
-    private void ResetFrame([CallerMemberName] string why = "")
-    {
-        _frameImage = null;
-        _framePixels = null;
-        _frameLocked = false;
+        ForgetFrame();
         _frameLight = false;
-        _lastLightReading = null;
+        _homeShownAt = default;
+        _wasOnTab = true;
+        if (_savedFrame is { } saved) { ShowFramePicture(saved, "сохранённая (frame.png)"); return; }
+        if (_framePicture == null) return;
+        TraceFrameChange("картинка убрана", "у профиля её нет");
+        _framePicture = null;
+        _frameShow++;
+        foreach (var image in new[] { _frameA, _frameB })
+        {
+            image.Source = null;
+            Motion.SetOpacity(image, 0);
+        }
+    }
+
+    /// <summary>Профиль закрывается: замеры его стартовой забываются. Картинка остаётся, пока новый профиль не поставит свою.</summary>
+    private void ForgetFrame()
+    {
+        _lastSample = null;
+        _wallpaperShown = false;
+        _frameLocked = false;
         _startLoadedAt = null;
         _tintErrorLogged = false;
         _tintGeneration++;
         _sampling = null;
-        _frameShow++;
-        if (_frameBg == null) return;
-        TraceFrameChange("картинка убрана сразу", why);
-        _frameA.Source = null;
-        _frameB.Source = null;
-        Motion.SetOpacity(_frameA, 0);
-        Motion.SetOpacity(_frameB, 0);
-        ApplyTint();
     }
 
     /// <summary>Сменили адрес стартовой: открыть новую и снять с неё рамку заново.</summary>
     private void ReloadStartPage()
     {
         _frameLocked = false;
-        _framePixels = null;
-        _lastLightReading = null;
+        _lastSample = null;
+        _wallpaperShown = false;
         _startLoadedAt = null;
         _homeReady = false;
         try { _home?.CoreWebView2?.Navigate(UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl); }

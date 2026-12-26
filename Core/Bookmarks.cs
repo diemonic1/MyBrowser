@@ -53,18 +53,20 @@ public sealed class BookmarkStore
     public event Action? Changed;
 
     /// <summary>Читает закладки профиля (вызывается при открытии профиля).</summary>
-    public void Reload(ProfileFiles? files)
+    /// <param name="ready">Уже прочитанное из <paramref name="files"/> (<see cref="Load"/>); null — прочитать сейчас.</param>
+    public void Reload(ProfileFiles? files, List<BookmarkNode>? ready = null)
     {
         _files = files;
         _byUrl = null;
-        Bar = new();
-        try
-        {
-            if (files?.ReadJson<List<BookmarkNode>>(FileName, Json) is { } list)
-                Bar = list;
-        }
-        catch (Exception ex) { Journal.Log(ex); }
+        Bar = ready ?? (files != null ? Load(files) : new());
         Changed?.Invoke();
+    }
+
+    /// <summary>Читает закладки из файлов профиля, ничего не меняя в открытых (можно в фоне).</summary>
+    public static List<BookmarkNode> Load(ProfileFiles files)
+    {
+        try { return files.ReadJson<List<BookmarkNode>>(FileName, Json) ?? new(); }
+        catch (Exception ex) { Journal.Log(ex); return new(); }
     }
 
     /// <summary>Сохраняет в файлы профиля и сообщает об изменении.</summary>

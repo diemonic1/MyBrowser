@@ -41,7 +41,8 @@ public sealed partial class MainWindow
             tile.Clicked += () =>
             {
                 _sidebarWindow = this;
-                _edge?.OpenFromSidebar(site);
+                if (_edge != null) _edge.OpenFromSidebar(site);
+                else _ = OpenWhenReadyAsync(site);
             };
             tile.ContextRequested += AppMenu.Show;
             WireReorder(tile);
@@ -55,6 +56,12 @@ public sealed partial class MainWindow
             _more.SetExtras(extras);
             _sitesPanel.Children.Add(_more.Cell);
         }
+    }
+
+    /// <summary>Приложение нажали в первую секунду запуска, когда попапы ещё не построены.</summary>
+    private async Task OpenWhenReadyAsync(Site site)
+    {
+        if (await EdgeReadyAsync() is { } edge && Shown && Apps.All.Contains(site)) edge.OpenFromSidebar(site);
     }
 
     /// <summary>

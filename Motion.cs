@@ -28,9 +28,36 @@ public static class Motion
     private static CompositionEasingFunction EaseOut(Compositor c) =>
         c.CreateCubicBezierEasingFunction(new Vector2(0.16f, 0.84f), new Vector2(0.3f, 1f));
 
+    private static int _instant;
+
+    /// <summary>Сейчас анимаций нет: всё встаёт на место сразу (<see cref="Instantly"/>).</summary>
+    public static bool IsInstant => _instant > 0;
+
+    /// <summary>
+    /// Пока не освобождено, анимации не идут, элементы сразу занимают конечный вид: профиль сменяется целиком, за один кадр, а не вкладка за
+    /// вкладкой. Только для кода без ожиданий (await) внутри.
+    /// </summary>
+    public static IDisposable Instantly()
+    {
+        _instant++;
+        return new InstantScope();
+    }
+
+    private sealed class InstantScope : IDisposable
+    {
+        private bool _done;
+        public void Dispose()
+        {
+            if (_done) return;
+            _done = true;
+            _instant--;
+        }
+    }
+
     /// <summary>Плавно меняет прозрачность (1 — видно).</summary>
     public static void Fade(UIElement e, float to, TimeSpan duration, Action? done = null)
     {
+        if (IsInstant) { SetOpacity(e, to); done?.Invoke(); return; }
         var v = VisualOf(e);
         var a = v.Compositor.CreateScalarKeyFrameAnimation();
         a.InsertKeyFrame(1f, to, EaseOut(v.Compositor));
@@ -41,6 +68,7 @@ public static class Motion
     /// <summary>Плавно меняет масштаб относительно центра элемента.</summary>
     public static void Scale(UIElement e, float to, TimeSpan duration, Action? done = null)
     {
+        if (IsInstant) { SetScale(e, to); done?.Invoke(); return; }
         var v = VisualOf(e);
         KeepCentered(e);
         var a = v.Compositor.CreateVector3KeyFrameAnimation();
@@ -52,6 +80,7 @@ public static class Motion
     /// <summary>Плавно сдвигает элемент (смещение от его места в разметке).</summary>
     public static void Translate(UIElement e, Vector3 to, TimeSpan duration, Action? done = null)
     {
+        if (IsInstant) { SetTranslation(e, to); done?.Invoke(); return; }
         ElementCompositionPreview.SetIsTranslationEnabled(e, true);
         var v = VisualOf(e);
         var a = v.Compositor.CreateVector3KeyFrameAnimation();

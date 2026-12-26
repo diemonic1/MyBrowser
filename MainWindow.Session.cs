@@ -366,7 +366,7 @@ public sealed partial class MainWindow
         _reopenSettings = _active is { IsSettings: true };
         var home = _home;
         _home = null;
-        ResetFrame();
+        ForgetFrame();
         _history?.Hide();
         HideSuggestions();
         CloseBookmarkPanels();

@@ -174,16 +174,25 @@ public sealed class EdgeController : IDisposable
         _sites = sites;
         // Сменилось число иконок, а с ним и размер панели: прячем — у края она встанет заново, уже с новым размером.
         ReconfigurePanels();
-        // Страницы приложений «загружать сразу» — сразу, в спрятанном попапе.
-        // Не в самом запуске: пока окно только создаётся, добавить страницу в спрятанный попап не удаётся (0x800F1000 в журнале).
-        var preload = sites.Where(x => x.Preload).ToList();
+        _sitesSetAt = Environment.TickCount64;
+    }
+
+    private long _sitesSetAt;
+
+    /// <summary>
+    /// Страницы приложений «загружать сразу» — в спрятанном попапе, когда открытая страница уже показана. Не раньше 1,5 с после
+    /// <see cref="SetSites"/>: пока окно только создаётся, добавить страницу в спрятанный попап не удаётся (0x800F1000 в журнале).
+    /// </summary>
+    public async Task PreloadSitesAsync()
+    {
+        var sites = _sites;
+        var preload = sites.Where(x => x.Preload && !x.IsAlive).ToList();
         if (preload.Count == 0) return;
-        _ = Task.Delay(1500).ContinueWith(_ => UiThread.Post(() =>
-        {
-            if (_sites != sites) return;
-            foreach (var site in preload)
-                try { _popup.Preload(site); } catch (Exception ex) { Journal.Log(ex); }
-        }));
+        if (1500 - (Environment.TickCount64 - _sitesSetAt) is > 0 and var wait) await Task.Delay((int)wait);
+        if (_sites != sites || App.IsExiting) return;
+        foreach (var site in preload)
+            try { _popup.Preload(site); } catch (Exception ex) { Journal.Log(ex); }
+        OpenTrace.Step($"приложения «загружать сразу»: {preload.Count}");
     }
 
     /// <summary>

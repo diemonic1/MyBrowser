@@ -68,18 +68,46 @@ public static class Session
         ?? Config.Profiles.FirstOrDefault(p => p.IsDefault)
         ?? Config.Profiles.FirstOrDefault(p => !p.HasPassword);
 
-    /// <summary>Открывает данные профиля: из его папки, а у профиля с паролем — из зашифрованного хранилища (<paramref name="files"/>).</summary>
-    public static void Open(ProfileInfo profile, ProfileFiles? files = null)
+    /// <summary>Прочитанное заранее, в фоне (<see cref="PrepareAsync"/>): открывая профиль, поток интерфейса не ждёт диска.</summary>
+    public sealed record Prepared(ProfileFiles Files, ProfileData? Data, List<HistoryEntry>? History, List<BookmarkNode>? Bookmarks, FramePicture? Frame);
+
+    /// <summary>
+    /// Читает в фоне то, что нужно для открытия профиля, ничего в открытом не меняя. Профиль сейчас не открыт и не работает в фоне, иначе
+    /// прочитанное успело бы устареть. Не вышло — null: <see cref="Open"/> прочитает сам.
+    /// </summary>
+    public static Task<Prepared?> PrepareAsync(ProfileInfo profile, ProfileFiles? files = null) => Task.Run(async () =>
     {
-        if (files == null)
+        try
         {
-            var dir = ProfileStore.ProfileDir(profile.Id);
-            Directory.CreateDirectory(dir);
-            files = new FolderFiles(dir);
+            SaveQueue.Flush(); // из профиля могли только что уйти: сначала дописать то, что из него ещё пишется
+            _ = ExtensionLibrary.Entries; // список расширений нужен первому же кадру
+            // У профиля с паролем файлы уже расшифрованы и лежат в памяти, а подробности ошибок не должны попасть в общий журнал: их читает Open.
+            if (files != null) return new Prepared(files, null, null, null, await FramePicture.ReadAsync(files));
+            var own = Folder(profile);
+            return new Prepared(own, ProfileStore.LoadData(own), BrowsingHistory.Load(own), BookmarkStore.Load(own), await FramePicture.ReadAsync(own));
         }
+        catch (Exception ex)
+        {
+            PrivateJournal.LogGeneral("Данные профиля не прочитались заранее", ex);
+            return (Prepared?)null;
+        }
+    });
+
+    private static FolderFiles Folder(ProfileInfo profile)
+    {
+        var dir = ProfileStore.ProfileDir(profile.Id);
+        Directory.CreateDirectory(dir);
+        return new FolderFiles(dir);
+    }
+
+    /// <summary>Открывает данные профиля: из его папки, а у профиля с паролем — из зашифрованного хранилища (<paramref name="files"/>).</summary>
+    /// <param name="ready">Прочитанное заранее; null — прочитать сейчас.</param>
+    public static void Open(ProfileInfo profile, ProfileFiles? files = null, Prepared? ready = null)
+    {
+        files ??= ready?.Files ?? Folder(profile);
         SaveQueue.Flush(); // в профиль вернулись сразу: сначала дописать то, что из него ещё пишется
         files.Delete("bookmark-sync.json"); // осталось от прежней синхронизации закладок через расширение
-        Data = ProfileStore.LoadData(files);
+        Data = ready?.Data ?? ProfileStore.LoadData(files);
         Files = files;
         // Автоимпорт закладок (срок, браузер, время импорта) — свой у каждого профиля, как в WPF-версии: в настройках видны
         // значения открытого. Основной профиль, у которого своих ещё нет, берёт выбранное в общих настройках (было общим до этапа 13).
@@ -91,8 +119,8 @@ public static class Session
             Ui.BookmarkLastImportUtc = Data.BookmarkLastImportUtc;
         }
         Profile = profile;
-        History.Reload(files);
-        Bookmarks.Reload(files);
+        History.Reload(files, ready?.History);
+        Bookmarks.Reload(files, ready?.Bookmarks);
         Downloads.Reload(files);
         if (!profile.HasPassword) Config.LastPlainProfileId = profile.Id;
     }

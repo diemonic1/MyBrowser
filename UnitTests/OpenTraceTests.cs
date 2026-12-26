@@ -45,6 +45,49 @@ public class OpenTraceTests
     }
 
     [Fact]
+    public void По_времени_файла_не_видно_когда_открывали_профиль()
+    {
+        OpenTrace.Begin("проба-4");
+        OpenTrace.Step("шаг");
+        Assert.Contains("проба-4", Text());
+        var file = new FileInfo(Path.Combine(Store.Dir, OpenTrace.FileName));
+        Assert.Equal(OpenTrace.Stamp, file.LastWriteTimeUtc);
+        Assert.Equal(OpenTrace.Stamp, file.CreationTimeUtc);
+        OpenTrace.Step("ещё шаг"); // дописали — время прежнее
+        Assert.Contains("ещё шаг", Text());
+        Assert.Equal(OpenTrace.Stamp, File.GetLastWriteTimeUtc(file.FullName));
+    }
+
+    [Fact]
+    public void Прочитанное_заранее_открывается_без_диска_и_сохраняется_в_свой_профиль()
+    {
+        var (a, b) = (new FolderFiles(TestData.NewFolder()), new FolderFiles(TestData.NewFolder()));
+        var history = new BrowsingHistory();
+        history.Reload(b);
+        history.Record("https://b.example/", "Б", null);
+        history.Reload(a);
+        history.Record("https://a.example/", "А", null);
+        var ready = BrowsingHistory.Load(b); // «а» ещё открыт
+        Assert.Equal("https://a.example/", Assert.Single(history.Items).Url);
+        history.Reload(b, ready);
+        Assert.Equal("https://b.example/", Assert.Single(history.Items).Url);
+        history.Record("https://b2.example/", "Б2", null);
+        history.Reload(null);
+        Assert.Equal("https://a.example/", Assert.Single(BrowsingHistory.Load(a)).Url);
+        Assert.Equal(2, BrowsingHistory.Load(b).Count);
+
+        var changed = 0;
+        var bookmarks = new BookmarkStore();
+        bookmarks.Changed += () => changed++;
+        b.WriteText("bookmarks.json", "[{\"Title\":\"Б\",\"Url\":\"https://b.example/\"}]");
+        bookmarks.Reload(b, BookmarkStore.Load(b));
+        Assert.Equal("Б", Assert.Single(bookmarks.Bar).Title);
+        Assert.Equal(1, changed);
+        bookmarks.Reload(null);
+        Assert.Empty(bookmarks.Bar);
+    }
+
+    [Fact]
     public void Адреса_из_названий_папок_движка_в_журнал_не_попадают()
     {
         var stats = new UnsealStats();

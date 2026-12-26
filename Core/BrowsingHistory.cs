@@ -61,24 +61,31 @@ public sealed class BrowsingHistory
 
     public BrowsingHistory() => _saveTimer.Tick += (_, _) => FlushInBackground();
 
-    public void Reload(ProfileFiles? files)
+    /// <param name="ready">Уже прочитанное из <paramref name="files"/> (<see cref="Load"/>); null — прочитать сейчас.</param>
+    public void Reload(ProfileFiles? files, List<HistoryEntry>? ready = null)
     {
         Flush();
         _files = files;
-        Items = new();
+        Items = ready ?? (files != null ? Load(files) : new());
+        lock (_writeLock) _saved = _changes;
+    }
+
+    /// <summary>Читает историю из файлов профиля, ничего не меняя в открытой (можно в фоне).</summary>
+    public static List<HistoryEntry> Load(ProfileFiles files)
+    {
+        var items = new List<HistoryEntry>();
         try
         {
-            if (files?.ReadJson<List<HistoryEntry>>(FileName, Json) is { } list)
-                Items = list;
+            items = files.ReadJson<List<HistoryEntry>>(FileName, Json) ?? items;
             var ids = new HashSet<string>();
-            foreach (var x in Items)
+            foreach (var x in items)
             {
                 if (string.IsNullOrEmpty(x.Id)) x.Id = HistoryEntry.LegacyId(x.Url, x.TimeUtc);
                 if (!ids.Add(x.Id)) ids.Add(x.Id = HistoryEntry.NewId());
             }
         }
         catch (Exception ex) { Journal.Log(ex); }
-        lock (_writeLock) _saved = _changes;
+        return items;
     }
 
     /// <summary>

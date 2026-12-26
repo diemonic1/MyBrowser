@@ -39,6 +39,8 @@ public sealed class BrowserTab
     public string? HoldScriptId;
     /// <summary>Страница подключается к движку (и переходит на адрес); завершилась — можно работать с CoreWebView2.</summary>
     public Task? Loaded;
+    /// <summary>Странице есть что показать (или она не открылась): «Загружаю страницу…» больше не нужна.</summary>
+    public bool Drawn;
 
     // «Таблетка» вкладки (шаблон вкладки старого MainWindow.xaml). Вкладка переехала в другое окно — таблетка там строится заново (NewCell).
     internal Grid Cell = null!;

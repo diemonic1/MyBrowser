@@ -136,7 +136,7 @@ public sealed partial class MainWindow
         _extManagerImage.Width = _extManagerImage.Height = size + 2;
         _extManagerButton.Width = Math.Max(32, size + 16);
         _extManagerButton.Height = Math.Max(30, size + 14);
-        if (ExtensionsHub.Runtime == null)
+        if (Session.Profile == null)
         {
             _pinnedPanel.Children.Clear();
             _pinnedButtons.Clear();
@@ -147,7 +147,7 @@ public sealed partial class MainWindow
         var buttons = new List<Grid>();
         foreach (var id in ExtensionsHub.Pinned.ToList())
         {
-            if (ExtensionLibrary.Find(id) is not { } e || ExtensionsHub.Runtime.IsHidden(id) || !ExtensionsHub.IsEnabled(id) || keep.ContainsKey(id)) continue;
+            if (ExtensionLibrary.Find(id) is not { } e || ExtensionsHub.IsHidden(id) || !ExtensionsHub.IsEnabled(id) || keep.ContainsKey(id)) continue;
             if (_pinnedButtons.TryGetValue(id, out var c) && c.E == e && c.Size == size && c.Spacing == spacing) UpdatePinnedButton(c.B, e);
             else c = (PinnedButton(e), e, size, spacing);
             keep[id] = c;
@@ -303,10 +303,25 @@ public sealed partial class MainWindow
     /// <summary>Щелчок по значку расширения: попап, боковая панель или action.onClicked.</summary>
     private void ClickExtension(string id, FrameworkElement anchor)
     {
-        if (ExtensionsHub.Runtime is not { } rt) return;
+        if (ExtensionsHub.Runtime is not { } rt)
+        {
+            _clickWhenReady = (id, this); // расширения ещё запускаются — сработает, когда будут готовы
+            return;
+        }
         var tw = ActiveEngineWindow();
         if (rt.PopupUrl(id, tw) is { } url) ShowExtensionPopup(id, url, anchor);
         else rt.ClickAction(id, tw, null);
+    }
+
+    /// <summary>Значок, по которому щёлкнули раньше, чем запустились расширения.</summary>
+    private static (string Id, MainWindow Window)? _clickWhenReady;
+
+    private static void RunWaitingClick()
+    {
+        if (_clickWhenReady is not { } click) return;
+        _clickWhenReady = null;
+        var w = click.Window;
+        if (w.Shown && w._pinnedPanel.Children.OfType<Grid>().FirstOrDefault(b => (string?)b.Tag == click.Id) is { } button) w.ClickExtension(click.Id, button);
     }
 
     /// <summary>Попап расширения у его кнопки (или у кнопки менеджера, если расширение не закреплено).</summary>
@@ -536,6 +551,7 @@ public sealed partial class MainWindow
             await rt.StartAsync();
             OpenTrace.Step("расширения: готовы");
             if (Engine.EnvironmentTask != envTask) return;
+            RunWaitingClick();
             ExtensionsHub.WatchUnpacked();
             ExtensionsHub.RaiseChanged();
             StartExtensionUpdates();
@@ -553,6 +569,7 @@ public sealed partial class MainWindow
         _extWindows.Clear();
         ExtensionsHub.Runtime?.Dispose();
         ExtensionsHub.Runtime = null;
+        _clickWhenReady = null;
         _extBridge?.Shutdown();
         _extBridge = null;
         _extTabs.Clear();

@@ -66,14 +66,18 @@ public static class ExtensionsHub
 
     /// <summary>Расширения этого профиля (удалённые отсюда не видны; сам менеджер в библиотеку не попадает).</summary>
     public static IReadOnlyList<ExtensionEntry> Visible =>
-        ExtensionLibrary.Entries.Where(e => Runtime?.IsHidden(e.Id) != true && e.Id != ExtensionLibrary.ManagerExtensionId).ToList();
+        ExtensionLibrary.Entries.Where(e => !IsHidden(e.Id) && e.Id != ExtensionLibrary.ManagerExtensionId).ToList();
 
     /// <summary>Работает сейчас.</summary>
-    public static bool IsEnabled(string id) => Runtime?.IsEnabled(id) == true;
+    public static bool IsEnabled(string id) => Runtime?.IsEnabled(id) ?? (!Paused && IsOn(id));
     /// <summary>Включено пользователем, даже если сейчас отключены все (<see cref="Paused"/>).</summary>
-    public static bool IsOn(string id) => Runtime?.IsOn(id) == true;
+    public static bool IsOn(string id) => Runtime?.IsOn(id) ?? (State(id) is { Enabled: true, Hidden: false });
+    /// <summary>Удалено из этого профиля (файлы общие для всех профилей и остались).</summary>
+    public static bool IsHidden(string id) => Runtime?.IsHidden(id) ?? (State(id)?.Hidden == true);
+    /// <summary>Пока движок расширений запускается, их состояние — из данных открытого профиля: значки видны сразу, а не через секунды.</summary>
+    private static ExtensionProfileState? State(string id) => Session.Profile != null ? Session.Data.Extensions.GetValueOrDefault(id) : null;
     /// <summary>Все расширения временно отключены.</summary>
-    public static bool Paused => Runtime?.Paused == true;
+    public static bool Paused => Runtime?.Paused ?? (Session.Profile != null && Session.Data.ExtensionsPaused);
 
     /// <summary>Порядок как в D!EMONIC Extension Manager: включённые, затем dev, затем по алфавиту.</summary>
     public static IEnumerable<ExtensionEntry> Sorted(IEnumerable<ExtensionEntry> list) =>

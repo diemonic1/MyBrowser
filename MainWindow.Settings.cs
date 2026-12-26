@@ -21,6 +21,16 @@ public sealed partial class MainWindow
 
     // ───────────────────────────── вкладка «Настройки» ─────────────────────────────
 
+    private EdgeController? _edgeWatched;
+
+    /// <summary>Настройки показывают, куда перетащили панель у края. При запуске они бывают открыты раньше, чем построена панель.</summary>
+    private void WatchEdgePlacement()
+    {
+        if (_edge == null || _settingsPage == null || _edgeWatched == _edge) return;
+        _edgeWatched = _edge;
+        _edge.PlacementChanged += (side, offset) => { if (!_closed) _settingsPage?.EdgePlacementChanged(side, offset); };
+    }
+
     /// <summary>Открывает настройки во вкладке (одна на окно); <paramref name="section"/> — сразу нужный раздел.</summary>
     public void OpenSettings(string? section = null, bool activate = true)
     {
@@ -30,7 +40,7 @@ public sealed partial class MainWindow
             _settingsPage = new SettingsPage { Host = new SettingsHost(this), Visibility = Visibility.Collapsed };
             _settingsPage.Changed += OnSettingsChanged;
             _settingsPage.CloseRequested += () => { if (_settingsTab != null) CloseTab(_settingsTab); };
-            if (_edge != null) _edge.PlacementChanged += (side, offset) => { if (!_closed) _settingsPage?.EdgePlacementChanged(side, offset); };
+            WatchEdgePlacement();
         }
         var page = _settingsPage;
         var reopened = false;

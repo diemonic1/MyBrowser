@@ -80,8 +80,10 @@ public sealed partial class MainWindow
     {
         if (Primary == null || Session.Profile == null || App.IsExiting || App.IsSwitching) return null;
         var w = new MainWindow(Session.Ui, primary: false);
+        using var instantly = Motion.Instantly();
         try
         {
+            w.CloakUntilDrawn();
             var max = w.PlaceNew(from, monitor, at, maximized ?? Session.Ui.NewWindowsMaximized);
             if (max) w._presenter.Maximize(); // разворачивание само показывает окно
             w.Activate();
@@ -90,6 +92,7 @@ public sealed partial class MainWindow
             w.StartSecondary(urls, adopt, showLast);
         }
         catch (Exception ex) { Journal.Log(ex); }
+        w.RevealWhenDrawn(front: focused);
         return w;
     }
 
@@ -397,11 +400,13 @@ public sealed partial class MainWindow
                 if (w._maximizeOnShow)
                 {
                     w._maximizeOnShow = false;
+                    w.CloakUntilDrawn();
                     w._presenter.Maximize(); // вернулось после перезапуска сразу в трей: показывается впервые
                 }
                 else w.AppWindow.Show(false);
             }
             catch (Exception ex) { Journal.Log(ex); }
+            w.RevealWhenDrawn();
         }
     }
 
@@ -412,29 +417,37 @@ public sealed partial class MainWindow
         _sites = Apps.All;
         RebuildSidebar();
         UpdateBell();
-        _ = StartHomeAsync();
-        _ = LoadFrameCacheAsync();
+        var home = CreateHome();
+        OpenFrame();
         RenderBookmarks(); // закладки прочитаны до появления окна: события «изменились» для него не будет
         RenderExtensionsBar();
         UpdateSyncButton();
         UpdateDownloadsButton();
-        if (adopt != null)
+        OpenFirst();
+        _ = StartHomeAsync(home); // последней: если открыта вкладка, стартовая уступает ей очередь
+        return;
+
+        void OpenFirst()
         {
-            AdoptTab(adopt);
-            return;
+            if (adopt != null)
+            {
+                _firstPage.TrySetResult(); // её страница уже загружена
+                AdoptTab(adopt);
+                return;
+            }
+            if (restore != null)
+            {
+                RestoreTabs(restore.Tabs, restore.Active);
+                return;
+            }
+            var list = urls?.Where(u => !string.IsNullOrWhiteSpace(u)).ToList() ?? [];
+            if (list.Count == 0)
+            {
+                OpenStart(focusAddress: false);
+                return;
+            }
+            OpenUrls(list, showLast: showLast);
         }
-        if (restore != null)
-        {
-            RestoreTabs(restore.Tabs, restore.Active);
-            return;
-        }
-        var list = urls?.Where(u => !string.IsNullOrWhiteSpace(u)).ToList() ?? [];
-        if (list.Count == 0)
-        {
-            OpenStart(focusAddress: false);
-            return;
-        }
-        OpenUrls(list, showLast: showLast);
     }
 
     // ───────────────────────────── закрытие ─────────────────────────────
@@ -474,7 +487,7 @@ public sealed partial class MainWindow
         _extSide?.Close();
         CloseSiteDataView();
         _audioTimer?.Stop();
-        ResetFrame(); // замеры стартовой для окрашивания рамки останавливаются
+        ForgetFrame(); // замеры стартовой для окрашивания рамки останавливаются
         foreach (var tab in _strip.Tabs.ToList())
         {
             try { RemoveTab(tab); }
@@ -504,7 +517,7 @@ public sealed partial class MainWindow
             if (wasShown && !p.Shown) p.BringToFront();
             return;
         }
-        Native.Cloak(p._hwnd, true); // спрятанное окно не мелькнёт на прежнем мониторе
+        p.CloakUntilDrawn(); // ни спрятанное окно на прежнем мониторе, ни старый вид на новом не мелькнут
         try
         {
             p.LeavePageFullScreen();
@@ -513,8 +526,8 @@ public sealed partial class MainWindow
             if (Native.MonitorOf(p._hwnd)?.Handle != monitor.Handle) p.MoveToMonitor(monitor);
         }
         catch (Exception ex) { Journal.Log(ex); }
-        finally { Native.Cloak(p._hwnd, false); }
         p.BringToFront();
+        p.RevealWhenDrawn(front: true);
     }
 
     /// <summary>Монитор окна, из которого сейчас меняют профиль; null — профиль открывают не из окна (запуск, падение движка, трей).</summary>
@@ -534,6 +547,8 @@ public sealed partial class MainWindow
         Native.Monitor? Of(WindowPlace p) => monitors.FirstOrDefault(m => m.Bounds.Contains(new Native.POINT { X = p.MonitorX, Y = p.MonitorY }));
         if (!windows.Any(w => w is { Minimized: false, InTray: false, Place: { } p } && Of(p)?.Handle == from.Handle)) return;
         if (Of(place) is not { } monitor || monitor.Handle == Native.MonitorOf(_hwnd)?.Handle) return;
+        var front = Native.GetForegroundWindow() == _hwnd;
+        CloakUntilDrawn(); // на другом мониторе окно появится уже с новым профилем
         try
         {
             if (place.Maximized)
@@ -554,6 +569,7 @@ public sealed partial class MainWindow
             RememberPlace();
         }
         catch (Exception ex) { Journal.Log(ex); }
+        finally { RevealWhenDrawn(front); }
     }
 
     /// <summary>Выход: страницы всех окон закрываются штатно (движок дописывает данные), окна закрываются.</summary>
@@ -664,6 +680,7 @@ public sealed partial class MainWindow
         front ??= Primary is { Shown: true } p ? p : null;
         if (front == null) return;
         front.Activate();
+        front._frontOnReveal = true;
         Native.SetForegroundWindow(front._hwnd);
     }
 
@@ -704,10 +721,12 @@ public sealed partial class MainWindow
         }
         else
         {
+            CloakUntilDrawn();
             if (max) _presenter.Maximize();
             Activate();
         }
         StartSecondary(null, restore: state);
+        RevealWhenDrawn();
     }
 
     // ───────────────────────────── перенос вкладок между окнами (этап 10) ─────────────────────────────

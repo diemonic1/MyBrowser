@@ -93,6 +93,7 @@ public sealed partial class MainWindow : Window
         if (primary)
         {
             _closedAway = StartsHidden && !StartsInTray;
+            if (!StartsHidden) CloakUntilDrawn(); // PlaceAtStartup разворачивает окно, а это его показывает
             PlaceAtStartup();
         }
 
@@ -454,9 +455,9 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(content, 1);
         var corner = new CornerRadius(10, 0, 0, 0);
         content.Children.Add(_contentBg = new Border { CornerRadius = corner, Background = new SolidColorBrush(Look.ContentBg) });
-        content.Children.Add(BuildEngineWait()); // под страницами: подключённая страница, настройки и список устройств её закрывают
         // Страницы обрезаются по тому же скруглению (в WinUI страница — часть окна, обрезка работает как у любого элемента).
         content.Children.Add(_contentClip = new Border { CornerRadius = corner, Child = _pages });
+        content.Children.Add(BuildLoading()); // над страницей: подключённая, но ещё пустая страница закрыла бы надпись
 
         // Адрес ссылки под курсором — внизу слева, как в WPF-версии; мышь проходит насквозь.
         _linkStatus = LinkStatus.For(content);
@@ -464,48 +465,203 @@ public sealed partial class MainWindow : Window
         Root.Children.Add(content);
     }
 
-    private StackPanel _engineWait = null!;
-    private FontIcon _engineWaitSpinner = null!;
+    private StackPanel _loading = null!;
+    private FontIcon _loadingSpinner = null!;
+    private TextBlock _loadingText = null!;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _loadingTimer;
+    private bool _loadingShown;
 
-    /// <summary>Профиль с паролем открыт, а данные его сайтов ещё распаковываются: на месте страницы — что идёт загрузка.</summary>
-    private StackPanel BuildEngineWait()
+    /// <summary>На месте страницы, которой ещё нет, — что идёт загрузка и чего именно.</summary>
+    private StackPanel BuildLoading()
     {
-        _engineWaitSpinner = new FontIcon
+        _loadingSpinner = new FontIcon
         {
             Glyph = "\uE72C", FontFamily = Look.IconFont, FontSize = 22, Width = 24, Height = 24, Foreground = Look.Brush(Look.Muted),
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        _engineWait = new StackPanel
+        _loadingText = new TextBlock
+        {
+            FontSize = 13, FontFamily = Look.UiFont, Foreground = Look.Brush(Look.Muted), HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        _loading = new StackPanel
         {
             Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false, Visibility = Visibility.Collapsed,
         };
-        _engineWait.Children.Add(_engineWaitSpinner);
-        _engineWait.Children.Add(new TextBlock
-        {
-            Text = "Открываю данные сайтов…", FontSize = 13, FontFamily = Look.UiFont, Foreground = Look.Brush(Look.Muted),
-            HorizontalAlignment = HorizontalAlignment.Center,
-        });
-        UpdateEngineWait(); // окно могло открыться, пока движок готовится
-        return _engineWait;
+        _loading.Children.Add(_loadingSpinner);
+        _loading.Children.Add(_loadingText);
+        return _loading;
     }
 
-    internal void UpdateEngineWait()
+    /// <summary>
+    /// Надпись о загрузке — пока открытой странице нечего показать. При открытии профиля она в самом первом кадре, в остальных случаях —
+    /// через 0,4 с: быстрым страницам она ни к чему.
+    /// </summary>
+    internal void UpdateLoading()
     {
-        _engineWait.Visibility = Engine.Preparing ? Visibility.Visible : Visibility.Collapsed;
-        if (Engine.Preparing)
+        if (_loading == null || _closed) return;
+        var waiting = CurrentView == null || (_active is { } tab ? tab is { IsSettings: false, Drawn: false } : !_homeDrawn);
+        if (!waiting)
         {
-            TabStrip.Spin(_engineWaitSpinner);
-            Motion.VisualOf(_engineWaitSpinner).CenterPoint = new System.Numerics.Vector3(12, 12, 0);
+            _loadingTimer?.Stop();
+            _firstPage.TrySetResult(); // «Настройки» или вкладка, которая ничего не грузит
+            if (!_loadingShown) return;
+            _loadingShown = false;
+            _loading.Visibility = Visibility.Collapsed;
+            Motion.VisualOf(_loadingSpinner).StopAnimation("RotationAngleInDegrees");
+            return;
         }
-        else Motion.VisualOf(_engineWaitSpinner).StopAnimation("RotationAngleInDegrees");
+        _loadingText.Text = CurrentView == null ? "Подготавливаю профиль…" : Engine.Preparing ? "Открываю данные сайтов…" : "Загружаю страницу…";
+        if (_loadingShown) return;
+        if (Motion.IsInstant || Engine.Preparing || CurrentView == null) { Show(); return; }
+        if (_loadingTimer == null)
+        {
+            _loadingTimer = DispatcherQueue.CreateTimer();
+            _loadingTimer.Interval = TimeSpan.FromMilliseconds(400);
+            _loadingTimer.IsRepeating = false;
+            _loadingTimer.Tick += (_, _) => { if (!_closed && !_loadingShown) Show(); };
+        }
+        _loadingTimer.Start();
+
+        void Show()
+        {
+            _loadingTimer?.Stop();
+            _loadingShown = true;
+            _loading.Visibility = Visibility.Visible;
+            TabStrip.Spin(_loadingSpinner);
+            Motion.VisualOf(_loadingSpinner).CenterPoint = new System.Numerics.Vector3(12, 12, 0);
+        }
+    }
+
+    /// <summary>Стартовая уже что-то показывает (или не открылась).</summary>
+    private bool _homeDrawn;
+
+    /// <summary>Открытие профиля в этом окне: первая страница показана; стартовой пора подключаться; стартовая загружена.</summary>
+    private TaskCompletionSource _firstPage = Signal(), _homeGo = Signal(), _homeLoaded = Signal();
+
+    /// <summary>Кто ждёт, продолжает позже, а не внутри того, кто сообщил: иначе панель у края строилась бы раньше, чем снимется надпись о загрузке.</summary>
+    private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Всё, что открывается после первой страницы (стартовая, приложения, расширения), запущено.</summary>
+    private TaskCompletionSource _restLoaded = Signal();
+    internal static Task RestLoaded => Primary?._restLoaded.Task ?? Task.CompletedTask;
+
+    /// <summary>В основном окне первой странице уже есть что показать.</summary>
+    internal static Task FirstPageShown => Primary?._firstPage.Task ?? Task.CompletedTask;
+
+    private void MarkDrawn(WebView2 view, BrowserTab? tab)
+    {
+        if (tab != null)
+        {
+            if (tab.Drawn) return;
+            tab.Drawn = true;
+        }
+        else
+        {
+            if (_home != view || _homeDrawn) return;
+            _homeDrawn = true;
+        }
+        var w = Host(tab);
+        if (view != w.CurrentView) return;
+        if (w._firstPage.TrySetResult()) OpenTrace.Step($"окно {w._vw}: первой странице есть что показать");
+        w.UpdateLoading();
+    }
+
+    /// <summary>
+    /// Страница показывается, когда её разметка прочитана. Большая страница рисуется раньше, по частям, — тогда надпись снимается через 0,7 с
+    /// после первых данных.
+    /// </summary>
+    private void WatchDrawn(WebView2 view, BrowserTab? tab)
+    {
+        var cw = view.CoreWebView2;
+        cw.DOMContentLoaded += (_, _) => MarkDrawn(view, tab);
+        cw.NavigationCompleted += (_, _) => MarkDrawn(view, tab);
+        cw.ContentLoading += async (_, _) =>
+        {
+            if (tab?.Drawn ?? _homeDrawn) return;
+            await Task.Delay(700);
+            if (tab == null ? _home == view : !tab.Removed) MarkDrawn(view, tab);
+        };
+    }
+
+    // ───────────────────────────── окно показывается уже нарисованным ─────────────────────────────
+
+    private bool _cloaked, _frontOnReveal;
+
+    /// <summary>
+    /// Окно создаётся накрытым (DWM cloak): Windows считает его показанным, но на экране его нет, пока не нарисован первый кадр
+    /// (<see cref="RevealWhenDrawn"/>). Что бы ни случилось, через 5 с оно появится.
+    /// </summary>
+    private void CloakUntilDrawn()
+    {
+        if (_cloaked) return;
+        _cloaked = true;
+        _frontOnReveal = false;
+        Native.Cloak(_hwnd, true);
+        RevealAfter(5000);
+    }
+
+    /// <summary>Готово к показу: появится, когда сделанное сейчас нарисуется. <paramref name="front"/> — и встанет поверх, с фокусом.</summary>
+    internal void RevealWhenDrawn(bool front = false)
+    {
+        if (!_cloaked) return;
+        _frontOnReveal |= front;
+        var frames = 0;
+        void Next(object? sender, object e)
+        {
+            // Rendering приходит перед кадром: на третьем два кадра уже отданы (во втором — то, что пересчиталось по размерам первого).
+            if (_cloaked && ++frames < 3) return;
+            CompositionTarget.Rendering -= Next;
+            Reveal();
+        }
+        CompositionTarget.Rendering += Next;
+        RevealAfter(1000);
+    }
+
+    private void RevealAfter(int ms)
+    {
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(ms);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) => Reveal();
+        timer.Start();
+    }
+
+    private void Reveal()
+    {
+        if (!_cloaked) return;
+        _cloaked = false;
+        if (_closed) return;
+        Native.Cloak(_hwnd, false);
+        OpenTrace.Step($"окно {_vw}: появилось на экране нарисованным");
+        if (_frontOnReveal && Shown) Native.SetForegroundWindow(_hwnd);
+    }
+
+    /// <summary>Сделанное сейчас нарисовано (и в скрытом окне); не дольше секунды.</summary>
+    internal static async Task NextFrameAsync()
+    {
+        var drawn = new TaskCompletionSource();
+        var frames = 0;
+        void Next(object? sender, object e) { if (++frames >= 3) drawn.TrySetResult(); }
+        CompositionTarget.Rendering += Next;
+        try { await Task.WhenAny(drawn.Task, Task.Delay(1000)); }
+        finally { CompositionTarget.Rendering -= Next; }
     }
 
     // ───────────────────────────── профиль и приложения ─────────────────────────────
 
+    /// <summary>Панель у края, как только она построена: при запуске окно на экране раньше неё. null — программа закрывается.</summary>
+    internal static async Task<EdgeController?> EdgeReadyAsync()
+    {
+        for (var i = 0; i < 100 && _edge == null && !App.IsExiting; i++) await Task.Delay(50);
+        return App.IsExiting ? null : _edge;
+    }
+
     public static void SetEdge(EdgeController edge)
     {
         _edge = edge;
+        // Окна и открытые в них настройки могли появиться раньше панели (порядок запуска).
+        foreach (var w in All) w.WatchEdgePlacement();
         // Попап с боковой панели открывается у того окна, с чьей панели его открыли (по умолчанию — основного).
         edge.SidebarAnchor = () => SidebarWindow?.SidebarAnchor();
         edge.SidebarMore = AnySidebarMore;
@@ -521,15 +677,20 @@ public sealed partial class MainWindow : Window
     /// Показывает открытый профиль (Session): его аватарка, приложения на боковой панели, стартовая страница и вкладки,
     /// которые были открыты, когда из профиля уходили.
     /// </summary>
-    public void OpenProfile(ProfileInfo profile, IReadOnlyList<Site> sites)
+    /// <param name="frame">Картинка рамки, с которой профиль закрыли (frame.png).</param>
+    public void OpenProfile(ProfileInfo profile, IReadOnlyList<Site> sites, FramePicture? frame)
     {
         ShowProfileBadge(profile);
         BuildSites(sites);
-        _ = StartHomeAsync();
-        _ = LoadFrameCacheAsync();
+        ExtensionsHub.Pinned = Session.Data.PinnedExtensions;
+        RenderExtensionsBar(); // закреплённые видны сразу, а запускаются расширения позже
+        var home = CreateHome();
+        _savedFrame = frame;
+        OpenFrame();
         RestoreSession();
         if (_reopenSettings) { _reopenSettings = false; OpenSettings(); }
-        _ = StartExtensionsAsync();
+        _ = StartHomeAsync(home);
+        _ = LoadRestAsync(home);
         // Автоимпорт закладок — сразу при открытии профиля (раньше первая проверка была через 10 минут и при коротких запусках не случалась).
         if (_isPrimary) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = SyncBookmarksAsync());
         // Копия вкладки, которую выносят мышью из полосы, — окно создаётся заранее, когда программа ничем не занята.
@@ -538,6 +699,39 @@ public sealed partial class MainWindow : Window
             try { if (!App.IsExiting) TabGhost.Prepare(); } catch (Exception ex) { Journal.Log(ex); }
         });
         _ = ShowTransferResultAsync();
+    }
+
+    /// <summary>
+    /// Что открывается после первой страницы, по порядку: стартовая (если открыта вкладка), приложения «загружать сразу», расширения. Каждый шаг
+    /// ждёт предыдущего, но не дольше предела: зависший сайт остальное не держит.
+    /// </summary>
+    private async Task LoadRestAsync(PageView home)
+    {
+        var rest = _restLoaded = Signal();
+        try
+        {
+            if (!await FirstPageAsync(home)) return;
+            _homeGo.TrySetResult();
+            if (_active != null) await Task.WhenAny(_homeLoaded.Task, Task.Delay(1500));
+            var edge = await EdgeReadyAsync();
+            if (_home != home) return;
+            if (edge != null) await Task.WhenAny(edge.PreloadSitesAsync(), Task.Delay(300)); // сразу после запуска им ещё рано — расширения не ждут
+            if (_home != home) return;
+            await StartExtensionsAsync();
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        finally { rest.TrySetResult(); }
+    }
+
+    /// <summary>Первой странице есть что показать, или с готовности движка прошло 4 с. false — профиль или окно уже закрыли.</summary>
+    private async Task<bool> FirstPageAsync(PageView home)
+    {
+        var first = _firstPage;
+        if (_active is { IsSettings: true }) return true;
+        if (Engine.EnvironmentTask is { } engine)
+            try { await engine; } catch { return _home == home; } // не запустился — об этом скажут те, кому он нужен
+        await Task.WhenAny(first.Task, Task.Delay(4000));
+        return _home == home;
     }
 
     /// <summary>Приложения на боковой панели; щелчок открывает попап приложения у боковой панели.</summary>
@@ -565,15 +759,24 @@ public sealed partial class MainWindow : Window
     /// Стартовая страница — не вкладка (как в WPF-версии): она на месте страниц, пока не открыта ни одна вкладка
     /// или нажат «+». Переход с неё по ссылке открывает новую вкладку, а сама она остаётся стартовой.
     /// </summary>
-    private async Task StartHomeAsync()
+    private PageView CreateHome()
     {
         TabloPage.Warm();
         var home = new PageView();
         _home = home;
-        _homeReady = false;
+        _homeReady = _homeDrawn = false;
+        (_firstPage, _homeGo, _homeLoaded) = (Signal(), Signal(), Signal());
         _pages.Children.Insert(0, home);
+        return home;
+    }
+
+    /// <summary>Подключает стартовую к движку. Открыта вкладка — после её страницы, чтобы не отнимать у неё время; понадобилась раньше — сразу.</summary>
+    private async Task StartHomeAsync(PageView home)
+    {
         try
         {
+            if (_active is { IsSettings: false }) await Task.WhenAny(_homeGo.Task, FirstPageAsync(home));
+            if (_home != home) return;
             await Engine.AttachAsync(home);
             if (_home != home) return; // профиль уже сменили
             var cw = home.CoreWebView2;
@@ -589,15 +792,19 @@ public sealed partial class MainWindow : Window
                 if (e.IsRedirected || UrlUtil.IsStartPage(e.Uri, _ui.StartUrl)) return;
                 e.Cancel = true;
                 var target = e.Uri;
-                DispatcherQueue.TryEnqueue(() => { if (!TryOpenInBackground(null, target)) OpenTab(target, activate: true); });
+                DispatcherQueue.TryEnqueue(() => { if (_home == home && !TryOpenInBackground(null, target)) OpenTab(target, activate: true); });
             };
             OpenTrace.Once("стартовая: подключена");
-            cw.NavigationCompleted += (_, _) => { OpenTrace.Once("стартовая: загружена"); _homeReady = true; _startLoadedAt = DateTime.UtcNow; if (_active == null) QueueTint(); };
+            cw.NavigationCompleted += (_, _) => { OpenTrace.Once("стартовая: загружена"); _homeReady = true; _homeLoaded.TrySetResult(); _startLoadedAt = DateTime.UtcNow; if (_active == null) QueueTint(); };
             cw.Navigate(UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl);
             if (_active == null) FocusAttachedPage(home);
         }
         catch (OperationCanceledException) { /* профиль закрыли раньше, чем подготовился движок */ }
-        catch (Exception ex) { Journal.Log(ex); }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            MarkDrawn(home, null); // показывать нечего, но и ждать тоже
+        }
     }
 
     /// <summary>Пока страница подключалась к движку, фокус ей было не отдать. Подключилась — отдать, если его никуда больше не перевели.</summary>
@@ -623,6 +830,7 @@ public sealed partial class MainWindow : Window
         var tab = view == null
             ? new BrowserTab { Url = url ?? "", Loading = true, Owner = this, Held = hold && !activate }
             : new BrowserTab { Url = url ?? "", Loading = true, Owner = this, Held = hold && !activate, View = view };
+        tab.Drawn = url == null; // страницу открывает вызвавший, она может остаться и пустой — ждать нечего
         if (view == null) _pages.Children.Add(tab.View);
         var anchor = after ?? _active;
         var index = anchor != null ? _strip.Tabs.ToList().IndexOf(anchor) + 1 : _strip.Tabs.Count;
@@ -846,6 +1054,7 @@ public sealed partial class MainWindow : Window
                 tab.Title = "Ошибка: " + ex.Message;
                 w._strip.Refresh(tab);
                 if (tab == w._active) { w.UpdateReloadGlyph(); w.Title = TitleOf(tab); }
+                MarkDrawn(tab.View, tab);
             }
         }
     }
@@ -862,6 +1071,7 @@ public sealed partial class MainWindow : Window
     {
         var cw = view.CoreWebView2;
         cw.Settings.IsStatusBarEnabled = false;
+        WatchDrawn(view, tab);
         AttachExtensions(view, tab);
         WireDownloads(cw, tab);
         WireTabNotifications(cw, tab);
@@ -869,6 +1079,7 @@ public sealed partial class MainWindow : Window
         if (tab == null) TabloPage.OnWallpaper(cw, () => { if (_home == view) { OpenTrace.Step("стартовая: обои загрузились"); RetakeFrame(); } });
         TabloPage.Attach(cw, (url, newTab) => DispatcherQueue.TryEnqueue(() =>
         {
+            if (tab == null ? _home != view : tab.Removed) return; // страницу уже закрыли, а профиль могли и сменить
             var w = Host(tab);
             if (tab == w._active) w.OpenFromAddress(url, newTab); // страница, на которой щёлкнули, — та, что на экране
         }));
@@ -960,6 +1171,8 @@ public sealed partial class MainWindow : Window
             ReleaseHold(tab);
         }
         if (old != tab) Session.SaveSoon();
+        if (tab == null) _homeGo.TrySetResult(); // стартовую открыли раньше, чем до неё дошла очередь
+        UpdateLoading();
         if (CurrentView is not { } view) return; // профиль закрывается — показывать нечего
         // Фокус уходит с прежней страницы (или из строки адреса) до того, как её спрячут, — см. _focusHolder.
         if (focusAddress) TakeAddressFocus();
@@ -1502,12 +1715,14 @@ public sealed partial class MainWindow : Window
         if (_maximizeOnShow)
         {
             _maximizeOnShow = false;
+            CloakUntilDrawn(); // нарисовано оно ещё под другой размер — на экран выйдет, когда перерисуется
             _presenter.Maximize(); // показывает окно сразу развёрнутым
         }
         else if (!AppWindow.IsVisible) AppWindow.Show();
         if (_presenter.State == OverlappedPresenterState.Minimized) _presenter.Restore(); // в прежнем состоянии (развёрнутым, если было)
         Activate();
         Native.ForceForeground(_hwnd); // поверх и с фокусом, даже когда Windows не даёт его перехватить
+        RevealWhenDrawn(front: true);
     }
 
     /// <summary>Выход: страницы закрываются штатно (движок дописывает данные).</summary>

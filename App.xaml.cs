@@ -124,7 +124,10 @@ public partial class App : Application
 
             UiThread.Init();
             Engine.Died += () => _ = RecoverEngineAsync();
-            Engine.PreparingChanged += () => { foreach (var w in MainWindow.All) try { w.UpdateEngineWait(); } catch (Exception ex) { Journal.Log(ex); } };
+            Engine.PreparingChanged += () => { foreach (var w in MainWindow.All) try { w.UpdateLoading(); } catch (Exception ex) { Journal.Log(ex); } };
+            // Данные профиля читаются, пока строится окно.
+            var start = Session.StartProfile();
+            var ready = start != null ? Session.PrepareAsync(start) : null;
             try { _main = new MainWindow(Session.Ui); }
             catch (Exception ex)
             {
@@ -139,19 +142,36 @@ public partial class App : Application
             if (MainWindow.StartsHidden) _main.ActivateHidden(); else _main.Activate();
             OpenTrace.Step(MainWindow.StartsHidden ? "окно создано скрытым (трей)" : "окно показано");
             MainWindow.TraceFrame("первый кадр окна нарисован");
+            // Порядок запуска (docs/ARCHITECTURE.md, п. 62): вид окна, закладки, вкладки — первым кадром, всё остальное после него.
+            if (start != null)
+            {
+                var prepared = await ready!;
+                if (_exiting || _finishing) return;
+                OpenProfile(start, ready: prepared);
+            }
+            _main.RevealWhenDrawn(front: MainWindow.All.Count == 1); // окон несколько — какое поверх, решил RestoreWindows
+            await MainWindow.NextFrameAsync();
+            if (_exiting || _finishing) return;
+            MainWindow.ApplyLaunchArgsAfterStart(); // «--window …», адреса, «--window-per-monitor»
+            // Панель у края строится до секунды в потоке интерфейса, а он нужен и странице (стартовую отдаёт сама программа), — поэтому после неё.
+            // Нажали приложение или профиль раньше — дождутся (MainWindow.EdgeReadyAsync).
+            await Task.WhenAny(MainWindow.FirstPageShown, Task.Delay(2500));
+            await MainWindow.NextFrameAsync();
+            OpenTrace.Step("строю панель у края экрана");
+            if (_exiting || _finishing) return;
             _edge = new EdgeController(Session.Ui, url => (MainWindow.Focused ?? _main).OpenUrl(url), () => (MainWindow.Focused ?? _main).BringToFront());
             Downloads.OpenPopup = () => _edge?.OpenPopup ?? 0;
             Apps.Edge = _edge;
             MainWindow.SetEdge(_edge);
-            if (Session.StartProfile() is { } profile) OpenProfile(profile);
+            if (Session.Profile != null) _edge.SetSites(Apps.All);
+            OpenTrace.Step("панель у края экрана построена");
             SyncHub.Start();
             _ = Task.Run(() => ImageDrag.CleanUp(TimeSpan.Zero)); // картинки, которые перетаскивали в прошлый раз
             // Первый запуск: у готовых приложений — логотипы с их сайтов (как при добавлении из каталога).
             if (Session.FirstRun) foreach (var site in Apps.All.ToList()) _ = Apps.FetchIconAsync(site);
             // Уведомления других профилей — чуть позже, чтобы не замедлять запуск открытого.
             BackgroundProfiles.ParentWindow = () => MainWindow.Primary?.WindowHandle ?? 0;
-            _ = Task.Delay(TimeSpan.FromSeconds(5)).ContinueWith(_ => UiThread.Post(BackgroundProfiles.Refresh));
-            MainWindow.ApplyLaunchArgsAfterStart(); // «--window …», адреса, «--window-per-monitor»
+            RefreshBackgroundLater(TimeSpan.FromSeconds(5));
             // Пункт «Новое окно» у значка на панели задач (ставится и после запуска движка — он ставит свой список).
             AppIdentity.SetJumpList();
             _ = Task.Run(DefaultBrowser.Refresh);
@@ -169,7 +189,19 @@ public partial class App : Application
         {
             Journal.Log(ex);
             ErrorReports.Report(ex);
+            _main?.RevealWhenDrawn(); // окно не должно остаться невидимым
         }
+    }
+
+    /// <summary>Фоновые профили — после открытой страницы, приложений и расширений открытого профиля (не дольше 15 с).</summary>
+    private static async void RefreshBackgroundLater(TimeSpan atLeast = default)
+    {
+        try
+        {
+            await Task.WhenAll(Task.Delay(atLeast), Task.WhenAny(MainWindow.RestLoaded, Task.Delay(TimeSpan.FromSeconds(15))));
+            BackgroundProfiles.Refresh(); // сама увидит, если профиль снова меняют или программа выходит
+        }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Окна-вопросы — в окне браузера, с которым сейчас работают.</summary>
@@ -181,17 +213,18 @@ public partial class App : Application
     private static SealedProfile? _sealed;
 
     /// <summary>Открывает профиль: его данные, свой движок, приложения на панелях и вкладки.</summary>
-    private static void OpenProfile(ProfileInfo profile, VaultFiles? files = null, WorkFolder? work = null)
+    private static void OpenProfile(ProfileInfo profile, VaultFiles? files = null, WorkFolder? work = null, Session.Prepared? ready = null)
     {
+        using var instantly = Motion.Instantly(); // весь новый вид — одним кадром
         OpenTrace.Step($"открываю профиль: основной — {(profile.IsDefault ? "да" : "нет")}, с паролем — {(profile.HasPassword ? "да" : "нет")}");
         // Ошибки, пока открыт профиль с паролем, пишутся в его зашифрованные файлы, а не в общий журнал, и не отправляются.
         PrivateJournal.Opened(files);
-        Session.Open(profile, files);
+        Session.Open(profile, files, ready);
         OpenTrace.Step($"данные профиля прочитаны: вкладок {Session.Data.Tabs.Count}, окон {Session.Data.Windows.Count}, приложений {Session.Data.Sites.Count}");
         Engine.Open(profile, work?.Path, work?.Unpacked);
         Apps.Load(Session.Files!, Session.Data.Sites);
-        _main!.OpenProfile(profile, Apps.All);
-        _edge!.SetSites(Apps.All);
+        _main!.OpenProfile(profile, Apps.All, ready?.Frame);
+        _edge?.SetSites(Apps.All); // при запуске панель строится позже и берёт приложения сама
         OpenTrace.Step("приложения, закладки и вкладки построены");
         MainWindow.TraceFrame("кадр с вкладками нарисован");
         MainWindow.RestoreWindows();
@@ -202,24 +235,35 @@ public partial class App : Application
     /// Открывает профиль: без пароля — из его папок, с паролем — из расшифрованных файлов <paramref name="files"/> (их прочитали заранее);
     /// его движок распаковывается в фоне, страницы ждут. Прежний профиль уже закрыт.
     /// </summary>
-    private static async Task<bool> OpenAnyAsync(ProfileInfo p, byte[]? key, VaultFiles? files = null)
+    /// <param name="ready">Прочитанное заранее (<see cref="Session.PrepareAsync"/>). Есть — профиль открывается без единого ожидания: прежний
+    /// интерфейс сменяется новым за один кадр.</param>
+    private static async Task<bool> OpenAnyAsync(ProfileInfo p, byte[]? key, VaultFiles? files = null, Session.Prepared? ready = null)
     {
         SealedProfile? opened = null;
         try
         {
             if (!p.HasPassword)
             {
-                OpenProfile(p);
+                if (ready == null)
+                {
+                    var switching = _switching;
+                    _switching = true; // профиля сейчас нет: пока читаем, другой никто не откроет
+                    try { ready = await Session.PrepareAsync(p); }
+                    finally { _switching = switching; }
+                    if (_exiting) return false;
+                }
+                OpenProfile(p, ready: ready);
                 return true;
             }
             if (key == null) return false;
             files ??= await ProfileSealing.OpenFilesAsync(p, key);
             if (files == null) return false;
+            ready ??= await Session.PrepareAsync(p, files);
             if (_exiting) { await Task.Run(files.Close); return false; }
             // Отсюда и до конца — без ожиданий: рабочая папка заводится только вместе с открытым профилем, и выход её не пропустит.
             _sealed = opened = new SealedProfile(p, files, ProfileSealing.Unpack(p, key));
             SyncHub.SetKey(p.Id, key);
-            OpenProfile(p, files, opened.Work);
+            OpenProfile(p, files, opened.Work, ready);
             WatchUnpack(opened);
             return true;
         }
@@ -271,7 +315,7 @@ public partial class App : Application
             _ = Dialogs.Info("Профиль не открылся", NotOpenedText(failed));
         }
         finally { _switching = false; }
-        BackgroundProfiles.Refresh();
+        RefreshBackgroundLater();
     }
 
     private static string NotOpenedText(ProfileInfo p) => ProfileSealing.SealFailed(p.Id) || ProfileRecovery.HasLeftovers(p.Id)
@@ -285,28 +329,50 @@ public partial class App : Application
     /// </summary>
     private static async Task CloseCurrentAsync(bool waitEngine = false)
     {
+        await PrepareCloseAsync();
+        if (CloseNow(waitEngine) is not { } engineGone) return;
+        await engineGone;
+        if (waitEngine) await Task.Run(() => SaveQueue.Flush());
+        await Task.Yield(); // отложенные действия закрытых страниц выполнятся, пока профиль закрыт, а не в следующем
+    }
+
+    /// <summary>Всё, чего надо дождаться перед закрытием профиля; он ещё открыт и на экране.</summary>
+    private static async Task PrepareCloseAsync()
+    {
         await SyncHub.PauseAsync();
         if (_sealed != null) await Engine.SettleAsync();
+        // Уже отложенные действия страниц — пока их профиль открыт. Те, что появятся при закрытии, проверяют, жива ли страница.
+        var idle = new TaskCompletionSource();
+        if (Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()
+            .TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, idle.SetResult)) await Task.WhenAny(idle.Task, Task.Delay(100));
         OpenTrace.Step("закрытие прежнего: синхронизация остановлена");
-        // Дальше — без ожиданий: профиль закрывает кто-то один (смена профиля или выход), второй увидит, что закрывать нечего.
+    }
+
+    /// <summary>
+    /// Закрывает профиль без ожиданий: его закрывает кто-то один (смена профиля или выход), второй увидит, что закрывать нечего, — null.
+    /// Экран не перерисуется, пока вызвавший не отдаст поток, поэтому новый профиль, открытый сразу следом, сменяет прежний за один кадр.
+    /// </summary>
+    /// <returns>Завершение движка, если <paramref name="waitEngine"/>. У профиля с паролем его ждёт запечатывание (<see cref="ProfileSealing"/>).</returns>
+    private static Task? CloseNow(bool waitEngine = false)
+    {
         var (old, leaving) = (Session.Profile, _sealed);
         _sealed = null;
-        if (old == null && leaving == null) return;
+        if (old == null && leaving == null) return null;
+        using var instantly = Motion.Instantly();
         SyncHub.ForgetKeys();
         if (leaving != null) PrivateJournal.Closing(leaving.Files);
         // Ошибка на одном шаге не отменяет остальных: папка движка должна быть запечатана в любом случае.
         void Do(Action step) { try { step(); } catch (Exception ex) { Journal.Log(ex); } }
         Do(Session.Close); // вкладки всех окон сохранены — дополнительные окна закрываются (как в WPF-версии)
         Do(() => MainWindow.CloseSecondaries(MainWindow.SwitchMonitor));
-        Do(() => _edge!.SetSites([]));
+        Do(() => _edge?.SetSites([]));
         Do(() => _main!.CloseProfile());
         if (old != null) Do(() => SyncHub.ProfileChanged(old.Id));
         OpenTrace.Step("закрытие прежнего: данные сохранены, страницы закрыты");
         if (leaving != null) ProfileSealing.Start(leaving.Profile, leaving.Files, leaving.Work, Engine.CloseAndWaitAsync());
-        else if (waitEngine) await Engine.CloseAndWaitAsync();
+        else if (waitEngine) return Engine.CloseAndWaitAsync();
         else Engine.Close();
-        if (waitEngine) await Task.Run(() => SaveQueue.Flush());
-        await Task.Yield(); // отложенные действия закрытых страниц выполнятся, пока профиль закрыт, а не в следующем
+        return Task.CompletedTask;
     }
 
     /// <summary>Когда нажали «Открыть» с последним паролем и сколько он проверялся — отсюда считается время открытия (OpenTrace).</summary>
@@ -356,6 +422,7 @@ public partial class App : Application
     /// <summary>Закрывает открытый профиль и открывает <paramref name="target"/> (тот же самый — после падения движка).</summary>
     private static async Task OpenInsteadAsync(ProfileInfo target)
     {
+        if (_edge == null) await MainWindow.EdgeReadyAsync(); // первая секунда запуска: окно уже видно, а панель у края ещё строится
         if (_switching || _exiting || _main == null || _edge == null) return;
         var again = target == Session.Profile;
         byte[]? key = null;
@@ -384,7 +451,7 @@ public partial class App : Application
         // Профиль откроется на том мониторе, где его выбрали. Движок упал — окна возвращаются на свои места.
         MainWindow.SwitchMonitor = again ? null : MainWindow.FocusedMonitor();
         await Track(SwitchAsync(target, key, again));
-        BackgroundProfiles.Refresh(); // прежний профиль (если у него включено) продолжает присылать уведомления в фоне
+        RefreshBackgroundLater(); // прежний профиль (если у него включено) продолжает присылать уведомления в фоне
     }
 
     /// <summary>Идущая смена профиля: выход дожидается, пока она остановится (она сама видит <see cref="_exiting"/>).</summary>
@@ -401,6 +468,7 @@ public partial class App : Application
     private static async Task SwitchAsync(ProfileInfo target, byte[]? key, bool again)
     {
         VaultFiles? files = null;
+        Session.Prepared? ready = null;
         try
         {
             _main!.ShowProfileBadge(target); // отклик сразу
@@ -417,14 +485,27 @@ public partial class App : Application
                     OpenTrace.Step(failed ? "data.vault не прочитан" : "data.vault прочитан");
                 }
                 if (_exiting) return;
+                if (!failed)
+                {
+                    await SyncHub.PauseAsync(); // данные нового профиля читаются заранее — никто не должен менять их следом
+                    ready = await Session.PrepareAsync(target, files);
+                    OpenTrace.Step("данные нового профиля прочитаны заранее, прежний ещё на экране");
+                }
+                if (_exiting) return;
+                if (Session.Profile != null)
+                {
+                    await PrepareCloseAsync();
+                    if (_exiting) return;
+                    CloseNow(); // отсюда и до готового нового интерфейса — без ожиданий: пустое окно на экран не попадает
+                }
             }
-            if (Session.Profile != null) await CloseCurrentAsync();
+            else if (Session.Profile != null) await CloseCurrentAsync();
             if (_exiting) return;
             if (again) await BackgroundProfiles.StopAsync(target.Id);
             OpenTrace.Step("прежний профиль закрыт");
             var mine = files;
             files = null; // дальше за файлы отвечает открытый профиль
-            if (failed || !await OpenAnyAsync(target, key, mine))
+            if (failed || !await OpenAnyAsync(target, key, mine, ready))
             {
                 if (_exiting) return;
                 OpenTrace.Step("профиль не открылся");
