@@ -330,7 +330,7 @@ public sealed partial class MainWindow
         {
             var url = urls[i];
             var show = i == (showLast ? urls.Count - 1 : 0);
-            var tab = reuse ? _strip.Tabs.FirstOrDefault(t => SameAddress(t.Url, url)) : null;
+            var tab = reuse ? _strip.Tabs.FirstOrDefault(t => t.Context == WindowContext && SameAddress(t.Url, url)) : null;
             if (tab != null)
             {
                 if (show) Activate(tab);
@@ -343,13 +343,13 @@ public sealed partial class MainWindow
     /// <summary>Стартовая страница на экране; в режиме «сколько угодно» — уже открытая стартовая вкладка, если она есть.</summary>
     private void ShowStart()
     {
-        if (_ui.StartMode == StartTabMode.Multiple && _active is { IsSettings: false } a && UrlUtil.IsStartPage(a.Url, _ui.StartUrl)) return;
+        if (_ui.StartMode == StartTabMode.Multiple && _active is { IsSettings: false } a && a.Context == WindowContext && UrlUtil.IsStartPage(a.Url, _ui.StartUrl)) return;
         if (_ui.StartMode == StartTabMode.Multiple && RestoredStart() is { } tab) Activate(tab);
         else OpenStart(focusAddress: false);
     }
 
     private BrowserTab? RestoredStart() =>
-        _strip.Tabs.FirstOrDefault(t => t != _active && !t.IsSettings && UrlUtil.IsStartPage(t.Url, _ui.StartUrl));
+        _strip.Tabs.FirstOrDefault(t => t != _active && !t.IsSettings && t.Context == WindowContext && UrlUtil.IsStartPage(t.Url, _ui.StartUrl));
 
     /// <summary>
     /// Адреса из аргументов запуска — в основном окне. Прошлые вкладки не вернулись, а стартовых может быть сколько угодно — окно открылось

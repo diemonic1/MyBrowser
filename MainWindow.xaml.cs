@@ -1306,7 +1306,8 @@ public sealed partial class MainWindow : Window
     /// <summary>Закрыть вкладку. Последняя вкладка инкогнито, а загрузка не закончена — сначала вопрос.</summary>
     private void CloseTab(BrowserTab tab)
     {
-        if (!AsksBefore([tab], () => CloseTabNow(tab))) CloseTabNow(tab);
+        // Пока отвечали, вкладку могли закрыть или перенести в другое окно.
+        if (!AsksBefore([tab], () => { if (!tab.Removed) Host(tab).CloseTabNow(tab); })) CloseTabNow(tab);
     }
 
     private void CloseTabNow(BrowserTab tab)
@@ -1366,7 +1367,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         // «Одна»: стартовые вкладки закрываются, их место занимает единственная стартовая.
-        var starts = _strip.Tabs.Where(t => !t.IsSettings && UrlUtil.IsStartPage(t.Url, _ui.StartUrl)).ToList();
+        var starts = _strip.Tabs.Where(t => !t.IsSettings && t.Context == WindowContext && UrlUtil.IsStartPage(t.Url, _ui.StartUrl)).ToList();
         var showHome = _active == null || starts.Contains(_active);
         if (showHome) Activate(null);
         foreach (var t in starts) RemoveTab(t);
