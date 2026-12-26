@@ -1260,6 +1260,7 @@ public sealed partial class MainWindow : Window
         var cw = view.CoreWebView2;
         cw.Settings.IsStatusBarEnabled = false;
         WatchDrawn(view, tab);
+        PageMenu.Attach(cw); // раньше расширений: они добавляют пункты в то же меню
         AttachExtensions(view, tab);
         WireDownloads(cw, view.Context, tab);
         WireTabNotifications(cw, tab);

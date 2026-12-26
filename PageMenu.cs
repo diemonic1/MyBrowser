@@ -20,8 +20,13 @@ public static class PageMenu
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CoreWebView2, List<CoreWebView2ContextMenuItem>> Items = new();
 
-    /// <summary>Страница просит меню: прежние свои пункты больше не нужны. Вызывать раньше всех, кто пункты добавляет.</summary>
-    public static void Begin(CoreWebView2 cw)
+    /// <summary>
+    /// Страница просит меню: прежние свои пункты больше не нужны. Подключать раньше всех, кто пункты добавляет (в том числе расширений):
+    /// иначе очистка сотрёт значки и отпустит пункты уже нового меню.
+    /// </summary>
+    public static void Attach(CoreWebView2 cw) => cw.ContextMenuRequested += (_, _) => Begin(cw);
+
+    private static void Begin(CoreWebView2 cw)
     {
         Items.GetOrCreateValue(cw).Clear();
         Badges.Clear(); // меню на экране одно

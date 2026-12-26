@@ -242,6 +242,7 @@ public sealed partial class MainWindow
     /// вкладке» (из вкладки — рядом с ней, и браузер сразу переключается на неё); <paramref name="fromApp"/> — страница в приложении:
     /// браузер показывается сам, а адрес открывается сразу.
     /// </summary>
+    /// <remarks>До этого и до пунктов расширений — <see cref="PageMenu.Attach"/>.</remarks>
     /// <param name="context">Чья страница: всё, что из неё ищут и открывают, — того же владельца.</param>
     /// <param name="window">Окно браузера, где открыть ссылку из меню: спрашивается при нажатии (вкладку могли перенести, окно — закрыть).</param>
     /// <param name="tab">Вкладка страницы: меню строит окно, где она сейчас (вкладку могли перенести в другое окно).</param>
@@ -254,7 +255,6 @@ public sealed partial class MainWindow
         ImageDrag.Attach(cw, view);
         cw.ContextMenuRequested += (sender, e) =>
         {
-            PageMenu.Begin(cw);
             if (!fromApp && Host(tab).TryShowTabloMenu(cw, e, view())) return;
             try { AddLinkItems(cw, e, context, window, fromApp, tab); }
             catch (Exception ex) { Journal.Log(ex); }

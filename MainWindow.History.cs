@@ -60,6 +60,7 @@ public sealed partial class MainWindow
             {
                 if (site.View?.Parent is Panel host) LinkStatus.For(host).Set(ExtensionMenus.Safe(() => cw.StatusBarText));
             };
+            PageMenu.Attach(cw);
             AttachImageMenu(cw, site.Context, () => site.View, address => (Focused ?? this).OpenUrl(address, site.Context), () => Focused ?? this, fromApp: true);
             AttachExtensionMenu(cw, site.Context, () => ExtAppWindow(site));
             _ = RegisterExtAppAsync(site, cw);

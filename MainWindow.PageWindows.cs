@@ -171,6 +171,7 @@ public sealed partial class MainWindow
         WireDownloads(cw, context, null, () => window.IsClosed ? 0 : window.Hwnd); // не от открывшего окна: его могли закрыть
         // Движок показал бы уведомление Windows сам, с адресом сайта, и оно осталось бы в центре уведомлений.
         if (context.IsIncognito) cw.NotificationReceived += (_, e) => e.Handled = true;
+        PageMenu.Attach(cw);
         AttachImageMenu(cw, context, () => window.View, address => (HostFor(context) ?? this).OpenUrl(address, context), () => HostFor(context) ?? this, fromApp: true);
         if (context.HasExtensions) AttachExtensionMenu(cw, context, () => window.EngineWindow);
         _ = AddKeyScriptAsync(cw);
