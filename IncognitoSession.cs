@@ -19,11 +19,14 @@ internal static class IncognitoSession
     /// <summary>Владелец страниц идущей сессии; null — инкогнито не открыто.</summary>
     public static TabContext? Current { get; private set; }
 
-    /// <summary>
-    /// Разрешено ли инкогнито хотя бы одному расширению: приватный режим WebView2 их не запускает, и тогда сессия идёт во временной папке.
-    /// Разрешения появятся с этапом 10 плана (docs/incognito/PLAN.md).
-    /// </summary>
-    private static bool AnyExtensionAllowed => false;
+    /// <summary>Разрешено ли инкогнито хотя бы одному расширению: приватный режим WebView2 их не запускает, и тогда сессия идёт во временной папке.</summary>
+    private static bool AnyExtensionAllowed => IncognitoExtensions.AnyAllowed(Session.Profile != null ? Session.Data : null, Forbids);
+
+    /// <summary>Расширение само запрещает инкогнито; null — такого расширения нет.</summary>
+    internal static bool? Forbids(string id) => ExtensionLibrary.Find(id) is { } e ? ExtensionLibrary.Info(e).ForbidsIncognito : null;
+
+    /// <summary>Галочки, расширения или профиль поменялись: идущая сессия приводится к ним.</summary>
+    public static Task RefreshExtensionsAsync() => Current?.SessionExtensions?.RefreshAsync() ?? Task.CompletedTask;
 
     /// <summary>
     /// Окно инкогнито или вкладка инкогнито в обычном окне открывается: идущая сессия или новая. Каждый <paramref name="user"/> потом уходит
@@ -68,10 +71,16 @@ internal static class IncognitoSession
             var folder = IncognitoFolders.NewPath();
             Mine[folder] = true; // раньше, чем папка появится на диске
             IncognitoFolders.Create(folder, storage);
-            var engine = EngineHosts.Open(folder, isPrivate: true, inMemory: storage == IncognitoStorage.Private);
+            var engine = EngineHosts.Open(folder, isPrivate: true, incognito: storage);
             var downloads = new DownloadList();
             var context = downloads.Owner = new TabContext(new IncognitoPageStore(() => Session.Ui.MutedSites), engine, downloads, null);
             engine.Died += () => OnDied(context);
+            if (storage == IncognitoStorage.TempFolder)
+            {
+                context.SessionExtensions = new SessionExtensions(context);
+                context.SessionExtensions.Start();
+            }
+            ExtensionsHub.RaiseChanged(); // в открытых настройках сказано, работает ли галочка уже сейчас
             return context;
         }
         catch
@@ -86,9 +95,12 @@ internal static class IncognitoSession
         void Do(Action step) { try { step(); } catch (Exception ex) { Journal.Log(ex); } }
         context.Store.Close();
         Do(() => PageWindow.CloseAll(context));
+        Do(() => MainWindow.CloseExtensionPages(context));
+        Do(() => context.SessionExtensions?.Stop());
         Do(() => context.Downloads.Reload(null)); // скачанные файлы остаются, список — нет
         Do(context.Engine.Release);
         Do(() => ImageDrag.Forget(context));
+        ExtensionsHub.RaiseChanged();
         var ending = RemoveFolderAsync(context.Engine);
         if (ending.IsCompleted) return;
         Ending.Add(ending);

@@ -117,6 +117,25 @@
     } catch (e) { /* служебной страницы нет — не страшно */ }
   }
 
+  // ───────── инкогнито ─────────
+  // Движок о нём не знает: у инкогнито просто своя папка. Страницам расширения это известно сразу (пометку оставляет служебная
+  // страница), service worker — с первым состоянием от MyBrowser.
+
+  const INCOGNITO_KEY = '__mybrowser_incognito';
+  let incognito = false;
+  if (!IS_SW) { try { incognito = localStorage.getItem(INCOGNITO_KEY) === '1'; } catch (e) { /* нет */ } }
+  if (C.extension) {
+    const E = C.extension;
+    try { Object.defineProperty(E, 'inIncognitoContext', { configurable: true, enumerable: true, get: () => incognito }); } catch (e) { log('cannot patch inIncognitoContext', e); }
+    if (typeof E.isAllowedIncognitoAccess === 'function') {
+      const allowed = E.isAllowedIncognitoAccess.bind(E);
+      setProp(E, 'isAllowedIncognitoAccess', api(async () => {
+        await state();
+        return incognito || allowed();
+      }));
+    }
+  }
+
   const abs = (u) => { try { return new URL(u, location.href).href; } catch (e) { return u; } };
 
   // ───────── вкладки и окна ─────────
@@ -136,14 +155,17 @@
     if (stateMemo && now - stateAt < 50) return stateMemo;
     stateAt = now;
     const p = stateMemo = req('state', {}, 4000).catch(() => null);
-    p.then((st) => { if (!st && stateMemo === p) stateMemo = null; }); // неудачу не запоминать
+    p.then((st) => {
+      if (st) incognito = !!st.incognito;
+      else if (stateMemo === p) stateMemo = null; // неудачу не запоминать
+    });
     return p;
   }
   function fixTab(t, st) {
     if (!t || !st) return t;
     const s = st.tabs[t.windowId];
     if (!s) return t;
-    const fixed = Object.assign({}, t, { windowId: s.vw, active: !!s.active, highlighted: !!s.active, selected: !!s.active, index: s.index });
+    const fixed = Object.assign({}, t, { incognito: !!st.incognito, windowId: s.vw, active: !!s.active, highlighted: !!s.active, selected: !!s.active, index: s.index });
     lastWin.set(t.id, s.vw);
     return fixed;
   }
@@ -311,7 +333,7 @@
   if (W) {
     const winObj = (w, st, populate, tabs) => {
       const o = { id: w.id, focused: !!w.focused, top: w.top, left: w.left, width: w.width, height: w.height,
-        incognito: false, type: w.type || 'normal', state: w.state || 'normal', alwaysOnTop: false, sessionId: undefined };
+        incognito: !!st.incognito, type: w.type || 'normal', state: w.state || 'normal', alwaysOnTop: false, sessionId: undefined };
       if (populate) o.tabs = tabs.filter((t) => t.windowId === w.id);
       return o;
     };
@@ -669,6 +691,6 @@
   // Свой обработчик — в обход фильтра выше (он прячет __mb только от обработчиков расширения).
   rawAddMessage(hostEventsHandler);
 
-  hostEvents.announce = () => { for (const x of sent.values()) send(x.kind, x.data); };
-  if (IS_SW) report('hello', {});
+  hostEvents.announce = () => { for (const x of sent.values()) send(x.kind, x.data); if (IS_SW) state(); };
+  if (IS_SW) { report('hello', {}); state(); }
 })();

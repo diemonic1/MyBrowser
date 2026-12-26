@@ -169,7 +169,8 @@ public sealed class ExtensionPage : Grid
             if (_closed) return;
             _view.DefaultBackgroundColor = _kind == ExtensionPageKind.Popup ? Colors.White : Color.FromArgb(255, 0x2A, 0x2A, 0x2A);
             var cw = _view.CoreWebView2;
-            ScriptDialogs.Attach(cw); // alert/confirm страницы расширения — окном программы, а не Chromium
+            if (Context.IsIncognito) ScriptDialogs.Attach(cw, () => MainWindow.DialogsFor(Context), () => MainWindow.RevealFor(Context));
+            else ScriptDialogs.Attach(cw); // alert/confirm страницы расширения — окном программы, а не Chromium
             cw.WindowCloseRequested += (_, _) => Close();
             cw.DocumentTitleChanged += (_, _) =>
             {

@@ -336,7 +336,7 @@ public static class Downloads
                     Url = op.Uri, Path = e.ResultFilePath, TotalBytes = Math.Max(0, (long)op.TotalBytesToReceive),
                     State = DownloadState.InProgress, Operation = op, LastTick = DateTime.UtcNow,
                 };
-                Track(record, op);
+                Track(record, op, context.IsIncognito);
                 context.Downloads.Add(record);
                 Notice?.Invoke(record, false);
                 if (retryTab()) closePage();
@@ -389,7 +389,17 @@ public static class Downloads
         }
     }
 
-    private static void Track(DownloadRecord record, CoreWebView2DownloadOperation op)
+    /// <summary>Файл из инкогнито остаётся на диске: адреса файла и страницы из его метки «из интернета» убираются (в приватном режиме их и нет).</summary>
+    private static async Task CleanMarkAsync(string path)
+    {
+        try
+        {
+            if (!await Task.Run(() => ZoneMark.RemoveAddresses(path))) Journal.Log(new IOException("Из метки скачанного файла не убрались адреса."));
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    private static void Track(DownloadRecord record, CoreWebView2DownloadOperation op, bool incognito)
     {
         op.BytesReceivedChanged += (_, _) =>
         {
@@ -410,6 +420,7 @@ public static class Downloads
                     record.FinishedUtc = DateTime.UtcNow;
                     record.IsNew = true;
                     record.Operation = null;
+                    if (incognito) _ = CleanMarkAsync(record.Path);
                     Notice?.Invoke(record, true);
                     break;
                 case CoreWebView2DownloadState.Interrupted:
@@ -477,11 +488,11 @@ public static class Downloads
     };
 
     /// <summary>Файл скачан не со страницы (расширением) — тоже в список.</summary>
-    public static void AddFinished(string url, string path)
+    public static void AddFinished(DownloadList list, string url, string path)
     {
         long size = 0;
         try { size = new System.IO.FileInfo(path).Length; } catch { /* нет */ }
-        Open.Add(new DownloadRecord
+        list.Add(new DownloadRecord
         {
             Url = url, Path = path, TotalBytes = size, ReceivedBytes = size, State = DownloadState.Completed,
             FinishedUtc = DateTime.UtcNow, IsNew = true,

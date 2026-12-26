@@ -875,6 +875,7 @@ public sealed partial class SettingsPage
         }
         Note("Включено, закреплено и данные расширений — свои в каждом профиле. Файлы расширений общие: поставили один раз — " +
              "в другом профиле расширение появится выключенным.");
+        Note("Разрешить в режиме инкогнито — тоже своё в каждом профиле. " + ExtensionsHub.IncognitoAbout);
     }
 
     // ───────────── папку перетащили на настройки — это распакованное расширение (как в WPF-версии) ─────────────
@@ -978,6 +979,9 @@ public sealed partial class SettingsPage
         buttons.Children.Add(SmallIcon("", "Удалить", () => _ = ExtensionsHub.AskRemoveAsync(e)));
         Add(ListRow(icon, ExtensionsHub.DisplayName(e), "Версия " + e.Version + " · " + ExtensionsHub.TypeText(e), null, buttons, ""),
             ExtensionsHub.DisplayName(e));
+        var incognito = IncognitoCheck.Create(e, about: false);
+        incognito.Margin = new Thickness(18, -2, 18, 12);
+        Add(incognito, "Разрешить в режиме инкогнито");
     }
 
     private FrameworkElement ManagerIconPicker()

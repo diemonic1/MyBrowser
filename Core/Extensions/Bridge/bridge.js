@@ -7,6 +7,7 @@
   const token = location.hash.slice(1);
   if (!token || window.parent === window) return;
   let state = null;
+  const waiting = []; // спросили раньше, чем MyBrowser прислал первое состояние
   let seq = 0;
   const pending = new Map();
   const LISTEN_KEY = '__mybrowser_listen';
@@ -93,6 +94,9 @@
       if (done) { pending.delete(m.rid); done(m); }
     } else if (m.t === 'state') {
       state = m.state;
+      // Страницы расширения спрашивают об этом сразу (chrome.extension.inIncognitoContext), ждать ответа им некогда.
+      if (state.incognito) { try { localStorage.setItem('__mybrowser_incognito', '1'); } catch (e) { /* нет */ } }
+      for (const answer of waiting.splice(0)) answer();
     } else if (m.t === 'event') {
       // Переключение вкладок и окон — только тем, кто подписан (чтобы не будить service worker зря).
       if ((m.kind === 'tabActivated' || m.kind === 'windowFocus') && !listen[m.kind]) return;
@@ -126,8 +130,10 @@
       return undefined;
     }
     if (x.op === 'state') {
-      respond(state ? { ok: true, result: Object.assign({}, state, { current: currentFor(x.cw) }) } : { ok: false, error: 'no state' });
-      return undefined;
+      const answer = () => respond({ ok: true, result: Object.assign({}, state, { current: currentFor(x.cw) }) });
+      if (state) { answer(); return undefined; }
+      waiting.push(answer);
+      return true;
     }
     const rid = ++seq;
     pending.set(rid, (r) => respond(r.ok ? { ok: true, result: r.result } : { ok: false, error: r.error || 'Ошибка' }));

@@ -65,8 +65,6 @@ public sealed partial class MainWindow
         return SidebarWindow?.SidebarMoreAnchor();
     }
 
-    private static MainWindow? WindowByVw(int? vw) => vw == null ? null : Regular.FirstOrDefault(w => w._vw == vw); // для расширений: окон инкогнито они не видят
-
     // ───────────────────────────── новое окно ─────────────────────────────
 
     /// <summary>
@@ -486,7 +484,7 @@ public sealed partial class MainWindow
         if (_incognitoSeat is { } seat) IncognitoSession.Leave(seat);
         if (App.IsExiting) return;
         Session.SaveSoon(); // вкладки закрытого окна больше не сохраняются
-        ExtensionsHub.Runtime?.StateChanged();
+        ExtStateChanged();
         // Дополнительные окна в трее тоже считаются открытыми: программа остаётся, их вернёт «Открыть» из трея.
         if (!App.IsSwitching && Primary is { _closedAway: true } p && !p.AppWindow.IsVisible && !_ui.CloseToTray
             && !All.Any(w => !w._isPrimary && (w.AppWindow.IsVisible || w._inTray)))
@@ -514,6 +512,7 @@ public sealed partial class MainWindow
         }
         var home = _home;
         _home = null;
+        _homeEngine = 0;
         if (home == null) return;
         _pages.Children.Remove(home);
         try { home.Close(); } catch (Exception ex) { Journal.Log(ex); }
@@ -776,7 +775,6 @@ public sealed partial class MainWindow
         tab.SettleVersion++;
         ActivateInsteadOf(tab, leaving: true);
         _retryTabs.Remove(tab);
-        if (tab.EngineWindow > 0) _extTabs.Remove(tab.EngineWindow);
         if (_backgroundTail == tab) _backgroundTail = null;
         _strip.Detach(tab);
         _pages.Children.Remove(tab.View);
@@ -797,7 +795,6 @@ public sealed partial class MainWindow
         _pages.Children.Add(tab.View);
         PageHost.MoveTo(tab.View, _hwnd); // до фокуса: иначе щелчок по странице поднимал бы прежнее окно
         _strip.Add(tab, index < 0 ? _strip.Tabs.Count : Math.Min(index, _strip.Tabs.Count));
-        if (tab.EngineWindow > 0) _extTabs[tab.EngineWindow] = tab;
         if (tab.AutoReloadSeconds > 0)
         {
             _autoReloadTimer ??= CreateAutoReloadTimer();
@@ -807,7 +804,7 @@ public sealed partial class MainWindow
         Activate(tab);
         _ = SettleAsync(tab);
         UpdateAudio(tab);
-        ExtensionsHub.Runtime?.StateChanged();
+        ExtStateChanged();
         Session.SaveSoon();
     }
 

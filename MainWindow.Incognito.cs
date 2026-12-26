@@ -3,9 +3,9 @@ using Microsoft.UI.Xaml;
 namespace MyBrowser.Next;
 
 // Окна инкогнито (docs/ARCHITECTURE.md, п. 69). Такое окно — дополнительное, но не профиля: страницы открывает сессия инкогнито
-// (IncognitoSession), смена профиля его не закрывает, оно не запоминается и само ничего не запоминает. Закладки и приложения в нём — открытого
+// (IncognitoSession), смена профиля его не закрывает, оно не запоминается и само ничего не запоминает. Закладки, приложения и разрешения расширений — открытого
 // профиля. Программа сама в него ничего не открывает: Focused и Regular его не видят.
-// Вкладка инкогнито бывает и в обычном окне (п. 70): пока она открыта, окно показывает её загрузки, прячет кнопки расширений и её название с
+// Вкладка инкогнито бывает и в обычном окне (п. 70): пока она открыта, окно показывает её загрузки и расширения, прячет её название с
 // панели задач, а набранное в строке адреса остаётся в инкогнито (ActiveContext).
 public sealed partial class MainWindow
 {
@@ -80,8 +80,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Открыли другую страницу: окно показывает то, что относится к её владельцу. У вкладки инкогнито — её загрузки и ни одной кнопки расширений:
-    /// они работают только со страницами профиля.
+    /// Открыли другую страницу: окно показывает то, что относится к её владельцу, — его загрузки и кнопки его расширений.
     /// </summary>
     private void ShowOwnerParts()
     {
@@ -110,6 +109,7 @@ public sealed partial class MainWindow
     /// </summary>
     internal static void ProfileChangedInIncognito()
     {
+        _ = IncognitoSession.RefreshExtensionsAsync();
         var windows = All.Where(w => w.IsIncognito && !w._closed).ToList();
         if (windows.Count == 0) return;
         foreach (var w in windows)
@@ -130,6 +130,7 @@ public sealed partial class MainWindow
         RebuildSidebar();
         RenderBookmarks(force: true);
         UpdateStar();
+        RenderExtensionsBar();
         if (!opened) return;
         var loaded = _startLoadedAt;
         OpenFrame(); // обои табло — тоже профиля

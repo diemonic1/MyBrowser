@@ -21,8 +21,8 @@ internal static class EngineHosts
     /// <param name="isPrivate">Заголовки и адреса страниц нельзя писать в журнал (инкогнито, чужой профиль с паролем).</param>
     /// <param name="ready">Папка ещё готовится: движок запускается после неё, страницы ждут.</param>
     /// <param name="beforeStart">Что сделать с папкой, пока движок не запущен; у уже работающего не вызывается.</param>
-    /// <param name="inMemory">Приватный режим WebView2: страницы только в памяти (<see cref="IncognitoStorage.Private"/>).</param>
-    public static EngineHost Open(string folder, bool isPrivate, Task? ready = null, UnpackProgress? progress = null, Action? beforeStart = null, bool inMemory = false)
+    /// <param name="incognito">Движок сессии инкогнито и как она хранит страницы; null — движок профиля.</param>
+    public static EngineHost Open(string folder, bool isPrivate, Task? ready = null, UnpackProgress? progress = null, Action? beforeStart = null, IncognitoStorage? incognito = null)
     {
         folder = Normal(folder);
         ByFolder.TryGetValue(folder, out var last);
@@ -31,7 +31,7 @@ internal static class EngineHosts
             last.AddUser(isPrivate);
             return last;
         }
-        var host = new EngineHost(folder, isPrivate, last, ready, progress, beforeStart, inMemory);
+        var host = new EngineHost(folder, isPrivate, last, ready, progress, beforeStart, incognito);
         ByFolder[folder] = host;
         return host;
     }
@@ -67,7 +67,7 @@ public sealed class EngineHost
     private int _attaching;
     private bool _leaving, _dead, _watched;
     private readonly UnpackProgress? _progress;
-    private readonly bool _inMemory;
+    private readonly IncognitoStorage? _incognito;
     private EngineWindows? _windows;
     private int _windowsPid;
     /// <summary>Завершение движка (и того, что был в папке до него); есть после закрытия.</summary>
@@ -92,10 +92,10 @@ public sealed class EngineHost
 
     internal bool CanShare => !IsClosed && !_leaving && !_dead && !Env.IsFaulted && !Env.IsCanceled;
 
-    internal EngineHost(string folder, bool isPrivate, EngineHost? previous, Task? ready, UnpackProgress? progress, Action? beforeStart, bool inMemory = false)
+    internal EngineHost(string folder, bool isPrivate, EngineHost? previous, Task? ready, UnpackProgress? progress, Action? beforeStart, IncognitoStorage? incognito = null)
     {
         Folder = folder;
-        _inMemory = inMemory;
+        _incognito = incognito;
         IsPrivate = isPrivate;
         _previous = previous;
         _progress = progress;
@@ -208,7 +208,7 @@ public sealed class EngineHost
     {
         var options = env.CreateCoreWebView2ControllerOptions();
         options.ProfileName = "main";
-        if (_inMemory) options.IsInPrivateModeEnabled = true;
+        if (_incognito == IncognitoStorage.Private) options.IsInPrivateModeEnabled = true;
         return options;
     }
 
@@ -218,6 +218,10 @@ public sealed class EngineHost
         if (pid != BrowserPid) _dead = false; // после падения окружение запустило новый процесс: его падение тоже надо заметить
         BrowserPid = pid;
         Engine.FixUserAgent(cw);
+        if (_incognito == null) return;
+        // Автозаполнение движок включает сам в обоих способах хранения, пароли — нет, но полагаться на это нельзя.
+        try { cw.Profile.IsPasswordAutosaveEnabled = cw.Profile.IsGeneralAutofillEnabled = false; }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Невидимая страница внутри окна <paramref name="parent"/> (приложения фоновых профилей).</summary>

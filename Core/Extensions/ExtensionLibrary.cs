@@ -472,6 +472,70 @@ public static class ExtensionImport
         }
     }
 
+    /// <summary>
+    /// Копия chrome.storage расширения из папки движка профиля (<paramref name="from"/>, WV2Profile_main) — в другой движок, пока расширения
+    /// в нём нет. Профиль только читается, и он может работать: если файлы за время копирования поменялись, копия делается заново. Не вышло —
+    /// половины не остаётся, расширение начнёт с пустых данных. Не из потока интерфейса.
+    /// </summary>
+    /// <returns>Данные скопированы.</returns>
+    public static bool CopyData(string from, string id, string to, long maxBytes = 100L * 1024 * 1024)
+    {
+        if (!ExtensionPackage.IsValidId(id)) return false;
+        var any = false;
+        foreach (var kind in DataKinds)
+        {
+            var source = Path.Combine(from, kind, id);
+            var target = Path.Combine(to, kind, id);
+            for (var attempt = 0; attempt < 4; attempt++)
+            {
+                if (attempt > 0) Thread.Sleep(50 * attempt);
+                try
+                {
+                    if (Directory.Exists(target)) Directory.Delete(target, true);
+                    if (!Directory.Exists(source)) break;
+                    var before = DataFiles(source);
+                    if (before.Count == 0 || before.Sum(f => f.Size) > maxBytes) break;
+                    Directory.CreateDirectory(target);
+                    foreach (var (name, _) in before)
+                    {
+                        using var input = new FileStream(Path.Combine(source, name), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        using var output = File.Create(Path.Combine(target, name));
+                        input.CopyTo(output);
+                    }
+                    if (before.SequenceEqual(DataFiles(source))) { any = true; break; }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* движок как раз переписывает файлы — ещё раз */ }
+                try { if (Directory.Exists(target)) Directory.Delete(target, true); } catch (Exception ex) { Journal.Log(ex); return any; }
+            }
+        }
+        return any;
+    }
+
+    /// <summary>
+    /// Убирает данные расширения из папки движка, в котором его нет. Только что удалённое движок стирает сам, но чуть позже: ждём его, чтобы
+    /// он не стёр следом новую копию.
+    /// </summary>
+    public static void DropData(string engineProfileDir, string id)
+    {
+        if (!ExtensionPackage.IsValidId(id)) return;
+        var folders = DataKinds.Select(kind => Path.Combine(engineProfileDir, kind, id)).ToList();
+        for (var i = 0; i < 20 && folders.Any(Directory.Exists); i++) Thread.Sleep(50);
+        foreach (var folder in folders.Where(Directory.Exists)) Directory.Delete(folder, true);
+    }
+
+    /// <summary>Файлы хранилища (LevelDB только дописывает их или заводит новые, поэтому имён и размеров довольно). Время не годится: NTFS обновляет его с опозданием.</summary>
+    private static List<(string Name, long Size)> DataFiles(string folder) =>
+        new DirectoryInfo(folder).EnumerateFiles()
+            .Where(f => !f.Name.Equals("LOCK", StringComparison.OrdinalIgnoreCase) && !f.Name.StartsWith("LOG", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => (f.Name, SizeOf(f))).ToList();
+
+    /// <summary>Размер открытого файла: в списке папки у файла, в который пишут, он бывает прежним.</summary>
+    private static long SizeOf(FileInfo f)
+    {
+        using var file = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return file.Length;
+    }
+
     /// <summary>У расширения в этом движке уже есть свои данные.</summary>
     public static bool HasData(string engineProfileDir, string id) => DataKinds.Any(k => Directory.Exists(Path.Combine(engineProfileDir, k, id)));
 

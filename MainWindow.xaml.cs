@@ -864,6 +864,11 @@ public sealed partial class MainWindow : Window
             };
             OpenTrace.Once("стартовая: подключена");
             cw.NavigationCompleted += (_, _) => { OpenTrace.Once("стартовая: загружена"); _homeReady = true; _homeLoaded.TrySetResult(); _startLoadedAt = DateTime.UtcNow; if (_active == null) QueueTint(); };
+            if (home.Context.SessionExtensions is { } extensions)
+            {
+                await extensions.ReadyAsync();
+                if (_home != home) return;
+            }
             cw.Navigate(UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl);
             if (_active == null) FocusAttachedPage(home);
         }
@@ -1104,6 +1109,11 @@ public sealed partial class MainWindow : Window
                     else cw.RemoveScriptToExecuteOnDocumentCreated(id);
                 }
                 catch (Exception ex) { Journal.Log(ex); }
+                if (tab.Removed) return;
+            }
+            if (url != null && tab.Context.SessionExtensions is { } extensions)
+            {
+                await extensions.ReadyAsync();
                 if (tab.Removed) return;
             }
             if ((tab.NextUrl ?? url) is { } go)

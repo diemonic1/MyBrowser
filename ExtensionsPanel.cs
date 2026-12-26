@@ -61,7 +61,7 @@ public sealed class ExtensionsPanel : Grid
         var esc = new KeyboardAccelerator { Key = VirtualKey.Escape };
         esc.Invoked += (_, e) =>
         {
-            if (!IsOpen || ExtensionsHub.Dialogs() is { IsOpen: true }) return; // Esc закрывает окно-вопрос над менеджером, а не сам менеджер
+            if (!IsOpen || _owner.Dialogs.IsOpen) return; // Esc закрывает окно-вопрос над менеджером, а не сам менеджер
             Hide();
             e.Handled = true;
         };
@@ -566,7 +566,7 @@ public sealed class ExtensionsPanel : Grid
         var pinned = ExtensionsHub.IsPinned(e.Id);
         buttons.Children.Add(SmallButton(PinGlyph(pinned), pinned ? "Открепить от панели" : "Закрепить на панели у строки адреса", () => TogglePin(e)));
         buttons.Children.Add(SmallButton(Glyph(""), "О расширении", () => ShowInfo(e)));
-        var options = SmallButton(Glyph(""), "Параметры расширения", () => { Hide(); ExtensionsHub.OpenOptions(e.Id); });
+        var options = SmallButton(Glyph(""), "Параметры расширения", () => { Hide(); _owner.OpenExtensionOptions(e.Id); });
         Look.SetEnabled(options, enabled && ExtensionsHub.HasOptions(e));
         buttons.Children.Add(options);
         Grid? download = null;
@@ -585,7 +585,7 @@ public sealed class ExtensionsPanel : Grid
         {
             if (ev.Handled || !enabled) return;
             Hide();
-            ExtensionsHub.OpenExtensionPopup(e.Id, null);
+            _owner.OpenExtensionPopup(e.Id);
         };
         row.RightTapped += (_, ev) => { ev.Handled = true; MoreMenu(e, row); };
         return row;
@@ -653,7 +653,7 @@ public sealed class ExtensionsPanel : Grid
             if (ExtensionsHub.Paused) return;
             if (!enabled) { _ = ExtensionsHub.SetEnabledAsync(e.Id, true); return; }
             Hide();
-            ExtensionsHub.OpenExtensionPopup(e.Id, null);
+            _owner.OpenExtensionPopup(e.Id);
         };
         row.RightTapped += (_, ev) => { ev.Handled = true; MoreMenu(e, row); };
         return row;
@@ -667,12 +667,11 @@ public sealed class ExtensionsPanel : Grid
 
     private async Task InfoAsync(ExtensionEntry e)
     {
-        if (ExtensionsHub.Dialogs() is not { } d) return;
-        var action = await d.ExtensionInfo(e);
+        var action = await _owner.Dialogs.ExtensionInfo(e);
         switch (action)
         {
             case "store": Hide(); ExtensionsHub.OpenUrl(ExtensionLibrary.StoreUrl(e.Id)); break;
-            case "options": Hide(); ExtensionsHub.OpenOptions(e.Id); break;
+            case "options": Hide(); _owner.OpenExtensionOptions(e.Id); break;
         }
     }
 
@@ -693,16 +692,17 @@ public sealed class ExtensionsPanel : Grid
         var enabled = ExtensionsHub.IsEnabled(e.Id);
         var pinned = ExtensionsHub.IsPinned(e.Id);
         var items = new List<Look.MenuItem>();
-        var (tw, url) = _owner.ActiveTabForExtensions();
+        var (rt, tw, url) = _owner.ActiveTabForExtensions();
         if (enabled)
         {
-            var own = ExtensionMenus.ActionItems(e.Id, tw, url);
+            var own = ExtensionMenus.ActionItems(rt, e.Id, tw, url);
             if (own.Count > 0) { items.AddRange(own); items.Add(Look.MenuItem.Separator); }
         }
         var isOn = ExtensionsHub.IsOn(e.Id);
         items.Add(new(isOn ? "Выключить" : "Включить", false, () => _ = ExtensionsHub.SetEnabledAsync(e.Id, !isOn)));
         items.Add(new(pinned ? "Открепить" : "Закрепить", false, () => TogglePin(e)));
-        items.Add(new("Параметры", false, () => { Hide(); ExtensionsHub.OpenOptions(e.Id); }) { Enabled = enabled && ExtensionsHub.HasOptions(e) });
+        items.Add(new("Параметры", false, () => { Hide(); _owner.OpenExtensionOptions(e.Id); }) { Enabled = enabled && ExtensionsHub.HasOptions(e) });
+        items.Add(_owner.IncognitoItem(e));
         items.Add(new("О расширении", false, () => ShowInfo(e)));
         items.Add(Look.MenuItem.Separator);
         items.Add(new("Удалить…", false, () => _ = ExtensionsHub.AskRemoveAsync(e)));

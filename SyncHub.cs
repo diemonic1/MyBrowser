@@ -758,7 +758,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
 
     private async Task RefreshRuntimeAsync() => await await UiAsync(async () =>
     {
-        if (ExtensionsHub.Runtime is { } rt) await rt.SyncAsync();
+        await ExtensionsHub.SyncAsync();
         ExtensionsHub.RaiseChanged();
     });
 
@@ -856,6 +856,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
             }
             if (st.Hidden == hidden) continue;
             st.Hidden = hidden;
+            st.Incognito = false;
             st.Enabled = false; // вернувшееся в профиль расширение включает сам пользователь
             hiddenChanged = true;
         }
@@ -878,7 +879,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         Session.Bookmarks.Replace(d.Bar);
         if (hiddenChanged)
         {
-            _ = ExtensionsHub.Runtime?.SyncAsync();
+            _ = ExtensionsHub.SyncAsync();
             ExtensionsHub.RaiseChanged();
         }
         MainWindow.RefreshSettingsPages();

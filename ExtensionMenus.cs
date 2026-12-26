@@ -30,9 +30,9 @@ public static class ExtensionMenus
     /// Пункты расширения для меню его значка (contexts «action»); вложенные — подменю, как в Chrome.
     /// <paramref name="tabWindow"/> и <paramref name="pageUrl"/> — открытая вкладка.
     /// </summary>
-    public static List<Look.MenuItem> ActionItems(string ext, int? tabWindow, string? pageUrl)
+    public static List<Look.MenuItem> ActionItems(ExtensionRuntime? rt, string ext, int? tabWindow, string? pageUrl)
     {
-        if (ExtensionsHub.Runtime is not { } rt || !rt.IsEnabled(ext)) return new List<Look.MenuItem>();
+        if (rt == null || !rt.IsEnabled(ext)) return new List<Look.MenuItem>();
         var all = rt.Action(ext).Menus;
         bool Match(JsonObject x) => Visible(x) && Contexts(x).Any(c => ActionContexts.Contains(c)) && UrlAllowed(x["documentUrlPatterns"], pageUrl);
         List<Look.MenuItem> Fill(JsonObject? parent, int limit)
@@ -75,9 +75,9 @@ public static class ExtensionMenus
     }
 
     /// <summary>Пункты всех включённых расширений для контекстного меню страницы (перед «Проверить», если он есть).</summary>
-    public static void AddPageItems(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, int? tabWindow)
+    public static void AddPageItems(ExtensionRuntime? rt, CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, int? tabWindow)
     {
-        if (ExtensionsHub.Runtime is not { } rt) return;
+        if (rt == null) return;
         var t = e.ContextMenuTarget;
         var kinds = new HashSet<string> { "all" };
         if (t.HasLinkUri) kinds.Add("link");

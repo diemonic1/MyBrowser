@@ -38,6 +38,13 @@ public sealed class TabContext(PageStore store, EngineHost engine, DownloadList 
     /// <summary>Страница профиля, открытого сейчас: только такие вкладки сохраняются, видны расширениям и пишут в историю уведомлений.</summary>
     public bool IsOpenProfile => Kind == PageOwnerKind.OpenProfile && !IsClosed;
 
+    /// <summary>Расширения сессии инкогнито; null — у профиля или когда сессия идёт в приватном режиме, где они не работают.</summary>
+    internal SessionExtensions? SessionExtensions { get; set; }
+    /// <summary>Среда расширений, которой видны страницы этого владельца; null — такой нет или она ещё запускается.</summary>
+    internal ExtensionRuntime? Extensions => IsOpenProfile ? ExtensionsHub.Runtime : SessionExtensions?.Runtime;
+    /// <summary>У страниц этого владельца расширения работают, хотя бы и запускались ещё.</summary>
+    internal bool HasExtensions => IsOpenProfile || SessionExtensions != null;
+
     public TabOwner Owner { get; } = new(profile);
     public string Name => Owner.Name;
     public string Color => Owner.Color;

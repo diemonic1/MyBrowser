@@ -166,6 +166,7 @@ public static class ExtensionPackage
             Homepage = Str(m, "homepage_url"),
             UpdateUrl = Str(m, "update_url"),
             SidePanelPath = (m["side_panel"] as JsonObject) is { } sp ? Str(sp, "default_path") : null,
+            ForbidsIncognito = Str(m, "incognito") == "not_allowed",
             Permissions = (m["permissions"] as JsonArray)?.Select(x => x?.ToString() ?? "").Where(x => x.Length > 0).ToList() ?? new(),
         };
         if (string.IsNullOrEmpty(info.Name)) info.Name = Path.GetFileName(folder);
@@ -450,6 +451,8 @@ public sealed class ManifestInfo
     public string? SidePanelPath { get; set; }
     public string? Homepage { get; set; }
     public string? UpdateUrl { get; set; }
+    /// <summary>Автор расширения запретил ему инкогнито (manifest: "incognito": "not_allowed").</summary>
+    public bool ForbidsIncognito { get; set; }
     public List<string> Permissions { get; set; } = new();
     public Dictionary<int, string> Icons { get; } = new();
     public Dictionary<int, string> ActionIcons { get; } = new();

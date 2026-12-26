@@ -99,6 +99,10 @@ public sealed partial class DialogHost
         if (inStore) Line("Web Store", store, copy: true);
         if (info.Permissions.Count > 0) Line("Разрешения", string.Join(", ", info.Permissions));
 
+        var incognito = IncognitoCheck.Create(e, about: true);
+        incognito.Margin = new Thickness(0, 4, 0, 8);
+        stack.Children.Add(incognito);
+
         var wrap = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         var on = ExtensionsHub.IsOn(e.Id);
         void Btn(string caption, Action click, bool primary = false, bool enabled = true)
@@ -214,7 +218,7 @@ public sealed partial class DialogHost
                 {
                     var entry = await ExtensionImport.ImportAsync(item);
                     if (item.Enabled) await ExtensionsHub.InstalledAsync(entry);
-                    else if (ExtensionsHub.Runtime is { } rt) { rt.StateOf(entry.Id).Hidden = false; await rt.SyncAsync(); }
+                    else if (ExtensionsHub.Runtime is { } rt) { rt.StateOf(entry.Id).Hidden = false; await ExtensionsHub.SyncAsync(); }
                     status.Text = "готово";
                     ok++;
                 }

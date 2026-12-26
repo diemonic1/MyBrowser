@@ -8,7 +8,7 @@ namespace MyBrowser.Next;
 /// <summary>
 /// Расширения открытого профиля для интерфейса: список, вкл/выкл, закреплённые, удаление, установка и обновление.
 /// Им пользуются кнопки у строки адреса, менеджер расширений и раздел настроек «Расширения».
-/// Окна браузера подключают себя через делегаты (<see cref="OpenUrl"/>, <see cref="OpenExtensionPopup"/>…).
+/// Окна браузера подключают себя через делегаты (<see cref="OpenUrl"/>, <see cref="OpenOptions"/>…).
 /// </summary>
 public static class ExtensionsHub
 {
@@ -24,8 +24,6 @@ public static class ExtensionsHub
     /// <summary>Общие настройки поменялись здесь (размер попапа менеджера) — сохранить.</summary>
     public static Action SaveUi { get; set; } = () => { };
     public static Action<string> OpenUrl { get; set; } = _ => { };
-    /// <summary>Открыть попап расширения (из менеджера: у кнопки менеджера того окна, откуда он открыт).</summary>
-    public static Action<string, object?> OpenExtensionPopup { get; set; } = (_, _) => { };
     public static Action<string> OpenOptions { get; set; } = _ => { };
     /// <summary>Окно вопросов программы (DialogHost главного окна).</summary>
     public static Func<DialogHost?> Dialogs { get; set; } = () => null;
@@ -78,6 +76,45 @@ public static class ExtensionsHub
     private static ExtensionProfileState? State(string id) => Session.Profile != null ? Session.Data.Extensions.GetValueOrDefault(id) : null;
     /// <summary>Все расширения временно отключены.</summary>
     public static bool Paused => Runtime?.Paused ?? (Session.Profile != null && Session.Data.ExtensionsPaused);
+
+    /// <summary>Работает со страницами этого владельца: у профиля — включено, у инкогнито — ещё и разрешено.</summary>
+    internal static bool WorksIn(string id, TabContext context) => context.IsIncognito ? context.HasExtensions && WorksInIncognito(id) : IsEnabled(id);
+
+    private static bool WorksInIncognito(string id) => !Paused && IncognitoExtensions.IsAllowed(State(id), IncognitoSession.Forbids(id) != false);
+
+    // ───────────────────────────── инкогнито ─────────────────────────────
+
+    /// <summary>Галочка «Разрешить в режиме инкогнито» стоит.</summary>
+    public static bool IsIncognitoAllowed(string id) => State(id)?.Incognito == true;
+
+    /// <summary>Поставить или снять галочку. Снятая действует сразу; поставленная — см. <see cref="IncognitoNote"/>.</summary>
+    public static async Task SetIncognitoAsync(string id, bool on)
+    {
+        if (Session.Profile == null || IsHidden(id)) return;
+        if (!Session.Data.Extensions.TryGetValue(id, out var st)) Session.Data.Extensions[id] = st = new ExtensionProfileState();
+        if (st.Incognito == on) return;
+        st.Incognito = on;
+        Save();
+        RaiseChanged();
+        await IncognitoSession.RefreshExtensionsAsync();
+        RaiseChanged();
+    }
+
+    /// <summary>Что значит галочка: показывается рядом с ней.</summary>
+    public const string IncognitoAbout = "Расширение будет видеть страницы, открытые в инкогнито. Пока инкогнито с расширениями открыто, его данные " +
+        "лежат на диске во временной папке и стираются при закрытии. Настройки расширения берутся из профиля, изменённое в инкогнито не сохраняется.";
+
+    /// <summary>Что с галочкой прямо сейчас; null — добавить нечего.</summary>
+    public static string? IncognitoNote(string id)
+    {
+        if (IncognitoSession.Forbids(id) == true) return "Автор расширения запретил ему работать в инкогнито.";
+        if (!IsIncognitoAllowed(id)) return null;
+        if (!IsOn(id)) return "Сейчас расширение выключено — в инкогнито оно тоже не работает.";
+        if (Paused) return "Сейчас отключены все расширения — в инкогнито тоже.";
+        if (IncognitoSession.Current is not { } session) return null;
+        return session.HasExtensions ? "Уже работает в открытом инкогнито: обновите открытые там страницы."
+            : "Инкогнито сейчас открыто без расширений. Это заработает, когда вы закроете все окна и вкладки инкогнито и откроете его снова.";
+    }
 
     /// <summary>Порядок как в D!EMONIC Extension Manager: включённые, затем dev, затем по алфавиту.</summary>
     public static IEnumerable<ExtensionEntry> Sorted(IEnumerable<ExtensionEntry> list) =>
@@ -143,15 +180,15 @@ public static class ExtensionsHub
     }
 
     /// <summary>Значок на кнопке: выставленный расширением (action.setIcon) или из манифеста.</summary>
-    public static ImageSource? ActionIcon(ExtensionEntry e, int? tabWindow)
+    public static ImageSource? ActionIcon(ExtensionEntry e, ExtensionRuntime? rt, int? tabWindow)
     {
-        var a = Runtime?.Action(e.Id);
+        var a = rt?.Action(e.Id);
         var set = a?.Get(tabWindow, p => p.Icon);
         if (set != null)
         {
             var iconBase = a!.Get(tabWindow, p => p.IconBase);
             var own = tabWindow is { } tw && a.PerTab.TryGetValue(tw, out var part) && part.Icon != null;
-            var key = e.Id + "|" + (own ? tabWindow!.Value.ToString() : "");
+            var key = IconKey(rt!, own ? tabWindow : null, e.Id);
             ImageSource? img;
             if (_actionIcons.TryGetValue(key, out var c) && c.Set == set && c.Base == iconBase) img = c.Img;
             else
@@ -224,11 +261,15 @@ public static class ExtensionsHub
         return _managerIcons[v] = new BitmapImage(new Uri(file));
     }
 
+    /// <summary>Номера вкладок у движков профиля и инкогнито могут совпасть — значки у них раздельные.</summary>
+    private static string IconKey(ExtensionRuntime rt, int? window, string id = "") => id + (rt.IsIncognito ? "|i" : "|") + window;
+
     /// <summary>Вкладку закрыли: её значки и настройки action больше не нужны.</summary>
-    public static void TabClosed(int window)
+    public static void TabClosed(ExtensionRuntime? rt, int window)
     {
-        Runtime?.TabClosed(window);
-        var suffix = "|" + window;
+        if (rt == null) return;
+        rt.TabClosed(window);
+        var suffix = IconKey(rt, window);
         foreach (var key in _actionIcons.Keys.Where(k => k.EndsWith(suffix, StringComparison.Ordinal)).ToList()) _actionIcons.Remove(key);
     }
 
@@ -236,10 +277,16 @@ public static class ExtensionsHub
 
     // ───────────────────────────── действия ─────────────────────────────
 
+    /// <summary>
+    /// Приводит к библиотеке и состояниям профиля движок профиля и идущую сессию инкогнито. Дальше прежние папки расширений можно удалять:
+    /// ими больше никто не пользуется.
+    /// </summary>
+    public static Task SyncAsync() => Task.WhenAll(Runtime?.SyncAsync() ?? Task.CompletedTask, IncognitoSession.RefreshExtensionsAsync());
+
     public static async Task SetEnabledAsync(string id, bool on)
     {
         if (Runtime == null) return;
-        await Runtime.SetEnabledAsync(id, on);
+        await Task.WhenAll(Runtime.SetEnabledAsync(id, on), IncognitoSession.RefreshExtensionsAsync());
         RaiseChanged();
     }
 
@@ -251,7 +298,7 @@ public static class ExtensionsHub
         Session.Data.ExtensionsPaused = paused;
         Save();
         RaiseChanged();
-        await rt.SyncAsync();
+        await SyncAsync();
         RaiseChanged();
     }
 
@@ -306,16 +353,16 @@ public static class ExtensionsHub
         if (everywhere)
         {
             await Task.Run(() => ExtensionLibrary.Remove(id)); // удаление папок — не в потоке интерфейса
-            if (Runtime != null) await Runtime.SyncAsync();
+            await SyncAsync();
         }
-        else if (Runtime != null) await Runtime.HideAsync(id);
+        else if (Runtime != null) await Task.WhenAll(Runtime.HideAsync(id), IncognitoSession.RefreshExtensionsAsync());
         RaiseChanged();
     }
 
     /// <summary>Поставили (или обновили) расширение — включить его в этом профиле.</summary>
     public static async Task InstalledAsync(ExtensionEntry e)
     {
-        if (Runtime != null) await Runtime.InstalledAsync(e.Id);
+        if (Runtime != null) await Task.WhenAll(Runtime.InstalledAsync(e.Id), IncognitoSession.RefreshExtensionsAsync());
         RaiseChanged();
     }
 
@@ -394,7 +441,7 @@ public static class ExtensionsHub
         {
             var updated = await ExtensionLibrary.UpdateFromStoreAsync();
             if (updated.Count == 0) return updated; // ничего не обновилось — перерисовывать и чистить нечего
-            if (Runtime != null) await Runtime.SyncAsync();
+            await SyncAsync();
             await Task.Run(() => ExtensionLibrary.CleanupFolders());
             RaiseChanged();
             return updated;
@@ -481,7 +528,7 @@ public static class ExtensionsHub
             return any;
         });
         if (!changed) return;
-        if (Runtime != null) await Runtime.SyncAsync();
+        await SyncAsync();
         await Task.Run(() => ExtensionLibrary.CleanupFolders());
         RaiseChanged();
     }

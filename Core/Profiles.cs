@@ -74,6 +74,8 @@ public sealed class ExtensionProfileState
     public string? Folder { get; set; }
     /// <summary>Удалено из этого профиля: в списке не видно, в движке нет.</summary>
     public bool Hidden { get; set; }
+    /// <summary>«Разрешить в режиме инкогнито» (<see cref="IncognitoExtensions"/>). Как и <see cref="Enabled"/>, не синхронизируется.</summary>
+    public bool Incognito { get; set; }
 }
 
 /// <summary>Данные профиля (файл profile.json в файлах профиля).</summary>

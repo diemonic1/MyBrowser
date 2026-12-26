@@ -172,7 +172,7 @@ public sealed partial class MainWindow
         // Движок показал бы уведомление Windows сам, с адресом сайта, и оно осталось бы в центре уведомлений.
         if (context.IsIncognito) cw.NotificationReceived += (_, e) => e.Handled = true;
         AttachImageMenu(cw, context, () => window.View, address => (HostFor(context) ?? this).OpenUrl(address, context), () => HostFor(context) ?? this, fromApp: true);
-        if (context.IsOpenProfile) AttachExtensionMenu(cw, () => window.EngineWindow);
+        if (context.HasExtensions) AttachExtensionMenu(cw, context, () => window.EngineWindow);
         _ = AddKeyScriptAsync(cw);
         if (!window.IsPicture) VideoWindow.Attach(cw);
         cw.WebMessageReceived += (_, e) =>
@@ -228,10 +228,10 @@ public sealed partial class MainWindow
         window.Closed += (_, _) =>
         {
             PageWindow.ClosePictureOf(window.View);
-            if (window.EngineWindow != 0) ExtensionsHub.TabClosed(window.EngineWindow);
-            ExtensionsHub.Runtime?.StateChanged();
+            if (window.EngineWindow != 0) ExtensionsHub.TabClosed(context.Extensions, window.EngineWindow);
+            context.Extensions?.StateChanged();
         };
-        window.ActiveChanged += () => ExtensionsHub.Runtime?.StateChanged();
+        window.ActiveChanged += () => context.Extensions?.StateChanged();
         _ = RegisterPageWindowAsync(window, cw);
     }
 
@@ -250,12 +250,12 @@ public sealed partial class MainWindow
     /// <summary>Для расширений это окно типа «popup» с одной вкладкой (менеджер паролей заполняет в нём вход).</summary>
     private static async Task RegisterPageWindowAsync(PageWindow window, CoreWebView2 cw)
     {
-        if (!window.View.Context.IsOpenProfile) return; // номера окон у движков совпадают (RegisterExtHostAsync)
+        if (!window.View.Context.HasExtensions) return;
         try
         {
             if (await ExtensionRuntime.WindowIdAsync(cw) is not { } w || window.IsClosed) return;
             window.EngineWindow = w;
-            ExtensionsHub.Runtime?.StateChanged();
+            window.View.Context.Extensions?.StateChanged();
         }
         catch { /* страницу уже закрыли */ }
     }

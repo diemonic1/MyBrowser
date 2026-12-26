@@ -16,6 +16,8 @@ public sealed class ExtensionTabsState
     /// <summary>Окно движка попапа расширения → окно MyBrowser, из которого его открыли.</summary>
     public Dictionary<int, int> Popups { get; } = new();
     public int Focused { get; set; }
+    /// <summary>Состояние — для расширений инкогнито: вкладки и окна у них с пометкой incognito.</summary>
+    public bool Incognito { get; set; }
 
     public JsonObject ToJson()
     {
@@ -30,7 +32,7 @@ public sealed class ExtensionTabsState
             });
         var popups = new JsonObject();
         foreach (var (w, owner) in Popups) popups[w.ToString()] = owner;
-        return new JsonObject { ["tabs"] = tabs, ["wins"] = wins, ["popups"] = popups, ["focused"] = Focused };
+        return new JsonObject { ["tabs"] = tabs, ["wins"] = wins, ["popups"] = popups, ["focused"] = Focused, ["incognito"] = Incognito };
     }
 }
 
@@ -88,14 +90,15 @@ public interface IExtensionUi
         Action click, Action<int> button, Action closed);
     void CloseNotification(string extId, string id);
     void ActionChanged(string extId);
-    /// <summary>Закладки открытого профиля (для chrome.bookmarks).</summary>
+    /// <summary>Закладки открытого профиля (для chrome.bookmarks); расширениям инкогнито — только чтение.</summary>
     BookmarkStore Bookmarks { get; }
     /// <summary>Расширение добавило закладку: подставить ей иконку открытой страницы этого сайта.</summary>
     void BookmarkCreated(string url);
 }
 
 /// <summary>
-/// Расширения открытого профиля. Сверяет движок профиля с библиотекой (поставить, перезагрузить, включить,
+/// Расширения открытого профиля или сессии инкогнито (<see cref="SessionExtensions"/>): у каждой среды свой движок и свои страницы, чужих она
+/// не видит, а номера вкладок и окон у движков могут совпасть. Сверяет движок с библиотекой (поставить, перезагрузить, включить,
 /// выключить, убрать) и держит скрытую страницу https://mybrowser-bridge.internal с мостом каждого
 /// включённого расширения: через него приходят запросы из shim.js и уходят события (щелчок по значку,
 /// переключение вкладок, уведомления, загрузки).
@@ -116,8 +119,14 @@ public sealed class ExtensionRuntime
     public CoreWebView2Profile Profile => _bridge.Profile;
     public int BridgeWindow => _bridgeWindow;
 
-    public ExtensionRuntime(CoreWebView2 bridge, IExtensionUi ui, Dictionary<string, ExtensionProfileState> states, Action save)
+    /// <summary>Среда сессии инкогнито.</summary>
+    public bool IsIncognito { get; }
+    /// <summary>Расширения в движке ещё нет, сейчас встанет (его id): место подготовить данные.</summary>
+    public Func<string, Task>? BeforeInstall { get; init; }
+
+    public ExtensionRuntime(CoreWebView2 bridge, IExtensionUi ui, Dictionary<string, ExtensionProfileState> states, Action save, bool incognito = false)
     {
+        IsIncognito = incognito;
         _bridge = bridge;
         _ui = ui;
         _states = states;
@@ -205,6 +214,7 @@ public sealed class ExtensionRuntime
                     if (st.Hidden)
                     {
                         if (ext != null) { await ext.RemoveAsync(); changed = true; }
+                        if (IsIncognito) _actions.Remove(e.Id); // вернётся — уже с данными другого профиля
                         st.Folder = null;
                         RemoveBridge(e.Id);
                         continue;
@@ -213,6 +223,13 @@ public sealed class ExtensionRuntime
                     {
                         if (ext == null || st.Folder != e.Folder)
                         {
+                            if (ext == null && BeforeInstall != null)
+                            {
+                                await BeforeInstall(e.Id);
+                                if (_disposed) return;
+                                if (!st.Enabled || st.Hidden || Paused) continue; // пока готовили, выключили: следующая сверка уже ждёт
+                            }
+                            _installedAt[e.Id] = DateTime.UtcNow;
                             ext = await Profile.AddBrowserExtensionAsync(ExtensionLibrary.PathOf(e));
                             st.Folder = e.Folder;
                             changed = true;
@@ -262,6 +279,7 @@ public sealed class ExtensionRuntime
         var st = StateOf(id);
         st.Enabled = false;
         st.Hidden = true;
+        st.Incognito = false; // поставят снова — разрешение нужно новое
         _save();
         await SyncAsync();
     }
@@ -497,8 +515,18 @@ public sealed class ExtensionRuntime
 
     private static int? Int(JsonObject o, string k) => o[k]?.GetValueKind() == JsonValueKind.Number ? o[k]!.GetValue<int>() : null;
 
+    private readonly Dictionary<string, DateTime> _installedAt = new();
+
+    /// <summary>
+    /// Расширение само открывает вкладку сразу после установки («Спасибо, что поставили»). В инкогнито оно ставится каждую сессию — такие
+    /// вкладки не открываются. По щелчку человека или из своей страницы (<paramref name="cw"/>) — открываются.
+    /// </summary>
+    private bool IsWelcome(string ext, int? cw) =>
+        IsIncognito && cw == null && _installedAt.TryGetValue(ext, out var at) && DateTime.UtcNow - at < TimeSpan.FromSeconds(8);
+
     private async Task<JsonNode?> HandleAsync(string ext, string op, JsonObject a, int? cw)
     {
+        if (op is "tabCreate" or "windowCreate" && IsWelcome(ext, cw)) throw new InvalidOperationException("Tabs cannot be created right now.");
         switch (op)
         {
             case "tabCreate":
@@ -575,8 +603,14 @@ public sealed class ExtensionRuntime
                 return list;
             }
             case "bm":
-                _bookmarksApi ??= new ExtensionBookmarks(_ui.Bookmarks, FireBookmarkEvent, _ui.BookmarkCreated);
-                return _bookmarksApi.Handle(a["m"]?.ToString() ?? "", a["a"] as JsonArray ?? new JsonArray());
+            {
+                var store = _ui.Bookmarks;
+                // Закладка, созданная расширением без ведома человека, осталась бы в профиле следом инкогнито.
+                if (IsIncognito && a["m"]?.ToString() is "create" or "move" or "update" or "remove" or "removeTree")
+                    throw new InvalidOperationException("Bookmarks are read-only in incognito.");
+                if (_bookmarksOf != store) (_bookmarksOf, _bookmarksApi) = (store, new ExtensionBookmarks(store, FireBookmarkEvent, _ui.BookmarkCreated)); // профиль сменили
+                return _bookmarksApi!.Handle(a["m"]?.ToString() ?? "", a["a"] as JsonArray ?? new JsonArray());
+            }
             case "notify":
                 return Notify(ext, a);
             case "notifyClear":
@@ -598,6 +632,7 @@ public sealed class ExtensionRuntime
     }
 
     private ExtensionBookmarks? _bookmarksApi;
+    private BookmarkStore? _bookmarksOf;
 
     /// <summary>chrome.bookmarks.on* — расширениям с разрешением bookmarks (остальным незачем будить service worker).</summary>
     private void FireBookmarkEvent(string kind, JsonArray args)
@@ -622,11 +657,11 @@ public sealed class ExtensionRuntime
         return Downloads.Folder();
     }
 
-    private static JsonObject DownloadItem(int id, Download d) => new()
+    private JsonObject DownloadItem(int id, Download d) => new()
     {
         ["id"] = id, ["url"] = d.Url, ["finalUrl"] = d.Url, ["filename"] = d.Path, ["state"] = "complete",
         ["exists"] = File.Exists(d.Path), ["totalBytes"] = d.Size, ["fileSize"] = d.Size, ["bytesReceived"] = d.Size,
-        ["mime"] = "", ["paused"] = false, ["canResume"] = false, ["danger"] = "safe", ["incognito"] = false,
+        ["mime"] = "", ["paused"] = false, ["canResume"] = false, ["danger"] = "safe", ["incognito"] = IsIncognito,
     };
 
     private async Task<string?> TargetAsync(string? filename, string fallback, bool saveAs, string conflict)
@@ -690,7 +725,9 @@ public sealed class ExtensionRuntime
     private async Task<JsonNode?> DownloadDataAsync(string ext, JsonObject a)
     {
         var key = ext + "\n" + (a["key"]?.ToString() ?? "");
-        if (!_partial.TryGetValue(key, out var temp)) _partial[key] = temp = Path.GetTempFileName();
+        if (!_partial.TryGetValue(key, out var temp)) _partial[key] = temp = IsIncognito
+            ? Path.Combine(_bridge.Environment.UserDataFolder, Guid.NewGuid().ToString("N") + ".part") // недокачанное исчезнет вместе с сессией
+            : Path.GetTempFileName();
         // Кусок до 4 МБ: разбор base64 и дописывание в файл — в фоне (куски приходят по одному, порядок сохраняется).
         var data = a["data"]?.ToString() ?? "";
         await Task.Run(async () =>
@@ -705,7 +742,17 @@ public sealed class ExtensionRuntime
         var fallback = "download" + (mime.Contains("zip") ? ".zip" : mime.Contains("json") ? ".json" : mime.Contains("text") ? ".txt" : mime.Contains("png") ? ".png" : "");
         var path = await TargetAsync(a["filename"]?.ToString(), fallback, a["saveAs"]?.GetValue<bool>() == true, a["conflictAction"]?.ToString() ?? "uniquify");
         if (path == null) { File.Delete(temp); throw new OperationCanceledException("Загрузка отменена"); }
-        File.Move(temp, path, true);
+        if (IsIncognito)
+        {
+            // Не переносом: файл остался бы зашифрованным, как вся папка сессии.
+            await Task.Run(async () =>
+            {
+                await using (var input = File.OpenRead(temp))
+                await using (var output = File.Create(path)) await input.CopyToAsync(output);
+                File.Delete(temp);
+            });
+        }
+        else File.Move(temp, path, true);
         return Finish(ext, a["url"]?.ToString() ?? "", path);
     }
 
@@ -778,6 +825,7 @@ public sealed class ExtensionRuntime
     {
         var entry = ExtensionLibrary.Find(ext);
         if (entry == null || !IsEnabled(ext)) return;
+        _installedAt.Remove(ext); // дальше вкладки — по щелчку
         var info = ExtensionLibrary.Info(entry);
         var a = Action(ext);
         if (!a.IsEnabled(tabWindow)) return;
@@ -798,6 +846,7 @@ public sealed class ExtensionRuntime
     public void MenuClicked(string ext, JsonObject item, int? tabWindow, JsonObject info)
     {
         if (!IsEnabled(ext)) return;
+        _installedAt.Remove(ext);
         info["menuItemId"] = item["id"]?.DeepClone();
         if (item["parentId"] is { } parent) info["parentMenuItemId"] = parent.DeepClone();
         var type = item["type"]?.ToString();
