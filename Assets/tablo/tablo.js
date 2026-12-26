@@ -989,6 +989,7 @@ const foGrid = $(".fo-grid", fo);
 const foTitle = $(".fo-title", fo);
 let openFolderId = null;
 let foAnimating = false;
+let foFinish = null; // папка закрывается: довести до конца сразу
 
 // onfinish не приходит в фоновой вкладке — подстраховываемся таймером
 function onDone(anim, ms, fn) {
@@ -1098,12 +1099,15 @@ function closeFolder(instant = false) {
   const A = S.anim;
   const dur = Math.round(A.duration * 0.85);
   const finish = () => {
+    if (foFinish !== finish) return;
+    foFinish = null;
     fo.getAnimations({ subtree: true }).forEach(x => x.cancel());
     fo.classList.remove("open");
     openFolderId = null;
     foAnimating = false;
     if (tile) tile.style.opacity = "";
   };
+  foFinish = finish;
   if (instant || A.type === "none" || dur <= 0) { finish(); return; }
 
   foAnimating = true;
@@ -1131,6 +1135,17 @@ foTitle.addEventListener("input", () => {
   if (f) { f.title = foTitle.value; save(); renderBookmarkList(); }
 });
 foTitle.addEventListener("keydown", e => { if (e.key === "Enter") foTitle.blur(); });
+
+// Открыли сайт из папки (левой кнопкой или Enter) — она сворачивается; сам переход не ждёт. С Ctrl и другими клавишами,
+// как и средней кнопкой (она приходит не сюда), открывают несколько сайтов подряд — папка остаётся.
+foGrid.addEventListener("click", e => {
+  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !e.target.closest(".tile.link")) return;
+  if (foAnimating && !foFinish) { foAnimating = false; closeFolder(true); } // папка ещё раскрывается
+  else closeFolder();
+});
+// Страницу спрятали или с неё ушли: анимация в ней замирает и доигрывалась бы при возврате.
+window.addEventListener("pagehide", () => foFinish?.());
+document.addEventListener("visibilitychange", () => { if (document.hidden) foFinish?.(); });
 
 // перетаскивание внутри папки и наружу
 bindDropZone(foGrid, () => locate(openFolderId).item.items);
