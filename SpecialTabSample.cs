@@ -27,10 +27,10 @@ internal sealed class SpecialTabSample : Grid
         Padding = new Thickness(6, 7, 6, 7);
         HorizontalAlignment = HorizontalAlignment.Left;
         var incognito = new TabOwner(null);
-        var profile = new TabOwner(other ?? new ProfileInfo { Id = "sample", Name = "Другой" });
+        var profile = new TabOwner(other ?? new ProfileInfo { Id = "sample", Name = L.T("special_tabs.sample_other") });
         var rows = new StackPanel { Spacing = 7 };
-        rows.Children.Add(Line(Add(incognito, true, false, "telegram.png", "Инкогнито, открыта"), Add(profile, false, false, "search-youtube.png", "Другой профиль")));
-        rows.Children.Add(Line(Add(incognito, false, true, null, "Инкогнито, загружается"), Add(profile, true, false, "vk.png", "Другой профиль, открыта")));
+        rows.Children.Add(Line(Add(incognito, true, false, "telegram.png", L.T("special_tabs.sample_incognito_open")), Add(profile, false, false, "search-youtube.png", L.T("special_tabs.sample_profile"))));
+        rows.Children.Add(Line(Add(incognito, false, true, null, L.T("special_tabs.sample_incognito_loading")), Add(profile, true, false, "vk.png", L.T("special_tabs.sample_profile_open"))));
         Children.Add(rows);
     }
 

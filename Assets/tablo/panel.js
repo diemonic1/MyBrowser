@@ -1,5 +1,6 @@
 // Описание настроек табло: по нему строятся и панель под шестерёнкой (tablo.js), и раздел «Стартовая вкладка» в настройках
 // браузера (SettingsPage.Start.cs). Новую настройку добавлять сюда — появится в обоих местах.
+// Тексты — ключами: "@tablo.panel.…" — это строка из Locales/<язык>.json, её подставляет TabloPage.cs. id вкладки — имя для кода.
 // Внутри PANEL — строгий JSON без комментариев: программа читает его от первой «{» после «=» до последней «}».
 // label — подпись в панели; title и hint — название и пояснение в настройках браузера (нет — берётся label).
 // fonts — шрифт и подпись; третьим — единственная настройка, где его можно выбрать (в шрифте только цифры).
@@ -17,10 +18,10 @@ const PANEL = {
   "anim": {"type": "zoom", "duration": 420, "stagger": true, "suggest": 160}
 },
 "items": [
-  {"type": "link", "title": "ВКонтакте", "url": "https://vk.com/", "label": "hide", "bg": "#2562a7", "logoScale": 95},
+  {"type": "link", "title": "@tablo.default_tiles.vk", "url": "https://vk.com/", "label": "hide", "bg": "#2562a7", "logoScale": 95},
   {"type": "link", "title": "YouTube", "url": "https://www.youtube.com/", "label": "hide", "bg": "#c52020", "logoScale": 110},
-  {"type": "folder", "title": "Магазины", "items": [{"type": "link", "title": "М.Видео", "url": "https://www.mvideo.ru/", "logoMode": "custom", "logoData": "icons/logo-mvideo.png", "logoScale": 115}, {"type": "link", "title": "Избранное — OZON", "url": "https://www.ozon.ru/my/favorites", "label": "hide"}, {"type": "link", "title": "Wildberries", "url": "https://www.wildberries.ru/", "logoMode": "custom", "logoData": "icons/logo-wildberries.png", "label": "hide", "logoScale": 120}, {"type": "link", "title": "Я. Маркет", "url": "https://market.yandex.ru/", "logoMode": "custom", "logoData": "icons/logo-ymarket.png", "label": "hide", "bg": "#ff4112", "logoScale": 135}, {"type": "link", "title": "Megamarket", "url": "https://megamarket.ru/", "logoMode": "custom", "logoData": "icons/logo-megamarket.png", "bg": "#f5f5f5"}, {"type": "link", "title": "AliExpress", "url": "https://aliexpress.ru/", "logoMode": "custom", "logoData": "icons/logo-aliexpress.png", "logoScale": 120}, {"type": "link", "title": "lamoda", "url": "https://www.lamoda.ru/", "logoMode": "custom", "logoData": "icons/logo-lamoda.png", "logoScale": 115}, {"type": "link", "title": "DNS", "url": "https://www.dns-shop.ru/", "logoMode": "custom", "logoData": "icons/logo-dns.png", "bg": "#ea7e23", "logoScale": 105}]},
-  {"type": "folder", "title": "Яндекс", "items": [{"type": "link", "title": "Картинки", "url": "https://yandex.ru/images/"}, {"type": "link", "title": "Карты", "url": "https://yandex.ru/maps/"}, {"type": "link", "title": "Погода", "url": "https://yandex.ru/pogoda/"}, {"type": "link", "title": "Переводчик", "url": "https://translate.yandex.ru/"}, {"type": "link", "title": "Почта", "url": "https://mail.yandex.ru/"}, {"type": "link", "title": "Диск", "url": "https://disk.yandex.ru/"}, {"type": "link", "title": "Такси", "url": "https://taxi.yandex.ru/"}, {"type": "link", "title": "Авто.ру", "url": "https://auto.ru/"}, {"type": "link", "title": "Яндекс", "url": "https://ya.ru/"}, {"type": "link", "title": "Музыка", "url": "https://music.yandex.ru/"}, {"type": "link", "title": "Еда", "url": "https://eda.yandex.ru/"}, {"type": "link", "title": "Маркет", "url": "https://market.yandex.ru/"}]}
+  {"type": "folder", "title": "@tablo.default_tiles.shops", "items": [{"type": "link", "title": "@tablo.default_tiles.mvideo", "url": "https://www.mvideo.ru/", "logoMode": "custom", "logoData": "icons/logo-mvideo.png", "logoScale": 115}, {"type": "link", "title": "@tablo.default_tiles.ozon", "url": "https://www.ozon.ru/my/favorites", "label": "hide"}, {"type": "link", "title": "Wildberries", "url": "https://www.wildberries.ru/", "logoMode": "custom", "logoData": "icons/logo-wildberries.png", "label": "hide", "logoScale": 120}, {"type": "link", "title": "@tablo.default_tiles.yandex_market", "url": "https://market.yandex.ru/", "logoMode": "custom", "logoData": "icons/logo-ymarket.png", "label": "hide", "bg": "#ff4112", "logoScale": 135}, {"type": "link", "title": "Megamarket", "url": "https://megamarket.ru/", "logoMode": "custom", "logoData": "icons/logo-megamarket.png", "bg": "#f5f5f5"}, {"type": "link", "title": "AliExpress", "url": "https://aliexpress.ru/", "logoMode": "custom", "logoData": "icons/logo-aliexpress.png", "logoScale": 120}, {"type": "link", "title": "lamoda", "url": "https://www.lamoda.ru/", "logoMode": "custom", "logoData": "icons/logo-lamoda.png", "logoScale": 115}, {"type": "link", "title": "DNS", "url": "https://www.dns-shop.ru/", "logoMode": "custom", "logoData": "icons/logo-dns.png", "bg": "#ea7e23", "logoScale": 105}]},
+  {"type": "folder", "title": "@tablo.default_tiles.yandex", "items": [{"type": "link", "title": "@tablo.default_tiles.images", "url": "https://yandex.ru/images/"}, {"type": "link", "title": "@tablo.default_tiles.maps", "url": "https://yandex.ru/maps/"}, {"type": "link", "title": "@tablo.default_tiles.weather", "url": "https://yandex.ru/pogoda/"}, {"type": "link", "title": "@tablo.default_tiles.translate", "url": "https://translate.yandex.ru/"}, {"type": "link", "title": "@tablo.default_tiles.mail", "url": "https://mail.yandex.ru/"}, {"type": "link", "title": "@tablo.default_tiles.disk", "url": "https://disk.yandex.ru/"}, {"type": "link", "title": "@tablo.default_tiles.taxi", "url": "https://taxi.yandex.ru/"}, {"type": "link", "title": "@tablo.default_tiles.auto_ru", "url": "https://auto.ru/"}, {"type": "link", "title": "@tablo.default_tiles.yandex", "url": "https://ya.ru/"}, {"type": "link", "title": "@tablo.default_tiles.music", "url": "https://music.yandex.ru/"}, {"type": "link", "title": "@tablo.default_tiles.food", "url": "https://eda.yandex.ru/"}, {"type": "link", "title": "@tablo.default_tiles.market", "url": "https://market.yandex.ru/"}]}
 ],
 "fonts": [
   ["Segoe UI", "Segoe UI"],
@@ -63,119 +64,119 @@ const PANEL = {
   ["Tablo Sans Display Bold", "Tablo Sans Display Bold"],
   ["Special Sans Digits", "Special Sans Digits", "clock.font"]
 ],
-"weights": [["100", "100 — тонкий"], ["200", "200"], ["300", "300 — светлый"], ["400", "400 — обычный"], ["500", "500"], ["600", "600"], ["700", "700 — жирный"], ["800", "800"], ["900", "900"]],
+"weights": [["100", "@tablo.panel.weights.thin"], ["200", "200"], ["300", "@tablo.panel.weights.light"], ["400", "@tablo.panel.weights.regular"], ["500", "500"], ["600", "600"], ["700", "@tablo.panel.weights.bold"], ["800", "800"], ["900", "900"]],
 "tabs": [
-  {"name": "Часы", "rows": [
-    {"type": "switch", "path": "clock.show", "label": "Показывать", "title": "Показывать часы"},
-    {"type": "switch", "path": "clock.seconds", "label": "Секунды"},
-    {"type": "range", "path": "clock.size", "label": "Размер", "min": 20, "max": 300, "step": 1, "unit": "px"},
-    {"type": "range", "path": "clock.height", "label": "Высота шрифта", "min": 50, "max": 100, "step": 1, "unit": "%", "hint": "Меньше 100 — цифры приплюснуты."},
-    {"type": "range", "path": "clock.spacing", "label": "Межбуквенный", "min": -10, "max": 30, "step": 1, "unit": "px", "title": "Расстояние между цифрами"},
-    {"type": "font", "path": "clock.font", "label": "Шрифт"},
-    {"type": "weight", "path": "clock.weight", "label": "Толщина", "title": "Толщина шрифта"},
-    {"type": "color", "path": "clock.color", "label": "Цвет"},
-    {"type": "section", "label": "Тень"},
-    {"type": "color", "path": "clock.shadowColor", "label": "Цвет тени"},
-    {"type": "range", "path": "clock.shadowOpacity", "label": "Прозрачность", "min": 0, "max": 1, "step": 0.05, "unit": "", "title": "Насыщенность тени", "hint": "0 — без тени."},
-    {"type": "range", "path": "clock.shadowX", "label": "Смещение X", "min": -20, "max": 20, "step": 1, "unit": "px", "title": "Смещение вбок"},
-    {"type": "range", "path": "clock.shadowY", "label": "Смещение Y", "min": -20, "max": 20, "step": 1, "unit": "px", "title": "Смещение вниз"},
-    {"type": "range", "path": "clock.shadowBlur", "label": "Размытие", "min": 0, "max": 40, "step": 1, "unit": "px"},
-    {"type": "section", "label": "Положение"},
-    {"type": "select", "path": "layout.anchor", "label": "Где", "options": [["flow", "Над поиском"], ["center", "По центру экрана"], ["top-left", "Слева сверху"], ["top-right", "Справа сверху"], ["bottom-left", "Слева снизу"], ["bottom-right", "Справа снизу"]], "title": "Где стоят часы и дата"},
-    {"type": "select", "path": "layout.align", "label": "Выравнивание", "options": [["left", "Слева"], ["center", "По центру"], ["right", "Справа"]]},
-    {"type": "range", "path": "layout.top", "label": "Отступ сверху", "min": 0, "max": 600, "step": 1, "unit": "px"},
-    {"type": "range", "path": "layout.offsetX", "label": "Сдвиг X", "min": -800, "max": 800, "step": 1, "unit": "px", "title": "Сдвиг вбок"},
-    {"type": "range", "path": "layout.offsetY", "label": "Сдвиг Y", "min": -400, "max": 400, "step": 1, "unit": "px", "title": "Сдвиг вниз"},
-    {"type": "section", "label": "Подложка под часами и датой"},
-    {"type": "switch", "path": "backing.enabled", "label": "Включить", "title": "Показывать подложку"},
-    {"type": "color", "path": "backing.color", "label": "Цвет"},
-    {"type": "range", "path": "backing.opacity", "label": "Прозрачность", "min": 0, "max": 1, "step": 0.05, "unit": "", "title": "Непрозрачность", "hint": "0 — подложка не видна."},
-    {"type": "range", "path": "backing.blur", "label": "Размытие фона", "min": 0, "max": 40, "step": 1, "unit": "px"},
-    {"type": "range", "path": "backing.radius", "label": "Скругление", "min": 0, "max": 100, "step": 1, "unit": "px"},
-    {"type": "range", "path": "backing.padX", "label": "Отступ гориз.", "min": 0, "max": 120, "step": 1, "unit": "px", "title": "Отступ по бокам"},
-    {"type": "range", "path": "backing.padY", "label": "Отступ верт.", "min": 0, "max": 80, "step": 1, "unit": "px", "title": "Отступ сверху и снизу"}
+  {"id": "clock", "name": "@tablo.panel.tabs.clock", "rows": [
+    {"type": "switch", "path": "clock.show", "label": "@tablo.panel.show", "title": "@tablo.panel.clock.show"},
+    {"type": "switch", "path": "clock.seconds", "label": "@tablo.panel.clock.seconds"},
+    {"type": "range", "path": "clock.size", "label": "@tablo.panel.size", "min": 20, "max": 300, "step": 1, "unit": "px"},
+    {"type": "range", "path": "clock.height", "label": "@tablo.panel.clock.height", "min": 50, "max": 100, "step": 1, "unit": "%", "hint": "@tablo.panel.clock.height_hint"},
+    {"type": "range", "path": "clock.spacing", "label": "@tablo.panel.clock.spacing", "min": -10, "max": 30, "step": 1, "unit": "px", "title": "@tablo.panel.clock.spacing_title"},
+    {"type": "font", "path": "clock.font", "label": "@tablo.panel.font"},
+    {"type": "weight", "path": "clock.weight", "label": "@tablo.panel.weight", "title": "@tablo.panel.weight_title"},
+    {"type": "color", "path": "clock.color", "label": "@tablo.panel.color"},
+    {"type": "section", "label": "@tablo.panel.shadow"},
+    {"type": "color", "path": "clock.shadowColor", "label": "@tablo.panel.shadow_color"},
+    {"type": "range", "path": "clock.shadowOpacity", "label": "@tablo.panel.opacity_short", "min": 0, "max": 1, "step": 0.05, "unit": "", "title": "@tablo.panel.shadow_opacity_title", "hint": "@tablo.panel.shadow_opacity_hint"},
+    {"type": "range", "path": "clock.shadowX", "label": "@tablo.panel.shadow_x", "min": -20, "max": 20, "step": 1, "unit": "px", "title": "@tablo.panel.shadow_x_title"},
+    {"type": "range", "path": "clock.shadowY", "label": "@tablo.panel.shadow_y", "min": -20, "max": 20, "step": 1, "unit": "px", "title": "@tablo.panel.shadow_y_title"},
+    {"type": "range", "path": "clock.shadowBlur", "label": "@tablo.panel.blur", "min": 0, "max": 40, "step": 1, "unit": "px"},
+    {"type": "section", "label": "@tablo.panel.position"},
+    {"type": "select", "path": "layout.anchor", "label": "@tablo.panel.layout.anchor", "options": [["flow", "@tablo.panel.layout.above_search"], ["center", "@tablo.panel.layout.screen_center"], ["top-left", "@tablo.panel.layout.top_left"], ["top-right", "@tablo.panel.layout.top_right"], ["bottom-left", "@tablo.panel.layout.bottom_left"], ["bottom-right", "@tablo.panel.layout.bottom_right"]], "title": "@tablo.panel.layout.anchor_title"},
+    {"type": "select", "path": "layout.align", "label": "@tablo.panel.align", "options": [["left", "@tablo.panel.align_left"], ["center", "@tablo.panel.align_center"], ["right", "@tablo.panel.align_right"]]},
+    {"type": "range", "path": "layout.top", "label": "@tablo.panel.margin_top", "min": 0, "max": 600, "step": 1, "unit": "px"},
+    {"type": "range", "path": "layout.offsetX", "label": "@tablo.panel.layout.offset_x", "min": -800, "max": 800, "step": 1, "unit": "px", "title": "@tablo.panel.layout.offset_x_title"},
+    {"type": "range", "path": "layout.offsetY", "label": "@tablo.panel.layout.offset_y", "min": -400, "max": 400, "step": 1, "unit": "px", "title": "@tablo.panel.layout.offset_y_title"},
+    {"type": "section", "label": "@tablo.panel.backing.section"},
+    {"type": "switch", "path": "backing.enabled", "label": "@tablo.panel.backing.enabled", "title": "@tablo.panel.backing.enabled_title"},
+    {"type": "color", "path": "backing.color", "label": "@tablo.panel.color"},
+    {"type": "range", "path": "backing.opacity", "label": "@tablo.panel.opacity_short", "min": 0, "max": 1, "step": 0.05, "unit": "", "title": "@tablo.panel.opacity", "hint": "@tablo.panel.backing.opacity_hint"},
+    {"type": "range", "path": "backing.blur", "label": "@tablo.panel.background_blur", "min": 0, "max": 40, "step": 1, "unit": "px"},
+    {"type": "range", "path": "backing.radius", "label": "@tablo.panel.radius", "min": 0, "max": 100, "step": 1, "unit": "px"},
+    {"type": "range", "path": "backing.padX", "label": "@tablo.panel.backing.pad_x", "min": 0, "max": 120, "step": 1, "unit": "px", "title": "@tablo.panel.backing.pad_x_title"},
+    {"type": "range", "path": "backing.padY", "label": "@tablo.panel.backing.pad_y", "min": 0, "max": 80, "step": 1, "unit": "px", "title": "@tablo.panel.backing.pad_y_title"}
   ]},
-  {"name": "Дата", "rows": [
-    {"type": "switch", "path": "date.show", "label": "Показывать", "title": "Показывать дату"},
-    {"type": "select", "path": "date.format", "label": "Формат", "options": [["long", "четверг, 10 декабря"], ["full", "четверг, 10 декабря 2026 г."], ["short", "10 декабря"], ["num", "10.12.2026"]]},
-    {"type": "select", "path": "date.position", "label": "Положение", "options": [["below", "Под часами"], ["above", "Над часами"], ["right", "Справа от часов"]]},
-    {"type": "range", "path": "date.gap", "label": "Отступ от часов", "min": -40, "max": 80, "step": 1, "unit": "px"},
-    {"type": "range", "path": "date.size", "label": "Размер", "min": 8, "max": 120, "step": 1, "unit": "px"},
-    {"type": "range", "path": "date.opacity", "label": "Непрозрачность", "min": 0.1, "max": 1, "step": 0.05, "unit": ""},
-    {"type": "font", "path": "date.font", "label": "Шрифт"},
-    {"type": "weight", "path": "date.weight", "label": "Толщина", "title": "Толщина шрифта"},
-    {"type": "color", "path": "date.color", "label": "Цвет"},
-    {"type": "section", "label": "Тень"},
-    {"type": "color", "path": "date.shadowColor", "label": "Цвет тени"},
-    {"type": "range", "path": "date.shadowOpacity", "label": "Прозрачность", "min": 0, "max": 1, "step": 0.05, "unit": "", "title": "Насыщенность тени", "hint": "0 — без тени."},
-    {"type": "range", "path": "date.shadowX", "label": "Смещение X", "min": -20, "max": 20, "step": 1, "unit": "px", "title": "Смещение вбок"},
-    {"type": "range", "path": "date.shadowY", "label": "Смещение Y", "min": -20, "max": 20, "step": 1, "unit": "px", "title": "Смещение вниз"},
-    {"type": "range", "path": "date.shadowBlur", "label": "Размытие", "min": 0, "max": 40, "step": 1, "unit": "px"}
+  {"id": "date", "name": "@tablo.panel.tabs.date", "rows": [
+    {"type": "switch", "path": "date.show", "label": "@tablo.panel.show", "title": "@tablo.panel.date.show"},
+    {"type": "select", "path": "date.format", "label": "@tablo.panel.date.format", "options": [["long", "@tablo.panel.date.format_long"], ["full", "@tablo.panel.date.format_full"], ["short", "@tablo.panel.date.format_short"], ["num", "@tablo.panel.date.format_numbers"]]},
+    {"type": "select", "path": "date.position", "label": "@tablo.panel.position", "options": [["below", "@tablo.panel.date.below"], ["above", "@tablo.panel.date.above"], ["right", "@tablo.panel.date.right"]]},
+    {"type": "range", "path": "date.gap", "label": "@tablo.panel.date.gap", "min": -40, "max": 80, "step": 1, "unit": "px"},
+    {"type": "range", "path": "date.size", "label": "@tablo.panel.size", "min": 8, "max": 120, "step": 1, "unit": "px"},
+    {"type": "range", "path": "date.opacity", "label": "@tablo.panel.opacity", "min": 0.1, "max": 1, "step": 0.05, "unit": ""},
+    {"type": "font", "path": "date.font", "label": "@tablo.panel.font"},
+    {"type": "weight", "path": "date.weight", "label": "@tablo.panel.weight", "title": "@tablo.panel.weight_title"},
+    {"type": "color", "path": "date.color", "label": "@tablo.panel.color"},
+    {"type": "section", "label": "@tablo.panel.shadow"},
+    {"type": "color", "path": "date.shadowColor", "label": "@tablo.panel.shadow_color"},
+    {"type": "range", "path": "date.shadowOpacity", "label": "@tablo.panel.opacity_short", "min": 0, "max": 1, "step": 0.05, "unit": "", "title": "@tablo.panel.shadow_opacity_title", "hint": "@tablo.panel.shadow_opacity_hint"},
+    {"type": "range", "path": "date.shadowX", "label": "@tablo.panel.shadow_x", "min": -20, "max": 20, "step": 1, "unit": "px", "title": "@tablo.panel.shadow_x_title"},
+    {"type": "range", "path": "date.shadowY", "label": "@tablo.panel.shadow_y", "min": -20, "max": 20, "step": 1, "unit": "px", "title": "@tablo.panel.shadow_y_title"},
+    {"type": "range", "path": "date.shadowBlur", "label": "@tablo.panel.blur", "min": 0, "max": 40, "step": 1, "unit": "px"}
   ]},
-  {"name": "Погода", "rows": [
-    {"type": "switch", "path": "weather.show", "label": "Показывать", "title": "Показывать погоду", "hint": "Температура и значок рядом с датой."},
+  {"id": "weather", "name": "@tablo.panel.tabs.weather", "rows": [
+    {"type": "switch", "path": "weather.show", "label": "@tablo.panel.show", "title": "@tablo.panel.weather.show", "hint": "@tablo.panel.weather.show_hint"},
     {"type": "custom", "name": "city"},
-    {"type": "range", "path": "weather.scale", "label": "Размер", "min": 50, "max": 150, "step": 5, "unit": "%"},
-    {"type": "select", "path": "weather.unit", "label": "Температура", "options": [["c", "°C, по Цельсию"], ["f", "°F, по Фаренгейту"]]},
-    {"type": "select", "path": "weather.icon", "label": "Значок", "options": [["color", "Цветной"], ["mono", "Одноцветный"]]},
-    {"type": "section", "label": "По нажатию на погоду"},
-    {"type": "select", "path": "weather.site", "label": "Открывать", "options": [["yandex", "Яндекс Погода"], ["gismeteo", "Gismeteo, Санкт-Петербург"], ["other", "Другой сайт"]]},
-    {"type": "url", "path": "weather.siteUrl", "label": "Адрес", "title": "Адрес сайта", "placeholder": "https://example.com", "when": ["weather.site", "other"]},
-    {"type": "section", "label": "Источник"},
+    {"type": "range", "path": "weather.scale", "label": "@tablo.panel.size", "min": 50, "max": 150, "step": 5, "unit": "%"},
+    {"type": "select", "path": "weather.unit", "label": "@tablo.panel.weather.unit", "options": [["c", "@tablo.panel.weather.celsius"], ["f", "@tablo.panel.weather.fahrenheit"]]},
+    {"type": "select", "path": "weather.icon", "label": "@tablo.panel.weather.icon", "options": [["color", "@tablo.panel.weather.icon_color"], ["mono", "@tablo.panel.weather.icon_mono"]]},
+    {"type": "section", "label": "@tablo.panel.weather.click_section"},
+    {"type": "select", "path": "weather.site", "label": "@tablo.panel.weather.site", "options": [["yandex", "@tablo.panel.weather.site_yandex"], ["gismeteo", "@tablo.panel.weather.site_gismeteo"], ["other", "@tablo.panel.weather.site_other"]]},
+    {"type": "url", "path": "weather.siteUrl", "label": "@tablo.panel.weather.site_url", "title": "@tablo.panel.weather.site_url_title", "placeholder": "https://example.com", "when": ["weather.site", "other"]},
+    {"type": "section", "label": "@tablo.panel.weather.source_section"},
     {"type": "custom", "name": "source"}
   ]},
-  {"name": "Поиск", "rows": [
-    {"type": "switch", "path": "search.show", "label": "Показывать", "title": "Показывать строку поиска"},
-    {"type": "section", "label": "Плашка"},
-    {"type": "range", "path": "search.width", "label": "Ширина", "min": 300, "max": 1600, "step": 10, "unit": "px"},
-    {"type": "range", "path": "search.height", "label": "Высота", "min": 30, "max": 100, "step": 1, "unit": "px"},
-    {"type": "range", "path": "search.radius", "label": "Скругление", "min": 0, "max": 50, "step": 1, "unit": "px"},
-    {"type": "range", "path": "search.marginTop", "label": "Отступ сверху", "min": 0, "max": 300, "step": 1, "unit": "px"},
-    {"type": "font", "path": "search.font", "label": "Шрифт"},
-    {"type": "weight", "path": "search.weight", "label": "Толщина", "title": "Толщина шрифта"},
-    {"type": "range", "path": "search.fontSize", "label": "Размер текста", "min": 10, "max": 32, "step": 1, "unit": "px"},
-    {"type": "color", "path": "search.bg", "label": "Цвет фона"},
-    {"type": "range", "path": "search.bgOpacity", "label": "Непрозрачность", "min": 0, "max": 1, "step": 0.05, "unit": "", "title": "Непрозрачность фона"},
-    {"type": "range", "path": "search.blur", "label": "Размытие фона", "min": 0, "max": 40, "step": 1, "unit": "px"},
-    {"type": "color", "path": "search.color", "label": "Цвет текста"},
-    {"type": "switch", "path": "search.shadow", "label": "Тень"},
-    {"type": "note", "label": "Поисковик и кнопки справа — те же, что в строке адреса: они задаются в настройках браузера, раздел «Поиск»."}
+  {"id": "search", "name": "@tablo.panel.tabs.search", "rows": [
+    {"type": "switch", "path": "search.show", "label": "@tablo.panel.show", "title": "@tablo.panel.search.show"},
+    {"type": "section", "label": "@tablo.panel.search.box_section"},
+    {"type": "range", "path": "search.width", "label": "@tablo.panel.width", "min": 300, "max": 1600, "step": 10, "unit": "px"},
+    {"type": "range", "path": "search.height", "label": "@tablo.panel.height", "min": 30, "max": 100, "step": 1, "unit": "px"},
+    {"type": "range", "path": "search.radius", "label": "@tablo.panel.radius", "min": 0, "max": 50, "step": 1, "unit": "px"},
+    {"type": "range", "path": "search.marginTop", "label": "@tablo.panel.margin_top", "min": 0, "max": 300, "step": 1, "unit": "px"},
+    {"type": "font", "path": "search.font", "label": "@tablo.panel.font"},
+    {"type": "weight", "path": "search.weight", "label": "@tablo.panel.weight", "title": "@tablo.panel.weight_title"},
+    {"type": "range", "path": "search.fontSize", "label": "@tablo.panel.search.font_size", "min": 10, "max": 32, "step": 1, "unit": "px"},
+    {"type": "color", "path": "search.bg", "label": "@tablo.panel.search.background"},
+    {"type": "range", "path": "search.bgOpacity", "label": "@tablo.panel.opacity", "min": 0, "max": 1, "step": 0.05, "unit": "", "title": "@tablo.panel.search.background_opacity_title"},
+    {"type": "range", "path": "search.blur", "label": "@tablo.panel.background_blur", "min": 0, "max": 40, "step": 1, "unit": "px"},
+    {"type": "color", "path": "search.color", "label": "@tablo.panel.search.color"},
+    {"type": "switch", "path": "search.shadow", "label": "@tablo.panel.shadow"},
+    {"type": "note", "label": "@tablo.panel.search.engine_note"}
   ]},
-  {"name": "Закладки", "rows": [
+  {"id": "tiles", "name": "@tablo.panel.tabs.tiles", "rows": [
     {"type": "custom", "name": "tilesAdd"},
-    {"type": "section", "label": "Плитки"},
-    {"type": "range", "path": "tiles.width", "label": "Ширина", "min": 80, "max": 400, "step": 1, "unit": "px"},
-    {"type": "range", "path": "tiles.height", "label": "Высота", "min": 60, "max": 300, "step": 1, "unit": "px"},
-    {"type": "range", "path": "tiles.gap", "label": "Промежуток", "min": 0, "max": 40, "step": 1, "unit": "px"},
-    {"type": "range", "path": "tiles.radius", "label": "Скругление", "min": 0, "max": 40, "step": 1, "unit": "px"},
-    {"type": "range", "path": "tiles.marginTop", "label": "Отступ сверху", "min": 0, "max": 300, "step": 1, "unit": "px"},
-    {"type": "range", "path": "tiles.labelSize", "label": "Размер подписи", "min": 9, "max": 24, "step": 1, "unit": "px"},
-    {"type": "select", "path": "tiles.align", "label": "Выравнивание", "options": [["left", "Слева"], ["center", "По центру"], ["right", "Справа"]]},
-    {"type": "range", "path": "tiles.folderOpacity", "label": "Фон папок", "min": 0, "max": 1, "step": 0.05, "unit": "", "title": "Непрозрачность фона папок"},
-    {"type": "range", "path": "tiles.folderCols", "label": "Колонок в папке", "min": 1, "max": 8, "step": 1, "unit": ""},
-    {"type": "range", "path": "tiles.perRow", "label": "Плиток в ряду", "min": 1, "max": 10, "step": 1, "unit": ""},
-    {"type": "section", "label": "Список (порядок, папки)"},
+    {"type": "section", "label": "@tablo.panel.tiles.section"},
+    {"type": "range", "path": "tiles.width", "label": "@tablo.panel.width", "min": 80, "max": 400, "step": 1, "unit": "px"},
+    {"type": "range", "path": "tiles.height", "label": "@tablo.panel.height", "min": 60, "max": 300, "step": 1, "unit": "px"},
+    {"type": "range", "path": "tiles.gap", "label": "@tablo.panel.tiles.gap", "min": 0, "max": 40, "step": 1, "unit": "px"},
+    {"type": "range", "path": "tiles.radius", "label": "@tablo.panel.radius", "min": 0, "max": 40, "step": 1, "unit": "px"},
+    {"type": "range", "path": "tiles.marginTop", "label": "@tablo.panel.margin_top", "min": 0, "max": 300, "step": 1, "unit": "px"},
+    {"type": "range", "path": "tiles.labelSize", "label": "@tablo.panel.tiles.label_size", "min": 9, "max": 24, "step": 1, "unit": "px"},
+    {"type": "select", "path": "tiles.align", "label": "@tablo.panel.align", "options": [["left", "@tablo.panel.align_left"], ["center", "@tablo.panel.align_center"], ["right", "@tablo.panel.align_right"]]},
+    {"type": "range", "path": "tiles.folderOpacity", "label": "@tablo.panel.tiles.folder_opacity", "min": 0, "max": 1, "step": 0.05, "unit": "", "title": "@tablo.panel.tiles.folder_opacity_title"},
+    {"type": "range", "path": "tiles.folderCols", "label": "@tablo.panel.tiles.folder_columns", "min": 1, "max": 8, "step": 1, "unit": ""},
+    {"type": "range", "path": "tiles.perRow", "label": "@tablo.panel.tiles.per_row", "min": 1, "max": 10, "step": 1, "unit": ""},
+    {"type": "section", "label": "@tablo.panel.tiles.list_section"},
     {"type": "custom", "name": "tilesList"}
   ]},
-  {"name": "Анимация", "rows": [
-    {"type": "section", "label": "Открытие и закрытие папки"},
-    {"type": "select", "path": "anim.type", "label": "Тип", "options": [["zoom", "Из плитки (как в Яндексе)"], ["pop", "Пружина из центра"], ["fade", "Растворение"], ["slide", "Выезд снизу"], ["drop", "Падение сверху"], ["flip", "3D-поворот"], ["blur", "Из размытия"], ["none", "Без анимации"]]},
-    {"type": "range", "path": "anim.duration", "label": "Длительность", "min": 0, "max": 1500, "step": 10, "unit": "мс", "hint": "Меньше — быстрее; закрытие чуть быстрее открытия."},
-    {"type": "switch", "path": "anim.stagger", "label": "Плитки по очереди"},
+  {"id": "anim", "name": "@tablo.panel.tabs.anim", "rows": [
+    {"type": "section", "label": "@tablo.panel.anim.folder_section"},
+    {"type": "select", "path": "anim.type", "label": "@tablo.panel.anim.type", "options": [["zoom", "@tablo.panel.anim.zoom"], ["pop", "@tablo.panel.anim.pop"], ["fade", "@tablo.panel.anim.fade"], ["slide", "@tablo.panel.anim.slide"], ["drop", "@tablo.panel.anim.drop"], ["flip", "@tablo.panel.anim.flip"], ["blur", "@tablo.panel.anim.blur"], ["none", "@tablo.panel.anim.none"]]},
+    {"type": "range", "path": "anim.duration", "label": "@tablo.panel.anim.duration", "min": 0, "max": 1500, "step": 10, "unit": "@tablo.panel.anim.milliseconds", "hint": "@tablo.panel.anim.duration_hint"},
+    {"type": "switch", "path": "anim.stagger", "label": "@tablo.panel.anim.stagger"},
     {"type": "custom", "name": "tryFolder"},
-    {"type": "section", "label": "Подсказки поиска"},
-    {"type": "range", "path": "anim.suggest", "label": "Длительность", "min": 0, "max": 600, "step": 10, "unit": "мс", "hint": "Выезд окна с подсказками из строки поиска; 0 — без анимации."}
+    {"type": "section", "label": "@tablo.panel.anim.suggest_section"},
+    {"type": "range", "path": "anim.suggest", "label": "@tablo.panel.anim.duration", "min": 0, "max": 600, "step": 10, "unit": "@tablo.panel.anim.milliseconds", "hint": "@tablo.panel.anim.suggest_hint"}
   ]},
-  {"name": "Обои", "rows": [
+  {"id": "wallpaper", "name": "@tablo.panel.tabs.wallpaper", "rows": [
     {"type": "custom", "name": "wallpaper"},
-    {"type": "section", "label": "Затемнение / осветление"},
-    {"type": "range", "path": "wallpaper.dim", "label": "Затемнение", "min": -100, "max": 100, "step": 1, "unit": "%", "hint": "Меньше 0 — светлее, больше 0 — темнее."},
-    {"type": "range", "path": "wallpaper.blur", "label": "Размытие", "min": 0, "max": 30, "step": 1, "unit": "px"}
+    {"type": "section", "label": "@tablo.panel.wallpaper.dim_section"},
+    {"type": "range", "path": "wallpaper.dim", "label": "@tablo.panel.wallpaper.dim", "min": -100, "max": 100, "step": 1, "unit": "%", "hint": "@tablo.panel.wallpaper.dim_hint"},
+    {"type": "range", "path": "wallpaper.blur", "label": "@tablo.panel.blur", "min": 0, "max": 30, "step": 1, "unit": "px"}
   ]},
-  {"name": "Ещё", "rows": [
-    {"type": "section", "label": "Сброс"},
+  {"id": "more", "name": "@tablo.panel.tabs.more", "rows": [
+    {"type": "section", "label": "@tablo.panel.more.reset_section"},
     {"type": "custom", "name": "reset"},
-    {"type": "note", "label": "Настройки табло, плитки, папки и свои обои хранит браузер: они входят в его общий экспорт и импорт и в синхронизацию между компьютерами."}
+    {"type": "note", "label": "@tablo.panel.more.storage_note"}
   ]}
 ]
 };

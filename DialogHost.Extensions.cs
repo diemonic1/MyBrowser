@@ -33,7 +33,7 @@ public sealed partial class DialogHost
         });
         names.Children.Add(new TextBlock
         {
-            Text = "Версия " + e.Version + (e.IsDev ? " · dev" : ""), FontSize = 12, Foreground = new SolidColorBrush(Muted), Margin = new Thickness(0, 3, 0, 0), FontFamily = Look.UiFont,
+            Text = L.T("extensions.version", ("version", e.Version)) + (e.IsDev ? " · dev" : ""), FontSize = 12, Foreground = new SolidColorBrush(Muted), Margin = new Thickness(0, 3, 0, 0), FontFamily = Look.UiFont,
         });
         Grid.SetColumn(names, 1);
         head.Children.Add(names);
@@ -88,16 +88,17 @@ public sealed partial class DialogHost
             row.Children.Add(v);
             stack.Children.Add(row);
         }
-        Line("Тип", ExtensionsHub.TypeText(e));
-        Line("Состояние", (ExtensionsHub.IsOn(e.Id) ? "Включено в этом профиле" : "Выключено в этом профиле")
-            + (ExtensionsHub.Paused ? " (сейчас отключены все расширения)" : ""));
+        Line(L.T("extensions.about.type"), ExtensionsHub.TypeText(e));
+        Line(L.T("extensions.about.state"), ExtensionsHub.IsOn(e.Id)
+            ? ExtensionsHub.Paused ? L.T("extensions.about.on_paused") : L.T("extensions.about.on")
+            : ExtensionsHub.Paused ? L.T("extensions.about.off_paused") : L.T("extensions.about.off"));
         Line("ID", e.Id, copy: true);
-        Line("Обновлено", e.UpdatedUtc.ToLocalTime().ToString("d MMMM yyyy, HH:mm"));
-        if (e.IsDev && e.SourcePath != null) Line("Папка", e.SourcePath, copy: true);
+        Line(L.T("extensions.about.updated"), L.Date(e.UpdatedUtc.ToLocalTime(), "d MMMM yyyy, HH:mm"));
+        if (e.IsDev && e.SourcePath != null) Line(L.T("extensions.about.folder"), e.SourcePath, copy: true);
         var store = ExtensionLibrary.StoreUrl(e.Id);
         var inStore = e.FromStore || info.UpdateUrl?.Contains("google.com") == true || e.Source == ExtensionSource.Imported;
         if (inStore) Line("Web Store", store, copy: true);
-        if (info.Permissions.Count > 0) Line("Разрешения", string.Join(", ", info.Permissions));
+        if (info.Permissions.Count > 0) Line(L.T("extensions.about.permissions"), string.Join(", ", info.Permissions));
 
         var incognito = IncognitoCheck.Create(e, about: true);
         incognito.Margin = new Thickness(0, 4, 0, 8);
@@ -112,13 +113,13 @@ public sealed partial class DialogHost
             if (!enabled) { b.Opacity = 0.4; b.IsHitTestVisible = false; }
             wrap.Children.Add(b);
         }
-        if (inStore) Btn("Открыть в Web Store", () => Finish("store"));
-        if (e.IsDev && e.SourcePath != null) Btn("Открыть папку", () => System.Diagnostics.Process.Start("explorer.exe", "\"" + e.SourcePath + "\""));
-        if (ExtensionsHub.HasOptions(e)) Btn("Параметры", () => Finish("options"), enabled: ExtensionsHub.IsEnabled(e.Id));
-        Btn("Скачать CRX", () => _ = ExtensionsHub.DownloadPackageAsync(e, true));
-        Btn("Скачать ZIP", () => _ = ExtensionsHub.DownloadPackageAsync(e, false));
-        Btn(on ? "Выключить" : "Включить", () => { _ = ExtensionsHub.SetEnabledAsync(e.Id, !on); Finish(null); });
-        Btn("Удалить…", () => { Finish(null); _ = ExtensionsHub.AskRemoveAsync(e); });
+        if (inStore) Btn(L.T("extensions.open_in_store"), () => Finish("store"));
+        if (e.IsDev && e.SourcePath != null) Btn(L.T("common.open_folder"), () => System.Diagnostics.Process.Start("explorer.exe", "\"" + e.SourcePath + "\""));
+        if (ExtensionsHub.HasOptions(e)) Btn(L.T("extensions.options"), () => Finish("options"), enabled: ExtensionsHub.IsEnabled(e.Id));
+        Btn(L.T("extensions.download_crx"), () => _ = ExtensionsHub.DownloadPackageAsync(e, true));
+        Btn(L.T("extensions.download_zip"), () => _ = ExtensionsHub.DownloadPackageAsync(e, false));
+        Btn(on ? L.T("common.turn_off") : L.T("common.turn_on"), () => { _ = ExtensionsHub.SetEnabledAsync(e.Id, !on); Finish(null); });
+        Btn(L.T("common.delete_ellipsis"), () => { Finish(null); _ = ExtensionsHub.AskRemoveAsync(e); });
         stack.Children.Add(wrap);
 
         _nextWidth = 520;
@@ -131,15 +132,14 @@ public sealed partial class DialogHost
     {
         List<ExtensionImport.Item> items;
         try { items = await Task.Run(() => ExtensionImport.ReadItems(source)); }
-        catch (Exception ex) { await Info("Не удалось прочитать расширения", ex.Message); return; }
-        if (items.Count == 0) { await Info(source.Title, "В этом профиле нет расширений, которые можно перенести."); return; }
+        catch (Exception ex) { await Info(L.T("extensions.import.read_failed_title"), ex.Message); return; }
+        if (items.Count == 0) { await Info(source.Title, L.T("extensions.import.nothing_text")); return; }
 
         var stack = new StackPanel();
-        stack.Children.Add(Heading("Импорт расширений: " + source.Title));
+        stack.Children.Add(Heading(L.T("extensions.import.title", ("source", source.Title))));
         stack.Children.Add(new TextBlock
         {
-            Text = "Расширения из Web Store ставятся свежими оттуда, остальные копируются. Включены будут те, что включены там. " +
-                   "У уже установленных можно перенести только настройки — отметьте их.",
+            Text = L.T("extensions.import.text"),
             FontSize = 12, Foreground = new SolidColorBrush(Muted), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10), FontFamily = Look.UiFont,
         });
 
@@ -148,8 +148,8 @@ public sealed partial class DialogHost
         foreach (var item in items.OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             var installed = ExtensionLibrary.Find(item.Id) != null;
-            var (row, box, status) = ExtensionCheck(item.Name + "  " + item.Version + (item.UnpackedPath != null ? "  (распакованное)" : ""),
-                installed ? "уже есть" : item.Enabled ? "" : "выключено",
+            var (row, box, status) = ExtensionCheck(item.Name + "  " + item.Version + (item.UnpackedPath != null ? "  " + L.T("extensions.unpacked_note") : ""),
+                installed ? L.T("extensions.install_state.already") : item.Enabled ? "" : L.T("extensions.install_state.off"),
                 on: !installed && item.Id != ExtensionLibrary.ManagerExtensionId, enabled: item.Id != ExtensionLibrary.ManagerExtensionId);
             list.Children.Add(row);
             boxes.Add((box, item, status));
@@ -161,7 +161,7 @@ public sealed partial class DialogHost
             IsChecked = true, Margin = new Thickness(0, 0, 0, 10), MinWidth = 0,
             Content = new TextBlock
             {
-                Text = "Перенести и настройки расширений (их chrome.storage). Они заменят здешние и применятся при следующем запуске браузера.",
+                Text = L.T("extensions.import.with_data"),
                 Foreground = new SolidColorBrush(Look.Text), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, FontFamily = Look.UiFont,
             },
         };
@@ -169,9 +169,9 @@ public sealed partial class DialogHost
         var progress = new TextBlock { FontSize = 12, Foreground = new SolidColorBrush(Muted), Margin = new Thickness(0, 0, 0, 10), TextWrapping = TextWrapping.Wrap, FontFamily = Look.UiFont };
         stack.Children.Add(progress);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
-        var close = ButtonOf("Закрыть", false, () => Finish(null));
+        var close = ButtonOf(L.T("common.close"), false, () => Finish(null));
         FrameworkElement go = null!;
-        go = ButtonOf("Импортировать", true, () => _ = Go());
+        go = ButtonOf(L.T("extensions.import.import_button"), true, () => _ = Go());
         buttons.Children.Add(go);
         buttons.Children.Add(close);
         stack.Children.Add(buttons);
@@ -189,23 +189,23 @@ public sealed partial class DialogHost
                 var (_, item, status) = chosen[i];
                 if (ExtensionLibrary.Find(item.Id) != null)
                 {
-                    status.Text = withData.IsChecked == true ? "только настройки" : "уже есть";
+                    status.Text = withData.IsChecked == true ? L.T("extensions.import.data_only") : L.T("extensions.install_state.already");
                     continue;
                 }
-                progress.Text = $"Ставится {i + 1} из {chosen.Count}: {item.Name}…";
-                status.Text = "ставится…";
+                progress.Text = L.T("extensions.install_state.progress", ("index", i + 1), ("total", chosen.Count), ("name", item.Name));
+                status.Text = L.T("extensions.install_state.installing");
                 try
                 {
                     var entry = await ExtensionImport.ImportAsync(item);
                     if (item.Enabled) await ExtensionsHub.InstalledAsync(entry);
                     else if (ExtensionsHub.Runtime is { } rt) { rt.StateOf(entry.Id).Hidden = false; await ExtensionsHub.SyncAsync(); }
-                    status.Text = "готово";
+                    status.Text = L.T("extensions.install_state.done");
                     ok++;
                 }
                 catch (Exception ex)
                 {
                     Journal.Log(new Exception("Импорт «" + item.Name + "»: " + ex.Message, ex));
-                    status.Text = "не получилось: " + ex.Message;
+                    status.Text = L.T("extensions.install_state.failed", ("error", ex.Message));
                     failed++;
                 }
             }
@@ -216,13 +216,13 @@ public sealed partial class DialogHost
             {
                 var ids = chosen.Where(c => ExtensionLibrary.Find(c.Item.Id) != null).Select(c => c.Item.Id).ToList();
                 var profile = ExtensionsHub.ProfileId;
-                progress.Text = "Копируются настройки расширений…";
+                progress.Text = L.T("extensions.import.copying_data");
                 try { data = await Task.Run(() => ExtensionImport.StageData(source, ids, profile)); }
                 catch (Exception ex) { Journal.Log(new Exception("Настройки расширений не скопировались: " + ex.Message, ex)); }
             }
-            LabelOf(close).Text = "Готово"; // как в WPF: после импорта «Закрыть» → «Готово»
-            progress.Text = $"Готово: {ok}" + (failed > 0 ? $", не получилось: {failed}" : "") + "." +
-                (data > 0 ? $" Настройки {data} расширений применятся при следующем запуске браузера (Выход в трее и запустить снова)." : "");
+            LabelOf(close).Text = L.T("common.done"); // как в WPF: после импорта «Закрыть» → «Готово»
+            progress.Text = (failed > 0 ? L.T("extensions.install_result_failed", ("ok", ok), ("failed", failed)) : L.T("extensions.install_result", ("ok", ok))) +
+                (data > 0 ? " " + L.T("extensions.import.data_after_restart", ("count", data)) : "");
         }
 
         _nextWidth = 560;
@@ -263,17 +263,17 @@ public sealed partial class DialogHost
     {
         if (content.Items.Count == 0)
         {
-            await Info("Расширений не нашлось", $"В файле «{fileName}» нет ни ссылок на Chrome Web Store, ни id расширений, ни папок.");
+            await Info(L.T("extensions.from_list.empty_title"), L.T("extensions.from_list.empty_text", ("file", fileName)));
             return;
         }
-        if (ExtensionsHub.Runtime == null) { await Info("Расширения ещё загружаются", "Подождите несколько секунд и выберите файл снова."); return; }
+        if (ExtensionsHub.Runtime == null) { await Info(L.T("extensions.from_list.loading_title"), L.T("extensions.from_list.loading_text")); return; }
 
         var stack = new StackPanel();
-        stack.Children.Add(Heading("Установка расширений из списка"));
+        stack.Children.Add(Heading(L.T("extensions.from_list.title")));
         stack.Children.Add(new TextBlock
         {
-            Text = "Расширения получат все права, которые запрашивают: ставьте только из списка, которому доверяете. Включены будут те, что включены в списке." +
-                   (content.Unread > 0 ? $" Строк, которые не удалось разобрать: {content.Unread}." : ""),
+            Text = L.T("extensions.from_list.text") +
+                   (content.Unread > 0 ? " " + L.T("extensions.from_list.unread_lines", ("count", content.Unread)) : ""),
             FontSize = 12, Foreground = new SolidColorBrush(Muted), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10), FontFamily = Look.UiFont,
         });
 
@@ -282,21 +282,21 @@ public sealed partial class DialogHost
         foreach (var item in content.Items)
         {
             var (state, can) = StateOf(item);
-            var (row, box, status) = ExtensionCheck(item.Name + "  " + item.Version + (item.Folder != null ? "  (распакованное)" : ""), state, on: can, enabled: can);
+            var (row, box, status) = ExtensionCheck(item.Name + "  " + item.Version + (item.Folder != null ? "  " + L.T("extensions.unpacked_note") : ""), state, on: can, enabled: can);
             ToolTipService.SetToolTip(row, item.Folder ?? item.Id);
             list.Children.Add(row);
             if (can) boxes.Add((box, item, status));
         }
         stack.Children.Add(new ScrollViewer { Content = list, MaxHeight = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 0, 0, 12) });
         var progress = new TextBlock { FontSize = 12, Foreground = new SolidColorBrush(Muted), Margin = new Thickness(0, 0, 0, 10), TextWrapping = TextWrapping.Wrap, FontFamily = Look.UiFont };
-        if (boxes.Count == 0) progress.Text = "Ставить нечего: всё, что можно, уже есть.";
+        if (boxes.Count == 0) progress.Text = L.T("extensions.from_list.nothing_new");
         stack.Children.Add(progress);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
-        var close = ButtonOf("Закрыть", false, () => Finish(null, stack));
+        var close = ButtonOf(L.T("common.close"), false, () => Finish(null, stack));
         if (boxes.Count > 0)
         {
             FrameworkElement go = null!;
-            go = ButtonOf("Установить", true, () => _ = Go(go));
+            go = ButtonOf(L.T("common.install"), true, () => _ = Go(go));
             buttons.Children.Add(go);
         }
         buttons.Children.Add(close);
@@ -304,14 +304,14 @@ public sealed partial class DialogHost
 
         static (string State, bool Can) StateOf(ExtensionListFile.Item item)
         {
-            if (item.Id == ExtensionLibrary.ManagerExtensionId) return ("встроено в браузер", false);
+            if (item.Id == ExtensionLibrary.ManagerExtensionId) return (L.T("extensions.install_state.built_in"), false);
             if (ExtensionListFile.Installed(item) is { } have)
             {
-                if (ExtensionsHub.IsOn(have.Id) || (!item.Enabled && !ExtensionsHub.IsHidden(have.Id))) return ("уже есть", false);
-                return (item.Enabled ? "есть, включится" : "есть, выключено", true);
+                if (ExtensionsHub.IsOn(have.Id) || (!item.Enabled && !ExtensionsHub.IsHidden(have.Id))) return (L.T("extensions.install_state.already"), false);
+                return (item.Enabled ? L.T("extensions.install_state.will_turn_on") : L.T("extensions.install_state.present_off"), true);
             }
-            if (item.Folder != null && !File.Exists(Path.Combine(item.Folder, "manifest.json"))) return ("папки нет на этом компьютере", false);
-            return (item.Enabled ? "" : "выключено", true);
+            if (item.Folder != null && !File.Exists(Path.Combine(item.Folder, "manifest.json"))) return (L.T("extensions.install_state.folder_missing"), false);
+            return (item.Enabled ? "" : L.T("extensions.install_state.off"), true);
         }
 
         async Task Go(FrameworkElement go)
@@ -326,8 +326,8 @@ public sealed partial class DialogHost
             for (var i = 0; i < chosen.Count; i++)
             {
                 var (_, item, status) = chosen[i];
-                progress.Text = $"Ставится {i + 1} из {chosen.Count}: {item.Name}…";
-                status.Text = "ставится…";
+                progress.Text = L.T("extensions.install_state.progress", ("index", i + 1), ("total", chosen.Count), ("name", item.Name));
+                status.Text = L.T("extensions.install_state.installing");
                 try
                 {
                     var entry = ExtensionListFile.Installed(item) ?? await ExtensionListFile.InstallAsync(item);
@@ -340,22 +340,22 @@ public sealed partial class DialogHost
                         ExtensionsHub.Save();
                         await ExtensionsHub.SyncAsync();
                     }
-                    status.Text = "готово";
+                    status.Text = L.T("extensions.install_state.done");
                     ok++;
                 }
                 catch (Exception ex)
                 {
                     Journal.Log(new Exception("Установка из списка «" + item.Name + "»: " + ex.Message, ex));
                     status.Text = ex is System.Net.Http.HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.NoContent } or InvalidDataException && item.Id != null
-                        ? "нет в Web Store" : "не получилось: " + ex.Message;
+                        ? L.T("extensions.install_state.not_in_store") : L.T("extensions.install_state.failed", ("error", ex.Message));
                     failed++;
                 }
             }
             ExtensionsHub.WatchUnpacked();
             ExtensionsHub.RaiseChanged();
-            LabelOf(close).Text = "Готово";
-            progress.Text = $"Готово: {ok}" + (failed > 0 ? $", не получилось: {failed}" : "") + "." +
-                (ExtensionsHub.Paused ? " Сейчас отключены все расширения: заработают, когда включите их обратно в менеджере." : "");
+            LabelOf(close).Text = L.T("common.done");
+            progress.Text = (failed > 0 ? L.T("extensions.install_result_failed", ("ok", ok), ("failed", failed)) : L.T("extensions.install_result", ("ok", ok))) +
+                (ExtensionsHub.Paused ? " " + L.T("extensions.from_list.paused_note") : "");
         }
 
         _nextWidth = 560;

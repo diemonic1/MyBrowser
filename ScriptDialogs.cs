@@ -62,31 +62,31 @@ public static class ScriptDialogs
     {
         if (dialogs == null) return;
         reveal();
-        var site = Site(e.Uri);
+        var (message, question) = Titles(e.Uri);
         switch (e.Kind)
         {
             case CoreWebView2ScriptDialogKind.Alert:
-                await dialogs.ForPage().Info($"Сообщение от {site}", e.Message);
+                await dialogs.ForPage().Info(message, e.Message);
                 e.Accept();
                 break;
             case CoreWebView2ScriptDialogKind.Confirm:
-                if (await dialogs.ForPage().Choose($"Вопрос от {site}", e.Message, "ОК") == 0) e.Accept();
+                if (await dialogs.ForPage().Choose(question, e.Message, L.T("common.ok")) == 0) e.Accept();
                 break;
             case CoreWebView2ScriptDialogKind.Prompt:
-                if (await dialogs.ForPage().Prompt($"Вопрос от {site}", e.Message, e.DefaultText) is { } text)
+                if (await dialogs.ForPage().Prompt(question, e.Message, e.DefaultText) is { } text)
                 {
                     e.ResultText = text;
                     e.Accept();
                 }
                 break;
             case CoreWebView2ScriptDialogKind.Beforeunload:
-                if (await dialogs.ForPage().Choose("Покинуть страницу?", "Внесённые изменения могут не сохраниться.", "Покинуть") == 0) e.Accept();
+                if (await dialogs.ForPage().Choose(L.T("script_dialogs.leave_title"), L.T("script_dialogs.leave_text"), L.T("script_dialogs.leave_button")) == 0) e.Accept();
                 break;
         }
     }
 
-    private static string Site(string uri) =>
-        !Uri.TryCreate(uri, UriKind.Absolute, out var u) || string.IsNullOrEmpty(u.Host) ? "страницы"
-        : u.Scheme == "chrome-extension" ? "расширения"
-        : u.Host;
+    private static (string Message, string Question) Titles(string uri) =>
+        !Uri.TryCreate(uri, UriKind.Absolute, out var u) || string.IsNullOrEmpty(u.Host) ? (L.T("script_dialogs.message_from_page"), L.T("script_dialogs.question_from_page"))
+        : u.Scheme == "chrome-extension" ? (L.T("script_dialogs.message_from_extension"), L.T("script_dialogs.question_from_extension"))
+        : (L.T("script_dialogs.message_from_site", ("site", u.Host)), L.T("script_dialogs.question_from_site", ("site", u.Host)));
 }

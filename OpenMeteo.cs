@@ -65,7 +65,7 @@ public static class OpenMeteo
     /// <summary>Сам поиск города: сбой — исключение.</summary>
     internal static async Task<JsonArray> FetchCitiesAsync(string name)
     {
-        var o = JsonNode.Parse(await Http.GetStringAsync("https://geocoding-api.open-meteo.com/v1/search?count=8&language=ru&name=" + Uri.EscapeDataString(name)));
+        var o = JsonNode.Parse(await Http.GetStringAsync("https://geocoding-api.open-meteo.com/v1/search?count=8&language=" + L.Web + "&name=" + Uri.EscapeDataString(name)));
         var found = new JsonArray();
         foreach (var c in o!["results"]?.AsArray() ?? [])
         {

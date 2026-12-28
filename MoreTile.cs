@@ -29,7 +29,7 @@ public sealed class MoreTile
         _look = look;
         Cell.Width = look.CellWidth;
         Cell.Height = look.CellHeight;
-        Hint.Attach(Cell, () => "Дополнительные приложения", look.Owner, () => look.HintSide);
+        Hint.Attach(Cell, () => L.T("extra_apps.title"), look.Owner, () => look.HintSide);
 
         _tile.Width = _tile.Height = look.Tile;
         _hover = new Ellipse { Width = look.Highlight, Height = look.Highlight, Fill = new SolidColorBrush(look.HoverColor) };

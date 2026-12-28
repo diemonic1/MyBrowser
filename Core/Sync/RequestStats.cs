@@ -22,9 +22,9 @@ public sealed class DeviceRequests : RequestCounts
 /// </summary>
 public sealed class RequestStats(string dir)
 {
-    /// <summary>Что показывать; остальные методы складываются в «Прочие».</summary>
+    /// <summary>Что показывать; остальные методы складываются в прочие.</summary>
     public static readonly string[] Methods = ["GET", "PUT", "POST", "DELETE"];
-    public const string Other = "Прочие";
+    public const string Other = "other";
     private const string FileName = "requests.json";
 
     public static RequestStats Current { get; } = new(SyncSettings.Dir);

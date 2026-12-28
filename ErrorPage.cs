@@ -10,12 +10,13 @@ namespace MyBrowser.Next;
 internal static class ErrorPage
 {
     private static readonly string Script = Load();
+    private static readonly string Texts = L.Page("error_page.");
 
     /// <summary>Вызывать до первого перехода страницы.</summary>
     public static void Attach(CoreWebView2 cw)
     {
         var c = Look.Accent;
-        _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(Script.Replace("/*accent*/", $"#{c.R:X2}{c.G:X2}{c.B:X2}"));
+        _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(Script.Replace("/*accent*/", $"#{c.R:X2}{c.G:X2}{c.B:X2}").Replace("/*texts*/", Texts));
     }
 
     private static string Load()

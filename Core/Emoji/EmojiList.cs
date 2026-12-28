@@ -1,10 +1,8 @@
-using System.Reflection;
-
 namespace MyBrowser;
 
 /// <summary>
 /// Смайлики системы (шрифт Segoe UI Emoji) для реакций на вкладках: разделы, поиск по русским и английским словам, порядок «последние — первыми».
-/// Список — <c>Core/Emoji/emoji.txt</c>: «# Раздел», затем строки «смайлик, табуляция, слова». Флагов стран нет: Windows рисует вместо них буквы.
+/// Список — <c>Locales/emoji/ru.txt</c>, у другого языка интерфейса может быть свой файл рядом: «# Раздел», затем строки «смайлик, табуляция, слова». Флагов стран нет: Windows рисует вместо них буквы.
 /// </summary>
 public static class EmojiList
 {
@@ -23,9 +21,9 @@ public static class EmojiList
 
     private static List<Section> Load()
     {
-        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("emoji.txt")!;
-        using var reader = new StreamReader(s);
         var sections = new List<Section>();
+        if (L.FileFor("emoji", ".txt") is not { } file) return sections;
+        using var reader = new StreamReader(file);
         List<Entry> items = [];
         while (reader.ReadLine() is { } line)
         {

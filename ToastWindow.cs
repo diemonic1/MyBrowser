@@ -50,7 +50,7 @@ public sealed class ToastWindow : Window
     public ToastWindow(string app, Microsoft.UI.Xaml.Media.ImageSource? appIcon, string title, string body,
         Microsoft.UI.Xaml.Media.ImageSource? avatar, TimeSpan life)
     {
-        Title = "MyBrowser — уведомление";
+        Title = L.T("notifications.window_title");
         SystemBackdrop = new TransparentTintBackdrop();
 
         var head = new Grid();
@@ -68,8 +68,8 @@ public sealed class ToastWindow : Window
         buttons.Children.Add(gear);
         buttons.Children.Add(close);
         head.Children.Add(buttons);
-        Hint.Attach(gear, "Отключить уведомления на время", this, HintSide.Above);
-        Hint.Attach(close, "Закрыть", this, HintSide.Above);
+        Hint.Attach(gear, L.T("notifications.mute_tip"), this, HintSide.Above);
+        Hint.Attach(close, L.T("common.close"), this, HintSide.Above);
 
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
         if (!string.IsNullOrWhiteSpace(title))
@@ -158,7 +158,7 @@ public sealed class ToastWindow : Window
             DndChosen?.Invoke(o.Until());
             Dismiss();
         })).ToList();
-        items.Insert(0, new Look.MenuItem("Не беспокоить", false, () => { }) { Enabled = false });
+        items.Insert(0, new Look.MenuItem(L.T("settings.notifications.dnd"), false, () => { }) { Enabled = false });
         items.Insert(1, Look.MenuItem.Separator);
         var menu = Look.Menu(items, () =>
         {

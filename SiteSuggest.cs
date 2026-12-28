@@ -14,8 +14,8 @@ public static partial class SiteSuggest
     public sealed record Service(string Title, string Url, string Host, string? Icon = null);
 
     private const int Max = 4;
-    internal const string Google = "https://suggestqueries.google.com/complete/search?client=chrome&hl=ru&ie=utf-8&oe=utf-8&q=";
-    internal const string Yandex = "https://suggest.yandex.ru/suggest-browser?uil=ru&part=";
+    internal static readonly string Google = "https://suggestqueries.google.com/complete/search?client=chrome&hl=" + L.Web + "&ie=utf-8&oe=utf-8&q=";
+    internal static readonly string Yandex = "https://suggest.yandex.ru/suggest-browser?uil=" + L.Web + "&part=";
     private const string IconSource = "https://favicon.yandex.net/favicon/v2/";
 
     /// <summary>Поисковик не ответил за это время — показываем то, что прислал другой.</summary>

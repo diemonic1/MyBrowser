@@ -360,7 +360,7 @@ public sealed partial class MainWindow
             panel.Empty ??= new Border
             {
                 Padding = new Thickness(10, 6, 10, 6), MinWidth = 220,
-                Child = new TextBlock { Text = "Пусто", FontSize = 13, Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont },
+                Child = new TextBlock { Text = L.T("bookmarks.empty_folder"), FontSize = 13, Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont },
             };
             target.Add(panel.Empty);
         }

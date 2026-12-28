@@ -157,12 +157,12 @@ public sealed partial class MainWindow
         var key = SiteKey(tab.View.CoreWebView2?.Source ?? tab.Url);
         var items = new List<Look.MenuItem>
         {
-            new(tab.IsMuted ? "Включить звук вкладки" : "Выключить звук вкладки", false, () => ToggleTabMute(tab)),
+            new(tab.IsMuted ? L.T("tabs.unmute") : L.T("tabs.mute"), false, () => ToggleTabMute(tab)),
         };
         if (key != null)
         {
             var already = tab.Context.Store.IsMuted(key);
-            items.Add(new($"Отключить звук насовсем ({key})", already, () => SetSiteMuted(tab, !already)));
+            items.Add(new(L.T("tabs.mute_site_forever", ("site", key)), already, () => SetSiteMuted(tab, !already)));
         }
         Look.Menu(items).ShowAt(button, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
     }

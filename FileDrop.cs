@@ -173,7 +173,7 @@ internal sealed class FileDrop(WebView2 view)
     {
         // Всегда «копировать»: при «переместить» Проводник удалил бы файл у себя.
         e.AcceptedOperation = _state == "no" ? DataPackageOperation.None : DataPackageOperation.Copy;
-        if (_state == "open" && e.DragUIOverride is { } ui) ui.Caption = _instead?.Caption ?? "Открыть";
+        if (_state == "open" && e.DragUIOverride is { } ui) ui.Caption = _instead?.Caption ?? L.T("common.open");
         e.Handled = true; // до движка не доходит
     }
 

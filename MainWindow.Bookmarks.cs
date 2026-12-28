@@ -43,7 +43,7 @@ public sealed partial class MainWindow
     private static string NodeSig(BookmarkNode n) => $"{n.IsFolder}\n{n.Title}\n{n.Url}";
 
     private static string BookmarkTitle(BookmarkNode node) =>
-        node.Title.Length > 0 ? node.Title : node.IsFolder ? "Папка" : UrlUtil.HostOf(node.Url);
+        node.Title.Length > 0 ? node.Title : node.IsFolder ? L.T("bookmarks.folder") : UrlUtil.HostOf(node.Url);
 
     // ───────────────────────────── разметка ─────────────────────────────
 
@@ -69,34 +69,37 @@ public sealed partial class MainWindow
 
         // Подсказка на пустой панели: «Чтобы быстро открывать страницы…» со ссылкой на импорт и крестиком «больше не показывать».
         _bookmarksEmpty = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
-        _bookmarksEmpty.Children.Add(new TextBlock
+        var (beforeLink, afterLink) = L.Split("bookmarks.empty_bar", "link");
+        TextBlock EmptyText(string text, double left) => new()
         {
-            Text = "Чтобы быстро открывать страницы, добавляйте их сюда звёздочкой в строке адреса или ", FontSize = 12,
+            Text = text, FontSize = 12,
             Foreground = new SolidColorBrush(Color.FromArgb(255, 0x55, 0x55, 0x55)), VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(6, 0, 0, 0), FontFamily = Look.UiFont,
-        });
+            Margin = new Thickness(left, 0, 0, 0), FontFamily = Look.UiFont,
+        };
+        _bookmarksEmpty.Children.Add(EmptyText(beforeLink, 6));
         var link = new TextBlock
         {
-            Text = "импортируйте закладки", FontSize = 12, Foreground = new SolidColorBrush(Look.Accent), VerticalAlignment = VerticalAlignment.Center,
+            Text = L.T("bookmarks.empty_bar_link"), FontSize = 12, Foreground = new SolidColorBrush(Look.Accent), VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 4, 0), FontFamily = Look.UiFont, TextDecorations = Windows.UI.Text.TextDecorations.Underline,
         };
         var linkHost = new HandGrid { Background = new SolidColorBrush(Colors.Transparent) };
         linkHost.Children.Add(link);
         linkHost.Tapped += (_, e) => { e.Handled = true; ShowBookmarkTransfer(); };
         _bookmarksEmpty.Children.Add(linkHost);
+        if (afterLink.Length > 0) _bookmarksEmpty.Children.Add(EmptyText(afterLink, 0));
         var hideHint = Look.IconButton("", 20, 20, 8, "", () =>
         {
             _ui.BookmarksHintHidden = true;
             _bookmarksEmpty.Visibility = Visibility.Collapsed;
             Session.Save();
         }, Look.Muted);
-        Hint.Attach(hideHint, "Больше не показывать", this, HintSide.Below);
+        Hint.Attach(hideHint, L.T("common.dont_show_again"), this, HintSide.Below);
         _bookmarksEmpty.Children.Add(hideHint);
         grid.Children.Add(_bookmarksEmpty);
 
         _bookmarksMore = Look.IconButton("", 28, 24, 12, "", ToggleOverflowPanel);
         _bookmarksMore.Visibility = Visibility.Collapsed;
-        Hint.Attach(_bookmarksMore, "Остальные закладки", this, HintSide.Below);
+        Hint.Attach(_bookmarksMore, L.T("bookmarks.more_tip"), this, HintSide.Below);
         Grid.SetColumn(_bookmarksMore, 1);
         grid.Children.Add(_bookmarksMore);
         _bookmarksBar.Child = grid;
@@ -123,7 +126,7 @@ public sealed partial class MainWindow
         Grid.SetColumn(_star, 2);
         _addressInner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _addressInner.Children.Add(_star);
-        Hint.Attach(_star, () => Session.Bookmarks.FindByUrl(_active?.Url) != null ? "Изменить закладку (Ctrl+D)" : "Добавить в закладки (Ctrl+D)",
+        Hint.Attach(_star, () => Session.Bookmarks.FindByUrl(_active?.Url) != null ? L.T("bookmarks.edit_tip") : L.T("bookmarks.add_tip"),
             this, () => HintSide.Below);
 
         InitBookmarkPanels();
@@ -499,34 +502,34 @@ public sealed partial class MainWindow
 
         if (node is { IsFolder: false })
         {
-            Add("Открыть", () => OpenBookmark(node.Url!, newTab: false), opens: true);
-            Add("Открыть в новой вкладке", () => OpenBookmark(node.Url!, newTab: true)); // папка остаётся открытой (как в WPF-версии)
+            Add(L.T("common.open"), () => OpenBookmark(node.Url!, newTab: false), opens: true);
+            Add(L.T("common.open_in_new_tab"), () => OpenBookmark(node.Url!, newTab: true)); // папка остаётся открытой (как в WPF-версии)
             if (LinkMenu.CanOpen(node.Url, node.Url))
             {
-                Add("Открыть в окне инкогнито", () => OpenInIncognitoWindow(node.Url!), opens: true);
-                Add("Открыть во вкладке инкогнито", () => OpenInIncognitoTab(node.Url!), opens: true);
+                Add(L.T("common.open_in_incognito_window"), () => OpenInIncognitoWindow(node.Url!), opens: true);
+                Add(L.T("common.open_in_incognito_tab"), () => OpenInIncognitoTab(node.Url!), opens: true);
             }
-            Add("Копировать ссылку", () => CopyText(node.Url!));
+            Add(L.T("common.copy_link"), () => CopyText(node.Url!));
             Sep();
-            Add("Изменить…", () => EditBookmark(node));
-            Add("Удалить", () => Session.Bookmarks.Remove(node));
+            Add(L.T("common.edit_ellipsis"), () => EditBookmark(node));
+            Add(L.T("common.delete"), () => Session.Bookmarks.Remove(node));
             Sep();
         }
         else if (node != null)
         {
-            Add("Открыть все в новых вкладках", () => OpenFolderInBackground(node));
-            Add("Переименовать…", () => EditBookmark(node));
-            Add("Удалить папку", () => DeleteFolder(node));
+            Add(L.T("bookmarks.open_all"), () => OpenFolderInBackground(node));
+            Add(L.T("common.rename_ellipsis"), () => EditBookmark(node));
+            Add(L.T("bookmarks.delete_folder"), () => DeleteFolder(node));
             Sep();
         }
-        Add(node is { IsFolder: true } ? "Добавить закладку в папку…" : "Добавить закладку…", () => AddBookmark(list, index, folder: false));
-        Add(node is { IsFolder: true } ? "Добавить папку в папку…" : "Добавить папку…", () => AddBookmark(list, index, folder: true));
+        Add(node is { IsFolder: true } ? L.T("bookmarks.add_to_folder") : L.T("bookmarks.add"), () => AddBookmark(list, index, folder: false));
+        Add(node is { IsFolder: true } ? L.T("bookmarks.add_folder_to_folder") : L.T("bookmarks.add_folder"), () => AddBookmark(list, index, folder: true));
         if (node == null)
         {
             Sep();
-            Add("Импорт из HTML-файла…", ImportBookmarksHtml, opens: true);
-            Add("Экспорт в HTML-файл…", ExportBookmarks, opens: true);
-            Add("Импорт из браузера…", ShowBookmarkTransfer, opens: true);
+            Add(L.T("bookmarks.import_html"), ImportBookmarksHtml, opens: true);
+            Add(L.T("bookmarks.export_html"), ExportBookmarks, opens: true);
+            Add(L.T("bookmarks.import_browser"), ShowBookmarkTransfer, opens: true);
         }
         return items;
     }
@@ -536,10 +539,10 @@ public sealed partial class MainWindow
         try
         {
             var url = _active != null && IsBookmarkable(_active.Url) ? _active.Url : "";
-            var title = folder ? "Новая папка"
+            var title = folder ? L.T("bookmarks.new_folder")
                 : url.Length == 0 ? ""
                 : _active?.View.CoreWebView2?.DocumentTitle is { Length: > 0 } t ? t : _active?.Title ?? "";
-            var r = await _dialogs.Bookmark(folder ? "Новая папка" : "Новая закладка", title, folder ? null : url, folder, canDelete: false);
+            var r = await _dialogs.Bookmark(folder ? L.T("bookmarks.new_folder") : L.T("bookmarks.new_bookmark"), title, folder ? null : url, folder, canDelete: false);
             if (!r.Saved) return;
             BookmarkNode node;
             if (folder) node = BookmarkNode.Folder(r.Title);
@@ -560,7 +563,7 @@ public sealed partial class MainWindow
         {
             var oldUrl = node.Url;
             var picker = !node.IsFolder && IsWebUrl(node.Url) ? BookmarkIconPicker(node.Url!) : null;
-            var r = await _dialogs.Bookmark(node.IsFolder ? "Папка" : "Закладка", node.Title, node.Url, node.IsFolder, canDelete: true, picker);
+            var r = await _dialogs.Bookmark(node.IsFolder ? L.T("bookmarks.folder") : L.T("bookmarks.bookmark"), node.Title, node.Url, node.IsFolder, canDelete: true, picker);
             if (r.Delete)
             {
                 if (node.IsFolder) DeleteFolder(node); else Session.Bookmarks.Remove(node);
@@ -625,12 +628,12 @@ public sealed partial class MainWindow
             {
                 var files = Session.Files;
                 if (await Task.Run(() => BookmarkIcons.CurrentBytes(files, url, pinned)) is { } current)
-                    p.Add(current, pinned ? "Своя" : "Сейчас", "Иконка закладки сейчас", select: pinned);
+                    p.Add(current, pinned ? L.T("bookmark_icon.own") : L.T("bookmark_icon.current"), L.T("bookmark_icon.current_tip"), select: pinned);
                 foreach (var site in Apps.All.Where(s => UrlUtil.HostOf(s.StartUrl) == host))
                 {
                     var builtin = Site.BuiltinIcon(site.StartUrl);
                     var logo = await Task.Run(() => builtin != null ? File.ReadAllBytes(builtin) : files?.Read(Store.IconFile(site.Id)));
-                    if (logo != null) p.Add(logo, "Прилож.", "Иконка приложения «" + site.Name + "»");
+                    if (logo != null) p.Add(logo, L.T("bookmark_icon.app"), L.T("bookmark_icon.app_tip", ("name", site.Name)));
                 }
                 var pages = OpenPages();
                 foreach (var cw in pages)
@@ -641,13 +644,13 @@ public sealed partial class MainWindow
                         if (stream == null || stream.Size == 0) continue;
                         using var memory = new MemoryStream();
                         await stream.AsStreamForRead().CopyToAsync(memory);
-                        if (memory.Length > 0) p.Add(memory.ToArray(), "Вкладка", "Иконка, которую сайт показывает на вкладке");
+                        if (memory.Length > 0) p.Add(memory.ToArray(), L.T("bookmark_icon.tab"), L.T("bookmark_icon.tab_tip"));
                     }
                     catch { /* страница закрылась */ }
                 }
                 p.Hint(pages.Count > 0
-                    ? "Выбранная иконка закрепится за адресом: страницы сайта её не заменят, повторный импорт тоже."
-                    : "Откройте страницу этого сайта во вкладке — тут появится её иконка. Выбранная иконка закрепится за адресом.");
+                    ? L.T("bookmark_icon.pinned_note")
+                    : L.T("bookmark_icon.open_page_note"));
             },
             FindOnSite = async p =>
             {
@@ -674,10 +677,12 @@ public sealed partial class MainWindow
                     if (results[i] is not { } r) continue;
                     found++;
                     var name = Uri.TryCreate(addresses[i].Item1, UriKind.Absolute, out var u) ? Path.GetFileName(u.AbsolutePath) : "";
-                    p.Add(r.Png, r.Width + " px", (addresses[i].Item2 ? "Со страницы: " : "С сайта: ") + (name.Length > 0 ? name : addresses[i].Item1));
+                    p.Add(r.Png, r.Width + " px", addresses[i].Item2
+                            ? L.T("bookmark_icon.from_page_tip", ("name", name.Length > 0 ? name : addresses[i].Item1))
+                            : L.T("bookmark_icon.from_site_tip", ("name", name.Length > 0 ? name : addresses[i].Item1)));
                 }
-                p.Hint(found > 0 ? "Выбранная иконка закрепится за адресом: страницы сайта её не заменят, повторный импорт тоже."
-                    : "На сайте иконок не нашлось. Можно выбрать свою картинку.");
+                p.Hint(found > 0 ? L.T("bookmark_icon.pinned_note")
+                    : L.T("bookmark_icon.none_on_site"));
             },
             PickFile = async () =>
             {
@@ -698,7 +703,7 @@ public sealed partial class MainWindow
         try
         {
             var count = BookmarkStore.Walk(folder.Children ?? new()).Count(n => !n.IsFolder);
-            if (count > 0 && await _dialogs.Choose("Удалить папку?", $"Папка «{folder.Title}» удалится вместе с закладками ({count}).", "Удалить") != 0) return;
+            if (count > 0 && await _dialogs.Choose(L.T("bookmarks.delete_folder_title"), L.T("bookmarks.delete_folder_text", ("folder", folder.Title), ("count", count)), L.T("common.delete")) != 0) return;
             Session.Bookmarks.Remove(folder);
         }
         catch (Exception ex) { Journal.Log(ex); }
@@ -766,13 +771,13 @@ public sealed partial class MainWindow
             e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
             if (BarFolderAt(p) is { } f)
             {
-                e.DragUIOverride.Caption = $"Добавить в папку «{BookmarkTitle(f.Folder)}»";
+                e.DragUIOverride.Caption = L.T("bookmarks.drop_to_folder", ("folder", BookmarkTitle(f.Folder)));
                 _dropMarker.Visibility = Visibility.Collapsed;
                 HighlightFolder(f.Button);
                 return;
             }
             HighlightFolder(null);
-            e.DragUIOverride.Caption = "Добавить в закладки";
+            e.DragUIOverride.Caption = L.T("bookmarks.drop_to_bookmarks");
             var (_, x) = BarInsertIndex(p.X);
             _dropMarker.Margin = new Thickness(Math.Max(0, x - 1), 0, 0, 0);
             _dropMarker.Visibility = Visibility.Visible;
@@ -792,7 +797,7 @@ public sealed partial class MainWindow
             var at = BarInsertIndex(p.X).Index;
             var folder = BarFolderAt(p)?.Folder;
             if (await DropUrlAsync(e.DataView) is not { } text) return;
-            var title = _dropTitle ?? (UrlUtil.IsSettings(text) ? "Настройки" : UrlUtil.HostOf(text));
+            var title = _dropTitle ?? (UrlUtil.IsSettings(text) ? L.T("settings.title") : UrlUtil.HostOf(text));
             var link = BookmarkNode.Link(title, text);
             if (folder != null) (folder.Children ??= new()).Add(link);
             else
@@ -859,7 +864,7 @@ public sealed partial class MainWindow
             var files = Session.Files;
             var imported = await Task.Run(() => BookmarkTransfer.ReadChromium(source.File));
             if (Session.Files != files) return; // пока читали, профиль сменили
-            Session.Bookmarks.ImportFrom(source.Browser, imported);
+            Session.Bookmarks.ImportFrom(source.Mark, imported);
             MarkBookmarksImported(source);
         }
         catch (Exception ex) { Journal.Log(ex); }
@@ -879,21 +884,21 @@ public sealed partial class MainWindow
     /// «Импорт из браузера…» и ссылка на пустой панели закладок — раздел настроек «Закладки» (как в WPF-версии):
     /// там же автоимпорт.
     /// </summary>
-    private void ShowBookmarkTransfer() => OpenSettings("Закладки");
+    private void ShowBookmarkTransfer() => OpenSettings("bookmarks");
 
     private async void ImportBookmarks(BookmarkTransfer.Source source)
     {
         try
         {
             var imported = await Task.Run(() => BookmarkTransfer.ReadChromium(source.File));
-            var count = Session.Bookmarks.ImportFrom(source.Browser, imported);
+            var count = Session.Bookmarks.ImportFrom(source.Mark, imported);
             MarkBookmarksImported(source);
-            await _dialogs.Info($"Импортировано закладок: {count}", $"Повторный импорт заменит их свежими из «{source.Browser}».");
+            await _dialogs.Info(L.T("bookmarks.imported_title", ("count", count)), L.T("bookmarks.reimport_text", ("browser", source.Browser)));
         }
         catch (Exception ex)
         {
             Journal.Log(ex);
-            await _dialogs.Info("Закладки не импортированы", $"Не удалось прочитать закладки «{source.Title}»: {ex.Message}");
+            await _dialogs.Info(L.T("bookmarks.import_failed_title"), L.T("bookmarks.import_failed_text", ("source", source.Title), ("error", ex.Message)));
         }
     }
 
@@ -914,16 +919,16 @@ public sealed partial class MainWindow
                 if (imported.Count == 0)
                 {
                     // Пустой импорт убрал бы закладки, взятые раньше из файла с тем же именем.
-                    await _dialogs.Info("Закладки не импортированы", $"В файле «{file.Name}» закладок не нашлось. Нужен HTML-файл, который браузер сохраняет при экспорте закладок.");
+                    await _dialogs.Info(L.T("bookmarks.import_failed_title"), L.T("bookmarks.import_empty_file", ("file", file.Name)));
                     return;
                 }
-                var count = Session.Bookmarks.ImportFrom("файл " + file.Name, imported);
-                await _dialogs.Info("Закладки импортированы", $"Импортировано закладок: {count}.");
+                var count = Session.Bookmarks.ImportFrom("файл " + file.Name /* метка источника в данных, не показывается */, imported);
+                await _dialogs.Info(L.T("bookmarks.import_done_title"), L.T("bookmarks.import_done_text", ("count", count)));
             }
             catch (Exception ex)
             {
                 Journal.Log(ex);
-                await _dialogs.Info("Закладки не импортированы", $"Не удалось прочитать файл: {ex.Message}");
+                await _dialogs.Info(L.T("bookmarks.import_failed_title"), L.T("common.file_read_failed", ("error", ex.Message)));
             }
         }
         catch (Exception ex) { Journal.Log(ex); }
@@ -935,18 +940,18 @@ public sealed partial class MainWindow
         {
             var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = $"bookmarks_{DateTime.Now:yyyy-MM-dd}" };
             WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
-            picker.FileTypeChoices.Add("Файл закладок", new List<string> { ".html" });
+            picker.FileTypeChoices.Add(L.T("bookmarks.file_type"), new List<string> { ".html" });
             var file = await picker.PickSaveFileAsync();
             if (file == null) return;
             try
             {
                 BookmarkTransfer.ExportHtml(Session.Bookmarks.Bar, file.Path);
-                await _dialogs.Info("Закладки сохранены", "Этот файл можно импортировать в любой браузер.");
+                await _dialogs.Info(L.T("bookmarks.saved_title"), L.T("bookmarks.saved_text"));
             }
             catch (Exception ex)
             {
                 Journal.Log(ex);
-                await _dialogs.Info("Закладки не сохранены", ex.Message);
+                await _dialogs.Info(L.T("bookmarks.save_failed_title"), ex.Message);
             }
         }
         catch (Exception ex) { Journal.Log(ex); }

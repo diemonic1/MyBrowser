@@ -160,11 +160,11 @@ public static class DataTransfer
     public static string Import(string zipPath)
     {
         using var zip = ZipFile.OpenRead(zipPath);
-        var manifestEntry = zip.GetEntry(ManifestName) ?? throw new InvalidDataException("Это не архив данных MyBrowser.");
+        var manifestEntry = zip.GetEntry(ManifestName) ?? throw new InvalidDataException(L.T("transfer.not_archive"));
         Manifest manifest;
         using (var r = new StreamReader(manifestEntry.Open()))
-            manifest = JsonSerializer.Deserialize<Manifest>(r.ReadToEnd()) ?? throw new InvalidDataException("Архив повреждён.");
-        if (manifest.Format > Format) throw new InvalidDataException("Архив сделан более новой версией MyBrowser.");
+            manifest = JsonSerializer.Deserialize<Manifest>(r.ReadToEnd()) ?? throw new InvalidDataException(L.T("transfer.archive_damaged"));
+        if (manifest.Format > Format) throw new InvalidDataException(L.T("transfer.archive_newer"));
 
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         var roamingBackup = Store.Dir + ".before-import-" + stamp;
@@ -209,8 +209,7 @@ public static class DataTransfer
                 if (backup != null && !Retry(() => Directory.Move(backup, dirs[i]))) problems.Add(backup);
             }
             if (problems.Count > 0)
-                throw new IOException("Импорт не удался, и прежние данные не вернулись на место сами. Они целы и лежат в: " +
-                                      string.Join("; ", moved.Select(m => m.Backup)) + ". Ошибка импорта: " + ex.Message, ex);
+                throw new IOException(L.T("transfer.import_failed_backup", ("folders", string.Join("; ", moved.Select(m => m.Backup))), ("error", ex.Message)), ex);
             throw;
         }
         return moved.Count > 0 && moved[0].Dir == Store.Dir ? roamingBackup : localBackup;

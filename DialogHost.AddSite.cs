@@ -21,17 +21,17 @@ public sealed partial class DialogHost
     public Task<AddSiteResult?> AddSite(bool extra)
     {
         var stack = new StackPanel();
-        stack.Children.Add(Heading(extra ? "Добавить дополнительное приложение (за «⋯»)" : "Добавить сайт на боковую панель"));
+        stack.Children.Add(Heading(extra ? L.T("add_site.extra_title") : L.T("add_site.title")));
 
         var row = new Grid { ColumnSpacing = 10 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var fieldHost = new StackPanel();
-        var urlBox = Field(fieldHost, "Адрес любого сайта, например web.telegram.org", "");
+        var urlBox = Field(fieldHost, L.T("add_site.address_hint"), "");
         row.Children.Add(fieldHost);
         var error = new TextBlock
         {
-            Text = "Это не похоже на адрес сайта. Пример: web.telegram.org", FontSize = 12, Visibility = Visibility.Collapsed,
+            Text = L.T("add_site.bad_address"), FontSize = 12, Visibility = Visibility.Collapsed,
             Foreground = new SolidColorBrush(Color.FromArgb(255, 0xE5, 0x48, 0x4D)), FontFamily = Look.UiFont, Margin = new Thickness(2, -6, 0, 10),
         };
 
@@ -47,7 +47,7 @@ public sealed partial class DialogHost
             var catalog = Catalog.FindByUrl(url);
             Finish(new AddSiteResult(url, catalog?.Name ?? UrlUtil.HostOf(url), catalog?.IconUrl));
         }
-        var add = ButtonOf("Добавить", true, AddCustom);
+        var add = ButtonOf(L.T("common.add"), true, AddCustom);
         add.VerticalAlignment = VerticalAlignment.Bottom;
         add.Margin = new Thickness(0, 0, 0, 12);
         Grid.SetColumn(add, 1);
@@ -61,7 +61,7 @@ public sealed partial class DialogHost
         };
         stack.Children.Add(row);
         stack.Children.Add(error);
-        stack.Children.Add(Label("Популярные сервисы"));
+        stack.Children.Add(Label(L.T("add_site.popular")));
 
         var wrap = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 118, ItemHeight = 104 };
         foreach (var entry in Catalog.All)
@@ -75,7 +75,7 @@ public sealed partial class DialogHost
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, 6, 0, 0),
         });
 
-        var cancel = ButtonOf("Отмена", false, () => Finish(null));
+        var cancel = ButtonOf(L.T("common.cancel"), false, () => Finish(null));
         cancel.HorizontalAlignment = HorizontalAlignment.Right;
         cancel.Margin = new Thickness(0, 14, 0, 0);
         stack.Children.Add(cancel);

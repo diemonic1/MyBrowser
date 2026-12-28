@@ -54,7 +54,7 @@ public static class EmojiPicker
             if (current != null && !emoji.Contains(current)) emoji[^1] = current;
             var cells = emoji.Select(x => Cell(Glyph(x, 17), x == current, () => pick(x))).ToList();
             var plus = Cell(new FontIcon { Glyph = "\uE710", FontFamily = Look.IconFont, FontSize = 13, Foreground = Look.Brush(Look.Muted) }, false, more);
-            Hint.AttachAtCursor(plus, "Все смайлики");
+            Hint.AttachAtCursor(plus, L.T("emoji.all_tip"));
             cells.Add(plus);
             for (var i = 0; i < cells.Count; i++)
             {
@@ -89,7 +89,7 @@ public static class EmojiPicker
             pick(emoji);
         }
 
-        var search = new TextBox { PlaceholderText = "Поиск: огонь, сердце, кот…", FontSize = 13, FontFamily = Look.UiFont, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0) };
+        var search = new TextBox { PlaceholderText = L.T("emoji.search_placeholder"), FontSize = 13, FontFamily = Look.UiFont, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0) };
         Look.BareTextBox(search);
         var line = new Grid { ColumnSpacing = 9 };
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -162,13 +162,13 @@ public static class EmojiPicker
             var query = search.Text.Trim();
             if (query.Length == 0)
             {
-                Add("Недавние", Session.Config.RecentEmoji.Take(Columns * 2));
+                Add(L.T("emoji.recent"), Session.Config.RecentEmoji.Take(Columns * 2));
                 foreach (var s in EmojiList.Sections) Add(s.Title, s.Items.Select(e => e.Text));
             }
             else
             {
                 Add(null, EmojiList.Search(query));
-                if (rows.Count == 0) rows.Add(("Ничего не нашлось", []));
+                if (rows.Count == 0) rows.Add((L.T("emoji.nothing_found"), []));
             }
             canvas.Children.Clear();
             made.Clear();

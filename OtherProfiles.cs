@@ -41,8 +41,8 @@ internal static class OtherProfiles
     public static async Task<TabContext?> UnlockAsync(ProfileInfo profile, object seat)
     {
         if (Enter(profile, seat) is { } already) return already;
-        if (await App.AskKeyAsync(profile, "Профиль «" + profile.Name + "»", "Введите пароль профиля, чтобы открыть его вкладку."
-            + (ProfileSealing.IsBusy(profile) ? " Прошлый сеанс ещё сохраняется, поэтому вкладка может открыться не сразу." : "")) is not { } key) return null;
+        if (await App.AskKeyAsync(profile, L.T("profiles.named_title", ("name", profile.Name)), ProfileSealing.IsBusy(profile)
+            ? L.T("profiles.unlock_tab_busy_text") : L.T("profiles.unlock_tab_text")) is not { } key) return null;
         try
         {
             TabContext? context = null;
@@ -83,7 +83,7 @@ internal static class OtherProfiles
             });
             BackgroundProfiles.Refresh(); // пока расшифровывали, их запуск мог быть пропущен
             if (!ran && !App.IsExiting)
-                await Notice.Info("Вкладка не открылась", "Браузер сейчас занят: меняется профиль или его пароль. Откройте ссылку ещё раз чуть позже.");
+                await Notice.Info(L.T("tabs.open_failed_title"), L.T("tabs.open_failed_busy"));
             if (failed && !App.IsExiting) await App.SayNotOpened(profile);
             return context;
         }

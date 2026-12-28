@@ -77,27 +77,33 @@ public sealed class DownloadRecord : Notify
     [JsonIgnore]
     public string StatusText => State switch
     {
-        DownloadState.InProgress => (TotalBytes > 0 ? $"{Size(ReceivedBytes)} из {Size(TotalBytes)}" : Size(ReceivedBytes)) +
-                                    (Speed > 0 ? $" · {Size((long)Speed)}/с" : "") + Remaining(),
-        DownloadState.Paused => $"Пауза · {Size(ReceivedBytes)}" + (TotalBytes > 0 ? $" из {Size(TotalBytes)}" : ""),
-        DownloadState.Completed => FileExists ? $"{Size(TotalBytes > 0 ? TotalBytes : ReceivedBytes)} · {UrlUtil.HostOf(Url)}" : "Файл удалён или перемещён",
-        DownloadState.Cancelled => "Отменено",
-        _ => "Ошибка: " + (Error ?? "не удалось скачать"),
+        DownloadState.InProgress => (TotalBytes > 0 ? L.T("downloads.received_of", ("received", Size(ReceivedBytes)), ("total", Size(TotalBytes))) : Size(ReceivedBytes)) +
+                                    (Speed > 0 ? " · " + L.T("units.per_second", ("size", Size((long)Speed))) : "") + Remaining(),
+        DownloadState.Paused => TotalBytes > 0 ? L.T("downloads.paused_of", ("received", Size(ReceivedBytes)), ("total", Size(TotalBytes)))
+            : L.T("downloads.paused", ("received", Size(ReceivedBytes))),
+        DownloadState.Completed => FileExists ? $"{Size(TotalBytes > 0 ? TotalBytes : ReceivedBytes)} · {UrlUtil.HostOf(Url)}" : L.T("downloads.file_gone"),
+        DownloadState.Cancelled => L.T("downloads.cancelled"),
+        _ => L.T("downloads.error", ("reason", ErrorText)),
     };
+
+    // l10n-keys: downloads.errors.*
+    /// <summary>Причина ошибки: в <see cref="Error"/> лежит ключ текста; в списках, сохранённых до появления переводов, — сам русский текст.</summary>
+    private string ErrorText => Error == null ? L.T("downloads.errors.other") : Error.StartsWith("downloads.errors.", StringComparison.Ordinal) ? L.T(Error) : Error;
 
     private string Remaining()
     {
         if (Speed <= 0 || TotalBytes <= 0 || ReceivedBytes >= TotalBytes) return "";
         var s = (TotalBytes - ReceivedBytes) / Speed;
-        return " · осталось " + (s < 60 ? $"{Math.Ceiling(s)} с" : s < 3600 ? $"{Math.Ceiling(s / 60)} мин" : $"{s / 3600:0.#} ч");
+        return " · " + (s < 60 ? L.T("downloads.left_seconds", ("time", Math.Ceiling(s))) : s < 3600 ? L.T("downloads.left_minutes", ("time", Math.Ceiling(s / 60)))
+            : L.T("downloads.left_hours", ("time", $"{s / 3600:0.#}")));
     }
 
     public static string Size(long bytes) => bytes switch
     {
-        < 1024 => bytes + " Б",
-        < 1024 * 1024 => (bytes / 1024.0).ToString("0.#") + " КБ",
-        < 1024L * 1024 * 1024 => (bytes / 1024.0 / 1024).ToString("0.#") + " МБ",
-        _ => (bytes / 1024.0 / 1024 / 1024).ToString("0.##") + " ГБ",
+        < 1024 => L.T("units.bytes", ("size", bytes)),
+        < 1024 * 1024 => L.T("units.kilobytes", ("size", (bytes / 1024.0).ToString("0.#"))),
+        < 1024L * 1024 * 1024 => L.T("units.megabytes", ("size", (bytes / 1024.0 / 1024).ToString("0.#"))),
+        _ => L.T("units.gigabytes", ("size", (bytes / 1024.0 / 1024 / 1024).ToString("0.##"))),
     };
 
     /// <summary>Пересчитать производные свойства (строку состояния, прогресс).</summary>
@@ -168,7 +174,7 @@ public sealed class DownloadList
         foreach (var d in ready ?? [])
         {
             // Прерванные закрытием программы — ошибка (докачать можно кнопкой «Скачать снова»).
-            if (d.IsActive) { d.State = DownloadState.Failed; d.Error = "прервано закрытием браузера"; }
+            if (d.IsActive) { d.State = DownloadState.Failed; d.Error = "downloads.errors.browser_closed"; }
             d.List = this;
             Items.Add(d);
         }
@@ -372,8 +378,8 @@ public static class Downloads
                     SuggestedFileName = System.IO.Path.GetFileNameWithoutExtension(suggested),
                 };
                 try { if (Directory.Exists(Folder())) picker.SuggestedFolder = Folder(); } catch { /* старая сборка без SuggestedFolder */ }
-                if (ext.Length > 1) picker.FileTypeChoices.Add(ext.TrimStart('.').ToUpperInvariant() + "-файл", new List<string> { ext });
-                if (allFiles || ext.Length <= 1) picker.FileTypeChoices.Add("Все файлы", new List<string> { "*" });
+                if (ext.Length > 1) picker.FileTypeChoices.Add(L.T("downloads.file_type", ("extension", ext.TrimStart('.').ToUpperInvariant())), new List<string> { ext });
+                if (allFiles || ext.Length <= 1) picker.FileTypeChoices.Add(L.T("downloads.all_files"), new List<string> { "*" });
                 return picker;
             }
             Microsoft.Windows.Storage.Pickers.PickFileResult? result;
@@ -478,20 +484,20 @@ public static class Downloads
 
     private static string Reason(CoreWebView2DownloadInterruptReason r) => r switch
     {
-        CoreWebView2DownloadInterruptReason.FileAccessDenied => "нет доступа к папке",
-        CoreWebView2DownloadInterruptReason.FileNoSpace => "на диске нет места",
-        CoreWebView2DownloadInterruptReason.FileNameTooLong => "слишком длинное имя файла",
-        CoreWebView2DownloadInterruptReason.FileTooLarge => "файл слишком большой",
+        CoreWebView2DownloadInterruptReason.FileAccessDenied => "downloads.errors.access_denied",
+        CoreWebView2DownloadInterruptReason.FileNoSpace => "downloads.errors.no_space",
+        CoreWebView2DownloadInterruptReason.FileNameTooLong => "downloads.errors.name_too_long",
+        CoreWebView2DownloadInterruptReason.FileTooLarge => "downloads.errors.too_large",
         CoreWebView2DownloadInterruptReason.FileMalicious or CoreWebView2DownloadInterruptReason.FileBlockedByPolicy
-            or CoreWebView2DownloadInterruptReason.FileSecurityCheckFailed => "файл заблокирован проверкой безопасности",
-        CoreWebView2DownloadInterruptReason.NetworkFailed or CoreWebView2DownloadInterruptReason.NetworkDisconnected => "сеть недоступна",
-        CoreWebView2DownloadInterruptReason.NetworkTimeout => "сервер не отвечает",
-        CoreWebView2DownloadInterruptReason.ServerUnauthorized or CoreWebView2DownloadInterruptReason.ServerForbidden => "сервер не разрешил скачать",
-        CoreWebView2DownloadInterruptReason.ServerBadContent or CoreWebView2DownloadInterruptReason.ServerFailed => "ошибка сервера",
-        CoreWebView2DownloadInterruptReason.UserCanceled => "отменено",
-        CoreWebView2DownloadInterruptReason.UserPaused => "пауза",
-        CoreWebView2DownloadInterruptReason.DownloadProcessCrashed or CoreWebView2DownloadInterruptReason.UserShutdown => "прервано закрытием браузера",
-        _ => "не удалось скачать",
+            or CoreWebView2DownloadInterruptReason.FileSecurityCheckFailed => "downloads.errors.blocked",
+        CoreWebView2DownloadInterruptReason.NetworkFailed or CoreWebView2DownloadInterruptReason.NetworkDisconnected => "downloads.errors.network",
+        CoreWebView2DownloadInterruptReason.NetworkTimeout => "downloads.errors.timeout",
+        CoreWebView2DownloadInterruptReason.ServerUnauthorized or CoreWebView2DownloadInterruptReason.ServerForbidden => "downloads.errors.forbidden",
+        CoreWebView2DownloadInterruptReason.ServerBadContent or CoreWebView2DownloadInterruptReason.ServerFailed => "downloads.errors.server",
+        CoreWebView2DownloadInterruptReason.UserCanceled => "downloads.errors.cancelled",
+        CoreWebView2DownloadInterruptReason.UserPaused => "downloads.errors.paused",
+        CoreWebView2DownloadInterruptReason.DownloadProcessCrashed or CoreWebView2DownloadInterruptReason.UserShutdown => "downloads.errors.browser_closed",
+        _ => "downloads.errors.other",
     };
 
     /// <summary>Файл скачан не со страницы (расширением) — тоже в список.</summary>

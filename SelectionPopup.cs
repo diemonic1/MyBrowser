@@ -18,7 +18,7 @@ public static class SelectionPopup
     public static readonly string Token = Guid.NewGuid().ToString("N");
 
     public static string Script => """
-        (function (token) {
+        (function (token, searchTitle, copyTitle) {
           if (window.top !== window || window.__mbSel) return;
           window.__mbSel = 1;
           var post = window.chrome && chrome.webview && chrome.webview.postMessage.bind(chrome.webview);
@@ -64,8 +64,8 @@ public static class SelectionPopup
             }
             bar = el('div');
             bar.className = 'bar';
-            bar.appendChild(button('search', 'Найти в поисковике', svg([['circle', { cx: 11, cy: 11, r: 7 }], ['path', { d: 'M20 20l-4.2-4.2' }]])));
-            bar.appendChild(button('copy', 'Копировать', svg([['rect', { x: 9, y: 9, width: 11, height: 11, rx: 2 }], ['path', { d: 'M5 15V6a2 2 0 0 1 2-2h9' }]])));
+            bar.appendChild(button('search', searchTitle, svg([['circle', { cx: 11, cy: 11, r: 7 }], ['path', { d: 'M20 20l-4.2-4.2' }]])));
+            bar.appendChild(button('copy', copyTitle, svg([['rect', { x: 9, y: 9, width: 11, height: 11, rx: 2 }], ['path', { d: 'M5 15V6a2 2 0 0 1 2-2h9' }]])));
             root.appendChild(bar);
             // Нажатие на панель не снимает выделение и не доходит до страницы.
             root.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); }, true);
@@ -134,7 +134,7 @@ public static class SelectionPopup
             if (!s || s.isCollapsed) hide();
           });
         })
-        """ + "('" + Token + "');";
+        """ + $"('{Token}', {L.Quote(L.T("selection.search_tip"))}, {L.Quote(L.T("common.copy"))});";
 
     /// <summary>
     /// Подключает панель к странице. <paramref name="search"/> получает текст для поиска, <paramref name="copy"/> — текст для буфера.

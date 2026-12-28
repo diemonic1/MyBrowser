@@ -38,7 +38,7 @@ public sealed class ExtraFlyout : Window
 
     public ExtraFlyout()
     {
-        Title = "MyBrowser — дополнительные приложения";
+        Title = L.T("extra_apps.window_title");
         SystemBackdrop = new TransparentTintBackdrop();
         _card.Child = _list;
         _scaled.Children.Add(_shadowHost);

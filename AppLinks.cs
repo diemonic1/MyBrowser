@@ -90,12 +90,12 @@ public static class AppLinks
                 reveal?.Invoke();
                 if (app == null)
                 {
-                    await dialogs.ForPage().Info("Нет приложения для этой ссылки", $"Ссылки {scheme}: не открывает ни одно приложение на этом компьютере.");
+                    await dialogs.ForPage().Info(L.T("app_links.no_app_title"), L.T("app_links.no_app_text", ("scheme", scheme)));
                     return;
                 }
-                var text = (from == null ? $"Ссылку {scheme}: откроет это приложение." : $"{name} просит открыть ссылку {scheme}: в этом приложении.")
+                var text = (from == null ? L.T("app_links.opens_with_text", ("scheme", scheme)) : L.T("app_links.asks_text", ("site", name), ("scheme", scheme)))
                     + "\n\n" + (url.Length > 200 ? url[..200] + "…" : url);
-                var answer = await dialogs.ForPage().Choose($"Открыть приложение «{app}»?", text, keep && remember ? ["Открыть", "Всегда открывать"] : ["Открыть"]);
+                var answer = await dialogs.ForPage().Choose(L.T("app_links.open_title", ("app", app)), text, keep && remember ? [L.T("common.open"), L.T("app_links.always_open_button")] : [L.T("common.open")]);
                 if (answer < 0) { Refused[key] = DateTime.UtcNow; return; }
                 if (answer == 1)
                 {
@@ -114,19 +114,19 @@ public static class AppLinks
     private static (string Key, string Name, bool Keep) Site(string? from)
     {
         if (from == null) return ("", "", true);
-        if (from == "chrome-extension://") return ("?", "Расширение", false);
-        if (!Uri.TryCreate(from, UriKind.Absolute, out var u) || u.Host.Length == 0) return ("?", "Страница", false);
-        if (u.Scheme == "chrome-extension") return (u.Host, "Расширение", true);
+        if (from == "chrome-extension://") return ("?", L.T("app_links.source_extension"), false);
+        if (!Uri.TryCreate(from, UriKind.Absolute, out var u) || u.Host.Length == 0) return ("?", L.T("app_links.source_page"), false);
+        if (u.Scheme == "chrome-extension") return (u.Host, L.T("app_links.source_extension"), true);
         var host = UrlUtil.HostOf(from);
-        return (host, "Сайт " + host, u.Scheme == "https" || u.IsLoopback);
+        return (host, L.T("app_links.source_site", ("host", host)), u.Scheme == "https" || u.IsLoopback);
     }
 
     /// <summary>Разрешение для показа в настройках: «youtube.com» и «videoplayer:».</summary>
     public static (string Site, string Scheme) Describe(string key)
     {
         var i = key.LastIndexOf('|');
-        var site = i > 0 ? key[..i] : "Строка адреса и закладки";
-        if (site.Length == 32 && !site.Contains('.')) site = "Расширение " + (ExtensionLibrary.Entries.FirstOrDefault(e => e.Id == site)?.Name ?? site);
+        var site = i > 0 ? key[..i] : L.T("app_links.source_address_bar");
+        if (site.Length == 32 && !site.Contains('.')) site = L.T("app_links.source_extension_named", ("name", (ExtensionLibrary.Entries.FirstOrDefault(e => e.Id == site)?.Name ?? site)));
         return (site, key[(i + 1)..] + ":");
     }
 

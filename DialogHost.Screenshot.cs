@@ -35,10 +35,10 @@ public sealed partial class DialogHost
         whole.VerticalAlignment = VerticalAlignment.Center;
         place.Children.Add(whole);
 
-        var size = $"{shot.Width} × {shot.Height}" + (shot.Cut ? " · страница слишком длинная, снято только её начало" : "");
+        var size = $"{shot.Width} × {shot.Height}" + (shot.Cut ? " · " + L.T("screenshot.cut") : "");
         var status = new TextBlock
         {
-            Text = size + (zoomable ? " · нажмите на снимок, чтобы увеличить" : ""), FontSize = 12, FontFamily = Look.UiFont, Foreground = new SolidColorBrush(Look.Muted),
+            Text = size + (zoomable ? " · " + L.T("screenshot.zoom_hint") : ""), FontSize = 12, FontFamily = Look.UiFont, Foreground = new SolidColorBrush(Look.Muted),
             TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
         };
 
@@ -73,7 +73,7 @@ public sealed partial class DialogHost
                     var zoom = large.Visibility == Visibility.Collapsed;
                     large.Visibility = zoom ? Visibility.Visible : Visibility.Collapsed;
                     whole.Visibility = zoom ? Visibility.Collapsed : Visibility.Visible;
-                }, "Не удалось увеличить снимок");
+                }, L.T("screenshot.zoom_failed"));
             };
 
         string? saved = null;
@@ -83,22 +83,22 @@ public sealed partial class DialogHost
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.Children.Add(status);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        buttons.Children.Add(ButtonOf("Сохранить", true, () => _ = Do(async () =>
+        buttons.Children.Add(ButtonOf(L.T("common.save"), true, () => _ = Do(async () =>
         {
             // Второе нажатие не плодит копии.
             if (saved == null || !File.Exists(saved)) saved = await save();
-            status.Text = "Сохранено: " + saved;
-        }, "Не удалось сохранить: папка загрузок недоступна или на диске нет места")));
-        buttons.Children.Add(ButtonOf("Копировать", false, () => _ = Do(async () =>
+            status.Text = L.T("screenshot.saved", ("file", saved));
+        }, L.T("screenshot.save_failed"))));
+        buttons.Children.Add(ButtonOf(L.T("common.copy"), false, () => _ = Do(async () =>
         {
             await copy();
-            status.Text = "Скопировано в буфер обмена";
-        }, "Не удалось скопировать: буфер обмена занят другой программой")));
-        buttons.Children.Add(ButtonOf("Закрыть", false, () => Finish(null, stack)));
+            status.Text = L.T("screenshot.copied");
+        }, L.T("screenshot.copy_failed"))));
+        buttons.Children.Add(ButtonOf(L.T("common.close"), false, () => Finish(null, stack)));
         Grid.SetColumn(buttons, 1);
         row.Children.Add(buttons);
 
-        stack.Children.Add(Heading("Скриншот страницы"));
+        stack.Children.Add(Heading(L.T("screenshot.title")));
         stack.Children.Add(place);
         stack.Children.Add(row);
         _nextWidth = cardWidth;

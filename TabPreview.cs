@@ -186,13 +186,13 @@ internal sealed class TabPreview
     private void FillMemory(BrowserTab tab)
     {
         _memoryRow.Visibility = tab.IsSettings ? Visibility.Collapsed : Visibility.Visible;
-        _memory.Text = tab.PendingUrl != null ? "Ещё не загружена" : "Текущая RAM: " + (tab.Memory > 0 ? Size(tab.Memory) : "…");
+        _memory.Text = tab.PendingUrl != null ? L.T("tab_preview.not_loaded") : L.T("tab_preview.memory", ("size", tab.Memory > 0 ? Size(tab.Memory) : "…"));
     }
 
     private static string Size(long bytes)
     {
         var mb = bytes / 1048576d;
-        return mb < 1024 ? $"{mb:0} МБ" : $"{mb / 1024:0.0} ГБ";
+        return mb < 1024 ? L.T("units.megabytes", ("size", $"{mb:0}")) : L.T("units.gigabytes", ("size", $"{mb / 1024:0.0}"));
     }
 
     private async Task MeasureAsync(BrowserTab tab)

@@ -75,7 +75,7 @@ public static class TabGhost
 
         public GhostWindow()
         {
-            Title = "MyBrowser — вкладка";
+            Title = L.T("tabs.drag_window_title");
             SystemBackdrop = new TransparentTintBackdrop();
             var row = _row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

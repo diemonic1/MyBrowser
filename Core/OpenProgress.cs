@@ -49,10 +49,10 @@ public sealed class OpenProgress(bool incognito = false, bool extensions = false
     {
         get
         {
-            if (!_done[(int)OpenStage.Data]) return incognito ? "Подготавливаю инкогнито…" : unpack != null ? "Открываю данные сайтов…" : "Подготавливаю профиль…";
-            if (!_done[(int)OpenStage.Engine]) return "Запускаю браузерный движок…";
-            if (!_done[(int)OpenStage.Extensions]) return "Запускаю расширения…";
-            return "Открываю страницу…";
+            if (!_done[(int)OpenStage.Data]) return incognito ? L.T("open_progress.incognito") : unpack != null ? L.T("open_progress.unpacking") : L.T("open_progress.profile");
+            if (!_done[(int)OpenStage.Engine]) return L.T("open_progress.engine");
+            if (!_done[(int)OpenStage.Extensions]) return L.T("open_progress.extensions");
+            return L.T("open_progress.page");
         }
     }
 }

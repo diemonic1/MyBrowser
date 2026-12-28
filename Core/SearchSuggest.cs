@@ -14,8 +14,8 @@ public static class SearchSuggest
     public static async Task<List<string>> FetchAsync(SearchEngine engine, string q, CancellationToken ct)
     {
         var url = (engine == SearchEngine.Yandex
-            ? "https://suggest.yandex.ru/suggest-ff.cgi?uil=ru&part="
-            : "https://suggestqueries.google.com/complete/search?client=firefox&hl=ru&ie=utf-8&oe=utf-8&q=")
+            ? "https://suggest.yandex.ru/suggest-ff.cgi?uil=" + L.Web + "&part="
+            : "https://suggestqueries.google.com/complete/search?client=firefox&hl=" + L.Web + "&ie=utf-8&oe=utf-8&q=")
             + Uri.EscapeDataString(q);
         using var resp = await Http.GetAsync(url, ct);
         resp.EnsureSuccessStatusCode();

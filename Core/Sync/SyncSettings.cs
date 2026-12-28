@@ -54,12 +54,12 @@ public sealed class SyncSettings
     /// <summary>Чего не хватает для подключения (null — всё есть).</summary>
     public string? Problem()
     {
-        if (!Uri.TryCreate(Endpoint.Trim(), UriKind.Absolute, out var u) || u.Scheme != "https") return "Адрес хранилища должен начинаться с https://.";
-        if (Region.Trim().Length == 0) return "Укажите регион.";
-        if (Bucket.Trim().Length == 0) return "Укажите название бакета.";
-        if (KeyId.Trim().Length == 0) return "Укажите Key ID.";
-        if (Secret.Length == 0) return "Укажите Key Secret.";
-        if (Password.Length < 8) return "Придумайте пароль синхронизации — не короче 8 символов.";
+        if (!Uri.TryCreate(Endpoint.Trim(), UriKind.Absolute, out var u) || u.Scheme != "https") return L.T("sync.settings_errors.address");
+        if (Region.Trim().Length == 0) return L.T("sync.settings_errors.region");
+        if (Bucket.Trim().Length == 0) return L.T("sync.settings_errors.bucket");
+        if (KeyId.Trim().Length == 0) return L.T("sync.settings_errors.key_id");
+        if (Secret.Length == 0) return L.T("sync.settings_errors.key_secret");
+        if (Password.Length < 8) return L.T("sync.settings_errors.password");
         return null;
     }
 

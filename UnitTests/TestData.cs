@@ -14,6 +14,7 @@ internal static class TestData
     internal static void UseTempFolders()
     {
         Store.TestRoot = Root;
+        L.Use("ru"); // тексты в проверках — русские, на каком бы языке ни была Windows
         Directory.CreateDirectory(Root);
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {

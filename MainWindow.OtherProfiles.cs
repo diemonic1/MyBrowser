@@ -94,9 +94,8 @@ public sealed partial class MainWindow
         Session.SaveSoon();
     }
 
-    internal static void SayOtherBroken(TabContext context, bool closed) => _ = HostFor(context)?._dialogs.ForPage().Info("Браузерный движок не работает",
-        "У профиля «" + context.Name + "» он несколько раз подряд завершился с ошибкой. "
-        + (closed ? "Вкладки этого профиля закрыты, откройте их снова." : "Закройте вкладки этого профиля и откройте снова."));
+    internal static void SayOtherBroken(TabContext context, bool closed) => _ = HostFor(context)?._dialogs.ForPage().Info(L.T("app.engine_dead_title"),
+        closed ? L.T("app.engine_dead_profile_closed_text", ("name", context.Name)) : L.T("app.engine_dead_profile_text", ("name", context.Name)));
 
     // ───────────────────────────── меню ссылки ─────────────────────────────
 
@@ -107,7 +106,7 @@ public sealed partial class MainWindow
         var current = page.Profile ?? Session.Profile;
         var profiles = Session.Config.Profiles.Where(p => p != current).ToList();
         if (profiles.Count == 0 || Session.Profile == null) return null;
-        var menu = PageMenu.Item(cw, "Открыть в другом профиле", CoreWebView2ContextMenuItemKind.Submenu);
+        var menu = PageMenu.Item(cw, L.T("page_menu.open_in_other_profile"), CoreWebView2ContextMenuItemKind.Submenu);
         foreach (var p in profiles)
         {
             // Замок — пароль ещё спросят: у открытого в окне и у того, чья вкладка уже есть, его нет.

@@ -31,7 +31,7 @@ public sealed class OpenedVault
     /// </summary>
     public static OpenedVault Open(ProfileInfo p, VaultFiles files, byte[] key)
     {
-        if (Opened.ContainsKey(p.Id)) throw new InvalidOperationException("Профиль с паролем уже открыт.");
+        if (Opened.ContainsKey(p.Id)) throw new InvalidOperationException(L.T("profiles.already_open"));
         return Opened[p.Id] = new OpenedVault(p, files, key);
     }
 

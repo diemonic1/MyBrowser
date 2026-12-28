@@ -16,7 +16,7 @@ public sealed class HistoryEntry
 
     [JsonIgnore] public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? UrlUtil.HostOf(Url) : Title;
     [JsonIgnore] public string Host => UrlUtil.HostOf(Url);
-    [JsonIgnore] public string TimeText => TimeUtc.ToLocalTime().ToString("HH:mm");
+    [JsonIgnore] public string TimeText => L.Date(TimeUtc.ToLocalTime(), "HH:mm");
     [JsonIgnore] public object? Icon { get; set; }
 
     public HistoryEntry Copy() => new() { Id = Id, Url = Url, Title = Title, TimeUtc = TimeUtc, SiteId = SiteId };
@@ -205,9 +205,8 @@ public sealed class BrowsingHistory
     public static string DayText(DateTime utc)
     {
         var d = utc.ToLocalTime().Date;
-        if (d == DateTime.Today) return "Сегодня";
-        if (d == DateTime.Today.AddDays(-1)) return "Вчера";
-        var culture = System.Globalization.CultureInfo.GetCultureInfo("ru-RU");
-        return d.Year == DateTime.Today.Year ? d.ToString("d MMMM, dddd", culture) : d.ToString("d MMMM yyyy", culture);
+        if (d == DateTime.Today) return L.T("common.today");
+        if (d == DateTime.Today.AddDays(-1)) return L.T("common.yesterday");
+        return d.Year == DateTime.Today.Year ? L.Date(d, "d MMMM, dddd") : L.Date(d, "d MMMM yyyy");
     }
 }

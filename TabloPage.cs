@@ -29,6 +29,7 @@ public static class TabloPage
     private const string Page = "TabloPage.html";
     private const string WallpaperPath = "mb-wallpaper";
     private const string DataMark = "<!--mb-data-->";
+    private const string TextsMark = "<!--mb-texts-->";
     private const string Prefix = "mb:tablo|";
 
     // ───────────────────────────── файлы страницы ─────────────────────────────
@@ -38,8 +39,23 @@ public static class TabloPage
     {
         var root = Path.Combine(AppContext.BaseDirectory, "Assets", "tablo");
         return Directory.GetFiles(root, "*", SearchOption.AllDirectories)
-            .ToDictionary(f => Path.GetRelativePath(root, f).Replace('\\', '/'), File.ReadAllBytes, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(f => Path.GetRelativePath(root, f).Replace('\\', '/'), Read, StringComparer.OrdinalIgnoreCase);
     });
+
+    /// <summary>Файл страницы с текстами на языке интерфейса: до перезапуска язык не меняется, поэтому подставляются они один раз.</summary>
+    private static byte[] Read(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        return Path.GetFileName(path) switch
+        {
+            Page => Encoding.UTF8.GetBytes(L.InHtml(Encoding.UTF8.GetString(bytes)).Replace(TextsMark, TextsHtml())),
+            "panel.js" => Encoding.UTF8.GetBytes(L.InScript(Encoding.UTF8.GetString(bytes))),
+            _ => bytes,
+        };
+    }
+
+    /// <summary>Тексты для tablo.js. Знаки &lt; &gt; &amp; внутри экранированы.</summary>
+    private static string TextsHtml() => "<script type=\"application/json\" id=\"mb-texts\">" + L.Page("tablo.") + "</script>";
 
     /// <summary>Начать читать файлы страницы, пока подключается движок.</summary>
     public static void Warm() => _ = Assets;

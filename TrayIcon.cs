@@ -93,7 +93,7 @@ public sealed class TrayIcon : IDisposable
         RegisterClass(ref cls);
         // Невидимое окно верхнего уровня, а не «только для сообщений»: сообщение TaskbarCreated (Проводник перезапустился)
         // рассылается только окнам верхнего уровня — по нему значок ставится заново (WinForms NotifyIcon WPF-версии делал это сам).
-        _window = CreateWindowEx(0x80 /* WS_EX_TOOLWINDOW */, "MyBrowserTray", "MyBrowser — значок в трее", 0, 0, 0, 0, 0, 0, 0, cls.hInstance, 0);
+        _window = CreateWindowEx(0x80 /* WS_EX_TOOLWINDOW */, "MyBrowserTray", L.T("tray.window_title"), 0, 0, 0, 0, 0, 0, 0, cls.hInstance, 0);
         var size = Math.Max(16, GetSystemMetrics(49 /* SM_CXSMICON */));
         _plain = Draw(size, false);
         _unread = Draw(size, true);
@@ -121,7 +121,7 @@ public sealed class TrayIcon : IDisposable
     {
         cbSize = Marshal.SizeOf<NOTIFYICONDATA>(), hWnd = _window, uID = 1, uFlags = flags | NIF_MESSAGE | NIF_ICON | NIF_TIP,
         uCallbackMessage = WM_TRAY, hIcon = _total > 0 ? _unread : _plain,
-        szTip = _total > 0 ? $"MyBrowser — непрочитанных: {_total}" : "MyBrowser",
+        szTip = _total > 0 ? L.T("tray.unread", ("count", _total)) : "MyBrowser",
     };
 
     /// <summary>Показывает или прячет значок; программа при этом продолжает работать.</summary>
@@ -146,10 +146,10 @@ public sealed class TrayIcon : IDisposable
     {
         try { SetPreferredAppMode(2 /* ForceDark */); FlushMenuThemes(); } catch { /* старая Windows — обычное меню */ }
         var menu = CreatePopupMenu();
-        AppendMenu(menu, MF_STRING, 1, "Открыть MyBrowser");
-        AppendMenu(menu, MF_STRING, 3, "Настройки…");
+        AppendMenu(menu, MF_STRING, 1, L.T("tray.open"));
+        AppendMenu(menu, MF_STRING, 3, L.T("tray.settings"));
         AppendMenu(menu, MF_SEPARATOR, 0, null);
-        AppendMenu(menu, MF_STRING, 2, "Выход");
+        AppendMenu(menu, MF_STRING, 2, L.T("tray.exit"));
         GetCursorPos(out var p);
         SetForegroundWindow(_window); // иначе меню не закроется щелчком мимо
         var cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, p.X, p.Y, 0, _window, 0);

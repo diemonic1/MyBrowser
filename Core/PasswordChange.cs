@@ -63,7 +63,7 @@ public static class PasswordChange
         var dir = ProfileStore.ProfileDir(p.Id);
         var web = ProfileStore.PlainWebDir(p);
         if (!DataTransfer.WaitForBrowserExit(Path.Combine(web, "EBWebView", "lockfile"), engineWait ?? TimeSpan.FromSeconds(15)))
-            throw new IOException("Браузерный движок профиля ещё не закрылся. Попробуйте через минуту.");
+            throw new IOException(L.T("password.change.engine_busy"));
         var publicKey = Convert.FromBase64String(crypto.PublicKey);
         var mark = new Mark { Sets = true, PublicKey = crypto.PublicKey, HasData = HasData(dir), HasWeb = Directory.Exists(web) };
         Write(p, mark);
@@ -76,7 +76,7 @@ public static class PasswordChange
         var dataVault = ProfileStore.DataVaultPath(p.Id);
         ProfileVault.WriteFiles(dataVault, files, publicKey, p.CreatedUtc);
         Checkpoint?.Invoke("data.vault");
-        if (!Same(files, ProfileVault.ReadFiles(dataVault, privateKey))) throw new InvalidDataException("Зашифрованная копия данных профиля не совпала с исходной.");
+        if (!Same(files, ProfileVault.ReadFiles(dataVault, privateKey))) throw new InvalidDataException(L.T("password.change.copy_mismatch"));
         mark.Data.Add(HashOf(dataVault));
         if (mark.HasWeb)
         {
@@ -108,7 +108,7 @@ public static class PasswordChange
             vault.Flush();
             var files = vault.Snapshot();
             if (!Same(files, File.Exists(dataVault) ? ProfileVault.ReadFiles(dataVault, privateKey) : new()))
-                throw new IOException("Данные последнего сеанса профиля не записались на диск — снять пароль сейчас нельзя. Проверьте, есть ли на диске место.");
+                throw new IOException(L.T("password.change.data_not_written"));
             var mark = new Mark
             {
                 PublicKey = p.Crypto!.PublicKey, HasData = files.ContainsKey(ProfileStore.DataFile), HasWeb = File.Exists(webVault),
@@ -128,12 +128,12 @@ public static class PasswordChange
             foreach (var (path, data) in files)
             {
                 plain.WriteChecked(path, data, durable: true);
-                if (!File.ReadAllBytes(plain.PathOf(path)).AsSpan().SequenceEqual(data)) throw new InvalidDataException("Расшифрованный файл профиля не совпал.");
+                if (!File.ReadAllBytes(plain.PathOf(path)).AsSpan().SequenceEqual(data)) throw new InvalidDataException(L.T("password.change.decrypted_mismatch"));
                 Checkpoint?.Invoke("файл");
             }
             // Остаток прошлой попытки не смешиваем с данными из архива.
             ProfileVault.DeleteFolder(web);
-            if (Directory.Exists(web)) throw new IOException("Старая папка движка профиля занята. Перезапустите программу и попробуйте снова.");
+            if (Directory.Exists(web)) throw new IOException(L.T("password.change.old_folder_busy"));
             if (mark.HasWeb)
             {
                 ProfileVault.UnsealFolder(webVault, web, privateKey);

@@ -48,7 +48,7 @@ public sealed partial class MainWindow
         _syncButton = Look.IconButton("", 38, 34, 15, "", ToggleSyncPopup);
         _syncGlyph = (FontIcon)_syncButton.Children[^1];
         _syncButton.HorizontalAlignment = HorizontalAlignment.Center;
-        Hint.Attach(_syncButton, () => "Синхронизация: " + SyncTitle().ToLowerInvariant(), this, () => SideHint);
+        Hint.Attach(_syncButton, () => L.T("sync.button_tip", ("status", SyncInline())), this, () => SideHint);
         return _syncButton;
     }
 
@@ -81,16 +81,34 @@ public sealed partial class MainWindow
             Glyph = _syncGlyph.Glyph, FontFamily = Look.IconFont, FontSize = 13, Foreground = new SolidColorBrush(SyncColor(SyncHub.Phase)),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         };
-        return new("Синхронизация", false, click) { Icon = _syncMenuGlyph, Tip = SyncTitle() };
+        return new(L.T("sync.title"), false, click) { Icon = _syncMenuGlyph, Tip = SyncTitle() };
+    }
+
+    /// <summary>Подсказка значка профиля; кольцо синхронизации показано — и её состояние.</summary>
+    private string ProfileTip()
+    {
+        var profile = Session.Config.Profiles.Count > 1 ? L.T("main_window.profile_tip", ("name", Session.Profile?.Name))
+            : L.T("main_window.profile_tip_single", ("name", Session.Profile?.Name));
+        return SyncRingShown ? L.T("main_window.profile_tip_sync", ("profile", profile), ("status", SyncInline())) : profile;
     }
 
     private static string SyncTitle() => SyncHub.Phase switch
     {
-        SyncPhase.Synced => "Синхронизировано",
-        SyncPhase.Working => "Синхронизируется…",
-        SyncPhase.Waiting => "Есть неотправленные изменения",
-        SyncPhase.Error => "Не синхронизировано",
-        _ => "Выключена",
+        SyncPhase.Synced => L.T("sync.status.synced"),
+        SyncPhase.Working => L.T("sync.status.working"),
+        SyncPhase.Waiting => L.T("sync.status.waiting"),
+        SyncPhase.Error => L.T("sync.status.error"),
+        _ => L.T("sync.status.off"),
+    };
+
+    /// <summary>То же состояние внутри фразы: «Синхронизация: синхронизировано».</summary>
+    private static string SyncInline() => SyncHub.Phase switch
+    {
+        SyncPhase.Synced => L.T("sync.status_inline.synced"),
+        SyncPhase.Working => L.T("sync.status_inline.working"),
+        SyncPhase.Waiting => L.T("sync.status_inline.waiting"),
+        SyncPhase.Error => L.T("sync.status_inline.error"),
+        _ => L.T("sync.status_inline.off"),
     };
 
     // ───────────────────────────── окно ─────────────────────────────
@@ -138,7 +156,7 @@ public sealed partial class MainWindow
         TextWrapping = TextWrapping.Wrap, LineHeight = size * 1.4, Margin = new Thickness(0, 0, 0, bottom),
     };
 
-    private static string SyncLastText() => $"Последняя проверка: {SyncHub.LastUtc?.ToLocalTime():HH:mm:ss}";
+    private static string SyncLastText() => L.T("sync.panel.last_check", ("time", SyncHub.LastUtc is { } last ? L.Date(last.ToLocalTime(), "HH:mm:ss") : ""));
 
     /// <summary>Всё, что показывает окно, кроме времени последней проверки.</summary>
     private static string SyncShown() => string.Join("\n", SyncHub.Devices.Select(d => $"{d.Name} {d.Utc:O}").Concat(SyncHub.Notes)
@@ -166,10 +184,10 @@ public sealed partial class MainWindow
         head.Children.Add(title);
         body.Children.Add(head);
         if (SyncHub.Error is { } error)
-            body.Children.Add(SyncText(error + " Данные на этом устройстве целы; попробую снова сам.", bottom: 8));
+            body.Children.Add(SyncText(L.T("sync.panel.error_text", ("error", error)), bottom: 8));
         if (SyncHub.LastUtc != null) body.Children.Add(_syncLast = SyncText(SyncLastText(), bottom: 3));
         foreach (var d in SyncHub.Devices)
-            body.Children.Add(SyncText($"«{d.Name}» — отправляло данные {d.Utc.ToLocalTime():dd.MM.yyyy HH:mm}", bottom: 3));
+            body.Children.Add(SyncText(L.T("sync.panel.device_sent", ("name", d.Name), ("time", L.Date(d.Utc.ToLocalTime(), "dd.MM.yyyy HH:mm"))), bottom: 3));
         foreach (var note in SyncHub.Notes) body.Children.Add(SyncText(note, color: SyncBad, bottom: 3));
 
         body.Children.Add(SyncLogHeader());
@@ -184,7 +202,7 @@ public sealed partial class MainWindow
     /// <summary>«Журнал синхронизации»: свёрнут, щелчок разворачивает.</summary>
     private FrameworkElement SyncLogHeader()
     {
-        var label = SyncText("Журнал синхронизации", 13, Look.Text, bottom: 0);
+        var label = SyncText(L.T("sync.journal.title"), 13, Look.Text, bottom: 0);
         label.VerticalAlignment = VerticalAlignment.Center;
         var arrow = new FontIcon
         {
@@ -212,11 +230,11 @@ public sealed partial class MainWindow
         foreach (var r in SyncHub.LogItems)
         {
             var at = r.Utc.ToLocalTime();
-            list.Children.Add(SyncText(at.Date == DateTime.Today ? $"Сегодня, {at:HH:mm:ss}" : $"{at:dd.MM.yyyy, HH:mm:ss}", 12, Look.Text, bottom: 2));
+            list.Children.Add(SyncText(at.Date == DateTime.Today ? L.T("sync.journal.today_at", ("time", L.Date(at, "HH:mm:ss"))) : L.Date(at, "dd.MM.yyyy, HH:mm:ss"), 12, Look.Text, bottom: 2));
             var lines = r.Lines();
             for (var i = 0; i < lines.Count; i++) list.Children.Add(SyncText(lines[i], 12.5, r.Error != null ? SyncBad : null, bottom: i == lines.Count - 1 ? 10 : 2));
         }
-        if (list.Children.Count == 0) list.Children.Add(SyncText("Пока ничего не менялось."));
+        if (list.Children.Count == 0) list.Children.Add(SyncText(L.T("sync.journal.empty")));
         return new ScrollViewer { Content = list, MaxHeight = 280, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 
@@ -227,7 +245,7 @@ public sealed partial class MainWindow
         b.Children.Add(hover); // под текстом и во всю кнопку
         b.Children.Add(new TextBlock
         {
-            Text = "Настройки", FontSize = 13, FontFamily = Look.UiFont, Foreground = new SolidColorBrush(Look.Text),
+            Text = L.T("settings.title"), FontSize = 13, FontFamily = Look.UiFont, Foreground = new SolidColorBrush(Look.Text),
             Margin = new Thickness(14, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
         });
         Motion.AttachHover(b, hover);
@@ -236,7 +254,7 @@ public sealed partial class MainWindow
         {
             e.Handled = true;
             _syncFlyout?.Hide();
-            OpenSettings("Синхронизация");
+            OpenSettings("sync");
         };
         return b;
     }

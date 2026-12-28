@@ -247,8 +247,8 @@ public static class SyncHub
             // Нет сети или сервис лежит — всё реже, до раза в 10 минут; данные при этом целы и догонят потом.
             _next = DateTime.UtcNow + TimeSpan.FromSeconds(Math.Min(600, 30 * Math.Pow(2, Math.Min(_failures, 5))));
             if (_failures == 1) Journal.Log(ex);
-            var text = ex is S3Exception or SyncPasswordException ? ex.Message : "Не получилось: " + ex.Message;
-            if (_failures == 1) Log.Add(new SyncReport { Error = "Ошибка: " + text });
+            var text = ex is S3Exception or SyncPasswordException ? ex.Message : L.T("sync.failed", ("error", ex.Message));
+            if (_failures == 1) Log.Add(new SyncReport { Error = L.T("sync.journal.error", ("error", text)) });
             Set(SyncPhase.Error, text);
         }
         finally { RequestStats.Current.Save(); Gate.Release(); }
@@ -290,12 +290,11 @@ public static class SyncHub
         var blobs = Sum(n => n.StartsWith("k-") || n.StartsWith("b-"));
         var extensions = Sum(n => n.StartsWith("x-"));
         var closed = (await host.UiAsync(() => Session.Config.Profiles.Where(p => p.HasPassword && p != Session.Profile).Select(p => p.Name).ToList()));
-        return (total, $"Всего {Size(total)}: настройки, приложения, закладки и вкладки — {Size(data)}, история — {Size(history)}, " +
-            $"значки и файлы своих расширений — {Size(blobs)}, данные расширений — {Size(extensions)}."
-            + (closed.Count > 0 ? " Без закрытых профилей с паролем: " + string.Join(", ", closed.Select(n => "«" + n + "»")) + " — они добавятся, когда вы их откроете." : ""));
+        return (total, L.T("sync.size.text", ("total", Size(total)), ("data", Size(data)), ("history", Size(history)), ("files", Size(blobs)), ("extensions", Size(extensions)))
+            + (closed.Count > 0 ? " " + L.T("sync.size.closed_profiles", ("names", string.Join(", ", closed.Select(L.Quoted)))) : ""));
     }
 
-    public static string Size(long bytes) => bytes < 1024 * 1024 ? $"{Math.Max(1, bytes / 1024)} КБ" : $"{bytes / 1024d / 1024:0.0} МБ";
+    public static string Size(long bytes) => bytes < 1024 * 1024 ? L.T("units.kilobytes", ("size", Math.Max(1, bytes / 1024))) : L.T("units.megabytes", ("size", $"{bytes / 1024d / 1024:0.0}"));
 
     public static void Enable()
     {
@@ -387,9 +386,8 @@ public static class SyncHub
                 var id = item["profile/".Length..];
                 if (Session.Config.Profiles.FirstOrDefault(p => p.Id == id) is not { IsDefault: false } p || !AskedProfiles.Add(item)) continue;
                 if (MainWindow.Primary is not { } w) return;
-                var answer = await (MainWindow.Focused ?? w).Dialogs.Choose("Профиль «" + p.Name + "» удалён на другом устройстве",
-                    "Удалить его и здесь — со всеми приложениями, входами в аккаунты, закладками и историей? Это нельзя отменить. " +
-                    "Если оставить, профиль вернётся и на другие устройства.", "Удалить", "Оставить");
+                var answer = await (MainWindow.Focused ?? w).Dialogs.Choose(L.T("sync.profile_deleted.title", ("name", p.Name)),
+                    L.T("sync.profile_deleted.text"), L.T("common.delete"), L.T("sync.profile_deleted.keep_button"));
                 if (answer == 0)
                 {
                     if (!await MainWindow.DeleteProfileAsync(p)) AskedProfiles.Remove(item); // спросим ещё раз
@@ -401,10 +399,8 @@ public static class SyncHub
             {
                 if (Session.Config.Profiles.FirstOrDefault(p => p.Id == id) is not { HasPassword: true } p || !AskedProfiles.Add(ProfileRecords.Crypto + id)) continue;
                 if (MainWindow.Primary is not { } w) return;
-                var answer = await (MainWindow.Focused ?? w).Dialogs.Choose("Пароль профиля «" + p.Name + "» есть только здесь",
-                    "На других устройствах этот профиль без пароля: его там сняли, или профиль удаляли, а потом вернули. Чтобы данные не ушли в облако без пароля профиля, " +
-                    "здесь он не синхронизируется.\n\nВернуть пароль на все устройства? Там попросят ввести его. Если пароль больше не нужен — " +
-                    "снимите его и здесь: «Настройки → Профили».", "Вернуть пароль");
+                var answer = await (MainWindow.Focused ?? w).Dialogs.Choose(L.T("sync.password_only_here.title", ("name", p.Name)),
+                    L.T("sync.password_only_here.text"), L.T("sync.password_only_here.return_button"));
                 if (answer == 0 && p.HasPassword) (_engine ?? engine).RestoreProfile(id);
                 Touch();
             }
@@ -743,7 +739,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         catch (Exception ex)
         {
             if (_tried.TryAdd(id, true)) Journal.Log(ex);
-            Notes[id] = "Расширение " + id + " не установилось: " + ex.Message;
+            Notes[id] = L.T("sync.extension_not_installed", ("id", id), ("error", ex.Message));
             return false;
         }
         finally { try { Directory.Delete(temp, true); } catch { /* временная папка */ } }
@@ -761,7 +757,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         catch (Exception ex)
         {
             Journal.Log(ex);
-            Notes[id] = "Расширение " + id + " не скачалось из Chrome Web Store: " + ex.Message + " Попробую снова после перезапуска.";
+            Notes[id] = L.T("sync.extension_not_downloaded", ("id", id), ("error", ex.Message));
         }
     }
 
@@ -934,9 +930,8 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         return await await UiAsync(async () =>
         {
             if (Asked.TryGetValue(p.Id, out var at) && DateTime.UtcNow - at < TimeSpan.FromMinutes(30)) return (bool?)null;
-            var question = (MainWindow.Focused ?? MainWindow.Primary!).Dialogs.Choose("Пропало много закладок и приложений",
-                $"В профиле «{p.Name}» с прошлой синхронизации пропало записей: {count}. Если вы удалили их сами — удалю и на других устройствах. " +
-                "Если нет — верну из облака.", "Удалить везде", "Вернуть");
+            var question = (MainWindow.Focused ?? MainWindow.Primary!).Dialogs.Choose(L.T("sync.mass_delete.title"),
+                L.T("sync.mass_delete.text", ("name", p.Name), ("count", count)), L.T("sync.mass_delete.delete_button"), L.T("sync.mass_delete.return_button"));
             // Профиль закрывают, а вопрос ещё висит — не держим закрытие; спросим в другой раз.
             var stopped = new TaskCompletionSource();
             using var _ = SyncHub.StopToken.Register(() => stopped.TrySetResult());

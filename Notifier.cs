@@ -85,7 +85,7 @@ public sealed class Notifier
         if (m == null) return;
         var life = TimeSpan.FromSeconds(Math.Clamp(s.NotifySeconds, 1, 10));
         var toast = hidden
-            ? new ToastWindow(record.App, appIcon, record.App, "Новое уведомление", null, life)
+            ? new ToastWindow(record.App, appIcon, record.App, L.T("notifications.fallback_title"), null, life)
             : new ToastWindow(record.App, appIcon, record.Title, record.Body, record.AvatarImage as ImageSource, life);
         toast.Clicked += onClick;
         toast.DndChosen += until => _setDnd(until);
@@ -106,8 +106,8 @@ public sealed class Notifier
     public void Test() => Show(new NotificationRecord
     {
         App = "MyBrowser",
-        Title = "Проверка уведомлений",
-        Body = "Так будут выглядеть уведомления сайтов.",
+        Title = L.T("notifications.test_title"),
+        Body = L.T("notifications.test_text"),
         TimeUtc = DateTime.UtcNow,
     }, AppIcon(), () => { });
 

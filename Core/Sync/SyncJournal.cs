@@ -17,27 +17,48 @@ public sealed class SyncReport
     /// <summary>К какому виду относится запись общих данных (docs/SYNC.md, раздел 5).</summary>
     public static string KindOf(string key) => key[..Math.Max(0, key.IndexOf('/'))] switch
     {
-        "bm" => "закладки",
-        "site" => "приложения",
-        "h" => "история",
-        "ui" => "настройки",
-        "profile" or "pcrypto" or "pcolor" or "avatar" => "профили",
-        "ext" or "exh" => "расширения",
-        "f" => key.StartsWith("f/" + SyncState.TabloDir, StringComparison.Ordinal) ? "стартовая страница" : "значки",
-        _ => key == "pins" ? "расширения" : "порядок закладок и приложений",
+        "bm" => "bookmarks",
+        "site" => "apps",
+        "h" => "history",
+        "ui" => "settings",
+        "profile" or "pcrypto" or "pcolor" or "avatar" => "profiles",
+        "ext" or "exh" => "extensions",
+        "f" => key.StartsWith("f/" + SyncState.TabloDir, StringComparison.Ordinal) ? "start_page" : "icons",
+        _ => key == "pins" ? "extensions" : "order",
     };
 
     public static void Count(Dictionary<string, int> to, string kind, int n = 1) => to[kind] = to.GetValueOrDefault(kind) + n;
 
-    private static string Text(Dictionary<string, int> counts) => string.Join(", ", counts.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => c.Key + " — " + c.Value));
+    /// <summary>До появления переводов вместо обозначения вида в журнал писалось его русское название — такие записи читаются и сейчас.</summary>
+    private static readonly Dictionary<string, string> OldKinds = new()
+    {
+        ["закладки"] = "bookmarks",
+        ["приложения"] = "apps",
+        ["история"] = "history",
+        ["настройки"] = "settings",
+        ["профили"] = "profiles",
+        ["расширения"] = "extensions",
+        ["стартовая страница"] = "start_page",
+        ["значки"] = "icons",
+        ["порядок закладок и приложений"] = "order",
+        ["вкладки"] = "tabs",
+        ["просьбы закрыть вкладку"] = "close_requests",
+        ["закрыто вкладок"] = "closed_tabs",
+    };
+
+    // l10n-keys: sync.journal.kind.*
+    private static string KindName(string kind) => L.T("sync.journal.kind." + OldKinds.GetValueOrDefault(kind, kind));
+
+    private static string Text(Dictionary<string, int> counts) => string.Join(", ", counts.GroupBy(c => KindName(c.Key), c => c.Value)
+        .OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Key + " — " + g.Sum()));
 
     /// <summary>Строки для показа.</summary>
     public List<string> Lines()
     {
         var lines = new List<string>();
-        if (Sent.Count > 0) lines.Add("Отправлено: " + Text(Sent));
-        if (Received.Count > 0) lines.Add("Получено: " + Text(Received));
-        if (TabsFrom.Count > 0) lines.Add("Обновились вкладки: " + string.Join(", ", TabsFrom.Select(n => "«" + n + "»")));
+        if (Sent.Count > 0) lines.Add(L.T("sync.journal.sent", ("items", Text(Sent))));
+        if (Received.Count > 0) lines.Add(L.T("sync.journal.received", ("items", Text(Received))));
+        if (TabsFrom.Count > 0) lines.Add(L.T("sync.journal.tabs_updated", ("devices", string.Join(", ", TabsFrom.Select(L.Quoted)))));
         if (Error != null) lines.Add(Error);
         return lines;
     }

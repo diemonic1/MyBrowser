@@ -149,7 +149,7 @@ public static class PageMenu
     /// <summary>Варианты — в самом верху меню, полужирным.</summary>
     private static void AddFixes(IList<MenuFlyoutItemBase> to, List<string> fixes, Action<string> choose)
     {
-        if (fixes.Count == 0) to.Add(new MenuFlyoutItem { Text = "Нет вариантов исправления", IsEnabled = false });
+        if (fixes.Count == 0) to.Add(new MenuFlyoutItem { Text = L.T("page_menu.no_spelling"), IsEnabled = false });
         foreach (var fix in fixes)
         {
             var item = new MenuFlyoutItem { Text = fix, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
@@ -189,7 +189,7 @@ public static class PageMenu
     {
         var sub = new MenuFlyoutSubItem
         {
-            Text = codes.Count == 1 ? "Найден QR-код" : $"Найдены QR-коды: {codes.Count}",
+            Text = codes.Count == 1 ? L.T("page_menu.qr_found") : L.T("page_menu.qr_found_many", ("count", codes.Count)),
             Icon = Glyph("\uED14"),
         };
         foreach (var code in codes)

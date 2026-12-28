@@ -10,7 +10,7 @@ namespace MyBrowser.Next;
 public sealed partial class MainWindow
 {
     /// <summary>Заголовок всех окон инкогнито: на панели задач и в Alt+Tab — ни сайта, ни программы.</summary>
-    internal const string IncognitoTitle = "Инкогнито";
+    internal static readonly string IncognitoTitle = L.T("incognito.title");
 
     /// <summary>Владелец страниц окна инкогнито; null — окно обычное. Меняется только после падения движка.</summary>
     private TabContext? _incognito;
@@ -80,7 +80,7 @@ public sealed partial class MainWindow
     {
         window ??= FocusedAny ?? Primary;
         window?.RevealForDialog();
-        _ = window?._dialogs.ForPage().Info("Инкогнито не открылось", "Не удалось начать режим инкогнито. Подробности — в errors.log.");
+        _ = window?._dialogs.ForPage().Info(L.T("incognito.failed_title"), L.T("incognito.failed_text"));
     }
 
     /// <summary>
@@ -190,9 +190,9 @@ public sealed partial class MainWindow
         try
         {
             window.RevealForDialog();
-            return await window._dialogs.ForPage().Ask("Загрузка не закончена",
-                "Когда закроется последнее окно или вкладка инкогнито, загрузка прервётся. Продолжить её потом не получится.", 420,
-                "Оставить открытым", "Прервать и закрыть") == 1;
+            return await window._dialogs.ForPage().Ask(L.T("incognito.downloads_title"),
+                L.T("incognito.downloads_text"), 420,
+                L.T("incognito.keep_open_button"), L.T("incognito.close_anyway_button")) == 1;
         }
         catch (Exception ex)
         {
@@ -295,6 +295,6 @@ public sealed partial class MainWindow
         _ = StartHomeAsync(fresh);
     }
 
-    internal static void SayIncognitoBroken(TabContext context) => _ = HostFor(context)?._dialogs.ForPage().Info("Браузерный движок не работает",
-        "В режиме инкогнито он несколько раз подряд завершился с ошибкой. Закройте все окна и вкладки инкогнито и откройте снова.");
+    internal static void SayIncognitoBroken(TabContext context) => _ = HostFor(context)?._dialogs.ForPage().Info(L.T("app.engine_dead_title"),
+        L.T("incognito.engine_dead_text"));
 }

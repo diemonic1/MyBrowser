@@ -116,7 +116,7 @@ public sealed partial class SettingsPage : Grid
 
     private sealed record Item(FrameworkElement El, string Text, bool IsGroup);
 
-    private sealed record PageDef(string Icon, string Title, string Hint, bool PreviewEdge, Action Build);
+    private sealed record PageDef(string Icon, string Id, string Title, string Hint, bool PreviewEdge, Action Build);
 
     /// <summary>Настройки изменились (копия); второй параметр — показать всплывающую панель для предпросмотра.</summary>
     public event Action<UiSettings, bool>? Changed;
@@ -137,7 +137,7 @@ public sealed partial class SettingsPage : Grid
     private readonly TextBlock _title = new() { FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Look.Brush(Look.Text), FontFamily = Look.UiFont };
     private readonly TextBlock _hint = new() { FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Foreground = Look.Brush(Look.Muted), Margin = new Thickness(0, 4, 60, 0), FontFamily = Look.UiFont };
     private readonly TextBox _searchBox = new();
-    private const string SearchPlaceholder = "Поиск настроек";
+    private static readonly string SearchPlaceholder = L.T("settings.search_placeholder");
     private Grid _searchClear = null!;
     private List<Item> _cur = new();
 
@@ -147,28 +147,28 @@ public sealed partial class SettingsPage : Grid
         IsTabStop = true;
         _pages =
         [
-            new("", "Общие", "Запуск программы, браузер по умолчанию, ссылки из приложений и данные.", false, BuildGeneral),
-            new("", "Профили", "У каждого профиля свои приложения, входы в аккаунты, закладки, вкладки, уведомления и история. Настройки интерфейса и панелей — общие.", false, BuildProfiles),
-            new("\uE895", "Синхронизация", "Одни и те же профили, приложения, закладки, история и настройки на всех ваших устройствах — через ваше S3-хранилище.", false, BuildSync),
-            new("", "Оформление", "Акцентный цвет, окрашивание панелей и вид загруженных приложений.", false, BuildLook),
-            new("\uE737", "Окно браузера", "На каком мониторе и какого размера открываются окна.", false, BuildWindow),
-            new("\uE80F", "Стартовая вкладка", "Что открывается по «+» и Ctrl+T, и весь вид встроенного табло: часы, дата, погода, поиск, плитки и обои. То же самое — под шестерёнкой на самом табло.", false, BuildStart),
-            new("", "Вкладки", "Что открывается после закрытия вкладки и вид вкладок вверху окна.", false, BuildTabs),
-            new("", "Закладки", "Панель закладок под строкой адреса: когда она видна, импорт из других браузеров и экспорт.", false, BuildBookmarks),
-            new("", "Поиск", "Чем ищет строка адреса и кнопки поиска справа в ней — как на стартовой странице.", false, BuildSearch),
-            new("\uE8CB", "Прокрутка", "Плавная прокрутка страниц колесом мыши.", false, BuildScroll),
-            new("", "Приложения", "Сайты, закреплённые на боковой и всплывающей панелях. Дополнительные приложения спрятаны за кнопкой «⋯».", false, BuildApps),
-            new("", "Боковая панель", "Полоса с приложениями слева в окне браузера.", false, BuildSidebar),
-            new("", "Попап приложения", "Окно, в котором открывается приложение по щелчку на боковой или всплывающей панели.", false, BuildPopups),
-            new("", "Всплывающая панель", "Панель с приложениями у края экрана: когда и где она появляется и как быстро реагирует на курсор.", true, BuildEdgeBehavior),
-            new("", "Вид всплывающей панели", "Цвет, форма, анимация и тень всплывающей панели.", true, BuildEdgeLook),
-            new("", "Иконки приложений", "Размер иконок и счётчики непрочитанных — одинаково на боковой и всплывающей панелях.", true, BuildIcons),
-            new("", "Уведомления", "Уведомления сайтов: «не беспокоить», звук и сколько они видны на экране.", false, BuildNotifications),
-            new("", "Загрузки", "Менеджер загрузок: кнопка у строки адреса, папка для файлов и список скачанного.", false, BuildDownloads),
-            new("", "Расширения", "Расширения Chrome: менеджер у строки адреса, установка из Chrome Web Store, распакованные (dev) и импорт из других браузеров.", false, BuildExtensions),
-            new("", "Сочетания клавиш", "Сочетания клавиш браузера — как в Chrome, Edge и Яндексе.", false, BuildShortcuts),
-            new("\uEDA2", "Данные сайтов", "Cookie и хранилища сайтов текущего профиля: сколько и чего сохранено. Удаление сайта выходит из его аккаунтов.", false, BuildSiteData),
-            new("\uE71B", "Ссылки на приложения", "Сайт может попросить открыть приложение компьютера (tg:, mailto:, videoplayer:). Браузер спрашивает, а выбравшие «Всегда открывать» — здесь.", false, BuildAppLinks),
+            new("", "general", L.T("settings.section.general"), L.T("settings.section.general_hint"), false, BuildGeneral),
+            new("", "profiles", L.T("settings.section.profiles"), L.T("settings.section.profiles_hint"), false, BuildProfiles),
+            new("\uE895", "sync", L.T("settings.section.sync"), L.T("settings.section.sync_hint"), false, BuildSync),
+            new("", "look", L.T("settings.section.look"), L.T("settings.section.look_hint"), false, BuildLook),
+            new("\uE737", "window", L.T("settings.section.window"), L.T("settings.section.window_hint"), false, BuildWindow),
+            new("\uE80F", "start_tab", L.T("settings.section.start_tab"), L.T("settings.section.start_tab_hint"), false, BuildStart),
+            new("", "tabs", L.T("settings.section.tabs"), L.T("settings.section.tabs_hint"), false, BuildTabs),
+            new("", "bookmarks", L.T("settings.section.bookmarks"), L.T("settings.section.bookmarks_hint"), false, BuildBookmarks),
+            new("", "search", L.T("settings.section.search"), L.T("settings.section.search_hint"), false, BuildSearch),
+            new("\uE8CB", "scroll", L.T("settings.section.scroll"), L.T("settings.section.scroll_hint"), false, BuildScroll),
+            new("", "apps", L.T("settings.section.apps"), L.T("settings.section.apps_hint"), false, BuildApps),
+            new("", "sidebar", L.T("settings.section.sidebar"), L.T("settings.section.sidebar_hint"), false, BuildSidebar),
+            new("", "popups", L.T("settings.section.popups"), L.T("settings.section.popups_hint"), false, BuildPopups),
+            new("", "edge", L.T("settings.section.edge"), L.T("settings.section.edge_hint"), true, BuildEdgeBehavior),
+            new("", "edge_look", L.T("settings.section.edge_look"), L.T("settings.section.edge_look_hint"), true, BuildEdgeLook),
+            new("", "icons", L.T("settings.section.icons"), L.T("settings.section.icons_hint"), true, BuildIcons),
+            new("", "notifications", L.T("settings.section.notifications"), L.T("settings.section.notifications_hint"), false, BuildNotifications),
+            new("", "downloads", L.T("settings.section.downloads"), L.T("settings.section.downloads_hint"), false, BuildDownloads),
+            new("", "extensions", L.T("settings.section.extensions"), L.T("settings.section.extensions_hint"), false, BuildExtensions),
+            new("", "keys", L.T("settings.section.keys"), L.T("settings.section.keys_hint"), false, BuildShortcuts),
+            new("\uEDA2", "site_data", L.T("settings.section.site_data"), L.T("settings.section.site_data_hint"), false, BuildSiteData),
+            new("\uE71B", "app_links", L.T("settings.section.app_links"), L.T("settings.section.app_links_hint"), false, BuildAppLinks),
         ];
 
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(260) });
@@ -212,7 +212,7 @@ public sealed partial class SettingsPage : Grid
 
         dock.Children.Add(new TextBlock
         {
-            Text = "НАСТРОЙКИ", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Look.Brush(Look.Muted),
+            Text = L.T("settings.title_caps"), FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Look.Brush(Look.Muted),
             Margin = new Thickness(12, 0, 0, 14), FontFamily = Look.UiFont,
         });
 
@@ -282,7 +282,7 @@ public sealed partial class SettingsPage : Grid
         }
         var version = new TextBlock
         {
-            Text = "Версия " + (typeof(SettingsPage).Assembly.GetName().Version?.ToString(3) ?? ""), FontSize = 12,
+            Text = L.T("app.version", ("version", (typeof(SettingsPage).Assembly.GetName().Version?.ToString(3) ?? ""))), FontSize = 12,
             Foreground = Look.Brush(Color.FromArgb(255, 0x55, 0x55, 0x55)), Margin = new Thickness(12, 14, 0, 0), FontFamily = Look.UiFont,
         };
         list.Children.Add(version);
@@ -291,7 +291,7 @@ public sealed partial class SettingsPage : Grid
         Grid.SetRow(scroll, 2);
         dock.Children.Add(scroll);
 
-        var reset = DialogHost.ButtonOf("Вернуть всё по умолчанию", false, ResetAll);
+        var reset = DialogHost.ButtonOf(L.T("settings.reset_all"), false, ResetAll);
         reset.HorizontalAlignment = HorizontalAlignment.Stretch;
         Grid.SetRow(reset, 3);
         dock.Children.Add(reset);
@@ -321,9 +321,10 @@ public sealed partial class SettingsPage : Grid
 
     // ───────────────────────────── вход и выход ─────────────────────────────
 
-    public void ShowPageNamed(string title)
+    /// <param name="id">Обозначение раздела — второе в списке разделов: «general», «site_data»…</param>
+    public void ShowPageNamed(string id)
     {
-        var index = Array.FindIndex(_pages, p => p.Title == title);
+        var index = Array.FindIndex(_pages, p => p.Id == id);
         if (index < 0) return;
         ClearSearch();
         _page = index;
@@ -331,10 +332,10 @@ public sealed partial class SettingsPage : Grid
         UpdateNav();
     }
 
-    public void ShowBookmarksPage() => ShowPageNamed("Закладки");
-    public void ShowSiteDataPage() => ShowPageNamed("Данные сайтов");
-    public void ShowDownloadsPage() => ShowPageNamed("Загрузки");
-    public void ShowExtensionsPage() => ShowPageNamed("Расширения");
+    public void ShowBookmarksPage() => ShowPageNamed("bookmarks");
+    public void ShowSiteDataPage() => ShowPageNamed("site_data");
+    public void ShowDownloadsPage() => ShowPageNamed("downloads");
+    public void ShowExtensionsPage() => ShowPageNamed("extensions");
 
     /// <summary>Перерисовывает открытую страницу (например, «не беспокоить» включили с уведомления, сменился профиль).</summary>
     public void RefreshPage()
@@ -483,7 +484,7 @@ public sealed partial class SettingsPage : Grid
     private void ShowSearch(bool keepScroll = false)
     {
         var words = Fold(_query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        _title.Text = "Поиск: " + _query;
+        _title.Text = L.T("settings.search_title", ("query", _query));
         _rebuildPending = false;
         _ready = false;
         var result = new List<FrameworkElement>();
@@ -524,7 +525,7 @@ public sealed partial class SettingsPage : Grid
             found += kept.Count(k => !k.IsGroup);
             if (kept.Count == 0) found++;
         }
-        _hint.Text = found == 0 ? "Ничего не нашлось. Попробуйте другое слово." : "Найденное во всех разделах. Щёлкните название раздела, чтобы открыть его целиком.";
+        _hint.Text = found == 0 ? L.T("settings.search_nothing") : L.T("settings.search_found");
         Fill(result, keepScroll);
         _ready = true;
         UpdateNav();
@@ -776,7 +777,7 @@ public sealed partial class SettingsPage : Grid
         };
         Look.BareTextBox(box);
         SetColumn(box, 1);
-        Tip(box, "Щёлкните, чтобы ввести число");
+        Tip(box, L.T("settings.number_tip"));
         var editing = false;
         box.GotFocus += (_, _) =>
         {
@@ -818,7 +819,7 @@ public sealed partial class SettingsPage : Grid
         var hex = Box(get(), 92);
         hex.Padding = new Thickness(6, 4, 6, 4);
         ToolTipService.SetToolTip(hex, null);
-        Tip(hex, "Свой цвет в виде #RRGGBB");
+        Tip(hex, L.T("settings.color_hex_tip"));
         var rings = new List<(string Color, Border Ring)>();
         // Ячейка «свой цвет»: радуга со значком палитры, а когда выбран цвет не из готовых — сам этот цвет в рамке акцента.
         var customFace = new Border { CornerRadius = new CornerRadius(5), BorderBrush = Look.Brush(Color.FromArgb(0x44, 255, 255, 255)), BorderThickness = new Thickness(1) };
@@ -876,7 +877,7 @@ public sealed partial class SettingsPage : Grid
         }
         var customCell = new HandGrid { Margin = new Thickness(0, 2, 5, 2), Background = Look.Brush(Colors.Transparent) };
         customCell.Children.Add(customRing);
-        Tip(customCell, "Свой цвет — выбрать на палитре");
+        Tip(customCell, L.T("settings.color_custom_tip"));
         customCell.Tapped += (_, e) =>
         {
             e.Handled = true;
@@ -964,14 +965,14 @@ public sealed partial class SettingsPage : Grid
             AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = false, Content = body,
         };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        buttons.Children.Add(DialogHost.ButtonOf("Отмена", false, () =>
+        buttons.Children.Add(DialogHost.ButtonOf(L.T("common.cancel"), false, () =>
         {
             timer.Stop();
             pending = "";
             apply(current);
             flyout.Hide();
         }));
-        buttons.Children.Add(DialogHost.ButtonOf("Готово", true, () => flyout.Hide()));
+        buttons.Children.Add(DialogHost.ButtonOf(L.T("common.done"), true, () => flyout.Hide()));
         body.Children.Add(buttons);
 
         var style = new Style(typeof(FlyoutPresenter));
@@ -1018,7 +1019,7 @@ public sealed partial class SettingsPage : Grid
             else if (e.Key == VirtualKey.Escape) { box.Text = current; Paint(true); e.Handled = true; }
         };
         box.LostFocus += (_, _) => Apply();
-        Row(title, hint, Line(box, Button("По умолчанию", () => { box.Text = reset; Apply(); })), value + " По умолчанию"); // и по введённому значению
+        Row(title, hint, Line(box, Button(L.T("common.by_default"), () => { box.Text = reset; Apply(); })), value + " " + L.T("common.by_default")); // и по введённому значению
     }
 
     /// <summary>Поле «нажмите сочетание»: запоминает сочетание с Ctrl или Alt.</summary>
@@ -1026,8 +1027,8 @@ public sealed partial class SettingsPage : Grid
     {
         var box = Box(value, 180, readOnly: true);
         var current = value;
-        box.GotFocus += (_, _) => box.Text = "Нажмите сочетание…";
-        Tip(box, "Щёлкните и нажмите сочетание");
+        box.GotFocus += (_, _) => box.Text = L.T("settings.hotkey.press");
+        Tip(box, L.T("settings.hotkey.tip"));
         box.LostFocus += (_, _) => box.Text = current;
         box.PreviewKeyDown += (_, e) =>
         {
@@ -1041,7 +1042,7 @@ public sealed partial class SettingsPage : Grid
             if (Down(VirtualKey.Menu)) parts.Add("Alt");
             if (Down(VirtualKey.Shift)) parts.Add("Shift");
             if (Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows)) parts.Add("Win");
-            if (!parts.Contains("Ctrl") && !parts.Contains("Alt")) { box.Text = "Нужен Ctrl или Alt"; return; }
+            if (!parts.Contains("Ctrl") && !parts.Contains("Alt")) { box.Text = L.T("settings.hotkey.needs_modifier"); return; }
             // Только клавиши, которые узнаёт и скрипт страниц (буквы, цифры, F1–F12): знаки вроде «,» записались бы как «Alt+188»
             // и в странице не сработали бы.
             string? key = e.Key switch
@@ -1052,13 +1053,13 @@ public sealed partial class SettingsPage : Grid
                 >= VirtualKey.F1 and <= VirtualKey.F12 => e.Key.ToString(),
                 _ => null,
             };
-            if (key == null) { box.Text = "Буква, цифра или F1–F12"; return; }
+            if (key == null) { box.Text = L.T("settings.hotkey.wrong_key"); return; }
             parts.Add(key);
             current = string.Join("+", parts);
             set(current);
             Focus(FocusState.Programmatic);
         };
-        Row(title, hint, Line(box, Button("По умолчанию", () => { current = reset; box.Text = reset; set(reset); })), value + " По умолчанию");
+        Row(title, hint, Line(box, Button(L.T("common.by_default"), () => { current = reset; box.Text = reset; set(reset); })), value + " " + L.T("common.by_default"));
     }
 
     /// <summary>Небольшая кнопка-значок в строке списка (выше, ниже, ещё…).</summary>
@@ -1090,7 +1091,7 @@ public sealed partial class SettingsPage : Grid
         {
             var holder = new CursorGrid(Microsoft.UI.Input.InputSystemCursorShape.IBeam) { HorizontalAlignment = HorizontalAlignment.Left };
             holder.Children.Add(name);
-            Tip(holder, "Щёлкните, чтобы переименовать");
+            Tip(holder, L.T("settings.rename_tip"));
             shown = holder;
         }
         text.Children.Add(shown);

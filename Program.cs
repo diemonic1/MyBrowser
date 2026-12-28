@@ -22,6 +22,7 @@ public static class Program
     {
         AppIdentity.ApplyToProcess(); // до первого окна
         WinRT.ComWrappersSupport.InitializeComWrappers();
+        L.Start(); // язык интерфейса — до первого текста
         args = LaunchOptions.Clean(args);
         var exit = args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase));
         if (args.Length >= 3 && args[0] == "--guard")
@@ -46,6 +47,7 @@ public static class Program
         var relaunched = Mutex.TryOpenExisting(RelaunchName, out var mark);
         mark?.Dispose();
         using var single = new Mutex(true, MutexName, out var first);
+        if (!first && args.Contains(RestartArgument)) first = WaitForPrevious(single);
         if (!first)
         {
             // Запущенной копии можно вывести окно на передний план (Windows разрешает это только тому, кого запустил пользователь).
@@ -88,6 +90,26 @@ public static class Program
         return 0;
     }
 
+    /// <summary>«--restart»: программа перезапускает сама себя (<see cref="Restart"/>) — новая копия ждёт, пока прежняя штатно закроется.</summary>
+    private const string RestartArgument = "--restart";
+
+    /// <summary>Штатный перезапуск: новая копия уже ждёт, эта закрывается как обычно — вкладки и данные сайтов сохраняются.</summary>
+    public static void Restart()
+    {
+        if (Environment.ProcessPath is not { } exe) return;
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { RestartArgument } });
+        App.ExitApp();
+    }
+
+    /// <summary>Прежняя копия закрылась, и её движок отпустил папки. false — не дождались: она ещё работает.</summary>
+    private static bool WaitForPrevious(Mutex single)
+    {
+        try { if (!single.WaitOne(TimeSpan.FromSeconds(60))) return false; }
+        catch (AbandonedMutexException) { /* закрылась, не отпустив: мьютекс теперь наш */ }
+        DataTransfer.WaitForBrowserExit(TimeSpan.FromSeconds(30));
+        return true;
+    }
+
     private static void RelaunchOutside(string[] args)
     {
         if (Environment.ProcessPath is not { } exe) return;
@@ -122,29 +144,29 @@ public static class Program
         var owned = false;
         try
         {
-            stage?.Invoke("Жду, пока программа закроется…");
+            stage?.Invoke(L.T("transfer.waiting_app_close"));
             try { owned = single.WaitOne(TimeSpan.FromSeconds(60)); }
             catch (AbandonedMutexException) { owned = true; }
-            if (owned) stage?.Invoke("Жду, пока браузерный движок допишет данные…");
-            if (!owned) message = "Прежняя копия MyBrowser не закрылась. Закройте её через «Выход» в трее и повторите.";
-            else if (!DataTransfer.WaitForBrowserExit(TimeSpan.FromSeconds(30))) message = "Браузерный движок ещё работает. Подождите немного и повторите.";
+            if (owned) stage?.Invoke(L.T("transfer.waiting_engine"));
+            if (!owned) message = L.T("transfer.app_not_closed");
+            else if (!DataTransfer.WaitForBrowserExit(TimeSpan.FromSeconds(30))) message = L.T("transfer.engine_still_working");
             else if (export)
             {
-                stage?.Invoke("Сохраняю…");
+                stage?.Invoke(L.T("transfer.saving"));
                 DataTransfer.Export(path, progress);
-                message = "Данные сохранены.\nВсе данные сохранены в архив:\n" + path;
+                message = L.T("transfer.saved_text", ("path", path));
             }
             else
             {
-                stage?.Invoke("Загружаю…");
+                stage?.Invoke(L.T("transfer.loading"));
                 var backup = DataTransfer.Import(path);
-                message = "Данные загружены.\nПрежние данные сохранены в папке:\n" + backup;
+                message = L.T("transfer.loaded_text", ("folder", backup));
             }
         }
         catch (Exception ex)
         {
             Journal.Log(ex);
-            message = (export ? "Не удалось сохранить данные.\n" : "Не удалось загрузить данные.\n") + ex.Message;
+            message = export ? L.T("transfer.save_failed_text", ("error", ex.Message)) : L.T("transfer.load_failed_text", ("error", ex.Message));
         }
         finally
         {

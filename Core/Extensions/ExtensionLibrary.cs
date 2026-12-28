@@ -126,11 +126,11 @@ public static class ExtensionLibrary
             key = manifestKey ?? key ?? same?.Key ?? ExtensionPackage.NewKey();
             id = ExtensionPackage.IdFromKey(Convert.FromBase64String(key));
         }
-        if (id == ManagerExtensionId) throw new InvalidOperationException("D!EMONIC | Extension Manager уже встроен в MyBrowser — его не нужно ставить как расширение.");
+        if (id == ManagerExtensionId) throw new InvalidOperationException(L.T("extensions.manager_built_in"));
 
         var info = ExtensionPackage.ReadInfo(folder);
         if (info.Name.Contains("Extension Manager", StringComparison.OrdinalIgnoreCase) && info.Name.Contains("EMONIC"))
-            throw new InvalidOperationException("D!EMONIC | Extension Manager уже встроен в MyBrowser — его не нужно ставить как расширение.");
+            throw new InvalidOperationException(L.T("extensions.manager_built_in"));
         var sub = Sanitize(info.Version) + "_" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
         var target = Path.Combine(Dir, id, sub);
         ExtensionPackage.Prepare(folder, target, key);
@@ -291,7 +291,7 @@ public static class ExtensionLibrary
         var x = Uri.EscapeDataString("id=" + id + "&installsource=ondemand&uc");
         var url = $"https://clients2.google.com/service/update2/crx?response=redirect&prodversion={ProdVersion}&acceptformat=crx2,crx3&x={x}";
         var bytes = await Http.GetByteArrayAsync(url);
-        if (bytes.Length < 4 || bytes[0] != 'C' || bytes[1] != 'r') throw new InvalidDataException("Web Store не отдал пакет расширения.");
+        if (bytes.Length < 4 || bytes[0] != 'C' || bytes[1] != 'r') throw new InvalidDataException(L.T("extensions.store_no_package"));
         return bytes;
     }
 
@@ -574,7 +574,7 @@ public static class ExtensionImport
     private static IEnumerable<(string Browser, string UserData)> Browsers()
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        yield return ("Яндекс Браузер", Path.Combine(local, "Yandex", "YandexBrowser", "User Data"));
+        yield return (L.T("import_browsers.yandex"), Path.Combine(local, "Yandex", "YandexBrowser", "User Data"));
         yield return ("Google Chrome", Path.Combine(local, "Google", "Chrome", "User Data"));
     }
 

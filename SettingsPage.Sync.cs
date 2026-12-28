@@ -28,38 +28,35 @@ public sealed partial class SettingsPage
         if (SyncHub.IsEnabled) BuildSyncOn(s);
         else BuildSyncOff(s);
 
-        Group("Что синхронизируется");
-        Note("Профили, приложения, закладки, история, настройки интерфейса и панелей, значки, список расширений. Открытые вкладки у каждого устройства свои: " +
-             "вкладки других устройств открываются кнопкой с названием устройства слева от вкладок. История и вкладки отправляются через пять минут, " +
-             "при закрытии браузера и когда вы открываете окно синхронизации, остальное — через несколько секунд. Данные расширения переносятся один раз — когда оно впервые ставится на новом устройстве.");
-        Note("Расширения приезжают выключенными — включаете их вы сами, и на каждом устройстве отдельно.");
-        Note("Не переносятся: входы на сайты (Windows шифрует их ключом компьютера — войти нужно один раз на каждом устройстве), места и размеры окон, " +
-             "папка загрузок и список загрузок, монитор и аппаратное ускорение, автоимпорт закладок, уведомления.");
-        Note("Профиль с паролем сверяется, только пока он открыт, и в облаке закрыт ещё и своим паролем.");
+        Group(L.T("settings.sync.what_group"));
+        Note(L.T("settings.sync.what_note"));
+        Note(L.T("settings.sync.extensions_note"));
+        Note(L.T("settings.sync.not_synced_note"));
+        Note(L.T("settings.sync.password_profile_note"));
     }
 
     private void BuildSyncOn(SyncSettings s)
     {
         var state = SyncHub.Phase switch
         {
-            SyncPhase.Error => "Ошибка: " + SyncHub.Error,
-            SyncPhase.Synced => "Синхронизировано.",
-            SyncPhase.Working => "Идёт синхронизация…",
-            _ => "Есть неотправленные изменения.",
+            SyncPhase.Error => L.T("settings.sync.state_error", ("error", SyncHub.Error)),
+            SyncPhase.Synced => L.T("settings.sync.state_synced"),
+            SyncPhase.Working => L.T("settings.sync.state_working"),
+            _ => L.T("settings.sync.state_waiting"),
         };
-        if (SyncHub.LastUtc is { } last) state += $" Последняя проверка: {last.ToLocalTime():HH:mm:ss}.";
-        ButtonRow("Синхронизация включена", state, "Синхронизировать сейчас", SyncHub.SyncNow);
+        if (SyncHub.LastUtc is { } last) state += " " + L.T("settings.sync.state_last_check", ("time", L.Date(last.ToLocalTime(), "HH:mm:ss")));
+        ButtonRow(L.T("settings.sync.enabled"), state, L.T("settings.sync.sync_now_button"), SyncHub.SyncNow);
         foreach (var note in SyncHub.Notes) Note(note);
 
-        Group("Устройства");
-        Row(s.DeviceName, "Это устройство.", new Border());
-        foreach (var d in SyncHub.Devices) Row(d.Name, $"Отправляло данные {d.Utc.ToLocalTime():dd.MM.yyyy HH:mm}.", new Border());
+        Group(L.T("settings.sync.devices_group"));
+        Row(s.DeviceName, L.T("settings.sync.this_device_hint"), new Border());
+        foreach (var d in SyncHub.Devices) Row(d.Name, L.T("settings.sync.device_sent", ("date", L.Date(d.Utc.ToLocalTime(), "dd.MM.yyyy HH:mm"))), new Border());
 
         BuildRequestStats(s);
 
-        Group("Хранилище");
-        Row(s.Bucket + "/" + s.Folder, s.Endpoint + ". Чтобы изменить подключение, отключите синхронизацию.", new Border());
-        ButtonRow("Отключить", "Данные на этом устройстве останутся, но дальше будут меняться отдельно.", "Отключить…", DisableSync);
+        Group(L.T("settings.sync.storage_group"));
+        Row(s.Bucket + "/" + s.Folder, L.T("settings.sync.storage_hint", ("address", s.Endpoint)), new Border());
+        ButtonRow(L.T("settings.sync.disable"), L.T("settings.sync.disable_hint"), L.T("settings.sync.disable_button"), DisableSync);
     }
 
     private bool _statsOpen;
@@ -67,55 +64,55 @@ public sealed partial class SettingsPage
     /// <summary>Свёрнутая «Статистика»: сколько запросов к хранилищу сделали за месяц все устройства.</summary>
     private void BuildRequestStats(SyncSettings s)
     {
-        static string Number(long n) => n.ToString("#,0", System.Globalization.CultureInfo.GetCultureInfo("ru-RU"));
+        static string Number(long n) => n.ToString("#,0", L.Culture);
+        static string KindName(string kind) => kind == RequestStats.Other ? L.T("settings.sync.requests_other_name") : kind;
         FrameworkElement Total(long n) { var t = RowTitle(Number(n)); t.TextWrapping = TextWrapping.NoWrap; return t; }
 
         var devices = RequestStats.Current.Devices(s.DeviceName);
         var kinds = RequestStats.ByKind(devices);
-        Group("Статистика");
-        ButtonRow("Запросы к хранилищу", $"С 1 числа этого месяца, со всех устройств: {Number(kinds.Sum(k => k.Count))}.", _statsOpen ? "Скрыть" : "Показать",
+        Group(L.T("settings.sync.stats_group"));
+        ButtonRow(L.T("settings.sync.requests"), L.T("settings.sync.requests_hint", ("count", Number(kinds.Sum(k => k.Count)))), _statsOpen ? L.T("common.hide") : L.T("common.show"),
             () => { _statsOpen = !_statsOpen; Rebuild(); });
         if (!_statsOpen) return;
         foreach (var (kind, count) in kinds)
-            Row(kind, kind switch
+            Row(KindName(kind), kind switch
             {
-                "GET" => "Проверка, чтение и список файлов.",
-                "PUT" => "Запись файлов.",
-                "POST" => "Синхронизация таких запросов не делает.",
-                "DELETE" => "Удаление старых файлов.",
-                _ => "PATCH и остальные.",
+                "GET" => L.T("settings.sync.requests_get"),
+                "PUT" => L.T("settings.sync.requests_put"),
+                "POST" => L.T("settings.sync.requests_post"),
+                "DELETE" => L.T("settings.sync.requests_delete"),
+                _ => L.T("settings.sync.requests_other"),
             }, Total(count));
         foreach (var d in devices)
-            Row(d.Name, string.Join(", ", RequestStats.ByKind([d]).Where(k => k.Count > 0).Select(k => k.Kind + " — " + Number(k.Count))) is { Length: > 0 } text ? text : "Запросов не было.",
+            Row(d.Name, string.Join(", ", RequestStats.ByKind([d]).Where(k => k.Count > 0).Select(k => KindName(k.Kind) + " — " + Number(k.Count))) is { Length: > 0 } text ? text : L.T("settings.sync.requests_none"),
                 Total(d.Counts.Values.Sum()));
-        Note("Числа других устройств — на момент, когда они последний раз отправляли данные. 1 числа каждого месяца счёт начинается заново.");
+        Note(L.T("settings.sync.requests_note"));
     }
 
     private void BuildSyncOff(SyncSettings s)
     {
-        Group("Хранилище");
-        SyncField("Адрес", "Сервер S3. У Cloud.ru — https://s3.cloud.ru.", s.Endpoint, v => s.Endpoint = v);
-        SyncField("Регион", "У Cloud.ru — ru-central-1.", s.Region, v => s.Region = v);
-        SyncField("Tenant ID", "Есть только у Cloud.ru. Для другого S3 оставьте пустым.", s.TenantId, v => s.TenantId = v);
-        SyncField("Бакет", "Название бакета. Он должен быть приватным.", s.Bucket, v => s.Bucket = v);
-        SyncField("Папка", "Папка внутри бакета — рядом могут лежать данные других программ.", s.Folder, v => s.Folder = v);
-        SyncField("Key ID", "Ключ доступа. У других S3 называется Access Key.", s.KeyId, v => s.KeyId = v);
-        SyncSecret("Key Secret", "Секретный ключ. Хранится на этом компьютере зашифрованным.", s.SecretProtected != null, v => s.Secret = v);
+        Group(L.T("settings.sync.storage_group"));
+        SyncField(L.T("settings.sync.endpoint"), L.T("settings.sync.endpoint_hint"), s.Endpoint, v => s.Endpoint = v);
+        SyncField(L.T("settings.sync.region"), L.T("settings.sync.region_hint"), s.Region, v => s.Region = v);
+        SyncField("Tenant ID", L.T("settings.sync.tenant_id_hint"), s.TenantId, v => s.TenantId = v);
+        SyncField(L.T("settings.sync.bucket"), L.T("settings.sync.bucket_hint"), s.Bucket, v => s.Bucket = v);
+        SyncField(L.T("settings.sync.folder"), L.T("settings.sync.folder_hint"), s.Folder, v => s.Folder = v);
+        SyncField("Key ID", L.T("settings.sync.key_id_hint"), s.KeyId, v => s.KeyId = v);
+        SyncSecret("Key Secret", L.T("settings.sync.key_secret_hint"), s.SecretProtected != null, v => s.Secret = v);
 
-        Group("Это устройство");
-        SyncField("Название", "Под этим именем его увидят другие устройства.", s.DeviceName, v => s.DeviceName = v);
-        SyncSecret("Пароль синхронизации", "Придумайте сами, не короче 8 символов; на всех устройствах — один и тот же. Им шифруются данные до отправки: " +
-            "хранилище видит только шифр. Забудете — копию в облаке не открыть (данные на устройствах останутся).",
+        Group(L.T("settings.sync.this_device_group"));
+        SyncField(L.T("common.name"), L.T("settings.sync.device_name_hint"), s.DeviceName, v => s.DeviceName = v);
+        SyncSecret(L.T("settings.sync.password"), L.T("settings.sync.password_hint"),
             s.PasswordProtected != null, v => s.Password = v);
 
-        Group("Проверка и включение");
-        ButtonRow("Проверить связь", "Записывает в вашу папку маленький пробный файл, читает его и удаляет.", "Проверить",
+        Group(L.T("settings.sync.enable_group"));
+        ButtonRow(L.T("settings.sync.check"), L.T("settings.sync.check_hint"), L.T("settings.sync.check_button"),
             () => RunSync(async () => _syncResult = (await SyncHub.TestAsync()).Text), _syncBusy);
-        ButtonRow("Посчитать размер", "Собирает и шифрует данные только в памяти — в облако ничего не уходит.", "Посчитать",
+        ButtonRow(L.T("settings.sync.measure"), L.T("settings.sync.measure_hint"), L.T("settings.sync.measure_button"),
             () => RunSync(async () => _syncResult = (await SyncHub.MeasureAsync()).Text), _syncBusy);
-        Row("Включить синхронизацию", "Сначала проверит связь и посчитает размер, потом спросит.",
-            Button("Включить…", () => RunSync(EnableSyncAsync), primary: true, opacity: _syncBusy ? 0.4 : 1), "Включить");
-        if (_syncBusy) Note("Подождите…");
+        Row(L.T("settings.sync.enable"), L.T("settings.sync.enable_hint"),
+            Button(L.T("settings.sync.enable_button"), () => RunSync(EnableSyncAsync), primary: true, opacity: _syncBusy ? 0.4 : 1), L.T("common.enable"));
+        if (_syncBusy) Note(L.T("common.wait"));
         else if (_syncResult != null) Note(_syncResult);
     }
 
@@ -131,7 +128,7 @@ public sealed partial class SettingsPage
     {
         var box = DialogHost.PasswordBoxOf();
         box.Width = 320;
-        box.PlaceholderText = saved ? "сохранён" : "";
+        box.PlaceholderText = saved ? L.T("settings.sync.secret_saved") : "";
         box.PasswordChanged += (_, _) => { if (box.Password.Length > 0) set(box.Password); };
         box.LostFocus += (_, _) => SaveSync();
         Row(title, hint, box);
@@ -165,14 +162,13 @@ public sealed partial class SettingsPage
         if (Host == null) return;
         var (text, hasOthers) = await SyncHub.TestAsync();
         // Первое устройство: сверить пароль не с чем, опечатка закрыла бы облачную копию навсегда.
-        if (!hasOthers && await Host.Dialogs.AskPassword("Повторите пароль синхронизации", "Других устройств в облаке пока нет, проверить пароль не по чему.",
-                pw => pw == SyncHub.Settings.Password ? null : "Не совпадает с введённым в настройках.") == null)
+        if (!hasOthers && await Host.Dialogs.AskPassword(L.T("settings.sync.repeat_password_title"), L.T("settings.sync.repeat_password_text"),
+                pw => pw == SyncHub.Settings.Password ? null : L.T("settings.sync.repeat_password_mismatch")) == null)
             return;
         var size = (await SyncHub.MeasureAsync()).Text;
-        var answer = await Host.Dialogs.Choose("Включить синхронизацию?",
-            text + "\n\nК отправке: " + size + "\n\n" + (hasOthers
-                ? "Данные этого устройства объединятся с облачными: одинаковые закладки и приложения не удвоятся, а настройки возьмутся из облака."
-                : "Это первое устройство: в облако уйдёт копия его данных."), "Включить", "Отмена");
+        var answer = await Host.Dialogs.Choose(L.T("settings.sync.enable_title"),
+            hasOthers ? L.T("settings.sync.enable_join_text", ("check", text), ("size", size))
+                : L.T("settings.sync.enable_first_text", ("check", text), ("size", size)), L.T("common.enable"), L.T("common.cancel"));
         if (answer != 0) { _syncResult = size; return; }
         SyncHub.Enable();
     }
@@ -180,15 +176,15 @@ public sealed partial class SettingsPage
     private async void DisableSync()
     {
         if (Host == null) return;
-        var answer = await Host.Dialogs.Choose("Отключить синхронизацию?",
-            "Данные на этом устройстве останутся. Копию этого устройства в облаке можно оставить или удалить; копии других устройств не изменятся.",
-            "Отключить", "Отключить и удалить копию");
+        var answer = await Host.Dialogs.Choose(L.T("settings.sync.disable_title"),
+            L.T("settings.sync.disable_text"),
+            L.T("settings.sync.disable_confirm"), L.T("settings.sync.disable_and_delete"));
         if (answer < 0) return;
         try { await SyncHub.DisableAsync(answer == 1); }
         catch (Exception ex)
         {
             Journal.Log(ex);
-            await Host.Dialogs.Info("Синхронизация отключена", "Но копия в облаке не удалилась: " + ex.Message);
+            await Host.Dialogs.Info(L.T("settings.sync.disabled_title"), L.T("settings.sync.copy_not_deleted", ("error", ex.Message)));
         }
         Rebuild();
     }

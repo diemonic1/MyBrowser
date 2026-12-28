@@ -48,8 +48,8 @@ public sealed partial class DialogHost
                 Text = hint, FontSize = 12.5, Margin = new Thickness(0, -6, 0, 14), TextWrapping = TextWrapping.Wrap,
                 Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont,
             });
-        var first = PasswordField(stack, isNew ? "Новый пароль" : "Пароль");
-        var second = isNew ? PasswordField(stack, "Ещё раз") : null;
+        var first = PasswordField(stack, isNew ? L.T("password.new") : L.T("password.password"));
+        var second = isNew ? PasswordField(stack, L.T("password.again")) : null;
         var error = new TextBlock
         {
             FontSize = 12.5, Margin = new Thickness(0, -4, 0, 10), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
@@ -66,10 +66,10 @@ public sealed partial class DialogHost
             string? problem = null;
             if (second != null)
             {
-                if (text.Length < 4) problem = "Пароль — не короче 4 символов.";
-                else if (text != second.Password) problem = "Пароли не совпадают.";
+                if (text.Length < 4) problem = L.T("password.too_short");
+                else if (text != second.Password) problem = L.T("password.mismatch");
             }
-            else if (text.Length == 0) problem = "Введите пароль.";
+            else if (text.Length == 0) problem = L.T("password.empty");
             if (problem == null && check != null)
             {
                 // Проверка долгая (сотни тысяч повторов) — в фоне; окно не закрывается, пока она идёт.
@@ -78,7 +78,7 @@ public sealed partial class DialogHost
                 first.IsEnabled = false;
                 foreach (var b in new[] { submit, cancel }) { b.IsHitTestVisible = false; b.Opacity = 0.4; }
                 try { problem = await Task.Run(() => check(text)); }
-                catch (Exception ex) { Journal.Log(ex); problem = "Не удалось проверить пароль: " + ex.Message; }
+                catch (Exception ex) { Journal.Log(ex); problem = L.T("password.check_failed", ("error", ex.Message)); }
                 finally
                 {
                     first.IsEnabled = true;
@@ -97,8 +97,8 @@ public sealed partial class DialogHost
             Finish(text, stack); // своё окно: за время проверки поверх могло встать другое
         }
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        submit = ButtonOf(isNew ? "Сохранить" : "Войти", true, Submit);
-        cancel = ButtonOf("Отмена", false, () => { if (!busy) Finish(null, stack); });
+        submit = ButtonOf(isNew ? L.T("common.save") : L.T("password.sign_in_button"), true, Submit);
+        cancel = ButtonOf(L.T("common.cancel"), false, () => { if (!busy) Finish(null, stack); });
         buttons.Children.Add(submit);
         buttons.Children.Add(cancel);
         stack.Children.Add(buttons);

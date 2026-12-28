@@ -246,16 +246,16 @@ public sealed class PageWindow : Window
         void Add(string glyph, double size, string tip, Action click) => _buttons.Children.Add(Look.IconButton(glyph, 34, HeaderHeight, size, tip, click, Look.Muted));
         if (IsPicture)
         {
-            if (back != null) Add("\uE8A7", 12, "Вернуться на вкладку", () => { Close(); back(); });
+            if (back != null) Add("\uE8A7", 12, L.T("page_window.back_to_tab"), () => { Close(); back(); });
         }
         else
         {
-            Add("\uE72C", 12, "Обновить", () => { try { View.CoreWebView2?.Reload(); } catch (Exception ex) { Journal.Log(ex); } });
-            Add("\uE921", 10, "Свернуть", () => _presenter.Minimize());
-            Add("\uE922", 10, "Развернуть", () => { if (_presenter.State == OverlappedPresenterState.Maximized) _presenter.Restore(); else _presenter.Maximize(); });
+            Add("\uE72C", 12, L.T("common.reload"), () => { try { View.CoreWebView2?.Reload(); } catch (Exception ex) { Journal.Log(ex); } });
+            Add("\uE921", 10, L.T("common.minimize"), () => _presenter.Minimize());
+            Add("\uE922", 10, L.T("common.maximize"), () => { if (_presenter.State == OverlappedPresenterState.Maximized) _presenter.Restore(); else _presenter.Maximize(); });
             _maxGlyph = ((Grid)_buttons.Children[^1]).Children.OfType<FontIcon>().LastOrDefault();
         }
-        _buttons.Children.Add(Look.IconButton("\uE8BB", 38, HeaderHeight, 10, "Закрыть", Close, Look.Muted,
+        _buttons.Children.Add(Look.IconButton("\uE8BB", 38, HeaderHeight, 10, L.T("common.close"), Close, Look.Muted,
             Color.FromArgb(0x4D, 0xFF, 0x57, 0x57), Color.FromArgb(255, 0xFF, 0x8A, 0x8A)));
         foreach (var b in _buttons.Children.OfType<Grid>()) Hint.Attach(b, (string)b.Tag, this, HintSide.Below);
         Grid.SetColumn(_buttons, 2);

@@ -100,7 +100,7 @@ public sealed class EdgePanelWindow : Window
 
     public EdgePanelWindow()
     {
-        Title = "MyBrowser — всплывающая панель";
+        Title = L.T("edge_panel.window_title");
         SystemBackdrop = new TransparentTintBackdrop();
 
         _body.Children.Add(_stack);
@@ -188,7 +188,7 @@ public sealed class EdgePanelWindow : Window
         BuildOpenCell();
         foreach (var grip in new[] { _gripStart, _gripEnd })
         {
-            Hint.Attach(grip, () => "Перетащите, чтобы передвинуть панель", this, () => HintSideFor(_s.EdgeSide));
+            Hint.Attach(grip, () => L.T("edge_panel.move_tip"), this, () => HintSideFor(_s.EdgeSide));
             grip.PointerEntered += (_, _) => GripMark(grip, true);
             grip.PointerExited += (_, _) => GripMark(grip, Moving);
             grip.PointerPressed += (_, e) =>
@@ -739,7 +739,7 @@ public sealed class EdgePanelWindow : Window
         _openTile.VerticalAlignment = VerticalAlignment.Center;
         _openTile.Children.Add(_openGlyph);
         _openCell.Children.Add(_openTile);
-        Hint.Attach(_openCell, () => "Открыть браузер", this, () => HintSideFor(_s.EdgeSide));
+        Hint.Attach(_openCell, () => L.T("edge_panel.open_browser"), this, () => HintSideFor(_s.EdgeSide));
         AppTile.AttachScale(_openCell, _openTile, releaseTo: 1f);
         _openCell.Tapped += (_, _) => OpenClicked?.Invoke();
     }

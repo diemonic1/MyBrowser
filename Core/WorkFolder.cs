@@ -123,14 +123,14 @@ public sealed class WorkFolder
     {
         if (!_complete) return;
         if (!DataTransfer.WaitForBrowserExit(System.IO.Path.Combine(Path, "EBWebView", "lockfile"), engineWait))
-            throw new IOException("Браузерный движок не отпустил рабочую папку профиля.");
+            throw new IOException(L.T("profiles.engine_holds_folder"));
         using var lk = ProfileRecovery.Lock(Path);
         if (Directory.Exists(Path)) ProfileVault.SealFolder(Path, ProfileStore.WebVaultPath(_id), _publicKey, _stamp);
     }
 }
 
 /// <summary>Прошлый сеанс профиля не запечатался: открывать его копию нельзя — она старее.</summary>
-public sealed class PreviousSessionException() : Exception("Данные прошлого сеанса профиля ещё не запечатаны.");
+public sealed class PreviousSessionException() : Exception(L.T("profiles.previous_session_not_sealed"));
 
 /// <summary>
 /// Куда идут ошибки, пока программа имеет дело с профилем с паролем. Такой профиль открыт — в его зашифрованные файлы. Из него ушли, но движок

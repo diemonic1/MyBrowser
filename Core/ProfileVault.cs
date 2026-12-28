@@ -147,7 +147,7 @@ public static class ProfileVault
     {
         var root = Path.GetFullPath(folder);
         if (File.Exists(Path.Combine(root, UnpackingMarker)))
-            throw new InvalidOperationException("Папка профиля распакована не до конца — запечатывать её нельзя.");
+            throw new InvalidOperationException(L.T("profiles.vault.partly_unpacked"));
         var cookieKey = CookieKey.Read(Path.Combine(root, "EBWebView", "Local State"));
         try
         {
@@ -195,7 +195,7 @@ public static class ProfileVault
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                throw new IOException("Не удалось запечатать файл профиля «" + file + "»: " + ex.Message, ex);
+                throw new IOException(L.T("profiles.vault.seal_failed", ("file", file), ("error", ex.Message)), ex);
             }
         }
     }
@@ -516,7 +516,7 @@ public static class ProfileVault
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed++; }
                 }
-                if (failed > 0) throw new IOException("Не удалилось файлов: " + failed + " в " + folder);
+                if (failed > 0) throw new IOException(L.T("profiles.vault.files_not_deleted", ("count", failed), ("folder", folder)));
                 Directory.Delete(folder, recursive: true);
                 return;
             }
@@ -606,7 +606,7 @@ public static class ProfileVault
         while (true)
         {
             var type = s.ReadByte();
-            if (type < 0) throw new EndOfStreamException("Архив профиля обрывается."); // конец архива — всегда нулевой байт
+            if (type < 0) throw new EndOfStreamException(L.T("profiles.vault.truncated")); // конец архива — всегда нулевой байт
             if (type == 0) yield break;
             var lenBuf = new byte[2];
             s.ReadExactly(lenBuf);
@@ -730,7 +730,7 @@ public static class ProfileVault
             _in = input;
             var magic = new byte[4];
             input.ReadExactly(magic);
-            if (!magic.AsSpan().SequenceEqual(Magic)) throw new InvalidDataException("Это не файл профиля MyBrowser.");
+            if (!magic.AsSpan().SequenceEqual(Magic)) throw new InvalidDataException(L.T("profiles.vault.not_profile_file"));
             var lenBuf = new byte[2];
             input.ReadExactly(lenBuf);
             var wrapped = new byte[BitConverter.ToUInt16(lenBuf)];
@@ -765,7 +765,7 @@ public static class ProfileVault
             var raw = BitConverter.ToInt32(head);
             var last = raw < 0;
             var len = raw & int.MaxValue;
-            if (len > ChunkSize) throw new InvalidDataException("Файл профиля повреждён.");
+            if (len > ChunkSize) throw new InvalidDataException(L.T("profiles.vault.damaged"));
             var cipher = new byte[len];
             _in.ReadExactly(cipher);
             var tag = new byte[16];

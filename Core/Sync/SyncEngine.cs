@@ -205,14 +205,14 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             var r = await store.GetAsync(name, remote.ETag, ct);
             if (r.NotModified || r.Data == null) continue;
             var manifest = Parse<SyncManifest>(SyncCrypto.Open(key, name, r.Data));
-            if (manifest.Format > 1) throw new InvalidDataException("На устройстве «" + manifest.Name + "» более новая версия синхронизации. Обновите MyBrowser здесь.");
+            if (manifest.Format > 1) throw new InvalidDataException(L.T("sync.errors.newer_version", ("device", manifest.Name)));
             remote.Manifest = manifest;
             remote.ETag = r.ETag;
             if (manifest.Requests is { } counts) requests?.Received(id, manifest.Name, counts);
         }
     }
 
-    private static T Parse<T>(byte[] data) => JsonSerializer.Deserialize<T>(data, SyncProfile.Json) ?? throw new InvalidDataException("Пустой файл синхронизации.");
+    private static T Parse<T>(byte[] data) => JsonSerializer.Deserialize<T>(data, SyncProfile.Json) ?? throw new InvalidDataException(L.T("sync.errors.empty_file"));
     private static byte[] Bytes<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, SyncProfile.Json);
 
     private T? ReadLocal<T>(string name) where T : class => new FolderFiles(host.StateDir).ReadJson<T>(name, SyncProfile.Json);
@@ -385,16 +385,15 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         {
             if (crypto != null && p.Crypto?.PublicKey != crypto.PublicKey)
             {
-                Skipped[p.Id] = "Профилю «" + p.Name + "» задали пароль на другом устройстве. Задайте этот же пароль здесь — и он снова будет синхронизироваться.";
+                Skipped[p.Id] = L.T("sync.skipped.password_set_elsewhere", ("name", p.Name));
                 return;
             }
             if (crypto == null && p.Crypto != null)
             {
                 // Здесь у профиля пароль, а ключей в общих данных нет: файлы ушли бы закрытыми только паролем синхронизации.
                 Skipped[p.Id] = IsProfileDeleted(p.Id)
-                    ? "Профиль «" + p.Name + "» удалён на другом устройстве. Пока вы не решите, удалить его здесь или оставить, он не синхронизируется."
-                    : "У профиля «" + p.Name + "» пароль есть только на этом устройстве, поэтому он не синхронизируется. Верните пароль на остальные устройства " +
-                      "(программа спросит об этом после запуска) или снимите его и здесь.";
+                    ? L.T("sync.skipped.deleted_elsewhere", ("name", p.Name))
+                    : L.T("sync.skipped.password_only_here", ("name", p.Name));
                 return;
             }
             Skipped.TryRemove(p.Id, out _);
@@ -722,8 +721,8 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         foreach (var (name, _, _) in changed)
         {
             if (_unsent.Remove(name, out var counts)) foreach (var (kind, n) in counts) SyncReport.Count(Report.Sent, kind, n);
-            if (name.StartsWith("t-", StringComparison.Ordinal)) SyncReport.Count(Report.Sent, "вкладки", output[name].Items);
-            if (name.StartsWith("q-", StringComparison.Ordinal) && output[name].Items > 0) SyncReport.Count(Report.Sent, "просьбы закрыть вкладку", output[name].Items);
+            if (name.StartsWith("t-", StringComparison.Ordinal)) SyncReport.Count(Report.Sent, "tabs", output[name].Items);
+            if (name.StartsWith("q-", StringComparison.Ordinal) && output[name].Items > 0) SyncReport.Count(Report.Sent, "close_requests", output[name].Items);
         }
         foreach (var n in stale) await store.DeleteAsync(Path(device, n), ct);
     }
@@ -781,7 +780,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             if (match.Count > 0)
             {
                 await host.Ui(() => { host.CloseTabs(p, match); return true; });
-                SyncReport.Count(Report.Received, "закрыто вкладок", match.Count);
+                SyncReport.Count(Report.Received, "closed_tabs", match.Count);
                 closed = true;
             }
             remote.Asked[p.Id] = rev;
@@ -816,12 +815,12 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         try
         {
             if ((await store.GetAsync(name, null, ct)).Data is not { } back || !SyncCrypto.Open(key, name, back).AsSpan().SequenceEqual(probe))
-                throw new S3Exception("Пробный файл прочитался не таким, каким был записан.");
+                throw new S3Exception(L.T("sync.errors.probe_mismatch"));
         }
         finally { await store.DeleteAsync(name, ct); }
         _listed = default;
         await ReadManifestsAsync(true, ct);
-        return _remotes.Count == 0 ? "Связь есть. Других устройств в облаке пока нет."
-            : "Связь есть, пароль подходит. Устройства в облаке: " + string.Join(", ", _remotes.Values.Select(r => "«" + r.Manifest.Name + "»")) + ".";
+        return _remotes.Count == 0 ? L.T("sync.check.ok_no_devices")
+            : L.T("sync.check.ok_devices", ("devices", string.Join(", ", _remotes.Values.Select(r => L.Quoted(r.Manifest.Name)))));
     }
 }

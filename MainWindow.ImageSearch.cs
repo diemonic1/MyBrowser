@@ -85,7 +85,7 @@ public sealed partial class MainWindow
     private void SearchDroppedImage(PageView page, Func<MainWindow> owner) => page.Files.Unwanted = files =>
         _ui.PasteImageSearch && UrlUtil.IsStartPage(page.CoreWebView2?.Source ?? "", _ui.StartUrl)
         && files.FirstOrDefault(f => ImageExtensions.Contains(Path.GetExtension(f))) is { } image
-            ? ("Найти по картинке", () => _ = owner().SearchImageFileAsync(image, page.Context))
+            ? (L.T("page_menu.find_by_picture"), () => _ = owner().SearchImageFileAsync(image, page.Context))
             : null;
 
     private async Task SearchImageFileAsync(string path, TabContext context)
@@ -298,8 +298,8 @@ public sealed partial class MainWindow
         }
 
         var first = at == 0;
-        Add("Открыть в окне инкогнито", w => w.OpenInIncognitoWindow(url));
-        Add("Открыть во вкладке инкогнито", w =>
+        Add(L.T("common.open_in_incognito_window"), w => w.OpenInIncognitoWindow(url));
+        Add(L.T("common.open_in_incognito_tab"), w =>
         {
             if (fromApp) w.BringToFront(); // из приложения или отдельного окна — показать браузер
             w.OpenInIncognitoTab(url, after: tab is { Removed: false } && tab.Owner == w ? tab : null);
@@ -321,8 +321,8 @@ public sealed partial class MainWindow
         var text = System.Text.RegularExpressions.Regex.Replace(ExtensionMenus.Safe(() => target.SelectionText) ?? "", @"\s+", " ").Trim();
         if (text.Length == 0) return;
         var shown = text.Length > 32 ? text[..32].TrimEnd() + "…" : text;
-        var engine = _ui.SearchEngine == SearchEngine.Yandex ? "Яндексе" : "Google";
-        var item = PageMenu.Item(cw, $"Искать «{shown.Replace("&", "&&")}» в {engine}", CoreWebView2ContextMenuItemKind.Command);
+        shown = shown.Replace("&", "&&");
+        var item = PageMenu.Item(cw, _ui.SearchEngine == SearchEngine.Yandex ? L.T("page_menu.search_yandex", ("text", shown)) : L.T("page_menu.search_google", ("text", shown)), CoreWebView2ContextMenuItemKind.Command);
         var url = UrlUtil.SearchUrl(_ui.SearchEngine, text);
         item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => openUrl(url));
         e.MenuItems.Insert(0, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
@@ -459,13 +459,12 @@ public sealed partial class MainWindow
 
         if (web)
         {
-            var open = PageMenu.Item(cw, "Открыть картинку в новой вкладке", CoreWebView2ContextMenuItemKind.Command);
+            var open = PageMenu.Item(cw, L.T("page_menu.open_picture_new_tab"), CoreWebView2ContextMenuItemKind.Command);
             open.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => openUrl(src));
             items.Insert(at++, open);
         }
 
-        var engine = _ui.ImageSearchEngine == ImageSearchEngine.Google ? "Google" : "Яндекс Картинках";
-        var search = PageMenu.Item(cw, $"Найти по картинке в {engine}", CoreWebView2ContextMenuItemKind.Command);
+        var search = PageMenu.Item(cw, _ui.ImageSearchEngine == ImageSearchEngine.Google ? L.T("page_menu.find_by_picture_google") : L.T("page_menu.find_by_picture_yandex"), CoreWebView2ContextMenuItemKind.Command);
         search.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() =>
         {
             if (fromApp) BringToFront();

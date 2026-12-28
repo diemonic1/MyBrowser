@@ -19,6 +19,7 @@ public sealed class VideoWindow : Window
     /// <summary>Метка этого запуска: по ней окно, которое открыл наш скрипт, отличается от окон сайта.</summary>
     private static readonly string Prefix = "mbvideo-" + Guid.NewGuid().ToString("N");
     private static readonly string Script = Load();
+    private static readonly string Texts = L.Page("video_window.");
     private static VideoWindow? _open;
     /// <summary>Где и какого размера окно оставили в прошлый раз (пока работает программа).</summary>
     private static Native.RECT? _last;
@@ -50,7 +51,7 @@ public sealed class VideoWindow : Window
     /// <summary>Подключает кнопку над видео к странице (и ко всем её кадрам). Вызывать до первого перехода.</summary>
     public static void Attach(CoreWebView2 cw)
     {
-        _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(Script + $"('{Prefix["mbvideo-".Length..]}');");
+        _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(Script + $"('{Prefix["mbvideo-".Length..]}', {Texts});");
     }
 
     private static string Load()
@@ -111,7 +112,7 @@ public sealed class VideoWindow : Window
         presenter.IsMinimizable = presenter.IsMaximizable = false;
         AppWindow.SetPresenter(presenter);
         AppWindow.IsShownInSwitchers = false;
-        Title = Hidden ? MainWindow.IncognitoTitle : "Видео - MyBrowser";
+        Title = Hidden ? MainWindow.IncognitoTitle : L.T("video_window.title");
         _fullScreenGuard = new FullScreenGuard(_hwnd);
         DpiGuard.Attach(_hwnd, () => _placing);
         Native.DarkFrame(_hwnd, 0x00333333);

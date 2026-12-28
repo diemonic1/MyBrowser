@@ -140,7 +140,7 @@ internal static class ImageDrag
             if (ext is ".webp" or ".avif" && await PngAsync(bytes) is { } png) (bytes, ext) = (png, ".png");
             var context = (page as PageView)?.Context;
             var hidden = context != null && (context.Kind == PageOwnerKind.Incognito || context.Profile?.HasPassword == true);
-            var path = await Task.Run(() => Save(bytes, (hidden ? "картинка" : NameOf(src)) + ext));
+            var path = await Task.Run(() => Save(bytes, (hidden ? L.T("images.default_file_name") : NameOf(src)) + ext));
             if (hidden) Hidden.Add((context!, Path.GetDirectoryName(path)!));
             if (hidden && context!.IsClosed) Forget(context); // пока записывали, инкогнито или профиль закрыли
             var file = await StorageFile.GetFileFromPathAsync(path);
@@ -259,7 +259,7 @@ internal static class ImageDrag
         name = Regex.Replace(name, @"\.[A-Za-z0-9]{1,5}$", "");
         name = Regex.Replace(name, "[\\x00-\\x1f<>:\"/\\\\|?*]+", "_").Trim(' ', '.', '_');
         if (name.Length > 80) name = name[..80].TrimEnd(' ', '.');
-        return name.Length < 3 || Regex.IsMatch(name, @"^(con|prn|aux|nul|com\d|lpt\d)(\.|$)", RegexOptions.IgnoreCase) ? "картинка" : name;
+        return name.Length < 3 || Regex.IsMatch(name, @"^(con|prn|aux|nul|com\d|lpt\d)(\.|$)", RegexOptions.IgnoreCase) ? L.T("images.default_file_name") : name;
     }
 
     private static string Folder => Path.Combine(Path.GetTempPath(), "MyBrowser-drag");

@@ -15,8 +15,8 @@ public sealed partial class MainWindow
 {
     private static readonly (int Seconds, string Text)[] AutoReloadChoices =
     [
-        (5, "Каждые 5 секунд"), (10, "Каждые 10 секунд"), (30, "Каждые 30 секунд"),
-        (60, "Каждую минуту"), (300, "Каждые 5 минут"),
+        (5, L.T("auto_reload.every_5_seconds")), (10, L.T("auto_reload.every_10_seconds")), (30, L.T("auto_reload.every_30_seconds")),
+        (60, L.T("auto_reload.every_minute")), (300, L.T("auto_reload.every_5_minutes")),
     ];
 
     private DispatcherQueueTimer? _autoReloadTimer;
@@ -41,7 +41,7 @@ public sealed partial class MainWindow
         });
         _autoReloadButton.VerticalAlignment = VerticalAlignment.Center;
         _autoReloadButton.Visibility = Visibility.Collapsed;
-        Hint.Attach(_autoReloadButton, "Автообновление включено — нажмите, чтобы выключить", this, HintSide.Below);
+        Hint.Attach(_autoReloadButton, L.T("auto_reload.on_tip"), this, HintSide.Below);
         cell.Children.Add(_autoReloadButton);
         bar.Children.Add(cell);
     }
@@ -56,7 +56,7 @@ public sealed partial class MainWindow
         // другой пункт закрывает; меню вкладки при этом продолжает откликаться на курсор).
         var choices = AutoReloadChoices.Select(c =>
             new Look.MenuItem(c.Text, current == c.Seconds, () => set(current == c.Seconds ? 0 : c.Seconds))).ToList();
-        return new("Обновлять автоматически", false, () => { }) { Glyph = "\uE72C", Sub = choices };
+        return new(L.T("auto_reload.menu"), false, () => { }) { Glyph = "\uE72C", Sub = choices };
     }
 
     /// <summary>Включает автообновление вкладки с заданным промежутком (0 — выключает).</summary>

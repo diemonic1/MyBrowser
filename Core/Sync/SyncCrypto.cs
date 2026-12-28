@@ -6,7 +6,7 @@ using System.Text;
 namespace MyBrowser;
 
 /// <summary>Пароль синхронизации не подходит к файлам в облаке.</summary>
-public sealed class SyncPasswordException() : Exception("Пароль синхронизации не подходит к данным в облаке. Введите тот же пароль, что на другом устройстве.");
+public sealed class SyncPasswordException() : Exception(L.T("sync.errors.wrong_password"));
 
 /// <summary>
 /// Шифрование файлов синхронизации. Хранилище видит только шифр: AES-256-GCM, ключ — из пароля синхронизации
@@ -41,7 +41,7 @@ public static class SyncCrypto
 
     public static byte[] Open(byte[] key, string name, byte[] file)
     {
-        if (file.Length < 32 || !file.AsSpan(0, 4).SequenceEqual(Magic)) throw new InvalidDataException("Это не файл синхронизации MyBrowser: " + name);
+        if (file.Length < 32 || !file.AsSpan(0, 4).SequenceEqual(Magic)) throw new InvalidDataException(L.T("sync.errors.not_sync_file", ("name", name)));
         var plain = new byte[file.Length - 32];
         using (var gcm = new AesGcm(key, 16))
         {

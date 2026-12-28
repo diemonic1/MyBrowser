@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         var reopened = false;
         if (_settingsTab == null || _settingsTab.Removed)
         {
-            var tab = new BrowserTab(WindowContext) { IsSettings = true, Url = UrlUtil.SettingsUrl, Title = "Настройки", Page = page };
+            var tab = new BrowserTab(WindowContext) { IsSettings = true, Url = UrlUtil.SettingsUrl, Title = L.T("settings.title"), Page = page };
             _settingsTab = tab;
             _pages.Children.Add(page);
             var index = _active != null ? _strip.Tabs.ToList().IndexOf(_active) + 1 : _strip.Tabs.Count;
@@ -176,7 +176,7 @@ public sealed partial class MainWindow
         });
         BackgroundProfiles.Refresh();
         if (!deleted && !App.IsExiting && Session.Config.Profiles.Contains(p))
-            _ = (Focused ?? Primary)?.Dialogs.Info("Профиль не удалён", "Пока он закрывался, профиль «" + p.Name + "» или другой стали открывать. Дождитесь, пока он откроется, и повторите.");
+            _ = (Focused ?? Primary)?.Dialogs.Info(L.T("profiles.not_deleted_title"), L.T("profiles.not_deleted_text", ("name", p.Name)));
         return deleted;
     }
 
@@ -366,12 +366,11 @@ public sealed partial class MainWindow
             {
                 var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = $"MyBrowser_{DateTime.Now:yyyy-MM-dd}" };
                 WinRT.Interop.InitializeWithWindow.Initialize(picker, w._hwnd);
-                picker.FileTypeChoices.Add("Архив данных MyBrowser", new List<string> { ".zip" });
+                picker.FileTypeChoices.Add(L.T("transfer.archive_file_type"), new List<string> { ".zip" });
                 var file = await picker.PickSaveFileAsync();
                 if (file == null) return;
-                if (await w._dialogs.Choose("Сохранить все данные в архив?",
-                        "Программа закроется, сохранит приложения, закладки, историю, входы в аккаунты и настройки в архив и откроется снова. " +
-                        "Архив содержит входы в аккаунты — берегите его как пароль.", "Сохранить") != 0) return;
+                if (await w._dialogs.Choose(L.T("transfer.export_question"),
+                        L.T("transfer.export_question_text"), L.T("common.save")) != 0) return;
                 Restart("--export", file.Path);
             }
             catch (Exception ex) { Journal.Log(ex); }
@@ -386,9 +385,8 @@ public sealed partial class MainWindow
                 picker.FileTypeFilter.Add(".zip");
                 var file = await picker.PickSingleFileAsync();
                 if (file == null) return;
-                if (await w._dialogs.Choose("Загрузить данные из архива?",
-                        "Все текущие данные будут заменены данными из архива (прежние сохранятся в соседней папке «before-import»). " +
-                        "Программа закроется и откроется снова.", "Загрузить") != 0) return;
+                if (await w._dialogs.Choose(L.T("transfer.import_question"),
+                        L.T("transfer.import_question_text"), L.T("transfer.load_button")) != 0) return;
                 Restart("--import", file.Path);
             }
             catch (Exception ex) { Journal.Log(ex); }
@@ -429,7 +427,7 @@ public sealed partial class MainWindow
         {
             try
             {
-                var r = await w._dialogs.Bookmark("Новый профиль", "Профиль " + (Session.Config.Profiles.Count + 1), null, isFolder: true, canDelete: false);
+                var r = await w._dialogs.Bookmark(L.T("profiles.new_title"), L.T("profiles.new_name", ("number", (Session.Config.Profiles.Count + 1))), null, isFolder: true, canDelete: false);
                 if (!r.Saved || r.Title.Length == 0) return;
                 var p = new ProfileInfo { Name = r.Title, CreatedUtc = DateTime.UtcNow };
                 Directory.CreateDirectory(ProfileStore.ProfileDir(p.Id));
@@ -469,7 +467,7 @@ public sealed partial class MainWindow
             catch (Exception ex)
             {
                 Journal.Log(ex);
-                await w._dialogs.Info("Аватарка не изменена", "Не удалось прочитать картинку: " + ex.Message);
+                await w._dialogs.Info(L.T("profiles.avatar_failed_title"), L.T("profiles.avatar_failed_text", ("error", ex.Message)));
             }
         }
 
@@ -504,15 +502,15 @@ public sealed partial class MainWindow
                 if (p.IsDefault || App.IsSwitching) return;
                 if (p.HasPassword)
                 {
-                    var key = await App.AskKeyAsync(p, "Удалить профиль «" + p.Name + "»", "Чтобы удалить профиль с паролем, введите его пароль.");
+                    var key = await App.AskKeyAsync(p, L.T("profiles.delete_title", ("name", p.Name)), L.T("profiles.delete_password_hint"));
                     if (key == null) return;
                     System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
                 }
-                if (await w._dialogs.Choose("Удалить профиль «" + p.Name + "»?",
-                        "Удалятся все его приложения, входы в аккаунты, закладки и история. Это нельзя отменить.", "Удалить") != 0) return;
+                if (await w._dialogs.Choose(L.T("profiles.delete_question", ("name", p.Name)),
+                        L.T("profiles.delete_text"), L.T("common.delete")) != 0) return;
                 if (!await DeleteProfileAsync(p)) return;
                 Changed();
-                if (w._settingsTab == null) w.OpenSettings("Профили");
+                if (w._settingsTab == null) w.OpenSettings("profiles");
             }
             catch (Exception ex) { Journal.Log(ex); }
         }
@@ -522,7 +520,7 @@ public sealed partial class MainWindow
             try
             {
                 await App.SwitchProfileAsync(p);
-                w.OpenSettings("Профили");
+                w.OpenSettings("profiles");
             }
             catch (Exception ex) { Journal.Log(ex); }
         }

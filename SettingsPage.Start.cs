@@ -13,7 +13,8 @@ namespace MyBrowser.Next;
 // с панелью под шестерёнкой; здесь руками сделано только то, что одной строкой не описать (custom): город, плитки, обои, сброс.
 public sealed partial class SettingsPage
 {
-    private const string StartOpenPart = "Открытие";
+    /// <summary>Часть «Открытие»; остальные — id вкладок панели табло (panel.js).</summary>
+    private const string StartOpenPart = "opening";
     private string _startPart = StartOpenPart;
     private Action? _tabloChanged;
     private bool _tabloStale;
@@ -22,15 +23,16 @@ public sealed partial class SettingsPage
     {
         WatchTablo();
         var tabs = TabloPage.Panel["tabs"]!.AsArray().OfType<JsonObject>().ToList();
-        if (!Searching) Add(PartBar([StartOpenPart, .. tabs.Select(t => t["name"]!.ToString())]), "");
-        foreach (var name in tabs.Select(t => t["name"]!.ToString()).Prepend(StartOpenPart))
+        var parts = tabs.Select(t => (Id: t["id"]!.ToString(), Name: t["name"]!.ToString())).Prepend((Id: StartOpenPart, Name: L.T("settings.tablo.part_opening"))).ToList();
+        if (!Searching) Add(PartBar(parts), "");
+        foreach (var (id, name) in parts)
         {
-            if (!Searching && name != _startPart) continue;
+            if (!Searching && id != _startPart) continue;
             var first = _cur.Count;
             if (Searching) Group(name);
-            if (name == StartOpenPart) BuildStartOpen();
-            else BuildTabloPart(name, tabs.First(t => t["name"]!.ToString() == name));
-            foreach (var item in _cur.Skip(first)) item.El.Tag = name; // из поиска раздел откроется на этой части
+            if (id == StartOpenPart) BuildStartOpen();
+            else BuildTabloPart(name, tabs.First(t => t["id"]!.ToString() == id));
+            foreach (var item in _cur.Skip(first)) item.El.Tag = id; // из поиска раздел откроется на этой части
         }
     }
 
@@ -64,12 +66,12 @@ public sealed partial class SettingsPage
     }
 
     /// <summary>Части раздела — те же вкладки, что в панели на табло.</summary>
-    private FrameworkElement PartBar(IEnumerable<string> names)
+    private FrameworkElement PartBar(IEnumerable<(string Id, string Name)> parts)
     {
         var bar = new WrapPanel { Margin = new Thickness(0, 4, 0, 10) };
-        foreach (var name in names)
+        foreach (var (id, name) in parts)
         {
-            var on = name == _startPart;
+            var on = id == _startPart;
             var face = new Border
             {
                 CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(13, 6, 13, 7),
@@ -88,8 +90,8 @@ public sealed partial class SettingsPage
             Motion.AttachPress(face);
             cell.Tapped += (_, _) =>
             {
-                if (name == _startPart) return;
-                _startPart = name;
+                if (id == _startPart) return;
+                _startPart = id;
                 ShowPage(_page);
             };
             bar.Children.Add(cell);
@@ -119,7 +121,7 @@ public sealed partial class SettingsPage
     {
         if (TabloPage.Settings() is not { } all) return;
         if (!TabloPage.IsPage(_settings.StartUrl))
-            Note("Сейчас вместо табло открывается свой адрес стартовой вкладки. Чтобы увидеть эти настройки в деле, очистите его в части «" + StartOpenPart + "».");
+            Note(L.T("settings.tablo.own_address_note", ("part", L.T("settings.tablo.part_opening"))));
         var rows = tab["rows"]!.AsArray().OfType<JsonObject>().ToList();
         var watched = rows.Select(r => r["when"]?[0]?.ToString()).OfType<string>().ToHashSet();
         foreach (var r in rows)
@@ -213,30 +215,29 @@ public sealed partial class SettingsPage
                 CityRow(all);
                 break;
             case "source":
-                Row("Open-Meteo", "Данные о погоде — Open-Meteo.com (лицензия CC BY 4.0), список городов — GeoNames. Температура округлена до целых градусов, обновляется раз в полчаса. " +
-                    "Open-Meteo получает только название при поиске и координаты выбранного города.",
+                Row("Open-Meteo", L.T("settings.tablo.weather_source"),
                     Line(Button("Open-Meteo.com", () => ExtensionsHub.OpenUrl("https://open-meteo.com/")),
                         Button("CC BY 4.0", () => ExtensionsHub.OpenUrl("https://creativecommons.org/licenses/by/4.0/")),
                         Button("GeoNames", () => ExtensionsHub.OpenUrl("https://www.geonames.org/"))));
                 break;
             case "tilesAdd":
-                Row("Добавить", "Сайт — по адресу: цвет и логотип подберутся сами. Папка — чтобы собрать сайты вместе.",
-                    Line(Button("Добавить сайт…", () => _ = AddTileAsync(null), primary: true), Button("Добавить папку…", () => _ = AddTileFolderAsync())), "Добавить сайт папку плитку");
+                Row(L.T("common.add"), L.T("settings.tablo.add_hint"),
+                    Line(Button(L.T("settings.tablo.add_site_button"), () => _ = AddTileAsync(null), primary: true), Button(L.T("settings.tablo.add_folder_button"), () => _ = AddTileFolderAsync())), L.T("settings.search_words.tablo_add"));
                 break;
             case "tilesList":
                 TilesList(all["items"] as JsonArray ?? []);
                 break;
             case "tryFolder":
-                ButtonRow("Посмотреть", "Откроет табло и на нём первую папку.", "Посмотреть на первой папке",
+                ButtonRow(L.T("settings.tablo.try_folder"), L.T("settings.tablo.try_folder_hint"), L.T("settings.tablo.try_folder_button"),
                     () => Host?.ShowOnTablo(new JsonObject { ["what"] = "folder" }));
                 break;
             case "wallpaper":
                 WallpaperRow();
                 break;
             case "reset":
-                ButtonRow("Сбросить всё табло", "Все настройки табло, плитки, папки и обои — к стандартным.", "Сбросить…", async () =>
+                ButtonRow(L.T("settings.tablo.reset"), L.T("settings.tablo.reset_hint"), L.T("common.reset_ellipsis"), async () =>
                 {
-                    if (Host == null || await Host.Dialogs.Choose("Сбросить табло?", "Все настройки табло, плитки, папки и обои вернутся к стандартным. Свои плитки и обои будут удалены.", "Сбросить") != 0) return;
+                    if (Host == null || await Host.Dialogs.Choose(L.T("settings.tablo.reset_title"), L.T("settings.tablo.reset_text"), L.T("common.reset")) != 0) return;
                     TabloPage.Reset();
                     Rebuild();
                 });
@@ -246,12 +247,12 @@ public sealed partial class SettingsPage
 
     private void CityRow(JsonObject all)
     {
-        const string words = "Город погода найти город";
+        var words = L.T("settings.search_words.tablo_city");
         var city = all["weather"]?["city"] as JsonObject;
         var place = city == null ? null : string.Join(", ", new[] { city["name"]?.ToString(), city["region"]?.ToString() }.Where(x => !string.IsNullOrEmpty(x)));
         var box = Box("", 260);
-        box.PlaceholderText = "Найти город";
-        Row("Город", place == null ? "Не выбран: введите название и выберите свой город из списка." : "Выбран: " + place + ".", box, words);
+        box.PlaceholderText = L.T("settings.tablo.find_city");
+        Row(L.T("settings.tablo.city"), place == null ? L.T("settings.tablo.city_not_chosen") : L.T("settings.tablo.city_chosen", ("city", place)), box, words);
 
         var found = new StackPanel { Spacing = 4, Margin = new Thickness(4, 0, 4, 8), Visibility = Visibility.Collapsed };
         Add(found, words);
@@ -266,8 +267,8 @@ public sealed partial class SettingsPage
             if (box.Text.Trim() != name) return;
             found.Children.Clear();
             found.Visibility = Visibility.Visible;
-            if (list == null) Say("Не удалось найти: нет связи с Open-Meteo");
-            else if (list.Count == 0) Say("Такого города не нашлось. Попробуйте полное название");
+            if (list == null) Say(L.T("settings.tablo.city_no_connection"));
+            else if (list.Count == 0) Say(L.T("settings.tablo.city_not_found"));
             foreach (var c in list?.OfType<JsonObject>() ?? [])
             {
                 var pick = Button(c["name"] + (c["region"]?.ToString() is { Length: > 0 } region ? " — " + region : ""), () =>
@@ -281,7 +282,7 @@ public sealed partial class SettingsPage
         };
 
         if (city == null || Searching) return;
-        var now = new TextBlock { Text = "Узнаём погоду…", FontSize = 13, Foreground = Look.Brush(Look.Text), Margin = new Thickness(4, 2, 4, 10), FontFamily = Look.UiFont };
+        var now = new TextBlock { Text = L.T("settings.tablo.weather_loading"), FontSize = 13, Foreground = Look.Brush(Look.Text), Margin = new Thickness(4, 2, 4, 10), FontFamily = Look.UiFont };
         Add(now, "");
         _ = ShowNowAsync(now, city, all["weather"]?["unit"]?.ToString() == "f");
     }
@@ -290,11 +291,11 @@ public sealed partial class SettingsPage
     private static async Task ShowNowAsync(TextBlock line, JsonObject city, bool fahrenheit)
     {
         var w = await OpenMeteo.WeatherAsync(Number(city["lat"]), Number(city["lon"]));
-        if (w == null) { line.Text = "Не удалось получить погоду. Проверьте интернет."; return; }
+        if (w == null) { line.Text = L.T("settings.tablo.weather_failed"); return; }
         var celsius = Number(w["celsius"]);
         var degrees = Math.Round(fahrenheit ? celsius * 9 / 5 + 32 : celsius, MidpointRounding.AwayFromZero);
         var at = DateTimeOffset.FromUnixTimeMilliseconds((long)Number(w["at"])).ToLocalTime();
-        line.Text = $"Сейчас там {(degrees < 0 ? "−" : "")}{Math.Abs(degrees):0}°, получено в {at:HH:mm}";
+        line.Text = L.T("settings.tablo.weather_now", ("degrees", $"{(degrees < 0 ? "−" : "")}{Math.Abs(degrees):0}"), ("time", L.Date(at.DateTime, "HH:mm")));
     }
 
     private void WallpaperRow()
@@ -302,7 +303,7 @@ public sealed partial class SettingsPage
         var image = new Image { Width = 160, Height = 90, Stretch = Stretch.UniformToFill };
         _ = ShowWallpaperAsync(image);
         var preview = new Border { CornerRadius = new CornerRadius(8), Child = image };
-        Row("Картинка", "Любая картинка с компьютера, до 40 МБ.", Line(preview, Button("Выбрать…", async () =>
+        Row(L.T("settings.tablo.wallpaper"), L.T("settings.tablo.wallpaper_hint"), Line(preview, Button(L.T("common.choose_ellipsis"), async () =>
         {
             try
             {
@@ -314,8 +315,8 @@ public sealed partial class SettingsPage
                 if (new FileInfo(file.Path).Length <= 40 * 1024 * 1024 && TabloPage.SetWallpaper(await File.ReadAllBytesAsync(file.Path))) { Rebuild(); return; }
             }
             catch (Exception ex) { Journal.Log(ex); }
-            if (Host != null) await Host.Dialogs.Info("Обои не поменялись", "Файл не удалось прочитать как картинку, или он больше 40 МБ.");
-        }), Button("Стандартные", () => { TabloPage.SetWallpaper(null); Rebuild(); })), "обои свои стандартные выбрать картинка");
+            if (Host != null) await Host.Dialogs.Info(L.T("settings.tablo.wallpaper_failed_title"), L.T("settings.tablo.wallpaper_failed_text"));
+        }), Button(L.T("settings.tablo.wallpaper_default_button"), () => { TabloPage.SetWallpaper(null); Rebuild(); })), L.T("settings.search_words.tablo_wallpaper"));
     }
 
     private static async Task ShowWallpaperAsync(Image image)
@@ -334,18 +335,18 @@ public sealed partial class SettingsPage
 
     private void TilesList(JsonArray items)
     {
-        Note("Плитки можно и перетаскивать мышью прямо на табло. Цвет, логотип и подпись плитки — «Вид плитки…» в меню строки: откроется табло, где правку сразу видно.");
+        Note(L.T("settings.tablo.tiles_note"));
         var folders = items.OfType<JsonObject>().Where(IsFolder).ToList();
-        if (items.Count == 0) Note("Плиток нет.");
+        if (items.Count == 0) Note(L.T("settings.tablo.tiles_empty"));
         foreach (var item in items.OfType<JsonObject>())
         {
             TileRow(item, null, items, folders);
             if (IsFolder(item))
                 foreach (var link in Links(item).OfType<JsonObject>()) TileRow(link, item, Links(item), folders);
         }
-        ButtonRow("Стандартные плитки", "Вернёт набор, который был вначале. Свои плитки и папки удалятся.", "Вернуть…", async () =>
+        ButtonRow(L.T("settings.tablo.default_tiles"), L.T("settings.tablo.default_tiles_hint"), L.T("settings.tablo.default_tiles_button"), async () =>
         {
-            if (Host == null || await Host.Dialogs.Choose("Вернуть стандартные плитки?", "Текущие плитки и папки табло будут удалены.", "Вернуть") != 0) return;
+            if (Host == null || await Host.Dialogs.Choose(L.T("settings.tablo.default_tiles_title"), L.T("settings.tablo.default_tiles_text"), L.T("settings.tablo.default_tiles_confirm")) != 0) return;
             TabloPage.ResetItems();
             Rebuild();
         });
@@ -376,7 +377,7 @@ public sealed partial class SettingsPage
     private void TileRow(JsonObject item, JsonObject? parent, JsonArray list, List<JsonObject> folders)
     {
         var (id, folder, url) = (Id(item), IsFolder(item), item["url"]?.ToString() ?? "");
-        var title = item["title"]?.ToString() is { Length: > 0 } t ? t : folder ? "Без названия" : UrlUtil.HostOf(url);
+        var title = item["title"]?.ToString() is { Length: > 0 } t ? t : folder ? L.T("settings.tablo.untitled") : UrlUtil.HostOf(url);
         var index = list.IndexOf(item);
         var icon = new Border
         {
@@ -394,48 +395,48 @@ public sealed partial class SettingsPage
         });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         Action? rename = null;
-        buttons.Children.Add(SmallIcon("\uE70E", "Выше", () => Move(-1), index > 0));
-        buttons.Children.Add(SmallIcon("\uE70D", "Ниже", () => Move(1), index < list.Count - 1));
+        buttons.Children.Add(SmallIcon("\uE70E", L.T("common.move_up"), () => Move(-1), index > 0));
+        buttons.Children.Add(SmallIcon("\uE70D", L.T("common.move_down"), () => Move(1), index < list.Count - 1));
         Grid? more = null;
-        more = SmallIcon("\uE712", "Ещё", () =>
+        more = SmallIcon("\uE712", L.T("common.more"), () =>
         {
-            var menu = new List<Look.MenuItem> { new("Переименовать", false, () => rename?.Invoke()) };
+            var menu = new List<Look.MenuItem> { new(L.T("common.rename"), false, () => rename?.Invoke()) };
             if (folder)
             {
-                menu.Add(new("Добавить сайт в папку…", false, () => _ = AddTileAsync(id)));
-                menu.Add(new("Расформировать папку", false, () => EditTile(id, (x, l, _) =>
+                menu.Add(new(L.T("settings.tablo.add_to_folder"), false, () => _ = AddTileAsync(id)));
+                menu.Add(new(L.T("settings.tablo.ungroup_folder"), false, () => EditTile(id, (x, l, _) =>
                 {
                     var at = l.IndexOf(x);
                     l.RemoveAt(at);
                     foreach (var link in Links(x).ToList()) { Links(x).Remove(link); l.Insert(at++, link); }
                 })));
                 menu.Add(Look.MenuItem.Separator);
-                menu.Add(new("Удалить папку…", false, async () =>
+                menu.Add(new(L.T("settings.tablo.delete_folder"), false, async () =>
                 {
                     var count = Links(item).Count;
-                    if (count > 0 && (Host == null || await Host.Dialogs.Choose("Удалить папку «" + title + "»?", $"Вместе с ней удалятся все её плитки ({count}).", "Удалить") != 0)) return;
+                    if (count > 0 && (Host == null || await Host.Dialogs.Choose(L.T("settings.tablo.delete_folder_title", ("name", title)), L.T("settings.tablo.delete_folder_text", ("count", count)), L.T("common.delete")) != 0)) return;
                     EditTile(id, (x, l, _) => l.Remove(x));
                 }));
             }
             else
             {
-                menu.Add(new("Изменить адрес…", false, async () =>
+                menu.Add(new(L.T("settings.tablo.edit_address"), false, async () =>
                 {
-                    if (await AskTileUrlAsync("Адрес плитки «" + title + "»", url) is { } fresh) EditTile(id, (x, _, _) => x["url"] = fresh);
+                    if (await AskTileUrlAsync(L.T("settings.tablo.tile_address_title", ("name", title)), url) is { } fresh) EditTile(id, (x, _, _) => x["url"] = fresh);
                 }));
                 var places = new List<Look.MenuItem>();
-                if (parent != null) places.Add(new("Без папки", false, () => MoveTile(id, null)));
+                if (parent != null) places.Add(new(L.T("settings.tablo.no_folder"), false, () => MoveTile(id, null)));
                 foreach (var f in folders.Where(f => f != parent))
-                    places.Add(new(f["title"]?.ToString() is { Length: > 0 } n ? n : "Без названия", false, () => MoveTile(id, Id(f))));
-                if (places.Count > 0) menu.Add(new("Перенести", false, () => { }) { Sub = places });
-                menu.Add(new("Вид плитки…", false, () => Host?.ShowOnTablo(new JsonObject { ["what"] = "tile", ["id"] = id })));
+                    places.Add(new(f["title"]?.ToString() is { Length: > 0 } n ? n : L.T("settings.tablo.untitled"), false, () => MoveTile(id, Id(f))));
+                if (places.Count > 0) menu.Add(new(L.T("settings.tablo.move"), false, () => { }) { Sub = places });
+                menu.Add(new(L.T("settings.tablo.tile_look"), false, () => Host?.ShowOnTablo(new JsonObject { ["what"] = "tile", ["id"] = id })));
                 menu.Add(Look.MenuItem.Separator);
-                menu.Add(new("Удалить", false, () => EditTile(id, (x, l, _) => l.Remove(x))));
+                menu.Add(new(L.T("common.delete"), false, () => EditTile(id, (x, l, _) => l.Remove(x))));
             }
             Look.Menu(menu).ShowAt(more, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight });
         });
         buttons.Children.Add(more);
-        var row = ListRow(icon, title, folder ? $"Папка, плиток: {Links(item).Count}" : UrlUtil.HostOf(url),
+        var row = ListRow(icon, title, folder ? L.T("settings.tablo.folder_info", ("count", Links(item).Count)) : UrlUtil.HostOf(url),
             name => TabloPage.Edit(s => { if (FindTile(s, id) is var (x, _)) x["title"] = name; }), buttons, title, start => rename = start);
         if (parent != null) row.Margin = new Thickness(28, 0, 0, 6);
         Add(row, title + " " + url);
@@ -463,20 +464,20 @@ public sealed partial class SettingsPage
     /// <summary>Спрашивает адрес, пока не введут годный; null — отменили.</summary>
     private async Task<string?> AskTileUrlAsync(string heading, string current)
     {
-        var text = "Адрес сайта, например example.com.";
+        var text = L.T("settings.tablo.address_prompt");
         while (Host != null)
         {
             if (await Host.Dialogs.Prompt(heading, text, current) is not { } typed) return null;
             if (UrlUtil.TryNormalizeSite(typed.Trim()) is { } url) return url;
-            (current, text) = (typed, "Это не похоже на адрес сайта. Введите, например, example.com.");
+            (current, text) = (typed, L.T("settings.tablo.bad_address"));
         }
         return null;
     }
 
     private async Task AddTileAsync(string? folderId)
     {
-        if (await AskTileUrlAsync("Новая плитка", "") is not { } url || Host == null) return;
-        if (await Host.Dialogs.Prompt("Название плитки", "Как подписать " + UrlUtil.HostOf(url) + ".", UrlUtil.HostOf(url)) is not { } title) return;
+        if (await AskTileUrlAsync(L.T("settings.tablo.new_tile_title"), "") is not { } url || Host == null) return;
+        if (await Host.Dialogs.Prompt(L.T("settings.tablo.tile_name_title"), L.T("settings.tablo.tile_name_text", ("site", UrlUtil.HostOf(url))), UrlUtil.HostOf(url)) is not { } title) return;
         TabloPage.Edit(s =>
         {
             var list = folderId != null && FindTile(s, folderId) is var (folder, _) ? folder["items"] as JsonArray : s["items"] as JsonArray;
@@ -487,10 +488,10 @@ public sealed partial class SettingsPage
 
     private async Task AddTileFolderAsync()
     {
-        if (Host == null || await Host.Dialogs.Prompt("Новая папка", "Название папки.", "Папка") is not { } title) return;
+        if (Host == null || await Host.Dialogs.Prompt(L.T("settings.tablo.new_folder_title"), L.T("settings.tablo.new_folder_text"), L.T("settings.tablo.folder_default_name")) is not { } title) return;
         TabloPage.Edit(s => (s["items"] as JsonArray)?.Add(new JsonObject
         {
-            ["type"] = "folder", ["id"] = TabloPage.NewId(), ["title"] = title.Trim() is { Length: > 0 } t ? t : "Папка", ["items"] = new JsonArray(),
+            ["type"] = "folder", ["id"] = TabloPage.NewId(), ["title"] = title.Trim() is { Length: > 0 } t ? t : L.T("settings.tablo.folder_default_name"), ["items"] = new JsonArray(),
         }));
         Rebuild();
     }

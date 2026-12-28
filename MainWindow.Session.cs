@@ -261,20 +261,20 @@ public sealed partial class MainWindow
         // Как в WPF-версии: звук и автообновление — только у настоящих страниц; у «Настроек» ни звука, ни копии.
         if (!tab.IsSettings && tab.View.CoreWebView2 != null)
         {
-            items.Add(new(tab.IsMuted ? "Включить звук" : "Выключить звук", false, () => ToggleTabMute(tab)) { Glyph = tab.IsMuted ? "\uE767" : "\uE74F" });
+            items.Add(new(tab.IsMuted ? L.T("tabs.sound_on") : L.T("tabs.sound_off"), false, () => ToggleTabMute(tab)) { Glyph = tab.IsMuted ? "\uE767" : "\uE74F" });
             items.Add(AutoReloadMenuItem(tab));
         }
         if (items.Count > before) items.Add(Look.MenuItem.Separator);
         if (!tab.IsSettings)
         {
-            items.Add(new("Дублировать вкладку", false, () => OpenTab(tab.Url, tab.Context, activate: true, after: tab)) { Glyph = "\uE8C8" });
+            items.Add(new(L.T("tabs.duplicate"), false, () => OpenTab(tab.Url, tab.Context, activate: true, after: tab)) { Glyph = "\uE8C8" });
             if (NextMonitor() != null)
-                items.Add(new("Перенести на другой монитор", false, () => MoveTabToOtherMonitor(tab)) { Glyph = "\uE7F4" });
+                items.Add(new(L.T("tabs.move_to_monitor"), false, () => MoveTabToOtherMonitor(tab)) { Glyph = "\uE7F4" });
             items.Add(Look.MenuItem.Separator);
         }
         if (_strip.Tabs.Count > 1)
-            items.Add(new("Закрыть все вкладки, кроме этой", false, () => CloseTabs(keep: tab)) { Glyph = "" });
-        items.Add(new("Закрыть все вкладки", false, () => CloseTabs(keep: null)) { Glyph = "" });
+            items.Add(new(L.T("tabs.close_others"), false, () => CloseTabs(keep: tab)) { Glyph = "" });
+        items.Add(new(L.T("tabs.close_all"), false, () => CloseTabs(keep: null)) { Glyph = "" });
         Look.Menu(items).ShowAt(tab.Cell, new FlyoutShowOptions { Position = at, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
     }
 
@@ -344,7 +344,7 @@ public sealed partial class MainWindow
                 Hint.HideNow();
                 var items = ProfileMenuItems();
                 items.Add(Look.MenuItem.Separator);
-                items.Add(new("Версия " + ErrorConsent.Version, false, () => { }) { Glyph = "\uE946", Enabled = false });
+                items.Add(new(L.T("app.version", ("version", ErrorConsent.Version)), false, () => { }) { Glyph = "\uE946", Enabled = false });
                 Look.Menu(items, closed: () => _syncMenuGlyph = null, inside: true)
                     .ShowAt(view, new FlyoutShowOptions { Position = at, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
             });
@@ -361,32 +361,32 @@ public sealed partial class MainWindow
     private List<Look.MenuItem> ProfileMenuItems()
     {
         var items = Session.Config.Profiles.Select(p => new Look.MenuItem(
-            ProfileSealing.IsBusy(p) ? p.Name + " — сохраняется…" : p.Name, p == Session.Profile && !IsIncognito, () => _ = ChooseProfileAsync(p, IsIncognito))
+            ProfileSealing.IsBusy(p) ? L.T("profiles.menu.saving", ("name", p.Name)) : p.Name, p == Session.Profile && !IsIncognito, () => _ = ChooseProfileAsync(p, IsIncognito))
         {
             Icon = ProfileBadge.Create(p, 16),
             // Как подсказки значков в WPF-версии: что значат галочка и замок
-            Tip = string.Join(", ", new[] { p == Session.Profile ? "Открыт сейчас" : null, p.HasPassword ? "С паролем" : null }.Where(t => t != null)) is { Length: > 0 } tip ? tip : null,
+            Tip = string.Join(", ", new[] { p == Session.Profile ? L.T("profiles.menu.open_now") : null, p.HasPassword ? L.T("profiles.menu.has_password") : null }.Where(t => t != null)) is { Length: > 0 } tip ? tip : null,
             Mark = p.HasPassword ? "" : null,
         }).ToList();
         // Сразу после основного: отделяет его от остальных.
         var main = Session.Config.Profiles.FindIndex(p => p.IsDefault);
-        items.Insert(main + 1, new("Режим инкогнито", IsIncognito, () => OpenIncognito(this))
+        items.Insert(main + 1, new(L.T("incognito.mode"), IsIncognito, () => OpenIncognito(this))
         {
-            Icon = IncognitoMask.Badge(16), Keys = "Ctrl+Shift+N", Tip = "Окно, после закрытия которого ничего не остаётся",
+            Icon = IncognitoMask.Badge(16), Keys = "Ctrl+Shift+N", Tip = L.T("incognito.menu_tip"),
         });
         items.Add(Look.MenuItem.Separator);
         if (IsIncognito)
         {
-            items.Add(new("Настройки", false, () => OpenSettings()) { Glyph = "\uE713" });
+            items.Add(new(L.T("settings.title"), false, () => OpenSettings()) { Glyph = "\uE713" });
             return items;
         }
         // Синхронизация (если включена), настройки, уведомления и история доступны отсюда всегда — даже когда их кнопки убраны (ShowQuickButtons).
         // Панель открывается, когда меню уже закрылось: закрываясь, оно возвращает фокус прежнему элементу.
         Action Later(Action open) => () => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => open());
         if (SyncHub.Phase != SyncPhase.Off) items.Add(SyncMenuItem(Later(ToggleSyncPopup)));
-        items.Add(new("Настройки", false, () => OpenSettings()) { Glyph = "\uE713" });
-        items.Add(new("Уведомления", false, Later(ToggleNotifyPanel)) { Glyph = _bellGlyph.Glyph, Tip = DndStatus() });
-        items.Add(new("История", false, Later(ToggleHistory)) { Glyph = "\uE81C", Keys = "Ctrl+H" });
+        items.Add(new(L.T("settings.title"), false, () => OpenSettings()) { Glyph = "\uE713" });
+        items.Add(new(L.T("notifications.title"), false, Later(ToggleNotifyPanel)) { Glyph = _bellGlyph.Glyph, Tip = DndStatus() });
+        items.Add(new(L.T("history.title"), false, Later(ToggleHistory)) { Glyph = "\uE81C", Keys = "Ctrl+H" });
         return items;
     }
 

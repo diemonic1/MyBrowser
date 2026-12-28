@@ -147,7 +147,7 @@ public sealed class ExtensionPage : Grid
         var entry = ExtensionLibrary.Find(ExtensionId);
         if (entry != null && ExtensionsHub.Icon(entry, 16) is { } icon)
             grid.Children.Add(new Image { Source = icon, Width = 16, Height = 16, Margin = new Thickness(10, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
-        _title.Text = entry != null ? ExtensionsHub.DisplayName(entry) : "Расширение";
+        _title.Text = entry != null ? ExtensionsHub.DisplayName(entry) : L.T("extensions.extension");
         _title.Foreground = new SolidColorBrush(Look.Text);
         _title.FontSize = 13;
         _title.FontFamily = Look.UiFont;

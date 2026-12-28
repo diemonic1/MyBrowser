@@ -193,7 +193,7 @@ public static class ProfileStore
     public static bool Migrate(AppConfig config)
     {
         if (config.Profiles.Count > 0) return false;
-        var def = new ProfileInfo { Id = DefaultId, Name = "Основной", IsDefault = true, CreatedUtc = DateTime.UtcNow };
+        var def = new ProfileInfo { Id = DefaultId, Name = L.T("profiles.default_name"), IsDefault = true, CreatedUtc = DateTime.UtcNow };
         var dir = ProfileDir(DefaultId);
         Directory.CreateDirectory(dir);
         var files = new FolderFiles(dir);
@@ -248,7 +248,7 @@ public static class ProfileStore
                 var id = Path.GetFileName(d);
                 if (id == DefaultId || File.Exists(Path.Combine(d, "data.vault"))) continue;
                 if (!File.Exists(Path.Combine(d, DataFile)) && !File.Exists(Path.Combine(d, DataFile + ".bak"))) continue;
-                config.Profiles.Add(new ProfileInfo { Id = id, Name = "Восстановленный профиль " + ++n, CreatedUtc = Directory.GetCreationTimeUtc(d) });
+                config.Profiles.Add(new ProfileInfo { Id = id, Name = L.T("profiles.recovered_name", ("number", ++n)), CreatedUtc = Directory.GetCreationTimeUtc(d) });
             }
         }
         catch (Exception ex) { Journal.Log(ex); }

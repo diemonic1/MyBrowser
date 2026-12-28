@@ -160,8 +160,8 @@ public sealed class NotificationRecord
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string TimeText => TimeUtc.ToLocalTime().Date == DateTime.Today
-        ? TimeUtc.ToLocalTime().ToString("HH:mm")
-        : TimeUtc.ToLocalTime().ToString("dd.MM HH:mm");
+        ? L.Date(TimeUtc.ToLocalTime(), "HH:mm")
+        : L.Date(TimeUtc.ToLocalTime(), "dd.MM HH:mm");
 
     private object? _avatarImage;
     private bool _avatarDecoded;
@@ -249,10 +249,10 @@ public sealed class SearchButton
 
     public static List<SearchButton> Defaults() =>
     [
-        new() { Id = "search", Builtin = true, Name = "Поиск", Hint = "Найти" },
-        new() { Id = "claude", Name = "Claude", Hint = "Спросить у Claude", Url = "https://claude.ai/new?q={q}", Icon = "res:claude" },
-        new() { Id = "chatgpt", Name = "ChatGPT", Hint = "Спросить ChatGPT", Url = "https://chatgpt.com/?prompt={q}", Icon = "res:chatgpt" },
-        new() { Id = "youtube", Name = "YouTube", Hint = "Поиск на YouTube", Url = "https://www.youtube.com/results?search_query={q}", Icon = "res:youtube" },
+        new() { Id = "search", Builtin = true, Name = L.T("search.builtin_name"), Hint = L.T("search.builtin_hint") },
+        new() { Id = "claude", Name = "Claude", Hint = L.T("search.claude_hint"), Url = "https://claude.ai/new?q={q}", Icon = "res:claude" },
+        new() { Id = "chatgpt", Name = "ChatGPT", Hint = L.T("search.chatgpt_hint"), Url = "https://chatgpt.com/?prompt={q}", Icon = "res:chatgpt" },
+        new() { Id = "youtube", Name = "YouTube", Hint = L.T("search.youtube_hint"), Url = "https://www.youtube.com/results?search_query={q}", Icon = "res:youtube" },
     ];
 }
 
@@ -290,11 +290,11 @@ public static class PopupLayouts
     /// <summary>Пункты меню раскладки — одинаковые в попапе и в отдельном окне.</summary>
     public static readonly (PopupLayout Layout, string Text)[] Menu =
     [
-        (PopupLayout.CenterCompact, "Узкое, у панели"),
-        (PopupLayout.WideStart, "Широкое, от начала края"),
-        (PopupLayout.WideCenter, "Широкое, по центру экрана"),
-        (PopupLayout.TallCenter, "Высокое, по центру экрана"),
-        (PopupLayout.Fullscreen, "Отдельным окном"),
+        (PopupLayout.CenterCompact, L.T("app_popup.layout_narrow")),
+        (PopupLayout.WideStart, L.T("app_popup.layout_wide_start")),
+        (PopupLayout.WideCenter, L.T("app_popup.layout_wide_center")),
+        (PopupLayout.TallCenter, L.T("app_popup.layout_tall_center")),
+        (PopupLayout.Fullscreen, L.T("app_popup.layout_window")),
     ];
 }
 
@@ -667,7 +667,7 @@ public static class Store
             state = mainExists ? StoreState.FromBackup : StoreState.Ok;
             if (mainExists)
             {
-                LoadProblem = "Файл настроек был испорчен — настройки взяты из резервной копии (последнее сохранение перед этим).";
+                LoadProblem = L.T("app.settings_from_backup_text");
                 Journal.Log(new InvalidDataException("config.json испорчен, настройки взяты из config.json.bak."));
             }
             return backup;
@@ -675,8 +675,7 @@ public static class Store
         if (!mainExists && !backupExists) { state = StoreState.Missing; return new AppConfig(); }
         if (backupExists) JsonFiles.KeepBroken(BackupPath);
         state = StoreState.Broken;
-        LoadProblem = "Файл настроек и его резервная копия испорчены — настройки сброшены. Испорченные файлы сохранены " +
-                      "в папке данных как config.json.broken-….";
+        LoadProblem = L.T("app.settings_reset_text");
         Journal.Log(new InvalidDataException("config.json и config.json.bak испорчены — отложены в сторону, настройки по умолчанию."));
         return new AppConfig();
     }
@@ -688,7 +687,7 @@ public static class Store
         try { bytes = JsonFiles.ReadWithRetry(path); }
         catch (Exception ex)
         {
-            throw new StoreUnreadableException("Не удаётся прочитать файл настроек " + path + ": " + ex.Message, ex);
+            throw new StoreUnreadableException(L.T("app.settings_file_unreadable", ("path", path), ("error", ex.Message)), ex);
         }
         exists = bytes != null;
         if (bytes == null) return null;

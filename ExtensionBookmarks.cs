@@ -190,11 +190,11 @@ public sealed class ExtensionBookmarks
             case Root:
             {
                 var o = Special(Root, "", "", 0, [], false);
-                if (deep) o["children"] = new JsonArray(Special(BarId, "Панель закладок", Root, 0, _store.Bar, true), Special(OtherId, "Другие закладки", Root, 1, [], true));
+                if (deep) o["children"] = new JsonArray(Special(BarId, L.T("bookmarks.bar_folder"), Root, 0, _store.Bar, true), Special(OtherId, L.T("bookmarks.other_folder"), Root, 1, [], true));
                 return o;
             }
-            case BarId: return Special(BarId, "Панель закладок", Root, 0, _store.Bar, deep);
-            case OtherId: return Special(OtherId, "Другие закладки", Root, 1, [], deep);
+            case BarId: return Special(BarId, L.T("bookmarks.bar_folder"), Root, 0, _store.Bar, deep);
+            case OtherId: return Special(OtherId, L.T("bookmarks.other_folder"), Root, 1, [], deep);
         }
         var n = Find(id);
         return n == null ? null : Json(n, ParentId(n), IndexOf(n), deep);
@@ -202,7 +202,7 @@ public sealed class ExtensionBookmarks
 
     private IEnumerable<JsonObject> Children(string id)
     {
-        if (id == Root) return [Special(BarId, "Панель закладок", Root, 0, _store.Bar, false), Special(OtherId, "Другие закладки", Root, 1, [], false)];
+        if (id == Root) return [Special(BarId, L.T("bookmarks.bar_folder"), Root, 0, _store.Bar, false), Special(OtherId, L.T("bookmarks.other_folder"), Root, 1, [], false)];
         if (id == OtherId) return [];
         var list = ListOf(id) ?? throw new InvalidOperationException("Can't find parent bookmark for id.");
         return list.Select((n, i) => Json(n, id == BarId ? BarId : id, i, false));

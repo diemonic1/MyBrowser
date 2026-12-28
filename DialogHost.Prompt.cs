@@ -20,8 +20,8 @@ public sealed partial class DialogHost
         });
         var box = Field(stack, "", initial);
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Margin = new Thickness(0, 6, 0, 0) };
-        row.Children.Add(ButtonOf("ОК", true, () => Finish(box.Text)));
-        row.Children.Add(ButtonOf("Отмена", false, () => Finish(null)));
+        row.Children.Add(ButtonOf(L.T("common.ok"), true, () => Finish(box.Text)));
+        row.Children.Add(ButtonOf(L.T("common.cancel"), false, () => Finish(null)));
         stack.Children.Add(row);
         box.KeyDown += (_, e) =>
         {

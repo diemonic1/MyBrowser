@@ -113,7 +113,7 @@ public static class Hint
 
         public HintWindow()
         {
-            Title = "MyBrowser — подсказка";
+            Title = L.T("hint.window_title");
             SystemBackdrop = new TransparentTintBackdrop();
             _box = new Border
             {

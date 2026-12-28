@@ -101,21 +101,18 @@ public static class ExtensionsHub
     }
 
     /// <summary>Что значит галочка: показывается рядом с ней.</summary>
-    public const string IncognitoAbout = "Расширение будет видеть страницы, открытые в инкогнито. Пока инкогнито с расширениями открыто, его данные " +
-        "лежат на диске во временной папке и стираются при закрытии — и данные сайтов, и всё, что записало само расширение. Настройки расширения каждый раз " +
-        "берутся из профиля, изменённое в инкогнито не сохраняется. Чтобы инкогнито открывалось быстро, браузер хранит заготовку с установленными расширениями: " +
-        "сайтов в ней не открывали.";
+    public static readonly string IncognitoAbout = L.T("extensions.incognito.about");
 
     /// <summary>Что с галочкой прямо сейчас; null — добавить нечего.</summary>
     public static string? IncognitoNote(string id)
     {
-        if (IncognitoSession.Forbids(id) == true) return "Автор расширения запретил ему работать в инкогнито.";
+        if (IncognitoSession.Forbids(id) == true) return L.T("extensions.incognito.forbidden_by_author");
         if (!IsIncognitoAllowed(id)) return null;
-        if (!IsOn(id)) return "Сейчас расширение выключено — в инкогнито оно тоже не работает.";
-        if (Paused) return "Сейчас отключены все расширения — в инкогнито тоже.";
+        if (!IsOn(id)) return L.T("extensions.incognito.off_now");
+        if (Paused) return L.T("extensions.incognito.all_paused");
         if (IncognitoSession.Current is not { } session) return null;
-        return session.HasExtensions ? "Уже работает в открытом инкогнито: обновите открытые там страницы."
-            : "Инкогнито сейчас открыто без расширений. Это заработает, когда вы закроете все окна и вкладки инкогнито и откроете его снова.";
+        return session.HasExtensions ? L.T("extensions.incognito.works_reload")
+            : L.T("extensions.incognito.works_after_restart");
     }
 
     /// <summary>Порядок как в D!EMONIC Extension Manager: включённые, затем dev, затем по алфавиту.</summary>
@@ -139,7 +136,7 @@ public static class ExtensionsHub
             result.Add((string.Join(", ", words), Sorted(matched).ToList()));
             list.RemoveAll(matched.Contains);
         }
-        if (list.Count > 0) result.Add((result.Count > 0 ? "Остальные" : null, Sorted(list).ToList()));
+        if (list.Count > 0) result.Add((result.Count > 0 ? L.T("extensions.menu_other") : null, Sorted(list).ToList()));
         return result;
     }
 
@@ -155,8 +152,8 @@ public static class ExtensionsHub
     public static string TypeText(ExtensionEntry e) => e.Source switch
     {
         ExtensionSource.Store => "Chrome Web Store",
-        ExtensionSource.Unpacked => "Распакованное (dev)",
-        _ => "Перенесено из другого браузера",
+        ExtensionSource.Unpacked => L.T("extensions.type_unpacked"),
+        _ => L.T("extensions.type_imported"),
     };
 
     // ───────────────────────────── значки ─────────────────────────────
@@ -320,7 +317,7 @@ public static class ExtensionsHub
     public static async Task TogglePinWithMessageAsync(string id)
     {
         if (TogglePin(id)) return;
-        if (Dialogs() is { } d) await d.Info("Закреплено уже " + MaxPinned + " расширений", "Чтобы закрепить это, сначала открепите одно из закреплённых.");
+        if (Dialogs() is { } d) await d.Info(L.T("extensions.pin_limit_title", ("count", MaxPinned)), L.T("extensions.pin_limit_text"));
     }
 
     public static void MovePin(string id, int index)
@@ -341,10 +338,9 @@ public static class ExtensionsHub
     public static async Task AskRemoveAsync(ExtensionEntry e)
     {
         if (Dialogs() is not { } d) return;
-        var choice = await d.Choose("Удалить «" + DisplayName(e) + "»?",
-            "Из этого профиля — расширение и его данные пропадут только здесь, в других профилях оно останется.\n" +
-            "Везде — файлы расширения удаляются из программы и из всех профилей.",
-            "Из этого профиля", "Везде");
+        var choice = await d.Choose(L.T("extensions.delete_title", ("name", DisplayName(e))),
+            L.T("extensions.delete_text"),
+            L.T("extensions.delete_here_button"), L.T("extensions.delete_everywhere_button"));
         if (choice == 0) await RemoveAsync(e.Id, everywhere: false);
         else if (choice == 1) await RemoveAsync(e.Id, everywhere: true);
     }
@@ -405,7 +401,7 @@ public static class ExtensionsHub
             {
                 var dir = File.Exists(Path.Combine(folder, "manifest.json")) ? folder
                     : Directory.EnumerateDirectories(folder).FirstOrDefault(d => File.Exists(Path.Combine(d, "manifest.json")));
-                if (dir == null) { errors.Add(Path.GetFileName(folder) + ": нет manifest.json"); continue; }
+                if (dir == null) { errors.Add(L.T("extensions.folder_without_manifest", ("folder", Path.GetFileName(folder)))); continue; }
                 // Копия папки и новый ключ — в фоне: окно не замирает на больших расширениях.
                 var entry = await Task.Run(() => ExtensionLibrary.InstallFolder(dir, ExtensionSource.Unpacked, dir));
                 await InstalledAsync(entry);
@@ -413,7 +409,7 @@ public static class ExtensionsHub
             catch (Exception ex) { errors.Add(Path.GetFileName(folder) + ": " + ex.Message); }
         }
         WatchUnpacked();
-        if (errors.Count > 0 && Dialogs() is { } d) await d.Info("Не всё загрузилось", string.Join("\n", errors));
+        if (errors.Count > 0 && Dialogs() is { } d) await d.Info(L.T("extensions.load_partial_title"), string.Join("\n", errors));
     }
 
     public static async Task<ExtensionEntry?> InstallFromStoreAsync(string id)
@@ -427,7 +423,7 @@ public static class ExtensionsHub
         catch (Exception ex)
         {
             Journal.Log(ex);
-            if (Dialogs() is { } d) await d.Info("Расширение не установилось", ex.Message);
+            if (Dialogs() is { } d) await d.Info(L.T("extensions.install_failed_title"), ex.Message);
             return null;
         }
     }
@@ -458,7 +454,7 @@ public static class ExtensionsHub
         var name = string.Concat(DisplayName(e).Split(Path.GetInvalidFileNameChars())).Trim();
         var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = (name.Length > 0 ? name : e.Id) + " " + e.Version };
         WinRT.Interop.InitializeWithWindow.Initialize(picker, Hwnd());
-        picker.FileTypeChoices.Add(crx ? "Расширение Chrome" : "Архив zip", [crx ? ".crx" : ".zip"]);
+        picker.FileTypeChoices.Add(crx ? L.T("extensions.file_type_crx") : L.T("extensions.file_type_zip"), [crx ? ".crx" : ".zip"]);
         Windows.Storage.StorageFile? file;
         Picking = true;
         try { file = await picker.PickSaveFileAsync(); }
@@ -468,7 +464,7 @@ public static class ExtensionsHub
         catch (Exception ex)
         {
             Journal.Log(ex);
-            if (Dialogs() is { } d) await d.Info("Не удалось сохранить", ex.Message);
+            if (Dialogs() is { } d) await d.Info(L.T("extensions.save_failed_title"), ex.Message);
         }
     }
 
@@ -483,17 +479,17 @@ public static class ExtensionsHub
                 .Select(e => ExtensionListFile.From(e, DisplayName(e), IsOn(e.Id))).ToList();
             if (items.Count == 0)
             {
-                if (Dialogs() is { } none) await none.Info("Сохранять нечего", "В этом профиле нет расширений.");
+                if (Dialogs() is { } none) await none.Info(L.T("extensions.list_file.nothing_title"), L.T("extensions.list_file.nothing_text"));
                 return;
             }
             var path = Downloads.UniquePath(Downloads.Folder(), $"extensions_{DateTime.Now:yyyy-MM-dd}.txt");
             await File.WriteAllTextAsync(path, ExtensionListFile.Write(items, DateTime.Now), new System.Text.UTF8Encoding(true));
-            if (Dialogs() is { } d) await d.Info("Список сохранён", $"Расширений в списке: {items.Count}. Файл в папке загрузок:\n{path}");
+            if (Dialogs() is { } d) await d.Info(L.T("extensions.list_file.saved_title"), L.T("extensions.list_file.saved_text", ("count", items.Count), ("path", path)));
         }
         catch (Exception ex)
         {
             Journal.Log(ex);
-            if (Dialogs() is { } d) await d.Info("Список не сохранён", ex.Message);
+            if (Dialogs() is { } d) await d.Info(L.T("extensions.list_file.save_failed_title"), ex.Message);
         }
     }
 
@@ -518,7 +514,7 @@ public static class ExtensionsHub
         catch (Exception ex)
         {
             Journal.Log(ex);
-            if (Dialogs() is { } d) await d.Info("Не удалось прочитать список", ex.Message);
+            if (Dialogs() is { } d) await d.Info(L.T("extensions.list_file.read_failed_title"), ex.Message);
         }
     }
 

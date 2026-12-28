@@ -82,7 +82,7 @@ public sealed class AppPopupWindow : Window
 
     public AppPopupWindow()
     {
-        Title = "MyBrowser — приложение";
+        Title = L.T("app_popup.window_title");
         SystemBackdrop = new TransparentTintBackdrop();
 
         // Шапка: за неё попап перетаскивают.
@@ -98,11 +98,11 @@ public sealed class AppPopupWindow : Window
         Grid.SetColumn(_name, 1);
         header.Children.Add(_name);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
-        _layoutButton = Look.IconButton("", 28, 24, 12, "Расположение окна", ShowLayoutMenu);
+        _layoutButton = Look.IconButton("", 28, 24, 12, L.T("app_popup.layout_button"), ShowLayoutMenu);
         buttons.Children.Add(_layoutButton);
-        buttons.Children.Add(Look.IconButton("", 28, 24, 12, "Обновить", () => ReloadClicked?.Invoke()));
-        buttons.Children.Add(Look.IconButton("", 28, 24, 12, "Открыть в браузере", () => ExpandClicked?.Invoke()));
-        buttons.Children.Add(Look.IconButton("", 28, 24, 10, "Закрыть", () => CloseClicked?.Invoke()));
+        buttons.Children.Add(Look.IconButton("", 28, 24, 12, L.T("common.reload"), () => ReloadClicked?.Invoke()));
+        buttons.Children.Add(Look.IconButton("", 28, 24, 12, L.T("common.open_in_browser"), () => ExpandClicked?.Invoke()));
+        buttons.Children.Add(Look.IconButton("", 28, 24, 10, L.T("common.close"), () => CloseClicked?.Invoke()));
         foreach (var button in buttons.Children.OfType<FrameworkElement>())
             Hint.Attach(button, (string)button.Tag, this, HintSide.Below);
         Grid.SetColumn(buttons, 2);
@@ -497,11 +497,11 @@ public sealed class AppPopupWindow : Window
     {
         (string Text, PopupLayout Layout)[] items =
         [
-            ("Узкое, у панели", PopupLayout.CenterCompact),
-            ("Широкое, от начала края", PopupLayout.WideStart),
-            ("Широкое, по центру экрана", PopupLayout.WideCenter),
-            ("Высокое, по центру экрана", PopupLayout.TallCenter),
-            ("Отдельным окном", PopupLayout.Fullscreen),
+            (L.T("app_popup.layout_narrow"), PopupLayout.CenterCompact),
+            (L.T("app_popup.layout_wide_start"), PopupLayout.WideStart),
+            (L.T("app_popup.layout_wide_center"), PopupLayout.WideCenter),
+            (L.T("app_popup.layout_tall_center"), PopupLayout.TallCenter),
+            (L.T("app_popup.layout_window"), PopupLayout.Fullscreen),
         ];
         var menu = Look.Menu(items.Select(i => new Look.MenuItem(i.Text, i.Layout == CurrentLayout, () => LayoutChosen?.Invoke(i.Layout))),
             () => _menuOpen = false);

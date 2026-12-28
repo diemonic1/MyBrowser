@@ -132,12 +132,12 @@ public class SyncPartsTests
     }
 
     [Theory]
-    [InlineData("bm/1", "закладки")]
-    [InlineData("h/1", "история")]
-    [InlineData("pins", "расширения")]
-    [InlineData("bmo/", "порядок закладок и приложений")]
-    [InlineData("f/tablo/settings.json", "стартовая страница")]
-    [InlineData("f/icons/1.png", "значки")]
+    [InlineData("bm/1", "bookmarks")]
+    [InlineData("h/1", "history")]
+    [InlineData("pins", "extensions")]
+    [InlineData("bmo/", "order")]
+    [InlineData("f/tablo/settings.json", "start_page")]
+    [InlineData("f/icons/1.png", "icons")]
     public void Вид_записи_в_журнале(string key, string kind) => Assert.Equal(kind, SyncReport.KindOf(key));
 
     [Fact]

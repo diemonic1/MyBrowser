@@ -227,8 +227,8 @@ public sealed class TabStrip : Grid
         Children.Add(_canvas);
 
         // «+» — новая вкладка; виден, только пока курсор над вкладками (как в WPF-версии).
-        _newTab = Look.IconButton("", 28, 26, 11, "Новая вкладка (Ctrl+T)", () => NewTabClicked?.Invoke());
-        Hint.Attach(_newTab, "Новая вкладка (Ctrl+T)", owner, HintSide.Below);
+        _newTab = Look.IconButton("", 28, 26, 11, L.T("tabs.new_tab_tip"), () => NewTabClicked?.Invoke());
+        Hint.Attach(_newTab, L.T("tabs.new_tab_tip"), owner, HintSide.Below);
         _canvas.Children.Add(_newTab);
         Motion.SetOpacity(_newTab, 0);
         _newTab.Visibility = Visibility.Collapsed; // пока открыта стартовая
@@ -357,7 +357,7 @@ public sealed class TabStrip : Grid
     private static string TitleOf(BrowserTab tab)
     {
         if (!string.IsNullOrWhiteSpace(tab.Title)) return tab.Title;
-        if (tab.Url.Length == 0) return tab.Loading ? "Загрузка…" : "Новая вкладка";
+        if (tab.Url.Length == 0) return tab.Loading ? L.T("tabs.loading") : L.T("tabs.new_tab");
         var host = UrlUtil.HostOf(tab.Url);
         return host.Length > 0 ? host : tab.Url;
     }
@@ -537,16 +537,16 @@ public sealed class TabStrip : Grid
             HideHints();
             if (!tab.Removed) AudioMenuRequested?.Invoke(tab, tab.Speaker);
         }), true);
-        Hint.Attach(tab.Speaker, () => (tab.IsMuted ? "Включить звук вкладки" : "Выключить звук вкладки") + " (Ctrl+M). Правой кнопкой — отключить насовсем",
+        Hint.Attach(tab.Speaker, () => tab.IsMuted ? L.T("tabs.unmute_tip") : L.T("tabs.mute_tip"),
             _owner, () => HintSide.Below);
         WirePaint(tab, tab.Speaker, Look.Text);
         SetColumn(tab.Speaker, 2);
         row.Children.Add(tab.Speaker);
 
-        tab.Close = Look.IconButton("", 22, 22, 8.5, "Закрыть вкладку (Ctrl+W)", () => CloseRequested?.Invoke(tab),
+        tab.Close = Look.IconButton("", 22, 22, 8.5, L.T("tabs.close_tip"), () => CloseRequested?.Invoke(tab),
             foreground: Look.Muted, hoverBackground: Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF), hoverForeground: Look.Text);
         tab.Close.VerticalAlignment = VerticalAlignment.Center;
-        Hint.Attach(tab.Close, "Закрыть вкладку (Ctrl+W)", _owner, HintSide.Below);
+        Hint.Attach(tab.Close, L.T("tabs.close_tip"), _owner, HintSide.Below);
         Motion.SetOpacity(tab.Close, 0);
         WirePaint(tab, tab.Close, Look.Muted);
         SetColumn(tab.Close, 3);

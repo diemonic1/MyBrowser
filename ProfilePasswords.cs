@@ -19,15 +19,14 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
         if (SyncHub.SharedCrypto(p.Id) is { } shared)
         {
             byte[]? sharedKey = null;
-            if (await dialogs.AskPassword("Пароль профиля «" + p.Name + "»",
-                    "Этому профилю задали пароль на другом устройстве. Введите тот же пароль — данные профиля здесь зашифруются им.",
-                    pw => (sharedKey = ProfileVault.Unlock(shared, pw)) == null ? "Неверный пароль." : null) != null)
+            if (await dialogs.AskPassword(L.T("password.profile_title", ("name", p.Name)),
+                    L.T("password.set_elsewhere_hint"),
+                    pw => (sharedKey = ProfileVault.Unlock(shared, pw)) == null ? L.T("password.wrong") : null) != null)
                 await EncryptAsync(p, () => (shared, sharedKey!));
             return;
         }
-        var password = await dialogs.AskNewPassword("Пароль для профиля «" + p.Name + "»",
-            "Все данные профиля — приложения, входы в аккаунты, закладки, история — будут храниться зашифрованными. " +
-            "Без пароля их не открыть: если вы его забудете, данные профиля пропадут.");
+        var password = await dialogs.AskNewPassword(L.T("password.for_profile_title", ("name", p.Name)),
+            L.T("password.set_hint"));
         if (password == null) return;
         await EncryptAsync(p, () => ProfileVault.Create(password));
     }
@@ -83,13 +82,12 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
             await Task.Run(() => OtherProfileTabs.Forget(p.Id, others));
             // 3. Только теперь удаляем открытые данные. Не удалились — молчать нельзя: пользователь считает, что без пароля их не прочитать.
             if (!await Task.Run(() => PasswordChange.Finish(p)))
-                problem = ("Открытые копии остались на диске", "Пароль профиля «" + p.Name + "» задан, данные зашифрованы, но прежние незашифрованные файлы удалились не все.\n\n" +
-                    "Перезапустите программу — она попробует убрать их ещё раз. Почему не вышло, записано в errors.log.");
+                problem = (L.T("password.open_copies_title"), L.T("password.open_copies_text", ("name", p.Name)));
         }
         catch (Exception ex)
         {
             PrivateJournal.LogGeneral("Профиль не зашифровался", ex);
-            problem = ("Не удалось зашифровать профиль", ex.Message + (p.HasPassword ? "" : "\n\nПрофиль остался без пароля, его данные не тронуты."));
+            problem = (L.T("password.encrypt_failed_title"), ex.Message + (p.HasPassword ? "" : "\n\n" + L.T("password.still_without_password")));
             if (!p.HasPassword && ex is not UnsureException) await Task.Run(() => PasswordChange.Settle(p));
         }
         await ReopenAsync(p, current, key);
@@ -129,11 +127,11 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
     /// <summary>Сменить пароль: закрытый ключ шифруется новым паролем; не записалось в config.json — действует прежний.</summary>
     private async void Change(ProfileInfo p)
     {
-        var key = await App.AskKeyAsync(p, "Сменить пароль профиля «" + p.Name + "»", "Сначала введите текущий пароль.");
+        var key = await App.AskKeyAsync(p, L.T("password.change_title", ("name", p.Name)), L.T("password.change_hint"));
         if (key == null) return;
         try
         {
-            var password = await dialogs.AskNewPassword("Новый пароль профиля «" + p.Name + "»", "");
+            var password = await dialogs.AskNewPassword(L.T("password.new_for_profile_title", ("name", p.Name)), "");
             if (password == null) return;
             var old = p.Crypto!;
             var updated = new ProfileCrypto { PublicKey = old.PublicKey };
@@ -143,13 +141,13 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
             catch (Exception ex)
             {
                 p.Crypto = old;
-                await dialogs.Info("Пароль не сменился", "Не удалось записать настройки: " + ex.Message + "\n\nДействует прежний пароль.");
+                await dialogs.Info(L.T("password.not_changed_title"), L.T("password.not_changed_text", ("error", ex.Message)));
             }
         }
         catch (Exception ex)
         {
             Journal.Log(ex);
-            await dialogs.Info("Пароль не сменился", ex.Message);
+            await dialogs.Info(L.T("password.not_changed_title"), ex.Message);
         }
         finally { CryptographicOperations.ZeroMemory(key); }
     }
@@ -157,8 +155,8 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
     public async void Remove(ProfileInfo p)
     {
         if (!p.HasPassword || App.IsSwitching) return;
-        var key = await App.AskKeyAsync(p, "Снять пароль с профиля «" + p.Name + "»",
-            "Данные профиля будут храниться открыто, как у профиля без пароля. Введите текущий пароль.");
+        var key = await App.AskKeyAsync(p, L.T("password.remove_title", ("name", p.Name)),
+            L.T("password.remove_hint"));
         if (key == null) return;
         string? problem = null;
         if (!await App.RunAloneAsync(async () => problem = await RemoveCoreAsync(p, key)))
@@ -168,7 +166,7 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
         }
         BackgroundProfiles.Refresh();
         changed();
-        if (problem != null && !App.IsExiting) await dialogs.Info("Не удалось снять пароль", problem);
+        if (problem != null && !App.IsExiting) await dialogs.Info(L.T("password.remove_failed_title"), problem);
     }
 
     private static async Task<string?> RemoveCoreAsync(ProfileInfo p, byte[] key)
@@ -185,8 +183,7 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
             var (publicKey, stamp) = (Convert.FromBase64String(crypto.PublicKey), p.CreatedUtc);
             if (!await ProfileSealing.EnsureAsync(p)
                 || !await Task.Run(() => ProfileRecovery.SealLeftovers(p.Id, publicKey, stamp, TimeSpan.FromSeconds(10))))
-                throw new IOException("Данные последнего сеанса профиля не запечатались — снять пароль сейчас нельзя. " +
-                                      "Перезапустите программу (она запечатает их сама) и попробуйте снова.");
+                throw new IOException(L.T("password.remove_not_sealed"));
             // 1. Расшифровываем в открытые папки и проверяем. Зашифрованное пока на месте.
             await Task.Run(() => PasswordChange.Unseal(p, key));
             // 2. config.json без ключей — сразу и с проверкой.
@@ -197,7 +194,7 @@ public sealed class ProfilePasswords(DialogHost dialogs, Action changed)
         catch (Exception ex)
         {
             PrivateJournal.LogGeneral("Пароль профиля не снялся", ex);
-            problem = ex.Message + (p.HasPassword ? "\n\nПрофиль остался с паролем, его зашифрованные данные не тронуты." : "");
+            problem = ex.Message + (p.HasPassword ? "\n\n" + L.T("password.still_with_password") : "");
             // Профиль с паролем не должен оставлять открытых копий.
             if (p.HasPassword && ex is not UnsureException) await Task.Run(() => PasswordChange.Settle(p));
         }

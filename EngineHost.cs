@@ -144,7 +144,7 @@ public sealed class EngineHost
         if (ready != null)
         {
             // Не распаковалась или из профиля ушли — для ждущих страниц это одно и то же: открывать их негде (об ошибке скажет App).
-            try { await ready; } catch { throw new OperationCanceledException("Папка движка не готова."); }
+            try { await ready; } catch { throw new OperationCanceledException(L.T("engine.folder_not_ready")); }
             ThrowIfClosed();
         }
         _args = Engine.Args;
@@ -179,7 +179,7 @@ public sealed class EngineHost
     /// <summary>Пока ждали движок, его закрыли: запускать его в этой папке уже нельзя.</summary>
     private void ThrowIfClosed()
     {
-        if (IsClosed || _leaving) throw new OperationCanceledException("Профиль уже закрыт.");
+        if (IsClosed || _leaving) throw new OperationCanceledException(L.T("engine.profile_closed"));
     }
 
     private void ProcessExited(CoreWebView2BrowserProcessExitKind kind, int pid)
@@ -246,7 +246,7 @@ public sealed class EngineHost
         finally { _attaching--; }
         if (!IsClosed) return page;
         page.Close();
-        throw new OperationCanceledException("Профиль уже закрыт.");
+        throw new OperationCanceledException(L.T("engine.profile_closed"));
     }
 
     /// <summary>Дольше страница не подключается — что-то сломалось: первый раз — запись в журнал и ещё одна попытка, потом — ошибка.</summary>
@@ -258,7 +258,7 @@ public sealed class EngineHost
     /// </summary>
     internal async Task AttachAsync(PageView view)
     {
-        if (IsClosed) throw new OperationCanceledException("Профиль закрыт — страницу открывать негде.");
+        if (IsClosed) throw new OperationCanceledException(L.T("engine.profile_closed_page"));
         // Уже подключена (OpenBlankAsync отдаёт готовую страницу вкладке или окну): повторное подключение WebView2 считает ошибкой —
         // параметры каждый раз новый объект, и он говорит «already initialized with different options».
         if (view.CoreWebView2 != null) return;
@@ -275,7 +275,7 @@ public sealed class EngineHost
             if (!IsClosed) SetPreparing(false); // движок не запустился: папка уже готова, ждать нечего
             throw;
         }
-        if (view.CoreWebView2 == null) throw new OperationCanceledException("Страницу закрыли, пока она подключалась.");
+        if (view.CoreWebView2 == null) throw new OperationCanceledException(L.T("engine.page_closed_attaching"));
         OpenTrace.Once("движок: первая страница подключена");
         if (window != 0) PageHost.Claim(view, window, hosts);
         view.TraceAfterAttach();
@@ -322,7 +322,7 @@ public sealed class EngineHost
 
     private static void ThrowIfGone(PageView view)
     {
-        if (view.Gone.IsCompleted) throw new OperationCanceledException("Страницу закрыли раньше, чем она подключилась.");
+        if (view.Gone.IsCompleted) throw new OperationCanceledException(L.T("engine.page_closed_early"));
     }
 
     private async Task ConnectAsync(PageView view)
@@ -334,9 +334,9 @@ public sealed class EngineHost
             await Task.WhenAny(connecting, view.Gone, _closed.Task, Task.Delay(AttachLimit));
             if (connecting.IsCompletedSuccessfully) return;
             ThrowIfGone(view);
-            if (IsClosed) throw new OperationCanceledException("Профиль уже закрыт.");
+            if (IsClosed) throw new OperationCanceledException(L.T("engine.profile_closed"));
             var problem = connecting.IsCompleted ? connecting.Exception?.GetBaseException() ?? new OperationCanceledException()
-                : new TimeoutException($"Страница не подключилась к движку за {AttachLimit.TotalSeconds:0} с.");
+                : new TimeoutException(L.T("engine.attach_timeout", ("seconds", (int)AttachLimit.TotalSeconds)));
             if (last || problem is OperationCanceledException) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(problem);
             Journal.Log(problem);
             OpenTrace.Step("движок: страница не подключилась, ещё одна попытка");

@@ -53,7 +53,7 @@ public sealed partial class MainWindow
         _downloadsButton.Margin = new Thickness(_ui.AddressBarIconSpacing, 0, 0, 0);
         Grid.SetColumn(_downloadsButton, 6);
         bar.Children.Add(_downloadsButton);
-        Hint.Attach(_downloadsButton, () => WindowDownloads.ActiveCount > 0 ? $"Загрузки: качается {WindowDownloads.ActiveCount}" : "Загрузки", this, () => HintSide.Below);
+        Hint.Attach(_downloadsButton, () => WindowDownloads.ActiveCount > 0 ? L.T("downloads.button_active_tip", ("count", WindowDownloads.ActiveCount)) : L.T("downloads.title"), this, () => HintSide.Below);
     }
 
     /// <summary>Слои над страницей: список загрузок и короткое сообщение. Зовётся из BuildOverlays.</summary>
@@ -93,7 +93,7 @@ public sealed partial class MainWindow
         };
 
         _downloadsPanel = new DownloadsPanel(this, () => WindowDownloads);
-        _downloadsPanel.SettingsRequested += () => OpenSettings("Загрузки");
+        _downloadsPanel.SettingsRequested += () => OpenSettings("downloads");
         Grid.SetRow(_downloadsPanel, 3);
         Grid.SetColumn(_downloadsPanel, 1);
         Root.Children.Add(_downloadsPanel);
@@ -207,8 +207,8 @@ public sealed partial class MainWindow
     {
         // Сообщение — только в одном окне: с которым работают, а о загрузке инкогнито — в окне инкогнито.
         if ((d.List?.Owner is { } owner ? HostFor(owner) : Focused) != this || !AppWindow.IsVisible || _presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized || _downloadsPanel.IsOpen) return;
-        var (glyph, title) = !finished ? ("", "Скачивается")
-            : d.State == DownloadState.Completed ? ("", "Скачано") : ("", "Не удалось скачать");
+        var (glyph, title) = !finished ? ("", L.T("downloads.toast_started"))
+            : d.State == DownloadState.Completed ? ("", L.T("downloads.toast_completed")) : ("", L.T("downloads.toast_failed"));
         var text = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock { Text = title, Foreground = new SolidColorBrush(Look.Muted), FontSize = 12, FontFamily = Look.UiFont });
         text.Children.Add(new TextBlock

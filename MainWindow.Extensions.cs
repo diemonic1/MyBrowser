@@ -48,7 +48,7 @@ public sealed partial class MainWindow
         _extManagerImage = new Image { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         _extManagerButton = Look.Button(_extManagerImage, 32, 30, "", ToggleExtensionsManager);
         _extManagerButton.VerticalAlignment = VerticalAlignment.Center;
-        Hint.Attach(_extManagerButton, () => "Расширения", this, () => HintSide.Below);
+        Hint.Attach(_extManagerButton, () => L.T("extensions.title"), this, () => HintSide.Below);
         var host = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
         host.Children.Add(_pinnedPanel);
         host.Children.Add(_extManagerButton);
@@ -291,12 +291,12 @@ public sealed partial class MainWindow
         var (rt, tw, url) = ActiveTabForExtensions();
         var own = ExtensionMenus.ActionItems(rt, e.Id, tw, url);
         if (own.Count > 0) { items.AddRange(own); items.Add(Look.MenuItem.Separator); }
-        items.Add(new("Параметры", false, () => OpenExtensionOptions(e.Id)) { Enabled = ExtensionsHub.HasOptions(e) });
-        items.Add(new("Открепить", false, () => ExtensionsHub.TogglePin(e.Id)));
-        items.Add(new("Выключить", false, () => _ = ExtensionsHub.SetEnabledAsync(e.Id, false)));
+        items.Add(new(L.T("extensions.options"), false, () => OpenExtensionOptions(e.Id)) { Enabled = ExtensionsHub.HasOptions(e) });
+        items.Add(new(L.T("common.unpin"), false, () => ExtensionsHub.TogglePin(e.Id)));
+        items.Add(new(L.T("common.turn_off"), false, () => _ = ExtensionsHub.SetEnabledAsync(e.Id, false)));
         items.Add(IncognitoItem(e));
-        items.Add(new("О расширении", false, () => _ = ShowInfoAsync(e)));
-        items.Add(new("Удалить…", false, () => _ = ExtensionsHub.AskRemoveAsync(e)));
+        items.Add(new(L.T("extensions.about_menu"), false, () => _ = ShowInfoAsync(e)));
+        items.Add(new(L.T("common.delete_ellipsis"), false, () => _ = ExtensionsHub.AskRemoveAsync(e)));
         var menu = Look.Menu(items);
         menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft;
         menu.ShowAt(button);
@@ -306,7 +306,7 @@ public sealed partial class MainWindow
     internal Look.MenuItem IncognitoItem(ExtensionEntry e)
     {
         var on = ExtensionsHub.IsIncognitoAllowed(e.Id);
-        return new("Разрешить в режиме инкогнито", on, () => _ = AllowIncognitoAsync(e, !on)) { Enabled = IncognitoSession.Forbids(e.Id) == false };
+        return new(L.T("extensions.incognito.allow"), on, () => _ = AllowIncognitoAsync(e, !on)) { Enabled = IncognitoSession.Forbids(e.Id) == false };
     }
 
     private async Task AllowIncognitoAsync(ExtensionEntry e, bool on)
@@ -316,7 +316,7 @@ public sealed partial class MainWindow
             await ExtensionsHub.SetIncognitoAsync(e.Id, on);
             if (!on || _closed || !ExtensionsHub.IsIncognitoAllowed(e.Id)) return;
             var note = ExtensionsHub.IncognitoNote(e.Id);
-            await _dialogs.Info("«" + ExtensionsHub.DisplayName(e) + "» разрешено в инкогнито", (note != null ? note + "\n\n" : "") + ExtensionsHub.IncognitoAbout);
+            await _dialogs.Info(L.T("extensions.incognito.allowed_title", ("name", ExtensionsHub.DisplayName(e))), (note != null ? note + "\n\n" : "") + ExtensionsHub.IncognitoAbout);
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
@@ -362,7 +362,7 @@ public sealed partial class MainWindow
         if (owner != null && owner != ActiveContext) return; // расширение просит свой попап, а на экране — страница, о которой оно не знает
         if (owner == null && !rt.IsEnabled(id))
         {
-            _ = _dialogs.Info("В инкогнито расширение не работает", (IncognitoSession.Forbids(id) == true ? ExtensionsHub.IncognitoNote(id) : null) ?? "Разрешить можно в его меню: «Разрешить в режиме инкогнито».");
+            _ = _dialogs.Info(L.T("extensions.incognito.not_working_title"), (IncognitoSession.Forbids(id) == true ? ExtensionsHub.IncognitoNote(id) : null) ?? L.T("extensions.incognito.allow_in_menu"));
             return;
         }
         BringToFront();
@@ -907,7 +907,7 @@ public sealed partial class MainWindow
             var e = ExtensionLibrary.Find(extId);
             var record = new NotificationRecord
             {
-                SiteId = "ext:" + extId, App = e != null ? ExtensionsHub.DisplayName(e) : "Расширение",
+                SiteId = "ext:" + extId, App = e != null ? ExtensionsHub.DisplayName(e) : L.T("extensions.extension"),
                 Title = title, Body = message, Avatar = iconDataUrl is { Length: < 300_000 } ? iconDataUrl : null, TimeUtc = DateTime.UtcNow,
             };
             w._notifier.ShowToast(record, e != null ? ExtensionsHub.Icon(e) : null, click);
@@ -933,7 +933,7 @@ public sealed class ExtensionBridge : Window
 
     public ExtensionBridge()
     {
-        Title = "MyBrowser — расширения";
+        Title = L.T("extensions.bridge_window_title");
         Content = _view;
         var hwnd = WindowNative.GetWindowHandle(this);
         AppWindow.IsShownInSwitchers = false;

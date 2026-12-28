@@ -145,8 +145,8 @@ public sealed partial class MainWindow
     {
         var menu = Look.Menu(
         [
-            new Look.MenuItem("Добавить приложение…", false, () => _ = AddAppAsync(false)),
-            new Look.MenuItem("Добавить дополнительное приложение…", false, () => _ = AddAppAsync(true)),
+            new Look.MenuItem(L.T("add_site.menu"), false, () => _ = AddAppAsync(false)),
+            new Look.MenuItem(L.T("add_site.menu_extra"), false, () => _ = AddAppAsync(true)),
         ]);
         menu.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Right;
         menu.ShowAt(_sidebar);

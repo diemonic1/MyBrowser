@@ -12,23 +12,23 @@ public static class AppMenu
         Hint.HideNow();
         var items = new List<Look.MenuItem>
         {
-            new("Обновить", false, () => site.View?.Reload()) { Enabled = site.IsAlive },
+            new(L.T("common.reload"), false, () => site.View?.Reload()) { Enabled = site.IsAlive },
             site.IsAlive
-                ? new("Выгрузить из памяти", false, () => Unload(site))
-                    { Tip = "Страница приложения закроется и освободит память; при следующем открытии загрузится заново" }
-                : new("Загрузить в память", false, () => Apps.Edge?.Preload(site))
-                    { Tip = "Приложение загрузится в фоне и будет готово, когда его откроют" },
+                ? new(L.T("app_menu.unload"), false, () => Unload(site))
+                    { Tip = L.T("app_menu.unload_tip") }
+                : new(L.T("app_menu.load"), false, () => Apps.Edge?.Preload(site))
+                    { Tip = L.T("app_menu.load_tip") },
             Look.MenuItem.Separator,
-            new("Загружать в память сразу", site.Preload, () =>
+            new(L.T("app_menu.preload"), site.Preload, () =>
             {
                 site.Preload = !site.Preload;
                 if (site.Preload) Apps.Edge?.Preload(site);
-            }) { Tip = "Приложение загружается в фоне сразу при запуске браузера" },
-            new("Держать в памяти постоянно", site.KeepAlive, () => site.KeepAlive = !site.KeepAlive)
-                { Tip = "Не выгружать приложение, когда закрывается его попап" },
-            new("Дополнительное (за «⋯»)", site.IsExtra, () => Apps.SetExtra(site, !site.IsExtra)),
+            }) { Tip = L.T("app_menu.preload_tip") },
+            new(L.T("app_menu.keep_alive"), site.KeepAlive, () => site.KeepAlive = !site.KeepAlive)
+                { Tip = L.T("app_menu.keep_alive_tip") },
+            new(L.T("app_menu.extra"), site.IsExtra, () => Apps.SetExtra(site, !site.IsExtra)),
             Look.MenuItem.Separator,
-            new("Удалить с панелей", false, () => Apps.Remove(site)),
+            new(L.T("app_menu.remove"), false, () => Apps.Remove(site)),
         };
         var flyout = Look.Menu(items, () => IsOpen = false);
         IsOpen = true;

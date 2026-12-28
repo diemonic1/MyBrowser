@@ -40,7 +40,7 @@ public sealed partial class MainWindow
         _deviceButton.VerticalAlignment = VerticalAlignment.Bottom;
         Motion.AttachHover(_deviceButton, hover);
         Motion.AttachPress(_deviceButton);
-        Hint.Attach(_deviceButton, () => "Вкладки какого устройства показаны", this, () => HintSide.Below);
+        Hint.Attach(_deviceButton, () => L.T("device_tabs.which_tip"), this, () => HintSide.Below);
         _deviceButton.Tapped += (_, e) => { e.Handled = true; ShowDeviceMenu(); };
 
         row.Children.Add(_strip);
@@ -69,11 +69,11 @@ public sealed partial class MainWindow
         Hint.HideNow();
         var items = new List<Look.MenuItem>
         {
-            new(SyncHub.Settings.DeviceName, _device == null, () => ShowDevice(null)) { Glyph = "\uE7F4", Tip = "Это устройство" },
+            new(SyncHub.Settings.DeviceName, _device == null, () => ShowDevice(null)) { Glyph = "\uE7F4", Tip = L.T("device_tabs.this_device") },
         };
         items.AddRange(_devices.Select(d => new Look.MenuItem(d.Device, d.DeviceId == _device, () => ShowDevice(d.DeviceId))
         {
-            Glyph = "\uE772", Tip = $"Вкладок: {d.Tabs.Count}. Отправлены {d.Utc.ToLocalTime():dd.MM HH:mm}",
+            Glyph = "\uE772", Tip = L.T("device_tabs.device_tip", ("count", d.Tabs.Count), ("time", L.Date(d.Utc.ToLocalTime(), "dd.MM HH:mm"))),
         }));
         Look.Menu(items, inside: true).ShowAt(_deviceButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight });
     }
@@ -136,7 +136,7 @@ public sealed partial class DeviceTabStrip : Grid
         (_owner, _own, _s) = (owner, own, settings);
         _newTab = Look.IconButton("\uE710", 28, 26, 11, "", () => NewTabClicked?.Invoke());
         _newTab.VerticalAlignment = VerticalAlignment.Top;
-        Hint.Attach(_newTab, "Новая вкладка на этом устройстве", owner, HintSide.Below);
+        Hint.Attach(_newTab, L.T("device_tabs.new_tab_tip"), owner, HintSide.Below);
         _scroll = new ScrollViewer
         {
             Content = _row, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -210,7 +210,7 @@ public sealed partial class DeviceTabStrip : Grid
             var close = Look.IconButton("\uE711", 22, 22, 8.5, "", () => Closed?.Invoke(tab),
                 foreground: Look.Muted, hoverBackground: Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF), hoverForeground: Look.Text);
             close.VerticalAlignment = VerticalAlignment.Center;
-            Hint.Attach(close, "Закрыть вкладку на том устройстве", _owner, HintSide.Below);
+            Hint.Attach(close, L.T("device_tabs.close_tab_tip"), _owner, HintSide.Below);
             Motion.SetOpacity(close, 0);
             cell.PointerEntered += (_, _) => Motion.Fade(close, 1, Motion.HoverIn);
             cell.PointerExited += (_, _) => Motion.Fade(close, 0, Motion.HoverOut);

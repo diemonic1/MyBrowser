@@ -75,7 +75,7 @@ public sealed partial class MainWindow
     internal void OpenSettingsLink(string url)
     {
         var lower = url.ToLowerInvariant();
-        OpenSettings(UrlUtil.IsSiteData(url) || lower.Contains("sitedata") || lower.Contains("content/all") ? "Данные сайтов" : null);
+        OpenSettings(UrlUtil.IsSiteData(url) || lower.Contains("sitedata") || lower.Contains("content/all") ? "site_data" : null);
     }
 
     /// <summary>Ссылка на приложение компьютера: запустить или спросить в этом окне. <paramref name="from"/> — кто просит (null — сам человек).</summary>

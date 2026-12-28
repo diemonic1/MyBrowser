@@ -20,7 +20,7 @@ public static class ImageSearch
         body.Write(png);
         Text($"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"processed_image_dimensions\"\r\n\r\n{width},{height}");
         Text($"\r\n--{boundary}--\r\n");
-        return ("https://lens.google.com/v3/upload?ep=ccm&re=dcsp&s=4&hl=ru&st=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        return ("https://lens.google.com/v3/upload?ep=ccm&re=dcsp&s=4&hl=" + L.Web + "&st=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             "multipart/form-data; boundary=" + boundary, body.ToArray());
     }
 }

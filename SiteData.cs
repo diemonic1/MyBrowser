@@ -48,16 +48,16 @@ public static class SiteDataService
     public static readonly Dictionary<string, string> TypeNames = new()
     {
         ["indexeddb"] = "IndexedDB",
-        ["cache_storage"] = "Кэш (Cache Storage)",
+        ["cache_storage"] = L.T("site_storage.cache_storage"),
         ["service_workers"] = "Service Worker",
-        ["file_systems"] = "Файловая система",
+        ["file_systems"] = L.T("site_storage.file_systems"),
         ["websql"] = "WebSQL",
-        ["shader_cache"] = "Кэш шейдеров",
-        ["local_storage"] = "Локальное хранилище",
-        ["shared_storage"] = "Общее хранилище",
-        ["storage_buckets"] = "Корзины хранилища",
-        ["interest_groups"] = "Группы интересов",
-        ["other"] = "Другое",
+        ["shader_cache"] = L.T("site_storage.shader_cache"),
+        ["local_storage"] = L.T("site_storage.local_storage"),
+        ["shared_storage"] = L.T("site_storage.shared_storage"),
+        ["storage_buckets"] = L.T("site_storage.storage_buckets"),
+        ["interest_groups"] = L.T("site_storage.interest_groups"),
+        ["other"] = L.T("site_storage.other"),
     };
 
     public static string TypeName(string type) => TypeNames.TryGetValue(type, out var n) ? n : type;
@@ -240,12 +240,9 @@ public static class SiteDataService
 
     public static string FormatSize(long bytes) => bytes switch
     {
-        < 1024 => $"{bytes} Б",
-        < 1024 * 1024 => $"{bytes / 1024.0:0.#} КБ",
-        < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024:0.#} МБ",
-        _ => $"{bytes / 1024.0 / 1024 / 1024:0.##} ГБ",
+        < 1024 => L.T("units.bytes", ("size", bytes)),
+        < 1024 * 1024 => L.T("units.kilobytes", ("size", $"{bytes / 1024.0:0.#}")),
+        < 1024L * 1024 * 1024 => L.T("units.megabytes", ("size", $"{bytes / 1024.0 / 1024:0.#}")),
+        _ => L.T("units.gigabytes", ("size", $"{bytes / 1024.0 / 1024 / 1024:0.##}")),
     };
-
-    public static string Plural(int n, string one, string few, string many) =>
-        (n % 10 == 1 && n % 100 != 11) ? one : (n % 10 is >= 2 and <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? few : many;
 }

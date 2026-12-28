@@ -57,9 +57,9 @@ internal sealed class ZoomPopup
         }
         var reset = Look.Button(new TextBlock
         {
-            Text = "Сбросить", FontSize = 12.5, FontFamily = Look.UiFont, Foreground = Look.Brush(Look.Text),
+            Text = L.T("common.reset"), FontSize = 12.5, FontFamily = Look.UiFont, Foreground = Look.Brush(Look.Text),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        }, 76, 28, "Вернуть 100 %", () => Current?.SetZoom(100), Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+        }, 76, 28, L.T("zoom.reset_tip"), () => Current?.SetZoom(100), Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
 
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(_text);

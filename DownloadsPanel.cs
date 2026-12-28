@@ -58,7 +58,7 @@ public sealed class DownloadsPanel : Grid
 
         _empty = new TextBlock
         {
-            Text = "Загрузок пока нет", Foreground = new SolidColorBrush(Muted), FontSize = 13, Margin = new Thickness(8, 18, 8, 18),
+            Text = L.T("downloads.empty"), Foreground = new SolidColorBrush(Muted), FontSize = 13, Margin = new Thickness(8, 18, 8, 18),
             HorizontalAlignment = HorizontalAlignment.Center, FontFamily = Look.UiFont,
         };
 
@@ -72,15 +72,15 @@ public sealed class DownloadsPanel : Grid
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.Children.Add(new TextBlock
         {
-            Text = "Загрузки", Foreground = new SolidColorBrush(Look.Text), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Text = L.T("downloads.title"), Foreground = new SolidColorBrush(Look.Text), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont,
         });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         Grid.SetColumn(buttons, 1);
         var folder = Look.IconButton("", 32, 30, 15, "", () => { Hide(); Downloads.OpenFolder(); });
-        Hint.Attach(folder, "Открыть папку загрузок", owner, HintSide.Below);
+        Hint.Attach(folder, L.T("downloads.open_folder_tip"), owner, HintSide.Below);
         buttons.Children.Add(folder);
-        buttons.Children.Add(LinkButton("Очистить список", () => _downloads().Clear()));
+        buttons.Children.Add(LinkButton(L.T("downloads.clear_list"), () => _downloads().Clear()));
         head.Children.Add(buttons);
         root.Children.Add(head);
 
@@ -92,7 +92,7 @@ public sealed class DownloadsPanel : Grid
         Grid.SetRow(scroll, 1);
         root.Children.Add(scroll);
         // Внизу — вход в раздел настроек «Загрузки» (папка, «спрашивать куда», кнопка), как в WPF-версии.
-        var settings = LinkButton("Настройки загрузок", () => { Hide(); SettingsRequested?.Invoke(); });
+        var settings = LinkButton(L.T("downloads.settings"), () => { Hide(); SettingsRequested?.Invoke(); });
         settings.HorizontalAlignment = HorizontalAlignment.Left;
         settings.Height = 22;
         settings.Margin = new Thickness(8, 6, 16, 12);
@@ -284,7 +284,7 @@ public sealed class DownloadsPanel : Grid
         };
         nameLine.Children.Add(name);
         info.Children.Add(nameLine);
-        Hint.Attach(dot, "Новый файл: ещё не открывали", _owner, HintSide.Below);
+        Hint.Attach(dot, L.T("downloads.new_file_tip"), _owner, HintSide.Below);
         Hint.Attach(name, () => d.Path, _owner, () => HintSide.Below); // полный путь файла
         var status = new TextBlock { FontSize = 12, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Look.UiFont };
         info.Children.Add(status);
@@ -341,19 +341,19 @@ public sealed class DownloadsPanel : Grid
             switch (d.State)
             {
                 case DownloadState.InProgress:
-                    buttons.Children.Add(Glyph("", "Пауза", () => Downloads.Pause(d)));
-                    buttons.Children.Add(Glyph("", "Отменить", () => Downloads.Cancel(d)));
+                    buttons.Children.Add(Glyph("", L.T("downloads.pause"), () => Downloads.Pause(d)));
+                    buttons.Children.Add(Glyph("", L.T("downloads.cancel_tip"), () => Downloads.Cancel(d)));
                     break;
                 case DownloadState.Paused:
-                    buttons.Children.Add(Glyph("", "Продолжить", () => Downloads.Resume(d)));
-                    buttons.Children.Add(Glyph("", "Отменить", () => Downloads.Cancel(d)));
+                    buttons.Children.Add(Glyph("", L.T("downloads.resume"), () => Downloads.Resume(d)));
+                    buttons.Children.Add(Glyph("", L.T("downloads.cancel_tip"), () => Downloads.Cancel(d)));
                     break;
                 case DownloadState.Completed when d.FileExists:
-                    buttons.Children.Add(Glyph("", "Показать в папке", () => { Downloads.ShowInFolder(d); }));
+                    buttons.Children.Add(Glyph("", L.T("downloads.show_in_folder"), () => { Downloads.ShowInFolder(d); }));
                     break;
                 default:
-                    buttons.Children.Add(Glyph("", "Скачать снова", () => Downloads.Again(d)));
-                    buttons.Children.Add(Glyph("", "Убрать из списка", () => Downloads.Remove(d)));
+                    buttons.Children.Add(Glyph("", L.T("downloads.retry"), () => Downloads.Again(d)));
+                    buttons.Children.Add(Glyph("", L.T("downloads.remove_from_list"), () => Downloads.Remove(d)));
                     break;
             }
             row.Opacity = 1;
@@ -386,11 +386,11 @@ public sealed class DownloadsPanel : Grid
 
     private List<Look.MenuItem> MenuOf(DownloadRecord d) => new()
     {
-        new("Открыть", false, () => { Hide(); Downloads.OpenFile(d); }) { Enabled = d.FileExists },
-        new("Показать в папке", false, () => Downloads.ShowInFolder(d)),
+        new(L.T("common.open"), false, () => { Hide(); Downloads.OpenFile(d); }) { Enabled = d.FileExists },
+        new(L.T("downloads.show_in_folder"), false, () => Downloads.ShowInFolder(d)),
         Look.MenuItem.Separator,
-        new("Скачать снова", false, () => Downloads.Again(d)) { Enabled = d.Url.Length > 0 },
-        new("Копировать ссылку", false, () =>
+        new(L.T("downloads.retry"), false, () => Downloads.Again(d)) { Enabled = d.Url.Length > 0 },
+        new(L.T("common.copy_link"), false, () =>
         {
             try
             {
@@ -401,8 +401,8 @@ public sealed class DownloadsPanel : Grid
             catch (Exception ex) { Journal.Log(ex); }
         }) { Enabled = d.Url.Length > 0 },
         Look.MenuItem.Separator,
-        new("Отменить загрузку", false, () => Downloads.Cancel(d)) { Enabled = d.IsActive },
-        new("Убрать из списка", false, () => Downloads.Remove(d)),
+        new(L.T("downloads.cancel_download"), false, () => Downloads.Cancel(d)) { Enabled = d.IsActive },
+        new(L.T("downloads.remove_from_list"), false, () => Downloads.Remove(d)),
     };
 
     private FrameworkElement Glyph(string glyph, string tip, Action click)

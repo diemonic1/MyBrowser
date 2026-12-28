@@ -31,23 +31,23 @@ public sealed partial class MainWindow
     /// <summary>Варианты «не беспокоить» — те же, что в настройках уведомлений. Off — вариант, который выключает режим.</summary>
     public static IEnumerable<(string Text, bool Off, Func<DateTime?> Until)> DndOptions()
     {
-        yield return ("Выкл.", true, () => null);
-        yield return ("30 мин", false, () => DateTime.UtcNow.AddMinutes(30));
-        yield return ("1 час", false, () => DateTime.UtcNow.AddHours(1));
-        yield return ("До утра", false, () =>
+        yield return (L.T("dnd.off"), true, () => null);
+        yield return (L.T("dnd.minutes_30"), false, () => DateTime.UtcNow.AddMinutes(30));
+        yield return (L.T("dnd.hour"), false, () => DateTime.UtcNow.AddHours(1));
+        yield return (L.T("dnd.until_morning"), false, () =>
         {
             var now = DateTime.Now;
             return (now.Hour < 9 ? now.Date.AddHours(9) : now.Date.AddDays(1).AddHours(9)).ToUniversalTime();
         });
-        yield return ("Пока не выключу", false, () => DateTime.MaxValue);
+        yield return (L.T("dnd.until_turned_off"), false, () => DateTime.MaxValue);
     }
 
     private string DndStatus()
     {
-        if (!IsDnd) return "Не беспокоить: выключено";
+        if (!IsDnd) return L.T("dnd.status_off");
         return Session.Config.DndUntilUtc == DateTime.MaxValue
-            ? "Не беспокоить: пока не выключите"
-            : "Не беспокоить: до " + Session.Config.DndUntilUtc!.Value.ToLocalTime().ToString("HH:mm");
+            ? L.T("dnd.status_until_turned_off")
+            : L.T("dnd.status_until", ("time", L.Date(Session.Config.DndUntilUtc!.Value.ToLocalTime(), "HH:mm")));
     }
 
     // ───────────────────────────── разметка ─────────────────────────────
@@ -58,7 +58,7 @@ public sealed partial class MainWindow
         _bellButton = Look.IconButton("", 38, 34, 15, "", ToggleNotifyPanel);
         _bellGlyph = (FontIcon)_bellButton.Children[^1];
         _bellButton.HorizontalAlignment = HorizontalAlignment.Center;
-        Hint.Attach(_bellButton, () => "Уведомления. " + DndStatus(), this, () => SideHint);
+        Hint.Attach(_bellButton, () => L.T("notifications.button_tip", ("status", DndStatus())), this, () => SideHint);
         return _bellButton;
     }
 
@@ -430,8 +430,8 @@ public sealed partial class MainWindow
         {
             SiteId = site.Id,
             App = site.Name,
-            Title = added == 1 ? "Новое сообщение" : $"Новых сообщений: {added}",
-            Body = $"Непрочитанных: {site.BadgeText}",
+            Title = added == 1 ? L.T("notifications.new_message") : L.T("notifications.new_messages", ("count", added)),
+            Body = L.T("notifications.unread", ("count", site.BadgeText)),
             TimeUtc = DateTime.UtcNow,
         };
         _notifier.Show(record, site.Icon, () => OpenFromNotification(site, null));

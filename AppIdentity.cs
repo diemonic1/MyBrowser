@@ -124,10 +124,10 @@ public static class AppIdentity
             link.SetArguments("--new-window");
             link.SetWorkingDirectory(Path.GetDirectoryName(exe)!);
             link.SetIconLocation(exe, 0);
-            link.SetDescription("Открыть ещё одно окно браузера");
+            link.SetDescription(L.T("app.jumplist_new_window_tip"));
             var store = (IPropertyStore)link;
             var key = new PropertyKey(new Guid("F29F85E0-4FF9-1068-AB91-08002B27B3D9"), 2); // PKEY_Title
-            var value = PropVariant.FromString("Новое окно");
+            var value = PropVariant.FromString(L.T("app.jumplist_new_window"));
             try
             {
                 store.SetValue(ref key, ref value);

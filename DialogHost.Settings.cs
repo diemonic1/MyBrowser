@@ -19,9 +19,9 @@ public sealed partial class DialogHost
     {
         var b = button.Copy();
         var stack = new StackPanel();
-        stack.Children.Add(Heading(isNew ? "Новая кнопка поиска" : "Кнопка поиска"));
-        var name = Field(stack, "Название", b.Name);
-        var hint = Field(stack, "Подсказка при наведении", b.Hint);
+        stack.Children.Add(Heading(isNew ? L.T("search.button_editor.new_title") : L.T("search.button_editor.title")));
+        var name = Field(stack, L.T("common.name"), b.Name);
+        var hint = Field(stack, L.T("search.button_editor.hint"), b.Hint);
         TextBox? url = null;
         var preview = new Border { Width = 28, Height = 28, Margin = new Thickness(0, 0, 12, 0) };
         void Redraw()
@@ -31,18 +31,18 @@ public sealed partial class DialogHost
         }
         if (!b.Builtin)
         {
-            url = Field(stack, "Адрес поиска — {q} заменится запросом, например https://site.com/search?q={q}", b.Url);
+            url = Field(stack, L.T("search.button_editor.url"), b.Url);
             url.LostFocus += (_, _) => Redraw();
-            stack.Children.Add(Label("Иконка"));
+            stack.Children.Add(Label(L.T("search.button_editor.icon")));
             var icons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 12) };
             icons.Children.Add(preview);
-            icons.Children.Add(ButtonOf("Своя картинка…", false, async () =>
+            icons.Children.Add(ButtonOf(L.T("common.own_picture_ellipsis"), false, async () =>
             {
                 if (await pickIcon() is not { } icon) return;
                 b.Icon = icon;
                 Redraw();
             }));
-            icons.Children.Add(ButtonOf("Без картинки", false, () => { b.Icon = null; Redraw(); }));
+            icons.Children.Add(ButtonOf(L.T("search.button_editor.no_picture"), false, () => { b.Icon = null; Redraw(); }));
             stack.Children.Add(icons);
             Redraw();
         }
@@ -56,14 +56,14 @@ public sealed partial class DialogHost
                 b.Url = fixedUrl;
             }
             b.Name = name.Text.Trim();
-            if (b.Name.Length == 0) b.Name = b.Builtin ? "Поиск" : UrlUtil.HostOf(b.Url);
+            if (b.Name.Length == 0) b.Name = b.Builtin ? L.T("search.builtin_name") : UrlUtil.HostOf(b.Url);
             b.Hint = hint.Text.Trim();
             if (b.Hint.Length == 0) b.Hint = b.Name;
             Finish(b);
         }
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        buttons.Children.Add(ButtonOf("Сохранить", true, Save));
-        buttons.Children.Add(ButtonOf("Отмена", false, () => Finish(null)));
+        buttons.Children.Add(ButtonOf(L.T("common.save"), true, Save));
+        buttons.Children.Add(ButtonOf(L.T("common.cancel"), false, () => Finish(null)));
         stack.Children.Add(buttons);
         foreach (var box in new[] { name, hint, url }.OfType<TextBox>())
             box.KeyDown += (_, e) =>

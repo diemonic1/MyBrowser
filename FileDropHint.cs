@@ -86,11 +86,13 @@ public static class FileDropHint
 
         public HintWindow()
         {
-            Title = "MyBrowser — открыть файлы";
+            Title = L.T("file_drop.window_title");
             SystemBackdrop = new TransparentTintBackdrop();
             var label = new TextBlock { FontSize = 12, FontFamily = Look.UiFont, Foreground = Look.Brush(Look.Text), VerticalAlignment = VerticalAlignment.Center };
-            label.Inlines.Add(new Run { Text = "Открыть в " });
+            var (before, after) = L.Split("file_drop.open_in", "app");
+            label.Inlines.Add(new Run { Text = before });
             label.Inlines.Add(_app);
+            if (after.Length > 0) label.Inlines.Add(new Run { Text = after });
             var icon = new FontIcon
             {
                 Glyph = "", FontFamily = Look.IconFont, FontSize = 13, Margin = new Thickness(0, 0, 7, 0),

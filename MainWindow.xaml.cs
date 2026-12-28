@@ -175,9 +175,7 @@ public sealed partial class MainWindow : Window
         _profileButton.HorizontalAlignment = HorizontalAlignment.Center;
         _profileButton.VerticalAlignment = VerticalAlignment.Center;
         _profileButton.Visibility = Visibility.Collapsed;
-        Hint.Attach(_profileButton, () => IsIncognito ? "Режим инкогнито" : "Профиль: " + Session.Profile?.Name
-            + (Session.Config.Profiles.Count > 1 ? "" : " (профили создаются в настройках)")
-            + (SyncRingShown ? ". Синхронизация: " + SyncTitle().ToLowerInvariant() : ""), this, () => HintSide.Below);
+        Hint.Attach(_profileButton, () => IsIncognito ? L.T("incognito.mode") : ProfileTip(), this, () => HintSide.Below);
         cornerGrid.Children.Add(_profileButton);
         Root.Children.Add(cornerGrid);
 
@@ -191,11 +189,11 @@ public sealed partial class MainWindow : Window
         var top = _sideButtons = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
         _historyButton = Look.IconButton("", 38, 34, 15, "", ToggleHistory);
         _historyButton.HorizontalAlignment = HorizontalAlignment.Center;
-        Hint.Attach(_historyButton, () => "История (Ctrl+H)", this, () => SideHint);
+        Hint.Attach(_historyButton, () => L.T("main_window.history_tip"), this, () => SideHint);
         BuildSyncButton();
         var gear = _gearButton = Look.IconButton("\uE713", 38, 34, 15, "", () => OpenSettings());
         gear.HorizontalAlignment = HorizontalAlignment.Center;
-        Hint.Attach(gear, () => "Настройки", this, () => SideHint);
+        Hint.Attach(gear, () => L.T("settings.title"), this, () => SideHint);
         BuildBellButton();
         foreach (var b in SideButtons) top.Children.Add(b);
         _sidebar.Children.Add(top);
@@ -263,15 +261,15 @@ public sealed partial class MainWindow : Window
             Data = (Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Geometry), "M2.75,4.4 L5.5,7.15 L8.25,4.4"),
         });
         AddWindowButton(buttons, Look.Button(trayIcon, 34, 30, "", HideToTray),
-            "Свернуть в трей (останется всплывающая панель у края экрана)");
-        AddWindowButton(buttons, Look.IconButton("", 34, 30, 10, "", () => _presenter.Minimize(), Look.Muted), "Свернуть");
+            L.T("main_window.to_tray_tip"));
+        AddWindowButton(buttons, Look.IconButton("", 34, 30, 10, "", () => _presenter.Minimize(), Look.Muted), L.T("common.minimize"));
         _maxButton = Look.IconButton("", 34, 30, 10, "", ToggleMaximize, Look.Muted);
         _maxGlyph = (FontIcon)_maxButton.Children[^1];
-        Hint.Attach(_maxButton, () => _presenter.State == OverlappedPresenterState.Maximized ? "Сделать оконным" : "Развернуть",
+        Hint.Attach(_maxButton, () => _presenter.State == OverlappedPresenterState.Maximized ? L.T("common.restore_window") : L.T("common.maximize"),
             this, () => HintSide.Below);
         buttons.Children.Add(_maxButton);
         AddWindowButton(buttons, Look.IconButton("", 34, 30, 10, "", RequestClose, Look.Muted,
-            hoverBackground: Color.FromArgb(0x4D, 0xFF, 0x57, 0x57), hoverForeground: Color.FromArgb(255, 0xFF, 0x8A, 0x8A)), "Закрыть");
+            hoverBackground: Color.FromArgb(0x4D, 0xFF, 0x57, 0x57), hoverForeground: Color.FromArgb(255, 0xFF, 0x8A, 0x8A)), L.T("common.close"));
         // Кнопки — в 4 px от верха и 6 px от правого края; крестик нажимается и на этих отступах, до самого угла.
         foreach (var b in buttons.Children.OfType<FrameworkElement>()) b.VerticalAlignment = VerticalAlignment.Bottom;
         Look.ExtendToCorner((Grid)buttons.Children[^1], top: 4, right: 6);
@@ -376,9 +374,9 @@ public sealed partial class MainWindow : Window
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // расширения
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // кнопка загрузок
 
-        _back = NavButton("", "Назад (Alt+←)", () => CurrentView?.CoreWebView2?.GoBack(), 0);
-        _forward = NavButton("", "Вперёд (Alt+→)", () => CurrentView?.CoreWebView2?.GoForward(), 1);
-        _reload = NavButton("", "Обновить (F5)", ReloadOrStop, 2, () => IsLoading ? "Остановить" : "Обновить (F5)");
+        _back = NavButton("", L.T("main_window.back_tip"), () => CurrentView?.CoreWebView2?.GoBack(), 0);
+        _forward = NavButton("", L.T("main_window.forward_tip"), () => CurrentView?.CoreWebView2?.GoForward(), 1);
+        _reload = NavButton("", L.T("main_window.reload_tip"), ReloadOrStop, 2, () => IsLoading ? L.T("main_window.stop_tip") : L.T("main_window.reload_tip"));
         bar.Children.Add(_back);
         bar.Children.Add(_forward);
         bar.Children.Add(_reload);
@@ -398,7 +396,7 @@ public sealed partial class MainWindow : Window
         inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _address = new TextBox
         {
-            PlaceholderText = "Введите запрос или адрес",
+            PlaceholderText = L.T("main_window.address_placeholder"),
             FontSize = 14, BorderThickness = new Thickness(0), MinHeight = 0, Padding = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center, IsSpellCheckEnabled = false, IsTextPredictionEnabled = false,
             SelectionHighlightColor = Look.Brush(Look.SelectionColor),
@@ -603,7 +601,7 @@ public sealed partial class MainWindow : Window
         var show = none || failed || other != null || _opening != null && _active is not { IsSettings: true }
             && (_loadingShown || WindowContext.Engine.Preparing || Environment.TickCount64 - _openingSince >= LoadingAfterMs);
         _loadingBar.Watch(show && !none && !failed ? opening : null);
-        if (show) _loadingText.Text = none ? "Подготавливаю профиль…" : failed ? FailedText : opening!.Text;
+        if (show) _loadingText.Text = none ? L.T("open_progress.profile") : failed ? FailedText : opening!.Text;
         _loadingSpinner.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
         if (_loadingShown == show) return;
         if (!show) { HideLoading(); return; }
@@ -622,7 +620,7 @@ public sealed partial class MainWindow : Window
         Motion.VisualOf(_loadingSpinner).StopAnimation("RotationAngleInDegrees");
     }
 
-    private const string FailedText = "Страница не открылась: браузерный движок не ответил.\nЗакройте это окно и откройте снова. Не поможет — перезапустите MyBrowser через значок в трее.";
+    private static readonly string FailedText = L.T("main_window.engine_not_responding");
 
     /// <summary>Стартовая уже что-то показывает (или не открылась).</summary>
     private bool _homeDrawn;
@@ -1013,7 +1011,7 @@ public sealed partial class MainWindow : Window
                 if (tab.Removed || App.IsExiting) return;
                 var host = Host(tab);
                 host.CloseTabNow(tab);
-                _ = host._dialogs.Info("Вкладка не открылась", "Профиль «" + context.Name + "» как раз закрывается. Откройте ссылку ещё раз.");
+                _ = host._dialogs.Info(L.T("tabs.open_failed_title"), L.T("tabs.open_failed_profile_closing", ("name", context.Name)));
             });
         return tab;
     }
@@ -1238,7 +1236,7 @@ public sealed partial class MainWindow : Window
             {
                 var w = Host(tab);
                 tab.Loading = false;
-                tab.Title = "Ошибка: " + ex.Message;
+                tab.Title = L.T("tabs.error_title", ("error", ex.Message));
                 w._strip.Refresh(tab);
                 if (tab == w._active) { w.UpdateReloadGlyph(); w.SetTitle(TitleOf(tab)); }
                 w.Fail(tab.View);
@@ -1603,7 +1601,7 @@ public sealed partial class MainWindow : Window
         HideSuggestions();
         if (UrlUtil.IsSettings(url))
         {
-            OpenSettings(UrlUtil.IsSiteData(url) ? "Данные сайтов" : null);
+            OpenSettings(UrlUtil.IsSiteData(url) ? "site_data" : null);
             return;
         }
         if (AppLinks.Is(url)) { OpenAppLink(url, null, byUser: true, context); return; }
@@ -1788,21 +1786,21 @@ public sealed partial class MainWindow : Window
             // Порядок — как в меню шапки WPF-версии (ShowWindowMenu).
             var items = new List<Look.MenuItem>
             {
-                new("Новое окно", false, () => OpenWindow(from: this)) { Glyph = "\uE737", Keys = "Ctrl+N" },
+                new(L.T("common.new_window"), false, () => OpenWindow(from: this)) { Glyph = "\uE737", Keys = "Ctrl+N" },
             };
             // Мониторов больше одного — «Новое окно на другом мониторе».
             if (NextMonitor() != null)
-                items.Add(new("Новое окно на другом мониторе", false, () => { if (NextMonitor() is { } m) OpenWindow(from: this, monitor: m); }) { Glyph = "\uE7F4" });
-            items.Add(new("Новое окно в режиме инкогнито", false, () => OpenIncognito(this)) { Icon = IncognitoMask.Line(16, Look.Text), Keys = "Ctrl+Shift+N" });
-            items.Add(new("Новая вкладка", false, () => RunShortcut("newtab", 0)) { Glyph = "\uE710", Keys = "Ctrl+T" });
+                items.Add(new(L.T("main_window.menu_new_window_other_monitor"), false, () => { if (NextMonitor() is { } m) OpenWindow(from: this, monitor: m); }) { Glyph = "\uE7F4" });
+            items.Add(new(L.T("shortcuts.incognito_window"), false, () => OpenIncognito(this)) { Icon = IncognitoMask.Line(16, Look.Text), Keys = "Ctrl+Shift+N" });
+            items.Add(new(L.T("tabs.new_tab"), false, () => RunShortcut("newtab", 0)) { Glyph = "\uE710", Keys = "Ctrl+T" });
             items.Add(Look.MenuItem.Separator);
-            items.Add(new("Свернуть", false, () => _presenter.Minimize()) { Glyph = "\uE921" });
-            items.Add(new(maximized ? "Сделать оконным" : "Развернуть", false, ToggleMaximize) { Glyph = maximized ? "\uE923" : "\uE922" });
-            items.Add(new("Свернуть в трей", false, HideToTray) { Glyph = "\uE73F" });
+            items.Add(new(L.T("common.minimize"), false, () => _presenter.Minimize()) { Glyph = "\uE921" });
+            items.Add(new(maximized ? L.T("common.restore_window") : L.T("common.maximize"), false, ToggleMaximize) { Glyph = maximized ? "\uE923" : "\uE922" });
+            items.Add(new(L.T("main_window.menu_to_tray"), false, HideToTray) { Glyph = "\uE73F" });
             items.Add(Look.MenuItem.Separator);
-            items.Add(new("Настройки", false, () => OpenSettings()) { Glyph = "\uE713" });
-            items.Add(new("Закрыть окно", false, RequestClose) { Glyph = "\uE8BB", Keys = "Alt+F4" });
-            items.Add(new("Выйти из программы", false, AskAndExit) { Glyph = "\uE7E8" });
+            items.Add(new(L.T("settings.title"), false, () => OpenSettings()) { Glyph = "\uE713" });
+            items.Add(new(L.T("main_window.menu_close_window"), false, RequestClose) { Glyph = "\uE8BB", Keys = "Alt+F4" });
+            items.Add(new(L.T("main_window.menu_exit"), false, AskAndExit) { Glyph = "\uE7E8" });
             Look.Menu(items).ShowAt(Root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = new Windows.Foundation.Point(x, y), Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft });
         }
     }

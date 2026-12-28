@@ -115,7 +115,7 @@ public static class ProfileSealing
         try
         {
             // Он ещё расшифрован: вторые файлы того же профиля писались бы наперегонки с первыми.
-            if (OpenedVault.IsOpen(p.Id)) throw new InvalidOperationException("Профиль с паролем уже открыт.");
+            if (OpenedVault.IsOpen(p.Id)) throw new InvalidOperationException(L.T("profiles.already_open"));
             if (Sealing.TryGetValue(p.Id, out var leaving))
                 try { await leaving.Saved; } catch { /* незаписанное осталось в памяти, VaultFiles.Open возьмёт его */ }
             return await Task.Run(() => VaultFiles.Open(p, key));

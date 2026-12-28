@@ -35,7 +35,7 @@ public sealed class ExtensionWindow : Window
 
         var entry = ExtensionLibrary.Find(extId);
         // У инкогнито заголовок один: расширение поставило бы в него сайт, а его видно на панели задач.
-        Title = context.IsIncognito ? MainWindow.IncognitoTitle : entry != null ? ExtensionsHub.DisplayName(entry) : "Расширение";
+        Title = context.IsIncognito ? MainWindow.IncognitoTitle : entry != null ? ExtensionsHub.DisplayName(entry) : L.T("extensions.extension");
         try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); } catch { /* без значка */ }
         var bar = AppWindow.TitleBar;
         bar.BackgroundColor = bar.InactiveBackgroundColor = bar.ButtonBackgroundColor = bar.ButtonInactiveBackgroundColor = Dark;

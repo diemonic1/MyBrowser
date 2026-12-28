@@ -231,7 +231,7 @@ public sealed partial class DialogHost : Grid
     }
 
     /// <summary>Сообщение с одной кнопкой «Понятно».</summary>
-    public Task Info(string heading, string text) => ChooseCore(true, heading, text, "Понятно");
+    public Task Info(string heading, string text) => ChooseCore(true, heading, text, L.T("common.got_it"));
 
     /// <summary>Вопрос с кнопками; возвращает номер нажатой (-1 — закрыли без выбора). Первая кнопка — главная.</summary>
     public Task<int> Choose(string heading, string text, params string[] buttons) => ChooseCore(false, heading, text, buttons);
@@ -255,7 +255,7 @@ public sealed partial class DialogHost : Grid
             Margin = new Thickness(0, 0, 0, 18),
         });
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
-        string[] texts = cancel ? [.. buttons, "Отмена"] : buttons;
+        string[] texts = cancel ? [.. buttons, L.T("common.cancel")] : buttons;
         TaskCompletionSource<object?>? tcs = null;
         for (var i = 0; i < texts.Length; i++)
         {
@@ -275,8 +275,8 @@ public sealed partial class DialogHost : Grid
     {
         var stack = new StackPanel();
         stack.Children.Add(Heading(heading));
-        var titleBox = Field(stack, "Название", title);
-        TextBox? urlBox = isFolder ? null : Field(stack, "Адрес", url ?? "");
+        var titleBox = Field(stack, L.T("common.name"), title);
+        TextBox? urlBox = isFolder ? null : Field(stack, L.T("common.address"), url ?? "");
         byte[]? icon = null;
         var iconAuto = false;
         if (icons != null && !isFolder) BuildIconPicker(stack, icons, (png, auto) => (icon, iconAuto) = (png, auto));
@@ -293,9 +293,9 @@ public sealed partial class DialogHost : Grid
             if (urlBox != null && UrlUtil.NormalizeAddress(urlBox.Text.Trim()) is not { Length: > 0 }) { urlBox.Focus(FocusState.Programmatic); return; }
             Finish(new BookmarkInput(true, false, titleBox.Text.Trim(), urlBox?.Text.Trim(), icon, iconAuto));
         }
-        if (canDelete) buttons.Children.Add(ButtonOf("Удалить", false, () => Finish(new BookmarkInput(false, true, "", null))));
-        right.Children.Add(ButtonOf("Сохранить", true, Save));
-        right.Children.Add(ButtonOf("Отмена", false, () => Finish(new BookmarkInput(false, false, "", null))));
+        if (canDelete) buttons.Children.Add(ButtonOf(L.T("common.delete"), false, () => Finish(new BookmarkInput(false, true, "", null))));
+        right.Children.Add(ButtonOf(L.T("common.save"), true, Save));
+        right.Children.Add(ButtonOf(L.T("common.cancel"), false, () => Finish(new BookmarkInput(false, false, "", null))));
         stack.Children.Add(buttons);
         foreach (var box in new[] { titleBox, urlBox }.OfType<TextBox>())
             box.KeyDown += (_, e) =>
@@ -309,12 +309,12 @@ public sealed partial class DialogHost : Grid
     }
 
     /// <summary>Своё содержимое с кнопкой «Закрыть» (импорт и экспорт закладок).</summary>
-    public Task Custom(string heading, FrameworkElement body, string closeText = "Закрыть")
+    public Task Custom(string heading, FrameworkElement body, string? closeText = null)
     {
         var stack = new StackPanel();
         stack.Children.Add(Heading(heading));
         stack.Children.Add(body);
-        var close = ButtonOf(closeText, false, () => Finish(null));
+        var close = ButtonOf(closeText ?? L.T("common.close"), false, () => Finish(null));
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.Margin = new Thickness(0, 14, 0, 0);
         stack.Children.Add(close);

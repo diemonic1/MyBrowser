@@ -3,8 +3,7 @@ namespace MyBrowser.Next;
 /// <summary>Согласие на анонимные отчёты об ошибках (<see cref="ErrorReports"/>): вопрос при первом запуске и выключатель в настройках.</summary>
 internal static class ErrorConsent
 {
-    public const string What = "Отправляются тип и место ошибки в программе, текст ошибки и версии MyBrowser, Windows и .NET. " +
-        "Адреса сайтов, пути к файлам, имена и почта из текста убираются, а о профилях с паролем не отправляется ничего. Отчёты принимает сервис BugSnag.";
+    public static readonly string What = L.T("error_reports.what");
 
     public static string Version => typeof(ErrorConsent).Assembly.GetName().Version?.ToString(3) ?? "";
 
@@ -28,15 +27,14 @@ internal static class ErrorConsent
     {
         while (Session.Config.ErrorReports == null) // пока вопрос ждал, могли ответить в настройках
         {
-            var answer = await dialogs.Ask("Помогите сделать MyBrowser надёжнее",
-                "Если в программе случится ошибка, она может сама сообщить о ней разработчикам.\n\n" + What +
-                "\n\nИзменить решение можно в любой момент: Настройки → Общие.",
-                600, "Согласиться отправлять анонимные отчёты об ошибках", "Отказаться");
+            var answer = await dialogs.Ask(L.T("error_reports.ask_title"),
+                L.T("error_reports.ask_text", ("what", What)),
+                600, L.T("error_reports.agree_button"), L.T("error_reports.decline_button"));
             if (answer < 0) return;
             if (answer == 0) { Set(true); return; }
-            var sure = await dialogs.Ask("Действительно отказаться?",
-                "Без отчётов разработчики не узнают об ошибках, которые случаются у вас, и вряд ли смогут помочь с ними.",
-                460, "Вернуться", "Всё равно отказаться");
+            var sure = await dialogs.Ask(L.T("error_reports.sure_title"),
+                L.T("error_reports.sure_text"),
+                460, L.T("error_reports.back_button"), L.T("error_reports.sure_decline_button"));
             if (sure == 1) { Set(false); return; }
         }
     }

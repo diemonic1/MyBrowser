@@ -22,30 +22,35 @@
     warn: 'M12 4 2.8 20h18.4zM12 10v4.5M12 17.3h.01',
   };
 
+  // Тексты — в Locales/<язык>.json: error_page.<имя>.title и .text; их вписывает ErrorPage.cs. Третье в строке — имя.
+  // l10n-keys: error_page.*
+  const TEXTS = /*texts*/;
+  const T = (key) => TEXTS['error_page.' + key] || key;
+
   const RULES = [
-    [/INTERNET_DISCONNECTED|NO_INTERNET/, 'net', 'Нет подключения к интернету', 'Проверьте Wi-Fi, кабель или VPN. Когда связь появится, обновите страницу.'],
-    [/NETWORK_CHANGED|NETWORK_IO_SUSPENDED/, 'net', 'Сеть переключилась', 'Подключение сменилось, пока страница загружалась. Попробуйте ещё раз.'],
-    [/PROXY|TUNNEL_CONNECTION|SOCKS|PAC_/, 'net', 'Прокси-сервер не отвечает', 'В Windows включён прокси, но связаться с ним не получается. Проверьте, запущен ли VPN, или отключите прокси в параметрах Windows: «Сеть и Интернет» → «Прокси-сервер».'],
-    [/DNS_PROBE_FINISHED_(NXDOMAIN|BAD_CONFIG)|DNS_PROBE|NAME_NOT_RESOLVED|NAME_RESOLUTION|ICANN|DNS_/, 'find', 'Сайт не найден', 'Проверьте, нет ли опечатки в адресе. Если адрес верный, проверьте подключение к интернету или VPN.'],
-    [/TIMED_OUT|HTTP ERROR (408|504)/, 'time', 'Сайт слишком долго не отвечает', 'Возможно, он перегружен или связь с ним нестабильна. Попробуйте ещё раз чуть позже.'],
-    [/CONNECTION_REFUSED/, 'net', 'Сайт отклонил подключение', 'Сервер есть, но соединение не принимает. Возможно, сайт сейчас выключен.'],
-    [/CONNECTION_(RESET|CLOSED|ABORTED|FAILED)|EMPTY_RESPONSE|ADDRESS_UNREACHABLE|HTTP2|QUIC|CONTENT_LENGTH|INCOMPLETE_CHUNKED|INVALID_RESPONSE/, 'net', 'Связь с сайтом прервалась', 'Сайт не ответил как положено. Попробуйте ещё раз, а если не поможет — проверьте интернет или VPN.'],
-    [/TOO_MANY_REDIRECTS/, 'warn', 'Сайт зациклился', 'Он без конца перенаправляет с одной страницы на другую. Иногда помогает удалить данные этого сайта.'],
-    [/FILE_NOT_FOUND/, 'file', 'Файл не найден', 'Возможно, его переместили, переименовали или удалили.'],
-    [/ACCESS_DENIED|HTTP ERROR (401|403)/, 'stop', 'Доступ закрыт', 'У вас нет прав на просмотр этой страницы.'],
-    [/BLOCKED_BY_(CLIENT|RESPONSE|ADMINISTRATOR|CSP)|BLOCKED_BY/, 'stop', 'Страница заблокирована', 'Её не дал открыть сам сайт, расширение или правило на этом компьютере.'],
-    [/UNSAFE_PORT/, 'stop', 'Этот адрес открыть нельзя', 'Порт в адресе занят под другие службы, и браузер его не открывает.'],
-    [/CACHE_MISS/, 'warn', 'Нужно отправить форму ещё раз', 'Страница была ответом на отправленную форму. Обновите её, чтобы отправить данные повторно.'],
-    [/HTTP ERROR (404|410)/, 'find', 'Страница не найдена', 'На сайте нет страницы с таким адресом.'],
-    [/HTTP ERROR 5/, 'warn', 'Ошибка на сайте', 'Сайт не смог обработать запрос. Это на его стороне — попробуйте позже.'],
-    [/CERT|SSL|TLS/, 'lock', 'Не удалось установить защищённое соединение', 'Сайт неправильно настроил шифрование или соединению что-то мешает.'],
+    [/INTERNET_DISCONNECTED|NO_INTERNET/, 'net', 'offline'],
+    [/NETWORK_CHANGED|NETWORK_IO_SUSPENDED/, 'net', 'network_changed'],
+    [/PROXY|TUNNEL_CONNECTION|SOCKS|PAC_/, 'net', 'proxy'],
+    [/DNS_PROBE_FINISHED_(NXDOMAIN|BAD_CONFIG)|DNS_PROBE|NAME_NOT_RESOLVED|NAME_RESOLUTION|ICANN|DNS_/, 'find', 'not_found'],
+    [/TIMED_OUT|HTTP ERROR (408|504)/, 'time', 'timeout'],
+    [/CONNECTION_REFUSED/, 'net', 'refused'],
+    [/CONNECTION_(RESET|CLOSED|ABORTED|FAILED)|EMPTY_RESPONSE|ADDRESS_UNREACHABLE|HTTP2|QUIC|CONTENT_LENGTH|INCOMPLETE_CHUNKED|INVALID_RESPONSE/, 'net', 'interrupted'],
+    [/TOO_MANY_REDIRECTS/, 'warn', 'redirects'],
+    [/FILE_NOT_FOUND/, 'file', 'file_not_found'],
+    [/ACCESS_DENIED|HTTP ERROR (401|403)/, 'stop', 'access_denied'],
+    [/BLOCKED_BY_(CLIENT|RESPONSE|ADMINISTRATOR|CSP)|BLOCKED_BY/, 'stop', 'blocked'],
+    [/UNSAFE_PORT/, 'stop', 'unsafe_port'],
+    [/CACHE_MISS/, 'warn', 'resubmit'],
+    [/HTTP ERROR (404|410)/, 'find', 'page_not_found'],
+    [/HTTP ERROR 5/, 'warn', 'server_error'],
+    [/CERT|SSL|TLS/, 'lock', 'insecure'],
   ];
-  const OTHER = ['', 'warn', 'Страница не открылась', 'Попробуйте ещё раз. Если не поможет, проверьте адрес и подключение.'];
+  const OTHER = ['', 'warn', 'other'];
   const CERT = [
-    [/DATE_INVALID/, 'Срок сертификата сайта не подходит', 'Сертификат просрочен или ещё не начал действовать. Проверьте и дату на компьютере.'],
-    [/COMMON_NAME/, 'Сертификат выдан другому сайту', 'Возможно, сайт неправильно настроен — или кто-то выдаёт себя за него.'],
-    [/AUTHORITY/, 'Сертификату сайта нельзя доверять', 'Его выдал неизвестный издатель. Так бывает у домашних устройств и внутренних сайтов.'],
-    [/REVOKED/, 'Сертификат сайта отозван', 'Издатель отозвал его: пользоваться этим сайтом небезопасно.'],
+    [/DATE_INVALID/, 'cert_date'],
+    [/COMMON_NAME/, 'cert_name'],
+    [/AUTHORITY/, 'cert_authority'],
+    [/REVOKED/, 'cert_revoked'],
   ];
 
   const CSS = `
@@ -78,7 +83,7 @@
     return b;
   }
 
-  function show(code, [, icon, title, text], proceed) {
+  function show(code, [, icon, name], proceed) {
     if (code === shown) return;
     shown = code;
     if (!host) {
@@ -96,11 +101,11 @@
     path.setAttribute('d', ICONS[icon]);
     svg.append(path);
     const buttons = el('div', '', 'buttons');
-    if (proceed && history.length > 1) buttons.append(button('Вернуться назад', () => history.back(), true));
-    buttons.append(button('Попробовать ещё раз', () => location.reload(), !buttons.childElementCount));
-    if (proceed) buttons.append(button('Всё равно открыть', proceed));
+    if (proceed && history.length > 1) buttons.append(button(T('back_button'), () => history.back(), true));
+    buttons.append(button(T('retry_button'), () => location.reload(), !buttons.childElementCount));
+    if (proceed) buttons.append(button(T('proceed_button'), proceed));
     main.className = framed ? 'small' : '';
-    main.replaceChildren(svg, el('h1', title), el('p', text), buttons, el('div', code, 'code'));
+    main.replaceChildren(svg, el('h1', T(name + '.title')), el('p', T(name + '.text')), buttons, el('div', code, 'code'));
   }
 
   /** Что показывает движок: true — узнали и показали своё. */
@@ -113,7 +118,7 @@
       const kind = code.replace(/^net::/i, '') || (document.body.matches('.bad-clock') ? 'ERR_CERT_DATE_INVALID' : '');
       if (!kind) return false;
       const rule = CERT.find((r) => r[0].test(kind));
-      show(kind, ['', 'lock', rule?.[1] || 'Соединение с сайтом не защищено', (rule?.[2] || 'С его сертификатом что-то не так.') + ' Не вводите здесь пароли и данные карт.'],
+      show(kind, ['', 'lock', rule?.[1] || 'cert_other'],
         allowed && controller ? () => controller.proceed() : null);
       return true;
     }

@@ -100,13 +100,13 @@ public sealed class HistoryPanel : Grid
         var header = new Grid { Margin = new Thickness(19, 14, 12, 7) };
         header.Children.Add(new TextBlock
         {
-            Text = "ИСТОРИЯ", Foreground = new SolidColorBrush(Look.Muted), FontSize = 13.8, FontWeight = FontWeights.SemiBold,
+            Text = L.T("history.title_caps"), Foreground = new SolidColorBrush(Look.Muted), FontSize = 13.8, FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
         });
         _calendarButton = Look.IconButton("", 32, 30, 15, "", ToggleCalendar);
         _calendarButton.Margin = new Thickness(0, 0, 10, 0);
-        Hint.Attach(_calendarButton, "Перейти к дате", owner, HintSide.Below);
-        _clearButton = LinkButton("Очистить историю", 14.4, AskClear);
+        Hint.Attach(_calendarButton, L.T("history.go_to_date"), owner, HintSide.Below);
+        _clearButton = LinkButton(L.T("history.clear"), 14.4, AskClear);
         _headerButtons.Children.Add(_calendarButton);
         _headerButtons.Children.Add(_clearButton);
         header.Children.Add(_headerButtons);
@@ -114,11 +114,11 @@ public sealed class HistoryPanel : Grid
         // Вопрос вместо кнопок: окон-вопросов в новой версии нет, спрашиваем тут же.
         _confirm.Children.Add(new TextBlock
         {
-            Text = "Удалить всю историю?", Foreground = new SolidColorBrush(Look.Text), FontSize = 14.4,
+            Text = L.T("history.clear_all_question"), Foreground = new SolidColorBrush(Look.Text), FontSize = 14.4,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0),
         });
-        _confirm.Children.Add(LinkButton("Очистить", 14.4, ClearAll, danger: true));
-        _confirm.Children.Add(LinkButton("Отмена", 14.4, () => SetConfirm(false)));
+        _confirm.Children.Add(LinkButton(L.T("history.clear_button"), 14.4, ClearAll, danger: true));
+        _confirm.Children.Add(LinkButton(L.T("common.cancel"), 14.4, () => SetConfirm(false)));
         header.Children.Add(_confirm);
         layout.Children.Add(header);
 
@@ -139,7 +139,7 @@ public sealed class HistoryPanel : Grid
         _searchGlyph.VerticalAlignment = VerticalAlignment.Center;
         _searchGlyph.IsHitTestVisible = false;
         searchGrid.Children.Add(_searchGlyph);
-        _search.PlaceholderText = "Поиск по истории";
+        _search.PlaceholderText = L.T("history.search_placeholder");
         _search.FontSize = 14.4;
         _search.BorderThickness = new Thickness(0);
         _search.MinHeight = 0;
@@ -160,7 +160,7 @@ public sealed class HistoryPanel : Grid
         _searchClear.HorizontalAlignment = HorizontalAlignment.Right;
         _searchClear.Margin = new Thickness(0, 0, 4, 0);
         _searchClear.Visibility = Visibility.Collapsed;
-        Hint.Attach(_searchClear, "Очистить поиск", owner, HintSide.Below);
+        Hint.Attach(_searchClear, L.T("history.clear_search"), owner, HintSide.Below);
         searchGrid.Children.Add(_searchClear);
         searchBox.Child = searchGrid;
         layout.Children.Add(searchBox);
@@ -270,8 +270,8 @@ public sealed class HistoryPanel : Grid
         More(Math.Max(Page, (int)((height + 400) / RowHeight)));
         var empty = _rows.Children.Count == 0;
         _empty.Text = searching
-            ? (_shown.Count == 0 ? "Ничего не найдено" : "Раньше этого дня ничего не найдено")
-            : _shown.Count == 0 ? "История пуста" : "Раньше этого дня записей нет";
+            ? (_shown.Count == 0 ? L.T("history.nothing_found") : L.T("history.nothing_found_before"))
+            : _shown.Count == 0 ? L.T("history.empty") : L.T("history.empty_before");
         _empty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         var any = History.Items.Count > 0;
         _clearButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
@@ -361,7 +361,7 @@ public sealed class HistoryPanel : Grid
         trash.HorizontalAlignment = HorizontalAlignment.Right;
         trash.Margin = new Thickness(0, -6, -6, -6);
         trash.Visibility = Visibility.Collapsed;
-        Hint.Attach(trash, "Удалить из истории", _owner, HintSide.Below);
+        Hint.Attach(trash, L.T("history.delete_entry"), _owner, HintSide.Below);
         right.Children.Add(time);
         right.Children.Add(trash);
         Grid.SetColumn(right, 2);
@@ -519,7 +519,7 @@ public sealed class HistoryPanel : Grid
             return b;
         }
         head.Children.Add(Arrow("", -1, HorizontalAlignment.Left, true));
-        var month = _calendarMonth.ToString("MMMM yyyy", new System.Globalization.CultureInfo("ru-RU"));
+        var month = L.Date(_calendarMonth, "MMMM yyyy");
         head.Children.Add(new TextBlock
         {
             Text = char.ToUpper(month[0]) + month[1..], Foreground = text, FontSize = 14, FontWeight = FontWeights.SemiBold,
@@ -530,7 +530,7 @@ public sealed class HistoryPanel : Grid
 
         var grid = new Grid();
         for (var c = 0; c < 7; c++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var names = new[] { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс" };
+        var names = new[] { L.T("common.weekdays_short.monday"), L.T("common.weekdays_short.tuesday"), L.T("common.weekdays_short.wednesday"), L.T("common.weekdays_short.thursday"), L.T("common.weekdays_short.friday"), L.T("common.weekdays_short.saturday"), L.T("common.weekdays_short.sunday") };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         for (var c = 0; c < 7; c++)
         {
@@ -561,7 +561,7 @@ public sealed class HistoryPanel : Grid
                 FontWeight = has ? FontWeights.SemiBold : FontWeights.Normal,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             });
-            if (!has && day <= DateTime.Today) Hint.Attach(cell, "В этот день ничего не открывали", _owner, HintSide.Below);
+            if (!has && day <= DateTime.Today) Hint.Attach(cell, L.T("history.empty_day"), _owner, HintSide.Below);
             Grid.SetRow(cell, row);
             Grid.SetColumn(cell, index % 7);
             if (has)
@@ -582,7 +582,7 @@ public sealed class HistoryPanel : Grid
         }
         root.Children.Add(grid);
 
-        var latest = LinkButton("К последним записям", 13, () => { _calendar.Visibility = Visibility.Collapsed; Fill(null); });
+        var latest = LinkButton(L.T("history.to_latest"), 13, () => { _calendar.Visibility = Visibility.Collapsed; Fill(null); });
         latest.HorizontalAlignment = HorizontalAlignment.Center;
         latest.Margin = new Thickness(0, 6, 0, 2);
         root.Children.Add(latest);

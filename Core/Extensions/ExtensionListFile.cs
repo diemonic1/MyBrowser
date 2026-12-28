@@ -10,7 +10,9 @@ namespace MyBrowser;
 /// </summary>
 public static class ExtensionListFile
 {
-    private const string OnText = "включено", OffText = "выключено";
+    /// <summary>Слова «включено» и «выключено» в файле: читаются и русские, и английские — список переносят между компьютерами с разным языком.</summary>
+    private static readonly string[] OnTexts = ["включено", "on"], OffTexts = ["выключено", "off"];
+    private static string StateText(bool on) => (on ? OnTexts : OffTexts)[Languages.Base(L.Code) == "ru" ? 0 : 1];
     private const long MaxBytes = 4 * 1024 * 1024;
 
     /// <summary>Строка списка: у расширения из Web Store есть <see cref="Id"/>, у распакованного — <see cref="Folder"/>.</summary>
@@ -28,21 +30,21 @@ public static class ExtensionListFile
     public static string Write(IEnumerable<Item> items, DateTime now)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"# Расширения MyBrowser, {now:dd.MM.yyyy}");
-        sb.AppendLine("# Поставить их все: Настройки → Расширения → «Установить из списка».");
-        sb.AppendLine("# Имя | версия | включено или выключено | адрес в Chrome Web Store (у распакованного — папка)");
+        sb.AppendLine("# " + L.T("extensions.list_file.header", ("date", L.Date(now, "dd.MM.yyyy"))));
+        sb.AppendLine("# " + L.T("extensions.list_file.how_to"));
+        sb.AppendLine("# " + L.T("extensions.list_file.format", ("on", StateText(true)), ("off", StateText(false))));
         sb.AppendLine();
         foreach (var i in items)
         {
             var name = Regex.Replace(i.Name, @"\s+", " ").Trim().TrimStart('#');
-            sb.AppendLine($"{name} | {i.Version} | {(i.Enabled ? OnText : OffText)} | {(i.Folder ?? ExtensionLibrary.StoreUrl(i.Id!))}");
+            sb.AppendLine($"{name} | {i.Version} | {StateText(i.Enabled)} | {(i.Folder ?? ExtensionLibrary.StoreUrl(i.Id!))}");
         }
         return sb.ToString();
     }
 
     public static Content ReadFile(string path)
     {
-        if (new FileInfo(path).Length > MaxBytes) throw new InvalidDataException("Файл слишком большой для списка расширений.");
+        if (new FileInfo(path).Length > MaxBytes) throw new InvalidDataException(L.T("extensions.list_file.too_big"));
         return Read(File.ReadAllText(path));
     }
 
@@ -76,9 +78,9 @@ public static class ExtensionListFile
 
             parts.RemoveAll(p => p.Length == 0);
             var enabled = true;
-            if (parts.Count > 0 && (IsText(parts[^1], OnText) || IsText(parts[^1], OffText)))
+            if (parts.Count > 0 && (IsAny(parts[^1], OnTexts) || IsAny(parts[^1], OffTexts)))
             {
-                enabled = IsText(parts[^1], OnText);
+                enabled = IsAny(parts[^1], OnTexts);
                 parts.RemoveAt(parts.Count - 1);
             }
             var version = "";
@@ -94,7 +96,7 @@ public static class ExtensionListFile
         return new Content(items, unread);
     }
 
-    private static bool IsText(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
+    private static bool IsAny(string text, string[] words) => words.Contains(text, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Строка списка для расширения из библиотеки.</summary>
     public static Item From(ExtensionEntry e, string name, bool enabled) =>

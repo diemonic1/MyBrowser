@@ -869,8 +869,8 @@ public sealed partial class MainWindow
     {
         if (!CanMove(tab)) return;
         var hint = DropTarget(Native.Cursor()) is { } target
-            ? target.Accepts(tab) ? "Перенести в это окно" : "В окно инкогнито обычную вкладку не перенести"
-            : IsLoneTab(tab) ? null : tab.Context.IsIncognito && !IsIncognito ? "Открыть в окне инкогнито" : "Открыть в новом окне";
+            ? target.Accepts(tab) ? L.T("tabs.drop_to_window") : L.T("tabs.drop_to_incognito_denied")
+            : IsLoneTab(tab) ? null : tab.Context.IsIncognito && !IsIncognito ? L.T("common.open_in_incognito_window") : L.T("tabs.open_in_new_window");
         TabGhost.Show(tab, _strip.TabWidth, _strip.DragGrab, hint, Math.Clamp(_ui.TabTextSize, 9, 18),
             _strip.SpecialOwner(tab), _ui.SpecialTabs ?? SpecialTabStyle.Outline);
     }

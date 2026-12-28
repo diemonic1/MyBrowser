@@ -30,7 +30,7 @@ public sealed class NotifyPanel : Grid
     private readonly StackPanel _list = new();
     private readonly TextBlock _empty = new()
     {
-        Text = "Уведомлений пока нет", Foreground = new SolidColorBrush(Muted), FontSize = 13, Margin = new Thickness(8, 18, 8, 18),
+        Text = L.T("notifications.empty"), Foreground = new SolidColorBrush(Muted), FontSize = 13, Margin = new Thickness(8, 18, 8, 18),
         HorizontalAlignment = HorizontalAlignment.Center, FontFamily = Look.UiFont,
     };
     private readonly UIElement _clear;
@@ -58,10 +58,10 @@ public sealed class NotifyPanel : Grid
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.Children.Add(new TextBlock
         {
-            Text = "Уведомления", Foreground = new SolidColorBrush(Look.Text), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Text = L.T("notifications.title"), Foreground = new SolidColorBrush(Look.Text), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont,
         });
-        var clearLabel = new TextBlock { Text = "Очистить", FontSize = 13, Foreground = new SolidColorBrush(Look.Accent), FontFamily = Look.UiFont, VerticalAlignment = VerticalAlignment.Center };
+        var clearLabel = new TextBlock { Text = L.T("notifications.clear"), FontSize = 13, Foreground = new SolidColorBrush(Look.Accent), FontFamily = Look.UiFont, VerticalAlignment = VerticalAlignment.Center };
         var clear = new HandGrid { Padding = new Thickness(8, 4, 6, 4), Background = new SolidColorBrush(Colors.Transparent) };
         clear.Children.Add(clearLabel);
         clear.PointerEntered += (_, _) => Motion.Fade(clearLabel, 0.7f, Motion.HoverIn);

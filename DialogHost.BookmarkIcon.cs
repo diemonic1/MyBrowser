@@ -39,7 +39,7 @@ public sealed partial class DialogHost
     /// <summary>Плитки выбора иконки в окне закладки; <paramref name="chosen"/> — что выбрано (иконка или «Авто»).</summary>
     private void BuildIconPicker(Panel parent, IconPicker picker, Action<byte[]?, bool> chosen)
     {
-        parent.Children.Add(Label("Иконка"));
+        parent.Children.Add(Label(L.T("bookmark_icon.label")));
         var tiles = new VariableSizedWrapGrid
         {
             Orientation = Orientation.Horizontal, ItemWidth = IconTileWidth + 4, ItemHeight = 66, MaximumRowsOrColumns = 7,
@@ -48,7 +48,7 @@ public sealed partial class DialogHost
         parent.Children.Add(tiles);
         var hint = new TextBlock
         {
-            Text = "Ищу иконки…", FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8),
+            Text = L.T("bookmark_icon.searching"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8),
             Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont,
         };
         parent.Children.Add(hint);
@@ -109,20 +109,20 @@ public sealed partial class DialogHost
 
         var auto = Tile(new TextBlock
         {
-            Text = "Авто", FontSize = 12, Foreground = new SolidColorBrush(Look.Text), FontFamily = Look.UiFont,
+            Text = L.T("bookmark_icon.auto"), FontSize = 12, Foreground = new SolidColorBrush(Look.Text), FontFamily = Look.UiFont,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        }, "", "Иконка обновляется сама — с открытых вами страниц сайта", () => chosen(null, true));
+        }, "", L.T("bookmark_icon.auto_tip"), () => chosen(null, true));
         Border? file = null;
-        file = Tile(Glyph("\uE8E5"), "Файл", "Своя картинка с компьютера", null);
+        file = Tile(Glyph("\uE8E5"), L.T("bookmark_icon.file"), L.T("bookmark_icon.file_tip"), null);
         ((Grid)CellOf(file)).Tapped += async (_, _) =>
         {
             if (picker.PickFile == null) return;
             try
             {
                 if (await picker.PickFile() is not { } png) return;
-                Add(png, "Файл", "Своя картинка с компьютера", true);
+                Add(png, L.T("bookmark_icon.file"), L.T("bookmark_icon.file_tip"), true);
             }
-            catch (InvalidDataException) { picker.Hint("Этот файл не удалось прочитать как картинку. Попробуйте PNG."); }
+            catch (InvalidDataException) { picker.Hint(L.T("bookmark_icon.bad_file")); }
             catch (Exception ex) { Journal.Log(ex); }
         };
         tiles.Children.Add(CellOf(auto));
@@ -162,12 +162,12 @@ public sealed partial class DialogHost
         if (picker.FindOnSite != null)
         {
             FrameworkElement? find = null;
-            find = ButtonOf("Найти на сайте", false, async () =>
+            find = ButtonOf(L.T("bookmark_icon.find_button"), false, async () =>
             {
                 if (find == null || !find.IsHitTestVisible) return;
                 find.IsHitTestVisible = false;
                 find.Opacity = 0.5;
-                LabelOf(find).Text = "Ищу на сайте…";
+                LabelOf(find).Text = L.T("bookmark_icon.finding");
                 try { await picker.FindOnSite(picker); }
                 catch (Exception ex) { Journal.Log(ex); }
                 find.Visibility = Visibility.Collapsed;
@@ -184,7 +184,7 @@ public sealed partial class DialogHost
             catch (Exception ex)
             {
                 Journal.Log(ex);
-                picker.Hint("Иконки найти не удалось. Можно выбрать свою картинку.");
+                picker.Hint(L.T("bookmark_icon.not_found"));
             }
         }
     }

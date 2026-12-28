@@ -2,9 +2,11 @@
 // показывает кнопку в его правом верхнем углу. По нажатию открывает пустое окно (программа узнаёт его по имени) и рисует в нём
 // живую картинку видео и элементы управления. Само видео остаётся в плеере сайта, на его месте — заглушка с кнопкой возврата.
 // Почему не перенос самого <video> — docs/ARCHITECTURE.md, п. 57.
-(function (token) {
+// texts — тексты video_window.* из Locales/<язык>.json, их передаёт VideoWindow.cs.
+(function (token, texts) {
   if (window.__mbVideo) return;
   window.__mbVideo = 1;
+  function T(key) { return texts[key] || key; }
   var openWindow = window.open;
   var MIN_W = 200, MIN_H = 110;
   var cur = null;          // видео, вынесенное из этого документа
@@ -89,7 +91,7 @@
         + 'border-radius:8px;cursor:pointer;color:#fff;background:rgba(20,20,24,.72);opacity:0;transition:opacity .12s ease-out,background .1s}'
         + 'button.on{opacity:1}button:hover{background:rgba(20,20,24,.95)}' + SVG);
       btn = make(document, 'button', '', root);
-      btn.title = 'Открыть видео в отдельном окне';
+      btn.title = T('video_window.open_tip');
       setIcon(btn, POP);
     }
     if (!btnHost.isConnected) document.documentElement.appendChild(btnHost);
@@ -228,8 +230,8 @@
       b.addEventListener('click', click);
       return b;
     }
-    button(top, 'Вернуться на вкладку с видео', ['M20 13V4H4v16h7', 'M20 20l-7-7', 'M13 18v-5h5'], back);
-    button(top, 'Вернуть видео на страницу', ['M5 5l14 14', 'M19 5L5 19'], function () { close(); });
+    button(top, T('video_window.to_tab_tip'), ['M20 13V4H4v16h7', 'M20 20l-7-7', 'M13 18v-5h5'], back);
+    button(top, T('video_window.return_tip'), ['M5 5l14 14', 'M19 5L5 19'], function () { close(); });
     var bottom = make(d, 'div', 'bottom', ui);
     var line = make(d, 'div', 'line', bottom);
     make(d, 'i', '', line);
@@ -242,10 +244,10 @@
     var volPos = make(d, 'i', 'pos', vol);
     make(d, 'div', 'gap', row);
     var time = make(d, 'div', 'time', row);
-    button(row, 'Ещё', ['M12 5h.01', 'M12 12h.01', 'M12 19h.01'], function () { menu.classList.toggle('on'); paint(); }, 'more');
-    var full = button(row, 'Во весь экран', [], fullScreen);
+    button(row, T('video_window.more_tip'), ['M12 5h.01', 'M12 12h.01', 'M12 19h.01'], function () { menu.classList.toggle('on'); paint(); }, 'more');
+    var full = button(row, T('video_window.full_screen_tip'), [], fullScreen);
     var menu = make(d, 'div', 'menu', ui);
-    make(d, 'div', '', menu).textContent = 'Скорость';
+    make(d, 'div', '', menu).textContent = T('video_window.speed');
     var speeds = make(d, 'div', 'speeds', menu);
     [0.5, 0.75, 1, 1.25, 1.5, 2].forEach(function (k) {
       var b = make(d, 'button', '', speeds);
@@ -254,7 +256,7 @@
       b.addEventListener('click', function () { m.playbackRate = k; });
     });
     var loop = make(d, 'button', 'loop', menu);
-    loop.textContent = 'Повторять видео';
+    loop.textContent = T('video_window.loop');
     loop.addEventListener('click', function () { m.loop = !m.loop; paint(); });
     // Края окна: за них тянут размер (соотношение сторон держит программа).
     [['top', 'left:0;right:0;top:0;height:4px;cursor:ns-resize'], ['bottom', 'left:0;right:0;bottom:0;height:4px;cursor:ns-resize'],
@@ -329,7 +331,7 @@
       if (done) return;
       var t = drag != null ? drag : m.currentTime, len = m.duration;
       line.style.visibility = known() ? '' : 'hidden';
-      time.textContent = known() ? clock(t) + ' / ' + clock(len) : live || len === Infinity ? 'Прямой эфир' : clock(t);
+      time.textContent = known() ? clock(t) + ' / ' + clock(len) : live || len === Infinity ? T('video_window.live') : clock(t);
       if (known()) {
         var p = Math.min(100, t / len * 100) + '%', b = 0;
         for (var i = 0; i < m.buffered.length; i++) if (m.buffered.start(i) <= t + 1) b = Math.max(b, m.buffered.end(i));
@@ -339,21 +341,21 @@
       if (shownPlay !== m.paused) {
         shownPlay = m.paused;
         setIcon(play, m.paused ? ['M7 4l13 8-13 8z'] : ['M7 5h2v14H7z', 'M15 5h2v14h-2z'], true);
-        play.title = m.paused ? 'Воспроизвести' : 'Пауза';
+        play.title = m.paused ? T('video_window.play_tip') : T('video_window.pause_tip');
       }
       var level = m.muted ? 0 : m.volume, kind = level === 0 ? 0 : level < .5 ? 1 : 2;
       if (shownVol !== kind) {
         shownVol = kind;
         var base = ['M4 9v6h4l5 4V5L8 9z'];
         setIcon(mute, kind === 0 ? base.concat('M17 10l4 4', 'M21 10l-4 4') : kind === 1 ? base.concat('M16.5 9.5a4 4 0 0 1 0 5') : base.concat('M16.5 9.5a4 4 0 0 1 0 5', 'M19 7a8 8 0 0 1 0 10'));
-        mute.title = kind === 0 ? 'Включить звук' : 'Выключить звук';
+        mute.title = kind === 0 ? T('video_window.unmute_tip') : T('video_window.mute_tip');
       }
       volPos.style.width = level * 54 + 'px';
       var f = !!d.fullscreenElement;
       if (shownFull !== f) {
         shownFull = f;
         setIcon(full, f ? ['M9 4v5H4', 'M15 4v5h5', 'M9 20v-5H4', 'M15 20v-5h5'] : ['M4 9V4h5', 'M20 9V4h-5', 'M4 15v5h5', 'M20 15v5h-5']);
-        full.title = f ? 'Выйти из полного экрана' : 'Во весь экран';
+        full.title = f ? T('video_window.exit_full_screen_tip') : T('video_window.full_screen_tip');
       }
       Array.prototype.forEach.call(speeds.children, function (b) { b.classList.toggle('sel', b.rate === m.playbackRate); });
       loop.classList.toggle('sel', m.loop);
@@ -460,9 +462,9 @@
       + 'button{all:unset;box-sizing:border-box;padding:8px 16px;border-radius:8px;background:#3a3a40;color:#fff;cursor:pointer;transition:background .08s}button:hover{background:#4a4a52}' + SVG);
     var box = make(document, 'div', 'box', root);
     box.appendChild(icon(document, POP));
-    make(document, 'div', '', box).textContent = 'Видео открыто в отдельном окне';
+    make(document, 'div', '', box).textContent = T('video_window.placeholder');
     s.coverButton = make(document, 'button', '', box);
-    s.coverButton.textContent = 'Вернуть видео сюда';
+    s.coverButton.textContent = T('video_window.return_here');
     cover.style.cssText = 'all:initial;position:absolute;left:0;top:0;width:0;height:0;';
     var spot = [0, 0, 0, 0], raised = false;
     function place() {

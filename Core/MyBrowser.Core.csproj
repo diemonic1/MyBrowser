@@ -34,7 +34,10 @@
     <EmbeddedResource Include="Extensions/Bridge/*.*" LogicalName="ext-bridge/%(Filename)%(Extension)" />
     <!-- Скрипт перевода страницы (PageTranslation) -->
     <EmbeddedResource Include="Translation/page-translate.js" LogicalName="page-translate.js" />
-    <!-- Смайлики для реакций на вкладках (EmojiList) -->
-    <EmbeddedResource Include="Emoji/emoji.txt" LogicalName="emoji.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Тексты интерфейса (docs/LOCALIZATION.md): все файлы папки Locales, новый язык подхватывается сам. notes.json — только для переводчиков -->
+    <Content Include="..\Locales\**\*" Exclude="..\Locales\notes.json" Link="Locales\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

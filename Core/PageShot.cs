@@ -144,7 +144,7 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
             width = Math.Max(width, (int)decoder.PixelWidth);
             height += (int)decoder.PixelHeight;
         }
-        if (width == 0 || height == 0) throw new InvalidOperationException("Снимок страницы пустой");
+        if (width == 0 || height == 0) throw new InvalidOperationException(L.T("screenshot.empty"));
         if (tiles.Count == 1) return new PageShot(tiles[0], width, height, default, cut);
 
         var all = new byte[checked((long)width * height * 4)];

@@ -15,7 +15,7 @@ public sealed partial class MainWindow
         if (!cw.Source.StartsWith("http", StringComparison.OrdinalIgnoreCase) && !cw.Source.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return;
         if (target.Kind != CoreWebView2ContextMenuTargetKind.Page || target.HasLinkUri || target.HasSelection || target.IsEditable) return;
 
-        var item = PageMenu.Item(cw, "Сделать скриншот с прокруткой", CoreWebView2ContextMenuItemKind.Command, PageMenu.Picture("screenshot"));
+        var item = PageMenu.Item(cw, L.T("page_menu.screenshot"), CoreWebView2ContextMenuItemKind.Command, PageMenu.Picture("screenshot"));
         item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => _ = Host(tab).ScreenshotAsync(tab));
 
         // Перед «Просмотреть код» движка (там же группа перевода); его нет — в конце.
@@ -32,7 +32,7 @@ public sealed partial class MainWindow
     {
         if (tab.Capturing || tab.Removed || tab.View.CoreWebView2 is not { } cw) return;
         tab.Capturing = true; // снимок для карточки вкладки в это время не делается
-        var (_, close) = _dialogs.ForPage().Progress("Делаю скриншот", "Не переключайте вкладку.");
+        var (_, close) = _dialogs.ForPage().Progress(L.T("screenshot.progress_title"), L.T("screenshot.progress_text"));
         try
         {
             var shot = await new PageShooter((method, json) => cw.CallDevToolsProtocolMethodAsync(method, json).AsTask()).TakeAsync();
@@ -44,9 +44,9 @@ public sealed partial class MainWindow
         {
             Journal.Log(ex);
             close();
-            await _dialogs.ForPage().Info("Скриншот не получился", ex is TimeoutException
-                ? "Страница не ответила. Не переключайте вкладку и не сворачивайте окно, пока делается скриншот."
-                : "Страница закрылась, сменилась или её не удалось снять. Попробуйте ещё раз.");
+            await _dialogs.ForPage().Info(L.T("screenshot.failed_title"), ex is TimeoutException
+                ? L.T("screenshot.failed_timeout")
+                : L.T("screenshot.failed_text"));
         }
         finally { tab.Capturing = false; }
     }

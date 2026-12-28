@@ -21,7 +21,7 @@ internal static class IncognitoCheck
         }
         var box = new CheckBox
         {
-            Content = new TextBlock { Text = "Разрешить в режиме инкогнито", FontSize = 13, Foreground = Look.Brush(Look.Text), FontFamily = Look.UiFont },
+            Content = new TextBlock { Text = L.T("extensions.incognito.allow"), FontSize = 13, Foreground = Look.Brush(Look.Text), FontFamily = Look.UiFont },
             IsChecked = ExtensionsHub.IsIncognitoAllowed(e.Id), IsEnabled = IncognitoSession.Forbids(e.Id) == false, MinHeight = 28, Padding = new Thickness(8, 4, 0, 0),
         };
         box.Click += async (_, _) =>

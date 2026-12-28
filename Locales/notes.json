@@ -1,0 +1,23 @@
+{
+  "search.button_editor.url": "{q} here is literal: the user types it in the address. Keep it.",
+  "settings.search.own_button_hint": "{q} here is literal: the user types it in the address. Keep it.",
+  "common.quoted": "Quotation marks of your language around a name in an enumeration.",
+  "common.weekdays_short.*": "Calendar column headers: 2-3 letters.",
+  "units.*": "Short unit after a number.",
+  "page_menu.*": "Items of the page context menu. Do not use the & character: Windows treats it as a hotkey mark.",
+  "bookmark_icon.*": "Captions under small icons: keep them short, one word if possible.",
+  "settings.search_words.*": "Never shown. Extra words that the settings search should find this row by; add the words people of your language would type.",
+  "settings.section.*": "Names of the settings sections in the left column (about 25 characters fit) and the _hint line under the title.",
+  "settings.title_caps": "Small heading written in capitals; write it in capitals if your script has them.",
+  "history.title_caps": "Small heading written in capitals; write it in capitals if your script has them.",
+  "sync.status_inline.*": "The same states as sync.status.*, used in the middle of a sentence: 'Sync: up to date'.",
+  "tablo.weather.sky_inline.*": "The same as tablo.weather.sky.*, used after the city name: 'Paris: light rain'.",
+  "tablo.panel.*": "Labels of a narrow panel (about 18 characters). Keys ending in _title and _hint are shown in the wide browser settings instead and may be longer.",
+  "tablo.panel.date.format_long": "Sample of the date format: write Thursday, 10 December the way your language writes it. The same for the other format_* keys.",
+  "tablo.default_tiles.*": "Default tiles of the start page: names of Russian sites and services.",
+  "services.*": "Names of web services shown in the address suggestions.",
+  "import_browsers.yandex": "Yandex Browser, name of a product.",
+  "extensions.list_file.format": "First lines of an exported text file. Keep the | signs and the order of the columns.",
+  "error_page.*": "The page shown instead of a site that failed to open.",
+  "video_window.*": "The window with a video taken out of a page; most texts are button tooltips."
+}

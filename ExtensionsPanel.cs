@@ -241,13 +241,13 @@ public sealed class ExtensionsPanel : Grid
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.Children.Add(new TextBlock
         {
-            Text = "Расширения", Foreground = B(TextColor), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Text = L.T("extensions.title"), Foreground = B(TextColor), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont,
         });
         _search = null;
         if (_pro)
         {
-            _search = new TextBox { PlaceholderText = "Поиск по названию", FontSize = 13, MinHeight = 0, Padding = new Thickness(8, 5, 8, 5) };
+            _search = new TextBox { PlaceholderText = L.T("extensions.search_placeholder"), FontSize = 13, MinHeight = 0, Padding = new Thickness(8, 5, 8, 5) };
             Look.BareTextBox(_search);
             var frame = new Border
             {
@@ -263,7 +263,7 @@ public sealed class ExtensionsPanel : Grid
             _search.TextChanged += (_, _) => { _searchTimer.Stop(); _searchTimer.Start(); };
         }
         var more = Look.IconButton("", 32, 30, 14, "", () => ShowMainMenu(head));
-        Hint.Attach(more, "Загрузить, импортировать, обновить", _owner, HintSide.Below);
+        Hint.Attach(more, L.T("extensions.more_tip"), _owner, HintSide.Below);
         Grid.SetColumn(more, 3);
         head.Children.Add(more);
         _all = new Border { VerticalAlignment = VerticalAlignment.Center };
@@ -279,7 +279,7 @@ public sealed class ExtensionsPanel : Grid
         var foot = new Grid { Margin = new Thickness(12, 6, 12, 12) };
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var add = FooterButton("Добавить расширение", () => { Hide(); ExtensionsHub.OpenUrl("https://chromewebstore.google.com/"); });
+        var add = FooterButton(L.T("extensions.add"), () => { Hide(); ExtensionsHub.OpenUrl("https://chromewebstore.google.com/"); });
         if (_pro)
         {
             Grid.SetColumn(add, 1);
@@ -321,15 +321,15 @@ public sealed class ExtensionsPanel : Grid
     {
         var items = new List<Look.MenuItem>
         {
-            new("Загрузить распакованное…", false, () => _ = ExtensionsHub.LoadUnpackedAsync()),
-            new("Проверить обновления", false, () => _ = CheckUpdatesAsync()),
+            new(L.T("extensions.load_unpacked"), false, () => _ = ExtensionsHub.LoadUnpackedAsync()),
+            new(L.T("extensions.check_updates"), false, () => _ = CheckUpdatesAsync()),
             Look.MenuItem.Separator,
-            new("Сохранить список в загрузки", false, () => _ = ExtensionsHub.ExportListAsync()),
-            new("Установить из списка…", false, () => _ = ExtensionsHub.ImportListAsync(Hide)),
+            new(L.T("extensions.list_file.save_menu"), false, () => _ = ExtensionsHub.ExportListAsync()),
+            new(L.T("extensions.list_file.install_menu"), false, () => _ = ExtensionsHub.ImportListAsync(Hide)),
         };
         var sources = ExtensionImport.FindSources();
         if (sources.Count > 0) items.Add(Look.MenuItem.Separator);
-        foreach (var s in sources) items.Add(new("Импорт из: " + s.Title, false, () => _ = ImportAsync(s)));
+        foreach (var s in sources) items.Add(new(L.T("extensions.import.menu", ("source", s.Title)), false, () => _ = ImportAsync(s)));
         var menu = Look.Menu(items);
         menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedRight;
         menu.ShowAt(anchor);
@@ -339,8 +339,8 @@ public sealed class ExtensionsPanel : Grid
     {
         var updated = await ExtensionsHub.CheckUpdatesAsync();
         if (ExtensionsHub.Dialogs() is { } d)
-            await d.Info("Обновления расширений", updated.Count == 0 ? "Все расширения из Web Store свежие."
-                : "Обновлено: " + string.Join(", ", updated.Select(ExtensionsHub.DisplayName)));
+            await d.Info(L.T("extensions.updates_title"), updated.Count == 0 ? L.T("extensions.updates_none")
+                : L.T("extensions.updates_done", ("names", string.Join(", ", updated.Select(ExtensionsHub.DisplayName)))));
     }
 
     private async Task ImportAsync(ExtensionImport.Source source)
@@ -356,13 +356,13 @@ public sealed class ExtensionsPanel : Grid
         {
             _allOn = !ExtensionsHub.Paused;
             _all.Child = Toggle(_allOn.Value, on => { _allOn = on; _ = ExtensionsHub.SetPausedAsync(!on); },
-                on => on ? "Отключить все расширения" : "Включить расширения обратно");
+                on => on ? L.T("extensions.pause_all") : L.T("extensions.unpause_all"));
         }
         var offset = _scroll.VerticalOffset;
         _scroll.Content = BuildList(_search?.Text);
         _scroll.UpdateLayout();
         _scroll.ChangeView(null, offset, null, true);
-        _count.Text = "Количество установленных расширений: " + ExtensionsHub.Visible.Count;
+        _count.Text = L.T("extensions.installed_count", ("count", ExtensionsHub.Visible.Count));
     }
 
     // ───────────────────────────── список ─────────────────────────────
@@ -375,7 +375,7 @@ public sealed class ExtensionsPanel : Grid
         if (ExtensionsHub.Paused)
             panel.Children.Add(new TextBlock
             {
-                Text = "Все расширения отключены. Когда включите обратно, заработают те, что были включены.",
+                Text = L.T("extensions.paused_note"),
                 Foreground = B(MutedColor), FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 2, 8, 10), FontFamily = Look.UiFont,
             });
         for (var s = 0; s < sections.Count; s++)
@@ -392,7 +392,7 @@ public sealed class ExtensionsPanel : Grid
         if (number == 0)
             panel.Children.Add(new TextBlock
             {
-                Text = string.IsNullOrWhiteSpace(filter) ? "Расширений пока нет. Добавьте из Chrome Web Store или загрузите распакованное." : "Ничего не нашлось.",
+                Text = string.IsNullOrWhiteSpace(filter) ? L.T("extensions.empty") : L.T("extensions.nothing_found"),
                 Foreground = B(MutedColor), FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 12, 8, 12),
                 HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, FontFamily = Look.UiFont,
             });
@@ -488,7 +488,7 @@ public sealed class ExtensionsPanel : Grid
             set(on);
         };
         track.RightTapped += (_, e) => e.Handled = true;
-        Hint.Attach(track, () => hint?.Invoke(on) ?? (on ? "Выключить расширение" : "Включить расширение"), _owner, () => HintSide.Below);
+        Hint.Attach(track, () => hint?.Invoke(on) ?? (on ? L.T("extensions.turn_off_tip") : L.T("extensions.turn_on_tip")), _owner, () => HintSide.Below);
         return track;
     }
 
@@ -500,7 +500,7 @@ public sealed class ExtensionsPanel : Grid
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock { Text = "dev", Foreground = B(Colors.White), FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = Look.UiFont },
         };
-        Hint.Attach(mark, "Распакованное расширение из папки: правки в ней подхватываются сами", _owner, HintSide.Below);
+        Hint.Attach(mark, L.T("extensions.unpacked_tip"), _owner, HintSide.Below);
         return mark;
     }
 
@@ -559,7 +559,7 @@ public sealed class ExtensionsPanel : Grid
 
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Opacity = enabled ? 1 : 0.6 };
         text.Children.Add(NameLine(Label(ExtensionsHub.DisplayName(e), 13, TextColor), e.IsDev ? [DevMark()] : []));
-        var version = Label("Версия " + e.Version, 11, MutedColor);
+        var version = Label(L.T("extensions.version", ("version", e.Version)), 11, MutedColor);
         version.Margin = new Thickness(0, 2, 0, 0);
         text.Children.Add(version);
         Grid.SetColumn(text, 2);
@@ -567,13 +567,13 @@ public sealed class ExtensionsPanel : Grid
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var pinned = ExtensionsHub.IsPinned(e.Id);
-        buttons.Children.Add(SmallButton(PinGlyph(pinned), pinned ? "Открепить от панели" : "Закрепить на панели у строки адреса", () => TogglePin(e)));
-        buttons.Children.Add(SmallButton(Glyph(""), "О расширении", () => ShowInfo(e)));
-        var options = SmallButton(Glyph(""), "Параметры расширения", () => { Hide(); _owner.OpenExtensionOptions(e.Id); });
+        buttons.Children.Add(SmallButton(PinGlyph(pinned), pinned ? L.T("extensions.unpin_tip") : L.T("extensions.pin_tip"), () => TogglePin(e)));
+        buttons.Children.Add(SmallButton(Glyph(""), L.T("extensions.about_menu"), () => ShowInfo(e)));
+        var options = SmallButton(Glyph(""), L.T("extensions.options_tip"), () => { Hide(); _owner.OpenExtensionOptions(e.Id); });
         Look.SetEnabled(options, enabled && ExtensionsHub.HasOptions(e));
         buttons.Children.Add(options);
         Grid? download = null;
-        download = SmallButton(Glyph(""), "Скачать (CRX или ZIP)", () => DownloadMenu(e, download!));
+        download = SmallButton(Glyph(""), L.T("extensions.download_tip"), () => DownloadMenu(e, download!));
         buttons.Children.Add(download);
         // Пока отключены все, переключатель показывает, включится ли расширение вместе с остальными.
         var toggle = Toggle(ExtensionsHub.IsOn(e.Id), on => _ = ExtensionsHub.SetEnabledAsync(e.Id, on));
@@ -619,7 +619,7 @@ public sealed class ExtensionsPanel : Grid
         if (e.IsDev) marks.Add(DevMark());
         if (!ExtensionsHub.IsOn(e.Id))
         {
-            var off = Label("выключено", 11, MutedColor);
+            var off = Label(L.T("extensions.install_state.off"), 11, MutedColor);
             off.Margin = new Thickness(8, 1, 0, 0);
             off.VerticalAlignment = VerticalAlignment.Center;
             marks.Add(off);
@@ -630,9 +630,9 @@ public sealed class ExtensionsPanel : Grid
         grid.Children.Add(line);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var pin = SmallButton(PinGlyph(pinned), pinned ? "Открепить" : "Закрепить", () => TogglePin(e), flat: true);
+        var pin = SmallButton(PinGlyph(pinned), pinned ? L.T("common.unpin") : L.T("common.pin"), () => TogglePin(e), flat: true);
         Grid? more = null;
-        more = SmallButton(Glyph(""), "Ещё", () => MoreMenu(e, more!), flat: true);
+        more = SmallButton(Glyph(""), L.T("common.more"), () => MoreMenu(e, more!), flat: true);
         buttons.Children.Add(pin);
         buttons.Children.Add(more);
         var cover = new Border { Child = buttons, HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, -4, -6, -4) };
@@ -682,8 +682,8 @@ public sealed class ExtensionsPanel : Grid
     {
         var menu = Look.Menu(
         [
-            new Look.MenuItem("Скачать CRX", false, () => _ = ExtensionsHub.DownloadPackageAsync(e, true)),
-            new Look.MenuItem("Скачать ZIP", false, () => _ = ExtensionsHub.DownloadPackageAsync(e, false)),
+            new Look.MenuItem(L.T("extensions.download_crx"), false, () => _ = ExtensionsHub.DownloadPackageAsync(e, true)),
+            new Look.MenuItem(L.T("extensions.download_zip"), false, () => _ = ExtensionsHub.DownloadPackageAsync(e, false)),
         ]);
         menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedRight;
         menu.ShowAt(target);
@@ -702,13 +702,13 @@ public sealed class ExtensionsPanel : Grid
             if (own.Count > 0) { items.AddRange(own); items.Add(Look.MenuItem.Separator); }
         }
         var isOn = ExtensionsHub.IsOn(e.Id);
-        items.Add(new(isOn ? "Выключить" : "Включить", false, () => _ = ExtensionsHub.SetEnabledAsync(e.Id, !isOn)));
-        items.Add(new(pinned ? "Открепить" : "Закрепить", false, () => TogglePin(e)));
-        items.Add(new("Параметры", false, () => { Hide(); _owner.OpenExtensionOptions(e.Id); }) { Enabled = enabled && ExtensionsHub.HasOptions(e) });
+        items.Add(new(isOn ? L.T("common.turn_off") : L.T("common.turn_on"), false, () => _ = ExtensionsHub.SetEnabledAsync(e.Id, !isOn)));
+        items.Add(new(pinned ? L.T("common.unpin") : L.T("common.pin"), false, () => TogglePin(e)));
+        items.Add(new(L.T("extensions.options"), false, () => { Hide(); _owner.OpenExtensionOptions(e.Id); }) { Enabled = enabled && ExtensionsHub.HasOptions(e) });
         items.Add(_owner.IncognitoItem(e));
-        items.Add(new("О расширении", false, () => ShowInfo(e)));
+        items.Add(new(L.T("extensions.about_menu"), false, () => ShowInfo(e)));
         items.Add(Look.MenuItem.Separator);
-        items.Add(new("Удалить…", false, () => _ = ExtensionsHub.AskRemoveAsync(e)));
+        items.Add(new(L.T("common.delete_ellipsis"), false, () => _ = ExtensionsHub.AskRemoveAsync(e)));
         var menu = Look.Menu(items);
         menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedRight;
         menu.ShowAt(target);

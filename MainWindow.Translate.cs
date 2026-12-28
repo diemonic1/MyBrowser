@@ -40,7 +40,7 @@ public sealed partial class MainWindow
         // Узкое окно — только значок, строке адреса нужнее место.
         bar.SizeChanged += (_, e) => _translateText.Visibility = e.NewSize.Width < 640 ? Visibility.Collapsed : Visibility.Visible;
         Hint.Attach(main, TranslateHint, this, () => HintSide.Below);
-        Hint.Attach(_translateArrow, () => "Выбрать язык перевода", this, () => HintSide.Below);
+        Hint.Attach(_translateArrow, () => L.T("translate.choose_language"), this, () => HintSide.Below);
     }
 
     private void WireTranslation(BrowserTab tab, CoreWebView2 cw)
@@ -60,10 +60,10 @@ public sealed partial class MainWindow
         }
         _translateText.Text = t.State switch
         {
-            TranslateState.Working => "Перевожу…",
-            TranslateState.Translated => "Оригинал",
-            TranslateState.Failed => "Повторить",
-            _ => "Перевести",
+            TranslateState.Working => L.T("translate.working"),
+            TranslateState.Translated => L.T("translate.original"),
+            TranslateState.Failed => L.T("common.retry"),
+            _ => L.T("translate.translate"),
         };
         _translateGlyph.Foreground = Look.Brush(t.HasTranslated ? Look.Accent : Look.Text);
         if (_translate.Visibility == Visibility.Visible) return;
@@ -74,10 +74,10 @@ public sealed partial class MainWindow
 
     private string TranslateHint() => _active?.Translation is not { } t ? "" : t.State switch
     {
-        TranslateState.Working => "Перевожу — нажмите, чтобы вернуть оригинал",
-        TranslateState.Translated => $"Переведено: {PageTranslation.NameOf(t.From)} → {PageTranslation.NameOf(t.To)}. Показать оригинал",
-        TranslateState.Failed => "Google Переводчик не ответил. Попробовать ещё раз",
-        _ => $"Перевести страницу: {PageTranslation.NameOf(t.From)} → {PageTranslation.NameOf(t.To)} (текст отправится в Google Переводчик)",
+        TranslateState.Working => L.T("translate.working_tip"),
+        TranslateState.Translated => L.T("translate.translated_tip", ("from", PageTranslation.NameOf(t.From)), ("to", PageTranslation.NameOf(t.To))),
+        TranslateState.Failed => L.T("translate.failed_tip"),
+        _ => L.T("translate.offer_tip", ("from", PageTranslation.NameOf(t.From)), ("to", PageTranslation.NameOf(t.To))),
     };
 
     private void TranslateClick()
@@ -106,10 +106,10 @@ public sealed partial class MainWindow
 
         var icon = PageMenu.Picture("translate"); // у первого пункта группы
         var items = new List<CoreWebView2ContextMenuItem>();
-        if (t.State == TranslateState.Offered) items.Add(Command("Перевести страницу", () => t.Translate(t.To), icon));
-        if (t.State == TranslateState.Failed) items.Add(Command("Повторить перевод", () => t.Translate(t.To), icon));
-        if (t.State == TranslateState.Working || t.HasTranslated) items.Add(Command("Показать оригинал", t.ShowOriginal, items.Count == 0 ? icon : null));
-        var languages = PageMenu.Item(cw, items.Count > 0 ? "Перевести на другой язык" : "Перевести страницу на…", CoreWebView2ContextMenuItemKind.Submenu, items.Count == 0 ? icon : null);
+        if (t.State == TranslateState.Offered) items.Add(Command(L.T("translate.menu_translate"), () => t.Translate(t.To), icon));
+        if (t.State == TranslateState.Failed) items.Add(Command(L.T("translate.menu_retry"), () => t.Translate(t.To), icon));
+        if (t.State == TranslateState.Working || t.HasTranslated) items.Add(Command(L.T("translate.menu_original"), t.ShowOriginal, items.Count == 0 ? icon : null));
+        var languages = PageMenu.Item(cw, items.Count > 0 ? L.T("translate.menu_other_language") : L.T("translate.menu_to_language"), CoreWebView2ContextMenuItemKind.Submenu, items.Count == 0 ? icon : null);
         foreach (var code in PageTranslation.Languages.Select(l => l.Code).Prepend(PageLanguage.Own).Distinct())
             if (code != t.From) languages.Children.Add(Command(PageTranslation.NameOf(code), () => t.Translate(code)));
         items.Add(languages);
@@ -131,7 +131,7 @@ public sealed partial class MainWindow
         var items = new List<Look.MenuItem>();
         if (t.HasTranslated)
         {
-            items.Add(new Look.MenuItem("Показать оригинал", false, t.ShowOriginal));
+            items.Add(new Look.MenuItem(L.T("translate.menu_original"), false, t.ShowOriginal));
             items.Add(Look.MenuItem.Separator);
         }
         foreach (var code in PageTranslation.Languages.Select(l => l.Code).Prepend(own).Distinct())

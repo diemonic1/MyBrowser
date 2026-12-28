@@ -228,12 +228,15 @@ public static class BookmarkTransfer
     /// <summary>Профиль браузера, у которого есть файл закладок.</summary>
     public sealed record Source(string Browser, string Profile, string File)
     {
+        /// <summary>Метка источника у закладок (<see cref="BookmarkNode.From"/>): хранится и синхронизируется, поэтому от языка интерфейса не зависит.</summary>
+        public string Mark => Browser == L.T("import_browsers.yandex") ? "Яндекс Браузер" : Browser;
+
         public string Title => Profile.Length == 0 ? Browser : $"{Browser} — {Profile}";
     }
 
     private static readonly (string Browser, string Folder, bool Roaming)[] Browsers =
     [
-        ("Яндекс Браузер", @"Yandex\YandexBrowser\User Data", false),
+        (L.T("import_browsers.yandex"), @"Yandex\YandexBrowser\User Data", false),
         ("Google Chrome", @"Google\Chrome\User Data", false),
         ("Microsoft Edge", @"Microsoft\Edge\User Data", false),
         ("Brave", @"BraveSoftware\Brave-Browser\User Data", false),
@@ -298,10 +301,10 @@ public static class BookmarkTransfer
         using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         using (var reader = new StreamReader(fs))
             text = reader.ReadToEnd();
-        var roots = JsonNode.Parse(text)?["roots"] ?? throw new InvalidDataException("Файл закладок не распознан.");
+        var roots = JsonNode.Parse(text)?["roots"] ?? throw new InvalidDataException(L.T("bookmarks.file_unrecognized"));
         var bar = Convert(roots["bookmark_bar"]?["children"] as JsonArray);
         var other = Convert(roots["other"]?["children"] as JsonArray);
-        if (other.Count > 0) bar.Add(BookmarkNode.Folder("Другие закладки", other));
+        if (other.Count > 0) bar.Add(BookmarkNode.Folder(L.T("bookmarks.other_folder"), other));
         return bar;
     }
 
@@ -331,7 +334,7 @@ public static class BookmarkTransfer
         sb.AppendLine("<H1>Bookmarks</H1>");
         sb.AppendLine("<DL><p>");
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        sb.AppendLine($"    <DT><H3 ADD_DATE=\"{now}\" LAST_MODIFIED=\"{now}\" PERSONAL_TOOLBAR_FOLDER=\"true\">Панель закладок</H3>");
+        sb.AppendLine($"    <DT><H3 ADD_DATE=\"{now}\" LAST_MODIFIED=\"{now}\" PERSONAL_TOOLBAR_FOLDER=\"true\">{WebUtility.HtmlEncode(L.T("bookmarks.bar_folder"))}</H3>");
         sb.AppendLine("    <DL><p>");
         WriteNodes(sb, bar, 2, now);
         sb.AppendLine("    </DL><p>");
@@ -401,7 +404,7 @@ public static class BookmarkTransfer
         if (toolbar == null) return root.Children!;
         var bar = toolbar.Children ?? new();
         var rest = root.Children!.Where(n => n != toolbar).ToList();
-        if (rest.Count > 0) bar.Add(BookmarkNode.Folder("Другие закладки", rest));
+        if (rest.Count > 0) bar.Add(BookmarkNode.Folder(L.T("bookmarks.other_folder"), rest));
         return bar;
     }
 

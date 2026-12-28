@@ -11,6 +11,16 @@ const el = (tag, cls, text) => {
   if (text != null) e.textContent = text;
   return e;
 };
+// Тексты — ключи tablo.* из Locales/<язык>.json, их вписывает в страницу TabloPage.cs. Подстановка: T("ключ", { имя: значение }).
+let TEXTS = {};
+try { TEXTS = JSON.parse($("#mb-texts").textContent); } catch {}
+const LANG = document.documentElement.lang;
+function parts(key, values) {
+  let text = TEXTS[key] ?? key;
+  if (typeof text === "object") text = text[new Intl.PluralRules(text["@"]).select(Number(values.count))] ?? text.other;
+  return text.split(/(\{\w+\})/).map(p => /^\{\w+\}$/.test(p) && p.slice(1, -1) in values ? values[p.slice(1, -1)] : p);
+}
+const T = (key, values = {}) => parts(key, values).join("");
 const uid = () => Math.random().toString(36).slice(2, 10);
 const clone = o => JSON.parse(JSON.stringify(o));
 
@@ -504,8 +514,8 @@ async function loadWallpaper() {
 
 function updateClock() {
   const now = new Date();
-  $("#timeText").textContent = now.toLocaleTimeString("ru-RU", {
-    hour: "2-digit", minute: "2-digit", second: S.clock.seconds ? "2-digit" : undefined, hour12: false,
+  $("#timeText").textContent = now.toLocaleTimeString(LANG, {
+    hour: "2-digit", minute: "2-digit", second: S.clock.seconds ? "2-digit" : undefined, hourCycle: "h23",
   });
   const fmt = {
     long:  { weekday: "long", day: "numeric", month: "long" },
@@ -513,7 +523,7 @@ function updateClock() {
     short: { day: "numeric", month: "long" },
     num:   { day: "2-digit", month: "2-digit", year: "numeric" },
   }[S.date.format] || {};
-  $("#date").textContent = now.toLocaleDateString("ru-RU", fmt);
+  $("#date").textContent = now.toLocaleDateString(LANG, fmt);
 }
 
 /* =========================================================
@@ -538,13 +548,17 @@ function skyOf(code) {
   if (code >= 95) return "thunder";
   return "cloudy";
 }
-const SKY_TEXT = {
-  0: "Ясно", 1: "Почти ясно", 2: "Переменная облачность", 3: "Пасмурно", 45: "Туман", 48: "Туман с изморозью",
-  51: "Морось", 53: "Морось", 55: "Морось", 56: "Ледяная морось", 57: "Ледяная морось",
-  61: "Небольшой дождь", 63: "Дождь", 65: "Сильный дождь", 66: "Ледяной дождь", 67: "Ледяной дождь",
-  71: "Небольшой снег", 73: "Снег", 75: "Сильный снег", 77: "Снежная крупа", 80: "Ливень", 81: "Ливень", 82: "Сильный ливень",
-  85: "Снегопад", 86: "Снегопад", 95: "Гроза", 96: "Гроза с градом", 97: "Гроза", 99: "Гроза с градом",
+// Название погоды: само по себе и внутри строки «Город: ясно».
+// l10n-keys: tablo.weather.sky.*, tablo.weather.sky_inline.*
+const SKY_NAMES = {
+  0: "clear", 1: "mostly_clear", 2: "partly_cloudy", 3: "overcast", 45: "fog", 48: "rime_fog", 51: "drizzle", 53: "drizzle",
+  55: "drizzle", 56: "freezing_drizzle", 57: "freezing_drizzle", 61: "light_rain", 63: "rain", 65: "heavy_rain",
+  66: "freezing_rain", 67: "freezing_rain", 71: "light_snow", 73: "snow", 75: "heavy_snow", 77: "snow_grains", 80: "showers",
+  81: "showers", 82: "heavy_showers", 85: "snowfall", 86: "snowfall", 95: "thunderstorm", 97: "thunderstorm",
+  96: "thunderstorm_hail", 99: "thunderstorm_hail",
 };
+const skyText = code => T("tablo.weather.sky." + (SKY_NAMES[code] || "cloudy"));
+const skyInline = code => T("tablo.weather.sky_inline." + (SKY_NAMES[code] || "cloudy"));
 function degrees(celsius, unit) {
   const n = Math.round(unit === "f" ? celsius * 9 / 5 + 32 : celsius);
   return (n > 0 ? "+" + n : n < 0 ? "\u2212" + -n : "0") + (unit === "f" ? " °F" : " °C");
@@ -627,7 +641,7 @@ function renderWeather() {
   if (w) {
     fillWeather(box, w);
     box.href = weatherPage();
-    box.title = `${o.city.name}: ${(SKY_TEXT[w.code] || "Облачно").toLowerCase()}`;
+    box.title = T("tablo.weather.tip", { city: o.city.name, sky: skyInline(w.code) });
     const size = d.size * 1.26 * o.scale / 100, top = Math.round(d.size * .5), height = Math.round(size * 1.35);
     // Свободное место между датой и тем, что ниже: пока погода в него помещается, поиск и плитки не сдвигаются.
     const free = (S.search.show ? S.search.marginTop : S.tiles.marginTop) - lay.offsetY - 16;
@@ -648,26 +662,26 @@ function renderWeatherCard() {
   if (!card) return;
   const city = S.weather.city, w = knownWeather();
   card.innerHTML = "";
-  if (!city) { card.append(el("small", null, "Город не выбран: введите название и выберите свой город из списка")); return; }
+  if (!city) { card.append(el("small", null, T("tablo.weather.no_city"))); return; }
   card.append(el("b", null, city.name), el("small", null, city.region));
   if (w) {
     const line = el("div", "weather");
     fillWeather(line, w);
     line.style.fontSize = 26 * S.weather.scale / 100 + "px";
-    card.append(line, el("div", null, SKY_TEXT[w.code] || "Облачно"),
-      el("small", null, "Получено в " + new Date(w.at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })));
+    card.append(line, el("div", null, skyText(w.code)),
+      el("small", null, T("tablo.weather.received_at", { time: new Date(w.at).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" }) })));
   } else if (weatherFailed) {
-    const again = el("button", "btn", "Повторить");
+    const again = el("button", "btn", T("tablo.weather.retry"));
     again.onclick = () => { weatherAsked.at = 0; weatherFailed = false; renderWeatherCard(); keepWeather(); };
     const r = el("div", "btn-row"); r.append(again);
-    card.append(el("div", "wt-note", "Не удалось получить погоду. Проверьте интернет."), r);
-  } else card.append(el("div", "wt-note", "Узнаём погоду…"));
+    card.append(el("div", "wt-note", T("tablo.weather.failed")), r);
+  } else card.append(el("div", "wt-note", T("tablo.weather.loading")));
 }
 
 /** Спросить погоду, если пора. */
 function keepWeather() {
   const city = S.weather.city, key = cityKey(city), now = Date.now();
-  if (!city || document.hidden || !(S.weather.show || curTab === "Погода" && settingsEl.classList.contains("open"))) return;
+  if (!city || document.hidden || !(S.weather.show || curTab === "weather" && settingsEl.classList.contains("open"))) return;
   const before = weather;
   try { // её могла получить другая вкладка
     const w = JSON.parse(localStorage.getItem(WEATHER_KEY));
@@ -703,8 +717,8 @@ function showCities(m) {
   const box = $(".wt-found", settingsEl);
   if (!box || m.q !== citySearched) return;
   box.innerHTML = "";
-  if (!m.list) box.append(el("div", "wt-note", "Не удалось найти: нет связи с Open-Meteo"));
-  else if (!m.list.length) box.append(el("div", "wt-note", "Такого города не нашлось. Попробуйте полное название"));
+  if (!m.list) box.append(el("div", "wt-note", T("tablo.weather.city_search_failed")));
+  else if (!m.list.length) box.append(el("div", "wt-note", T("tablo.weather.city_not_found")));
   else for (const c of m.list) {
     const b = el("button", null, c.name);
     b.append(el("small", null, c.region));
@@ -833,8 +847,8 @@ function linkTile(item) {
   a.addEventListener("contextmenu", e => {
     e.preventDefault();
     showPopover(e, [
-      ["Открыть в новой вкладке", () => window.open(a.href, "_blank", "noopener")],
-      ["Изменить", () => openLinkDialog(item.id)],
+      [T("tablo.menu.open_in_new_tab"), () => window.open(a.href, "_blank", "noopener")],
+      [T("tablo.menu.edit"), () => openLinkDialog(item.id)],
     ]);
   });
   bindDrag(a, item.id);
@@ -844,7 +858,7 @@ function linkTile(item) {
 function folderTile(f) {
   const d = el("div", "tile folder");
   d.dataset.id = f.id;
-  d.title = f.title || "Папка";
+  d.title = f.title || T("tablo.folder.name");
   d.tabIndex = 0;
   d.style.background = `rgba(255,255,255,${S.tiles.folderOpacity})`;
   const g = el("div", "folder-grid");
@@ -1168,10 +1182,10 @@ function showFolderMenu(id, anchor) {
   const f = locate(id)?.item;
   if (!f) return;
   showPopover(anchor, [
-    ["Открыть", () => openFolder(id), !!openFolderId],
-    ["Переименовать / настроить", () => openFolderDialog(id)],
-    ["Расформировать папку", () => ungroupFolder(id)],
-    ["Удалить папку", () => deleteFolder(id), false, "danger"],
+    [T("tablo.menu.open"), () => openFolder(id), !!openFolderId],
+    [T("tablo.menu.edit_folder"), () => openFolderDialog(id)],
+    [T("tablo.menu.ungroup"), () => ungroupFolder(id)],
+    [T("tablo.menu.delete_folder"), () => deleteFolder(id), false, "danger"],
   ].filter(x => !x[2]));
 }
 
@@ -1185,7 +1199,7 @@ function ungroupFolder(id) {
 function deleteFolder(id) {
   const loc = locate(id);
   if (!loc) return;
-  if (loc.item.items.length && !confirm(`Удалить папку «${loc.item.title || "Без названия"}» вместе со всеми закладками (${loc.item.items.length})?`)) return;
+  if (loc.item.items.length && !confirm(T("tablo.delete_folder_question", { title: loc.item.title || T("tablo.untitled"), count: loc.item.items.length }))) return;
   S.items.splice(loc.index, 1);
   if (openFolderId === id) closeFolder(true);
   rerender();
@@ -1302,26 +1316,26 @@ function openLinkDialog(id, folderId) {
   const curFolder = loc ? (loc.folder ? loc.folder.id : "") : (folderId || "");
 
   openDialog(box => {
-    box.appendChild(el("h3", null, orig ? "Изменить закладку" : "Новая закладка"));
+    box.appendChild(el("h3", null, orig ? T("tablo.link.edit_title") : T("tablo.link.new_title")));
     const pv = el("div", "dlg-preview");
     box.appendChild(pv);
 
-    const fTitle = textInput(it.title, "Название");
+    const fTitle = textInput(it.title, T("tablo.name"));
     const fUrl = textInput(it.url, "https://example.com");
-    const fFolder = selectInput([["", "— без папки —"], ...folders().map(f => [f.id, f.title || "Без названия"])], curFolder);
-    const fLogo = selectInput([["auto", "Авто (бренд / иконка сайта)"], ["favicon", "Иконка сайта"],
-      ["letter", "Буква"], ["custom", "Своя картинка"]], it.logoMode || "auto");
-    const upBtn = el("button", "btn", "Загрузить…");
-    const fIcon = textInput(it.iconUrl, "URL иконки (необязательно)");
+    const fFolder = selectInput([["", T("tablo.link.no_folder")], ...folders().map(f => [f.id, f.title || T("tablo.untitled")])], curFolder);
+    const fLogo = selectInput([["auto", T("tablo.link.logo_auto")], ["favicon", T("tablo.link.logo_favicon")],
+      ["letter", T("tablo.link.logo_letter")], ["custom", T("tablo.link.logo_custom")]], it.logoMode || "auto");
+    const upBtn = el("button", "btn", T("tablo.link.upload"));
+    const fIcon = textInput(it.iconUrl, T("tablo.link.icon_url"));
     const fLogoH = rangeInput(logoScale(it), 20, 300, 5, "%");
     const autoBg = switchInput(!it.bg), fBg = colorInput(it.bg || linkView(it).bgc);
     const autoFg = switchInput(!it.fg), fFg = colorInput(it.fg || linkView(it).fg);
-    const fLabel = selectInput([["auto", "Авто"], ["show", "Показывать"], ["hide", "Скрыть"]], it.label || "auto");
+    const fLabel = selectInput([["auto", T("tablo.link.label_auto")], ["show", T("tablo.link.label_show")], ["hide", T("tablo.link.label_hide")]], it.label || "auto");
 
     box.append(
-      row("Название", fTitle), row("Адрес", fUrl), row("Папка", fFolder),
-      row("Логотип", fLogo, upBtn), row("Размер логотипа", fLogoH), row("Иконка", fIcon),
-      row("Фон авто", autoBg, fBg), row("Текст авто", autoFg, fFg), row("Подпись", fLabel),
+      row(T("tablo.name"), fTitle), row(T("tablo.link.address"), fUrl), row(T("tablo.folder.name"), fFolder),
+      row(T("tablo.link.logo"), fLogo, upBtn), row(T("tablo.link.logo_size"), fLogoH), row(T("tablo.link.icon"), fIcon),
+      row(T("tablo.link.background_auto"), autoBg, fBg), row(T("tablo.link.text_auto"), autoFg, fFg), row(T("tablo.link.label"), fLabel),
     );
 
     const sync = () => {
@@ -1358,7 +1372,7 @@ function openLinkDialog(id, folderId) {
 
     const foot = el("div", "dlg-footer");
     if (orig) {
-      const del = el("button", "btn danger", "Удалить");
+      const del = el("button", "btn danger", T("tablo.delete"));
       del.onclick = () => {
         const l = locate(orig.id);
         l.list.splice(l.index, 1);
@@ -1367,9 +1381,9 @@ function openLinkDialog(id, folderId) {
       foot.appendChild(del);
     }
     foot.appendChild(el("div", "sp"));
-    const cancel = el("button", "btn", "Отмена");
+    const cancel = el("button", "btn", T("tablo.cancel"));
     cancel.onclick = closeDialog;
-    const ok = el("button", "btn primary", "Сохранить");
+    const ok = el("button", "btn primary", T("tablo.save"));
     ok.onclick = () => {
       sync();
       if (!it.url) { fUrl.focus(); fUrl.style.borderColor = "#ff6b6b"; return; }
@@ -1395,25 +1409,25 @@ function openLinkDialog(id, folderId) {
 function openFolderDialog(id) {
   const f = id ? locate(id).item : null;
   openDialog(box => {
-    box.appendChild(el("h3", null, f ? "Папка" : "Новая папка"));
-    const fTitle = textInput(f ? f.title : "", "Название папки");
-    box.appendChild(row("Название", fTitle));
+    box.appendChild(el("h3", null, f ? T("tablo.folder.name") : T("tablo.folder.new_title")));
+    const fTitle = textInput(f ? f.title : "", T("tablo.folder.name_placeholder"));
+    box.appendChild(row(T("tablo.name"), fTitle));
     const foot = el("div", "dlg-footer");
     if (f) {
-      const un = el("button", "btn", "Расформировать");
+      const un = el("button", "btn", T("tablo.folder.ungroup"));
       un.onclick = () => { closeDialog(); ungroupFolder(f.id); };
-      const del = el("button", "btn danger", "Удалить");
+      const del = el("button", "btn danger", T("tablo.delete"));
       del.onclick = () => { closeDialog(); deleteFolder(f.id); };
       foot.append(del, un);
     }
     foot.appendChild(el("div", "sp"));
-    const cancel = el("button", "btn", "Отмена");
+    const cancel = el("button", "btn", T("tablo.cancel"));
     cancel.onclick = closeDialog;
-    const ok = el("button", "btn primary", f ? "Сохранить" : "Создать");
+    const ok = el("button", "btn primary", f ? T("tablo.save") : T("tablo.folder.create"));
     ok.onclick = () => {
       const title = fTitle.value.trim();
       if (f) f.title = title;
-      else S.items.push({ type: "folder", id: uid(), title: title || "Папка", items: [] });
+      else S.items.push({ type: "folder", id: uid(), title: title || T("tablo.folder.name"), items: [] });
       if (f && openFolderId === f.id) foTitle.value = title;
       closeDialog(); rerender();
     };
@@ -1464,7 +1478,7 @@ function cSwitch(label, path) {
   const s = switchInput(getPath(S, path)); bind(s.input, path, Boolean); return row(label, s);
 }
 function cFont(label, path) {
-  const hint = el("div", "font-hint", "Шрифт не установлен на этом компьютере. Установите его файлы .ttf и обновите страницу.");
+  const hint = el("div", "font-hint", T("tablo.panel.font_missing"));
   hint.dataset.path = path;
   hint.style.display = missingFonts.has(getPath(S, path)) ? "" : "none";
   const r = cSelect(label, path, PANEL.fonts.filter(f => !f[2] || f[2] === path));
@@ -1477,58 +1491,60 @@ const section = t => el("div", "st-section", t);
 // Вкладки описаны в panel.js, здесь — только то, что одной строкой настройки не описать.
 const CUSTOM = {
   city: () => {
-    const find = textInput("", "Найти город");
+    const find = textInput("", T("tablo.panel.find_city"));
     find.classList.add("wt-search");
     find.addEventListener("input", () => searchCity(find.value));
     setTimeout(() => { renderWeatherCard(); keepWeather(); });
-    return [row("Город", find), el("div", "wt-found"), el("div", "wt-card")];
+    return [row(T("tablo.panel.city"), find), el("div", "wt-found"), el("div", "wt-card")];
   },
   source: () => {
     const link = (text, url) => { const a = el("a", null, text); a.href = url; a.target = "_blank"; a.rel = "noopener"; return a; };
     const source = el("div", "wt-note");
-    source.append("Данные о погоде: ", link("Open-Meteo.com", "https://open-meteo.com/"), " (лицензия ", link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
-      "), список городов: ", link("GeoNames", "https://www.geonames.org/"), ". Температура округлена до целых градусов, обновляется раз в полчаса. "
-      + "Open-Meteo получает только название при поиске и координаты выбранного города.");
+    source.append(...parts("tablo.panel.weather_source", {
+      source: link("Open-Meteo.com", "https://open-meteo.com/"),
+      license: link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+      cities: link("GeoNames", "https://www.geonames.org/"),
+    }));
     return [source];
   },
   tilesAdd: () => {
     const box = el("div", "btn-row");
-    const b1 = el("button", "btn primary", "+ Сайт"); b1.onclick = () => openLinkDialog(null, null);
-    const b2 = el("button", "btn", "+ Папка"); b2.onclick = () => openFolderDialog(null);
+    const b1 = el("button", "btn primary", T("tablo.panel.add_site")); b1.onclick = () => openLinkDialog(null, null);
+    const b2 = el("button", "btn", T("tablo.panel.add_folder")); b2.onclick = () => openFolderDialog(null);
     box.append(b1, b2);
     return [box];
   },
   tilesList: () => {
     const box = el("div", "btn-row");
-    const rst = el("button", "btn danger", "Сбросить закладки к стандартным");
+    const rst = el("button", "btn danger", T("tablo.panel.reset_tiles"));
     rst.onclick = () => {
-      if (!confirm("Вернуть стандартные закладки? Текущие будут удалены.")) return;
+      if (!confirm(T("tablo.panel.reset_tiles_question"))) return;
       if (openFolderId) closeFolder(true);
       S.items = defaultItems(); rerender();
     };
     box.appendChild(rst);
-    return [el("div", "bm-list"), box, noteEl("Плитки можно перетаскивать мышью прямо на странице. Перетащите сайт на середину папки — он попадёт внутрь; из открытой папки — за её пределы, чтобы вынуть. Правый клик по плитке — редактирование.")];
+    return [el("div", "bm-list"), box, noteEl(T("tablo.panel.tiles_note"))];
   },
   tryFolder: () => {
-    const test = el("button", "btn primary", "Посмотреть на первой папке");
+    const test = el("button", "btn primary", T("tablo.panel.try_folder"));
     test.onclick = tryFolder;
     const r = el("div", "btn-row"); r.appendChild(test);
     return [r];
   },
   wallpaper: () => {
     const pv = el("div", "wp-preview");
-    const up = el("button", "btn primary", "Загрузить свои обои…");
+    const up = el("button", "btn primary", T("tablo.panel.upload_wallpaper"));
     up.onclick = async () => {
       const f = await readImageFile(0);
       if (!f) return;
       try {
-        if (f.size > 40 * 1024 * 1024) throw new Error("картинка больше 40 МБ");
+        if (f.size > 40 * 1024 * 1024) throw new Error(T("tablo.panel.wallpaper_too_big", { size: 40 }));
         const image = await toBase64(f);
         S.wallpaper.custom = true; save(); flushSave();
         tell({ op: "wallpaper", image }); // в ответ придёт её адрес (takeData)
-      } catch (e) { alert("Не удалось сохранить обои: " + e.message); }
+      } catch (e) { alert(T("tablo.panel.wallpaper_failed", { error: e.message })); }
     };
-    const rs = el("button", "btn", "Стандартные");
+    const rs = el("button", "btn", T("tablo.panel.standard_wallpaper"));
     rs.onclick = async () => {
       S.wallpaper.custom = false; save(); flushSave();
       tell({ op: "wallpaper", image: null });
@@ -1539,9 +1555,9 @@ const CUSTOM = {
     return [pv, br];
   },
   reset: () => {
-    const rs = el("button", "btn danger", "Сбросить всё");
+    const rs = el("button", "btn danger", T("tablo.panel.reset_all"));
     rs.onclick = async () => {
-      if (!confirm("Сбросить все настройки, закладки и обои к стандартным?")) return;
+      if (!confirm(T("tablo.panel.reset_all_question"))) return;
       if (openFolderId) closeFolder(true);
       localStorage.removeItem(LS_KEY);
       try { await idb.del("wallpaper"); } catch {}
@@ -1570,7 +1586,7 @@ function showAsked(m) {
 
 function tryFolder() {
   const f = folders()[0];
-  if (!f) return alert("Нет ни одной папки");
+  if (!f) return alert(T("tablo.panel.no_folders"));
   closeSettings();
   setTimeout(() => openFolder(f.id), 380);
 }
@@ -1594,9 +1610,9 @@ function controlFor(r) {
   return out;
 }
 
-function tabControls(name) {
+function tabControls(id) {
   const out = [], checks = [];
-  for (const r of PANEL.tabs.find(t => t.name === name).rows) {
+  for (const r of PANEL.tabs.find(tab => tab.id === id).rows) {
     const nodes = controlFor(r);
     if (r.when) checks.push(() => nodes.forEach(n => { n.style.display = getPath(S, r.when[0]) === r.when[1] ? "" : "none"; }));
     out.push(...nodes);
@@ -1607,13 +1623,13 @@ function tabControls(name) {
   return out;
 }
 
-let curTab = "Часы";
+let curTab = "clock";
 function renderTabs() {
   const box = $("#stTabs");
   box.innerHTML = "";
-  for (const { name } of PANEL.tabs) {
-    const b = el("button", "st-tab" + (name === curTab ? " active" : ""), name);
-    b.onclick = () => { curTab = name; renderTabs(); renderTab(); };
+  for (const { id, name } of PANEL.tabs) {
+    const b = el("button", "st-tab" + (id === curTab ? " active" : ""), name);
+    b.onclick = () => { curTab = id; renderTabs(); renderTab(); };
     box.appendChild(b);
   }
 }
@@ -1635,21 +1651,21 @@ function renderBookmarkList() {
     if (it.type === "folder") { sw.textContent = "📁"; sw.style.cssText += ";display:flex;align-items:center;justify-content:center"; }
     else sw.appendChild(faceEl(it, true));
     r.appendChild(sw);
-    r.appendChild(el("div", "nm", (it.title || (it.type === "folder" ? "Без названия" : hostOf(it.url))) +
+    r.appendChild(el("div", "nm", (it.title || (it.type === "folder" ? T("tablo.untitled") : hostOf(it.url))) +
       (it.type === "folder" ? `  (${it.items.length})` : "")));
     const btn = (txt, title, fn, dis) => {
       const b = el("button", null, txt); b.title = title; b.disabled = !!dis;
       b.onclick = fn; r.appendChild(b);
     };
-    btn("↑", "Выше", () => { [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]]; rerender(); }, idx === 0);
-    btn("↓", "Ниже", () => { [list[idx + 1], list[idx]] = [list[idx], list[idx + 1]]; rerender(); }, idx === list.length - 1);
+    btn("↑", T("tablo.panel.move_up"), () => { [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]]; rerender(); }, idx === 0);
+    btn("↓", T("tablo.panel.move_down"), () => { [list[idx + 1], list[idx]] = [list[idx], list[idx + 1]]; rerender(); }, idx === list.length - 1);
     if (it.type === "folder") {
-      btn("+", "Добавить сайт в папку", () => openLinkDialog(null, it.id));
-      btn("✎", "Переименовать", () => openFolderDialog(it.id));
-      btn("✕", "Удалить папку", () => deleteFolder(it.id));
+      btn("+", T("tablo.panel.add_to_folder"), () => openLinkDialog(null, it.id));
+      btn("✎", T("tablo.panel.rename"), () => openFolderDialog(it.id));
+      btn("✕", T("tablo.menu.delete_folder"), () => deleteFolder(it.id));
     } else {
-      btn("✎", "Изменить", () => openLinkDialog(it.id));
-      btn("✕", "Удалить", () => { list.splice(idx, 1); rerender(); });
+      btn("✎", T("tablo.menu.edit"), () => openLinkDialog(it.id));
+      btn("✕", T("tablo.delete"), () => { list.splice(idx, 1); rerender(); });
     }
     box.appendChild(r);
     if (it.type === "folder") it.items.forEach((c, j) => line(c, it.items, j, true));

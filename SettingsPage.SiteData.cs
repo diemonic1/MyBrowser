@@ -71,7 +71,7 @@ public sealed partial class SettingsPage
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var search = Box(_siteFilter);
-        search.PlaceholderText = "Найти сайт, домен или cookie";
+        search.PlaceholderText = L.T("settings.site_data.search_placeholder");
         search.Height = 38;
         search.TextChanged += (_, _) =>
         {
@@ -93,7 +93,7 @@ public sealed partial class SettingsPage
                 label.Foreground = Look.Brush(on ? Color.FromArgb(255, 0x1A, 0x10, 0x16) : Look.Text);
             }
         }
-        foreach (var (bySize, title) in new[] { (true, "По объёму"), (false, "По имени") })
+        foreach (var (bySize, title) in new[] { (true, L.T("settings.site_data.by_size")), (false, L.T("settings.site_data.by_name")) })
         {
             var label = new TextBlock { Text = title, FontSize = 12.5, FontFamily = Look.UiFont, Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
             var face = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Child = label, Height = 32 };
@@ -107,7 +107,7 @@ public sealed partial class SettingsPage
         SetColumn(sort, 1);
         bar.Children.Add(sort);
 
-        var refresh = Look.IconButton("", 34, 34, 13, "Обновить список", () => _ = LoadSitesAsync());
+        var refresh = Look.IconButton("", 34, 34, 13, L.T("settings.site_data.reload_list"), () => _ = LoadSitesAsync());
         refresh.Margin = new Thickness(6, 0, 0, 0);
         SetColumn(refresh, 2);
         bar.Children.Add(refresh);
@@ -127,7 +127,7 @@ public sealed partial class SettingsPage
             RenderSites();
         });
         all.Children.Add(_siteAll);
-        all.Children.Add(new TextBlock { Text = "Выбрать все", FontSize = 13, Foreground = Look.Brush(Look.Text), VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont });
+        all.Children.Add(new TextBlock { Text = L.T("settings.site_data.select_all"), FontSize = 13, Foreground = Look.Brush(Look.Text), VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont });
         actions.Children.Add(all);
         _siteStatus = new TextBlock
         {
@@ -136,15 +136,14 @@ public sealed partial class SettingsPage
         };
         SetColumn(_siteStatus, 1);
         actions.Children.Add(_siteStatus);
-        _siteDeleteSelected = ConfirmButton("Удалить выбранные", () => $"Удалить данные {_siteChecked.Count} {SiteDataService.Plural(_siteChecked.Count, "сайта", "сайтов", "сайтов")}?", DeleteSelectedAsync);
+        _siteDeleteSelected = ConfirmButton(L.T("settings.site_data.delete_selected"), () => L.T("settings.site_data.delete_selected_question", ("count", _siteChecked.Count)), DeleteSelectedAsync);
         SetColumn(_siteDeleteSelected, 2);
         actions.Children.Add(_siteDeleteSelected);
         Add(actions, "");
 
         _siteList = new StackPanel();
         Add(_siteList, "");
-        Note("Удаление сайта стирает его cookie и хранилища (IndexedDB, localStorage, кэш, service worker): " +
-             "из аккаунтов на нём придётся войти заново. Удаляется сразу, без корзины.");
+        Note(L.T("settings.site_data.about_note"));
 
         RenderSites();
         _ = LoadSitesAsync();
@@ -191,18 +190,18 @@ public sealed partial class SettingsPage
     {
         if (_siteLoading || Host == null) return;
         _siteLoading = true;
-        SetSiteStatus(_siteData == null ? "Собираю данные сайтов…" : "Обновляю…");
+        SetSiteStatus(_siteData == null ? L.T("settings.site_data.collecting") : L.T("settings.site_data.refreshing"));
         try
         {
             _siteView = await Host.SiteDataViewAsync();
-            if (_siteView == null) { SetSiteStatus("Браузерный движок ещё не запущен — откройте любую вкладку и обновите список."); return; }
+            if (_siteView == null) { SetSiteStatus(L.T("settings.site_data.engine_not_started")); return; }
             _siteData = await SiteDataService.LoadAsync(_siteView);
             _siteChecked.IntersectWith(_siteData.Select(s => s.Site));
         }
         catch (Exception ex)
         {
             Journal.Log(ex);
-            SetSiteStatus("Не получилось прочитать данные сайтов: " + ex.Message);
+            SetSiteStatus(L.T("settings.site_data.read_failed", ("error", ex.Message)));
             return;
         }
         finally { _siteLoading = false; }
@@ -236,9 +235,9 @@ public sealed partial class SettingsPage
         if (_siteData != null)
         {
             var total = _siteData.Sum(s => s.Size);
-            var text = $"{_siteData.Count} {SiteDataService.Plural(_siteData.Count, "сайт", "сайта", "сайтов")} · {SiteDataService.FormatSize(total)}";
-            if (_siteFilter.Length > 0) text += $" · найдено {filtered.Count}";
-            if (_siteChecked.Count > 0) text += $" · выбрано {_siteChecked.Count}";
+            var text = L.T("settings.site_data.sites_count", ("count", _siteData.Count)) + " · " + SiteDataService.FormatSize(total);
+            if (_siteFilter.Length > 0) text += " · " + L.T("settings.site_data.found", ("count", filtered.Count));
+            if (_siteChecked.Count > 0) text += " · " + L.T("settings.site_data.selected", ("count", _siteChecked.Count));
             if (!_siteLoading) SetSiteStatus(text);
         }
 
@@ -257,14 +256,14 @@ public sealed partial class SettingsPage
         if (_siteData != null && filtered.Count == 0)
             _siteList.Children.Add(new TextBlock
             {
-                Text = _siteFilter.Length > 0 ? "Ничего не найдено." : "Сайты ничего не сохранили.",
+                Text = _siteFilter.Length > 0 ? L.T("common.nothing_found_period") : L.T("settings.site_data.empty"),
                 FontSize = 12.5, Foreground = Look.Brush(Look.Muted), Margin = new Thickness(4, 6, 0, 6), FontFamily = Look.UiFont,
             });
 
         foreach (var site in filtered.Take(_siteShown)) _siteList.Children.Add(SiteRow(site));
         if (filtered.Count > _siteShown)
         {
-            var more = DialogHost.ButtonOf($"Показать ещё (осталось {filtered.Count - _siteShown})", false, () => { _siteShown += SitePage; RenderSites(); });
+            var more = DialogHost.ButtonOf(L.T("settings.site_data.show_more", ("count", filtered.Count - _siteShown)), false, () => { _siteShown += SitePage; RenderSites(); });
             more.HorizontalAlignment = HorizontalAlignment.Center;
             more.Margin = new Thickness(0, 6, 0, 6);
             _siteList.Children.Add(more);
@@ -328,7 +327,7 @@ public sealed partial class SettingsPage
         SetColumn(chevron, 4);
         head.Children.Add(chevron);
 
-        var delete = ConfirmButton("Удалить", () => "Точно удалить?", async () =>
+        var delete = ConfirmButton(L.T("common.delete"), () => L.T("settings.site_data.delete_sure"), async () =>
         {
             if (_siteView == null) return;
             await SiteDataService.DeleteSiteAsync(_siteView, site);
@@ -366,12 +365,12 @@ public sealed partial class SettingsPage
         var parts = new List<string>();
         if (site.Cookies.Count > 0) parts.Add($"{site.Cookies.Count} cookie");
         var kinds = site.Storages.SelectMany(s => s.Parts.Select(p => p.Type)).Distinct().Select(SiteDataService.TypeName).ToList();
-        if (site.Storages.Any(s => s.LocalStorage)) kinds.Insert(0, "локальное хранилище");
+        if (site.Storages.Any(s => s.LocalStorage)) kinds.Insert(0, L.T("settings.site_data.local_storage_kind"));
         if (kinds.Count > 0) parts.Add(string.Join(", ", kinds));
         var hosts = site.Cookies.Select(c => c.Domain.TrimStart('.')).Concat(site.Storages.Select(s => new Uri(s.Origin).Host))
             .Distinct(StringComparer.OrdinalIgnoreCase).Count();
-        if (hosts > 1) parts.Add($"{hosts} {SiteDataService.Plural(hosts, "адрес", "адреса", "адресов")}");
-        return parts.Count > 0 ? string.Join(" · ", parts) : "Пусто";
+        if (hosts > 1) parts.Add(L.T("settings.site_data.addresses_count", ("count", hosts)));
+        return parts.Count > 0 ? string.Join(" · ", parts) : L.T("settings.site_data.site_empty");
     }
 
     private FrameworkElement SiteDetails(SiteData site)
@@ -380,25 +379,25 @@ public sealed partial class SettingsPage
 
         if (site.Storages.Count > 0)
         {
-            panel.Children.Add(DetailHeader("ХРАНИЛИЩА", null, null));
+            panel.Children.Add(DetailHeader(L.T("settings.site_data.storages_header"), null, null));
             foreach (var storage in site.Storages)
             {
                 var block = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
                 block.Children.Add(DetailLine(storage.Origin, SiteDataService.FormatSize(storage.Usage), bold: true,
-                    "Очистить всё для этого адреса", () => ClearStorageAsync(site, storage, "all")));
+                    L.T("settings.site_data.clear_address"), () => ClearStorageAsync(site, storage, "all")));
                 if (storage.LocalStorage)
-                    block.Children.Add(DetailLine("    " + SiteDataService.TypeName("local_storage"), "есть записи", bold: false,
-                        "Очистить локальное хранилище", () => ClearStorageAsync(site, storage, "local_storage")));
+                    block.Children.Add(DetailLine("    " + SiteDataService.TypeName("local_storage"), L.T("settings.site_data.has_entries"), bold: false,
+                        L.T("settings.site_data.clear_local_storage"), () => ClearStorageAsync(site, storage, "local_storage")));
                 foreach (var (type, usage) in storage.Parts)
                     block.Children.Add(DetailLine("    " + SiteDataService.TypeName(type), SiteDataService.FormatSize(usage), bold: false,
-                        "Очистить: " + SiteDataService.TypeName(type), () => ClearStorageAsync(site, storage, type)));
+                        L.T("settings.site_data.clear_storage", ("name", SiteDataService.TypeName(type))), () => ClearStorageAsync(site, storage, type)));
                 panel.Children.Add(block);
             }
         }
 
         if (site.Cookies.Count > 0)
         {
-            panel.Children.Add(DetailHeader($"COOKIE ({site.Cookies.Count})", "Удалить все cookie", () =>
+            panel.Children.Add(DetailHeader($"COOKIE ({site.Cookies.Count})", L.T("settings.site_data.delete_all_cookies"), () =>
             {
                 if (_siteView == null) return;
                 foreach (var c in site.Cookies) SiteDataService.DeleteCookie(_siteView, c);
@@ -463,16 +462,16 @@ public sealed partial class SettingsPage
         var name = new TextBlock { FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Look.UiFont };
         name.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run
         {
-            Text = cookie.Name.Length > 0 ? cookie.Name : "(без имени)", Foreground = Look.Brush(Look.Text), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Text = cookie.Name.Length > 0 ? cookie.Name : L.T("settings.site_data.unnamed"), Foreground = Look.Brush(Look.Text), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
         });
         name.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "  " + cookie.Domain + cookie.Path, Foreground = Look.Brush(Look.Muted) });
         text.Children.Add(name);
         var flags = new List<string>
         {
-            cookie.Expires is { } exp ? "до " + exp.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "до закрытия браузера",
+            cookie.Expires is { } exp ? L.T("settings.site_data.expires_at", ("date", L.Date(exp.ToLocalTime(), "dd.MM.yyyy HH:mm"))) : L.T("settings.site_data.expires_on_close"),
         };
-        if (cookie.Raw.IsSecure) flags.Add("только HTTPS");
-        if (cookie.Raw.IsHttpOnly) flags.Add("недоступна скриптам");
+        if (cookie.Raw.IsSecure) flags.Add(L.T("settings.site_data.https_only"));
+        if (cookie.Raw.IsHttpOnly) flags.Add(L.T("settings.site_data.http_only"));
         var detail = Line(string.Join(" · ", flags) + "  ·  " + (cookie.Value.Length > 80 ? cookie.Value[..80] + "…" : cookie.Value), 11.5, Look.Muted);
         if (cookie.Value.Length > 0)
             ToolTipService.SetToolTip(detail, cookie.Value.Length > 2000 ? cookie.Value[..2000] + "…" : cookie.Value);
@@ -484,7 +483,7 @@ public sealed partial class SettingsPage
         SetColumn(size, 1);
         grid.Children.Add(size);
 
-        var x = SmallDelete("Удалить cookie", () =>
+        var x = SmallDelete(L.T("settings.site_data.delete_cookie"), () =>
         {
             if (_siteView == null) return;
             SiteDataService.DeleteCookie(_siteView, cookie);
@@ -523,7 +522,7 @@ public sealed partial class SettingsPage
         var done = 0;
         foreach (var site in targets)
         {
-            SetSiteStatus($"Удаляю… {++done} из {targets.Count}");
+            SetSiteStatus(L.T("settings.site_data.deleting", ("index", ++done), ("total", targets.Count)));
             await SiteDataService.DeleteSiteAsync(_siteView, site);
             _siteData.Remove(site);
             _siteChecked.Remove(site.Site);

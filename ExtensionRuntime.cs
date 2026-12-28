@@ -636,7 +636,7 @@ public sealed class ExtensionRuntime
                 return o;
             }
             default:
-                throw new NotSupportedException("MyBrowser не умеет " + op);
+                throw new NotSupportedException(L.T("extensions.not_supported", ("operation", op)));
         }
     }
 

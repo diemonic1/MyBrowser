@@ -93,7 +93,7 @@ public sealed class S3Client : IObjectStore, IDisposable
             if (!r.IsSuccessStatusCode) throw await ErrorAsync(r, ct);
             XDocument doc;
             try { doc = XDocument.Parse(await r.Content.ReadAsStringAsync(ct)); }
-            catch (System.Xml.XmlException ex) { throw new S3Exception("Сервер ответил не как S3-хранилище. Проверьте адрес.", (int)r.StatusCode, "", ex); }
+            catch (System.Xml.XmlException ex) { throw new S3Exception(L.T("sync.errors.not_s3"), (int)r.StatusCode, "", ex); }
             result.AddRange(doc.Descendants().Where(e => e.Name.LocalName == "Contents")
                 .Select(e => e.Elements().FirstOrDefault(x => x.Name.LocalName == "Key")?.Value).OfType<string>());
             var more = doc.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "IsTruncated")?.Value == "true";
@@ -130,11 +130,11 @@ public sealed class S3Client : IObjectStore, IDisposable
             }
             catch (HttpRequestException ex)
             {
-                if (attempt >= 3) throw new S3Exception("Нет связи с хранилищем: " + ex.Message, 0, "Network", ex);
+                if (attempt >= 3) throw new S3Exception(L.T("sync.errors.no_connection", ("error", ex.Message)), 0, "Network", ex);
             }
             catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
             {
-                if (attempt >= 3) throw new S3Exception("Хранилище не ответило вовремя.", 0, "Network", ex);
+                if (attempt >= 3) throw new S3Exception(L.T("sync.errors.timeout"), 0, "Network", ex);
             }
             await Task.Delay(TimeSpan.FromSeconds(attempt * 1.5), ct);
         }
@@ -207,14 +207,15 @@ public sealed class S3Client : IObjectStore, IDisposable
         var status = (int)r.StatusCode;
         var text = code switch
         {
-            "InvalidAccessKeyId" => "Хранилище не знает такого ключа. Проверьте tenant ID и Key ID.",
-            "SignatureDoesNotMatch" => "Не подошёл секретный ключ (Key Secret). Проверьте, что он скопирован целиком.",
-            "NoSuchBucket" => "Такого бакета нет. Проверьте его название.",
-            "RequestTimeTooSkewed" => "Часы компьютера сильно отличаются от часов хранилища. Включите в Windows автоматическую установку времени.",
-            "AccessDenied" => "Хранилище не пускает: у ключа нет прав на этот бакет. Если права выданы только что, подождите: они доходят до всех серверов не сразу.",
-            "QuotaExceeded" => "В хранилище закончилось место.",
-            _ when status == 403 => "Хранилище не пускает: проверьте ключи и права на бакет.",
-            _ => $"Хранилище ответило ошибкой {status}" + (code.Length > 0 ? " " + code : "") + (message.Length > 0 ? ": " + message : "") + ".",
+            "InvalidAccessKeyId" => L.T("sync.errors.unknown_key_id"),
+            "SignatureDoesNotMatch" => L.T("sync.errors.wrong_secret"),
+            "NoSuchBucket" => L.T("sync.errors.no_bucket"),
+            "RequestTimeTooSkewed" => L.T("sync.errors.clock_skew"),
+            "AccessDenied" => L.T("sync.errors.access_denied"),
+            "QuotaExceeded" => L.T("sync.errors.quota"),
+            _ when status == 403 => L.T("sync.errors.forbidden"),
+            _ when message.Length > 0 => L.T("sync.errors.server_message", ("code", (status + " " + code).TrimEnd()), ("message", message)),
+            _ => L.T("sync.errors.server", ("code", (status + " " + code).TrimEnd())),
         };
         if (what.Length == 0) what = r.RequestMessage?.Method + " " + r.RequestMessage?.RequestUri?.PathAndQuery;
         var id = r.Headers.TryGetValues("x-amz-request-id", out var ids) ? string.Join(",", ids) : "нет";

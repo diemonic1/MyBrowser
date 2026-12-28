@@ -28,15 +28,15 @@ public sealed class PageTranslation
     /// <summary>Языки в списке кнопки (язык системы программа ставит первым).</summary>
     public static readonly IReadOnlyList<(string Code, string Name)> Languages =
     [
-        ("ru", "Русский"), ("en", "Английский"), ("uk", "Украинский"), ("be", "Белорусский"), ("kk", "Казахский"), ("de", "Немецкий"),
-        ("fr", "Французский"), ("es", "Испанский"), ("it", "Итальянский"), ("pt", "Португальский"), ("pl", "Польский"),
-        ("tr", "Турецкий"), ("zh", "Китайский"), ("ja", "Японский"), ("ko", "Корейский"),
+        ("ru", L.T("languages.ru")), ("en", L.T("languages.en")), ("uk", L.T("languages.uk")), ("be", L.T("languages.be")), ("kk", L.T("languages.kk")), ("de", L.T("languages.de")),
+        ("fr", L.T("languages.fr")), ("es", L.T("languages.es")), ("it", L.T("languages.it")), ("pt", L.T("languages.pt")), ("pl", L.T("languages.pl")),
+        ("tr", L.T("languages.tr")), ("zh", L.T("languages.zh")), ("ja", L.T("languages.ja")), ("ko", L.T("languages.ko")),
     ];
 
     /// <summary>Название языка по-русски; которого нет в списке — от Windows.</summary>
     public static string NameOf(string code)
     {
-        if (code.Length == 0) return "язык страницы";
+        if (code.Length == 0) return L.T("translate.page_language");
         foreach (var l in Languages) if (l.Code == code) return l.Name;
         try { return new System.Globalization.CultureInfo(code).NativeName; } catch { return code; }
     }

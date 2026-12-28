@@ -49,7 +49,7 @@ public static class ExtensionPackage
     /// <summary>Разбирает CRX (версии 2 и 3): открытый ключ расширения и zip с файлами.</summary>
     public static (byte[] PublicKey, byte[] Zip) ParseCrx(byte[] crx)
     {
-        if (crx.Length < 16 || Encoding.ASCII.GetString(crx, 0, 4) != "Cr24") throw new InvalidDataException("Это не пакет расширения (CRX).");
+        if (crx.Length < 16 || Encoding.ASCII.GetString(crx, 0, 4) != "Cr24") throw new InvalidDataException(L.T("extensions.package.not_crx"));
         var version = BitConverter.ToUInt32(crx, 4);
         if (version == 2)
         {
@@ -58,7 +58,7 @@ public static class ExtensionPackage
             var key = crx.AsSpan(16, keyLen).ToArray();
             return (key, crx.AsSpan(16 + keyLen + sigLen).ToArray());
         }
-        if (version != 3) throw new InvalidDataException("Неизвестная версия CRX: " + version);
+        if (version != 3) throw new InvalidDataException(L.T("extensions.package.unknown_crx_version", ("version", version)));
         var headerLen = (int)BitConverter.ToUInt32(crx, 8);
         var header = crx.AsSpan(12, headerLen).ToArray();
         var zip = crx.AsSpan(12 + headerLen).ToArray();
@@ -71,7 +71,7 @@ public static class ExtensionPackage
             if (field == 2) foreach (var (f, d) in Proto(data)) if (f == 1) keys.Add(d);
             if (field == 10000) foreach (var (f, d) in Proto(data)) if (f == 1) crxId = d;
         }
-        if (keys.Count == 0) throw new InvalidDataException("В пакете нет ключа расширения.");
+        if (keys.Count == 0) throw new InvalidDataException(L.T("extensions.package.no_key"));
         var match = crxId == null ? keys[0] : keys.FirstOrDefault(k => SHA256.HashData(k).AsSpan(0, 16).SequenceEqual(crxId)) ?? keys[0];
         return (match, zip);
     }
@@ -138,10 +138,10 @@ public static class ExtensionPackage
     public static JsonObject ReadManifestJson(string folder)
     {
         var path = Path.Combine(folder, "manifest.json");
-        if (!File.Exists(path)) throw new FileNotFoundException("В папке нет manifest.json — это не расширение.", path);
+        if (!File.Exists(path)) throw new FileNotFoundException(L.T("extensions.package.no_manifest"), path);
         var text = File.ReadAllText(path);
         return JsonNode.Parse(text, documentOptions: ReadOptions) as JsonObject
-            ?? throw new InvalidDataException("manifest.json не читается.");
+            ?? throw new InvalidDataException(L.T("extensions.package.bad_manifest"));
     }
 
     /// <summary>Сведения из манифеста для списка и значка, с переводом на русский (или язык по умолчанию).</summary>

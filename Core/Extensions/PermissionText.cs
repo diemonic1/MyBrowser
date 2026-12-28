@@ -11,16 +11,16 @@ public static class PermissionText
 {
     private static readonly Dictionary<string, string> Known = new()
     {
-        ["tabs"] = "Видеть адреса открытых вкладок", ["webNavigation"] = "Видеть адреса открытых вкладок",
-        ["history"] = "Читать и изменять историю посещений", ["topSites"] = "Видеть часто посещаемые сайты",
-        ["bookmarks"] = "Читать и изменять закладки", ["downloads"] = "Управлять загрузками",
-        ["cookies"] = "Читать и изменять cookie сайтов", ["clipboardRead"] = "Читать буфер обмена",
-        ["clipboardWrite"] = "Изменять буфер обмена", ["notifications"] = "Показывать уведомления",
-        ["geolocation"] = "Определять местоположение", ["management"] = "Управлять другими расширениями",
-        ["proxy"] = "Менять настройки прокси", ["privacy"] = "Менять настройки конфиденциальности",
-        ["nativeMessaging"] = "Обмениваться данными с программами на компьютере", ["debugger"] = "Полностью управлять страницами (отладчик)",
-        ["desktopCapture"] = "Записывать экран", ["tabCapture"] = "Записывать содержимое вкладок",
-        ["declarativeNetRequest"] = "Блокировать содержимое страниц", ["identity"] = "Узнавать ваш аккаунт",
+        ["tabs"] = L.T("extensions.permissions.tabs"), ["webNavigation"] = L.T("extensions.permissions.tabs"),
+        ["history"] = L.T("extensions.permissions.history"), ["topSites"] = L.T("extensions.permissions.top_sites"),
+        ["bookmarks"] = L.T("extensions.permissions.bookmarks"), ["downloads"] = L.T("extensions.permissions.downloads"),
+        ["cookies"] = L.T("extensions.permissions.cookies"), ["clipboardRead"] = L.T("extensions.permissions.clipboard_read"),
+        ["clipboardWrite"] = L.T("extensions.permissions.clipboard_write"), ["notifications"] = L.T("extensions.permissions.notifications"),
+        ["geolocation"] = L.T("extensions.permissions.geolocation"), ["management"] = L.T("extensions.permissions.management"),
+        ["proxy"] = L.T("extensions.permissions.proxy"), ["privacy"] = L.T("extensions.permissions.privacy"),
+        ["nativeMessaging"] = L.T("extensions.permissions.native_messaging"), ["debugger"] = L.T("extensions.permissions.debugger"),
+        ["desktopCapture"] = L.T("extensions.permissions.desktop_capture"), ["tabCapture"] = L.T("extensions.permissions.tab_capture"),
+        ["declarativeNetRequest"] = L.T("extensions.permissions.block_content"), ["identity"] = L.T("extensions.permissions.identity"),
     };
 
     /// <summary>Строки для вопроса; пусто — особых прав не просит.</summary>
@@ -35,7 +35,7 @@ public static class PermissionText
             }) as JsonObject;
         }
         catch (JsonException) { m = null; }
-        if (m == null) return ["Не удалось прочитать список прав"];
+        if (m == null) return [L.T("extensions.permissions.unreadable")];
 
         static IEnumerable<string> Texts(JsonNode? n) => (n as JsonArray)?.OfType<JsonValue>().Select(x => x.ToString()) ?? [];
         var all = new[] { "permissions", "optional_permissions", "host_permissions", "optional_host_permissions" }.SelectMany(k => Texts(m[k]))
@@ -43,9 +43,11 @@ public static class PermissionText
 
         var result = new List<string>();
         var hosts = all.Where(p => p == "<all_urls>" || p.Contains("://")).Select(HostOf).Distinct().ToList();
-        if (hosts.Contains("*")) result.Add("Читать и изменять данные на всех сайтах");
+        if (hosts.Contains("*")) result.Add(L.T("extensions.permissions.all_sites"));
         else if (hosts.Count > 0)
-            result.Add("Читать и изменять данные на сайтах: " + string.Join(", ", hosts.Take(5)) + (hosts.Count > 5 ? " и ещё " + (hosts.Count - 5) : ""));
+            result.Add(hosts.Count > 5
+                ? L.T("extensions.permissions.sites_more", ("sites", string.Join(", ", hosts.Take(5))), ("count", hosts.Count - 5))
+                : L.T("extensions.permissions.sites", ("sites", string.Join(", ", hosts))));
         result.AddRange(all.Where(Known.ContainsKey).Select(p => Known[p]).Distinct());
         return result;
     }
@@ -55,6 +57,6 @@ public static class PermissionText
     {
         if (pattern == "<all_urls>") return "*";
         var host = pattern[(pattern.IndexOf("://", StringComparison.Ordinal) + 3)..].Split('/')[0];
-        return host.StartsWith("*.") ? host[2..] : host.Length == 0 ? "файлы на компьютере" : host;
+        return host.StartsWith("*.") ? host[2..] : host.Length == 0 ? L.T("extensions.permissions.local_files") : host;
     }
 }

@@ -35,20 +35,20 @@ public static class DefaultBrowser
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>При запуске: программа уже записана как браузер — обновить запись (папку программы могли перенести, значок файлов — смениться).</summary>
+    /// <summary>При запуске: программа уже записана как браузер — обновить запись (папку программы могли перенести, значок файлов или язык — смениться).</summary>
     public static void Refresh()
     {
         try
         {
             using (var key = Registry.CurrentUser.OpenSubKey(Classes + UrlId + @"\shell\open\command"))
                 if (key?.GetValue(null) is not string command) return;
-                else if (command == OpenCommand && FileIconNow() == FileIcon) return;
+                else if (command == OpenCommand && FileIconNow() == FileIcon && FileTypeNow() == L.T("default_browser.html_page_type")) return;
             Register();
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    private static string Exe => Environment.ProcessPath ?? throw new InvalidOperationException("Путь к программе неизвестен.");
+    private static string Exe => Environment.ProcessPath ?? throw new InvalidOperationException(L.T("default_browser.path_unknown"));
     private static string OpenCommand => $"\"{Exe}\" --open \"%1\"";
 
     /// <summary>Значок файлов .html и .htm в Проводнике — свой, не значок программы.</summary>
@@ -60,10 +60,16 @@ public static class DefaultBrowser
         return key?.GetValue(null) as string;
     }
 
+    private static string? FileTypeNow()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(Classes + FileId);
+        return key?.GetValue(null) as string;
+    }
+
     private static void Register()
     {
         var icon = Exe + ",0";
-        foreach (var (id, name) in new[] { (FileId, "Страница HTML"), (UrlId, "Адрес сайта") })
+        foreach (var (id, name) in new[] { (FileId, L.T("default_browser.html_page_type")), (UrlId, L.T("default_browser.address_type")) })
         {
             Set(Classes + id, null, name);
             Set(Classes + id, "FriendlyTypeName", name);
@@ -79,7 +85,7 @@ public static class DefaultBrowser
         Set(Client + @"\DefaultIcon", null, icon);
         Set(Client + @"\shell\open\command", null, $"\"{Exe}\"");
         Set(capabilities, "ApplicationName", AppIdentity.Name);
-        Set(capabilities, "ApplicationDescription", "Браузер с закреплёнными сайтами-приложениями");
+        Set(capabilities, "ApplicationDescription", L.T("default_browser.app_description"));
         Set(capabilities, "ApplicationIcon", icon);
         Set(capabilities + @"\Startmenu", "StartMenuInternet", AppIdentity.Name);
         foreach (var what in All)

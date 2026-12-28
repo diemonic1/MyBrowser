@@ -51,12 +51,12 @@ public partial class App : Application
     private static async Task RunTransferAsync(string command, string path)
     {
         var export = command == "--export";
-        var title = export ? "Сохраняю все данные в архив" : "Загружаю данные из архива";
+        var title = export ? L.T("transfer.export_title") : L.T("transfer.import_title");
         var done = false;
         try
         {
             var window = await DialogWindow.OpenAsync();
-            var (status, _) = window.Dialogs.Progress(title, "Жду, пока программа закроется…");
+            var (status, _) = window.Dialogs.Progress(title, L.T("transfer.waiting_app_close"));
             var ui = DispatcherQueue.GetForCurrentThread();
             var lastPercent = -1;
             await Task.Run(() => Program.RunTransfer(command, path,
@@ -66,7 +66,7 @@ public partial class App : Application
                     var percent = total > 0 ? (int)(bytes * 100 / total) : 100;
                     if (percent == lastPercent) return;
                     lastPercent = percent;
-                    ui.TryEnqueue(() => status.Text = $"{bytes / (1024 * 1024):N0} из {total / (1024 * 1024):N0} МБ ({percent} %)");
+                    ui.TryEnqueue(() => status.Text = L.T("transfer.progress", ("done", $"{bytes / (1024 * 1024):N0}"), ("total", $"{total / (1024 * 1024):N0}"), ("percent", percent)));
                 }));
             done = true;
             window.Close();
@@ -101,9 +101,8 @@ public partial class App : Application
         Program.Listen(DispatcherQueue.GetForCurrentThread(), () => _main?.BringToFront(), ExitApp, MainWindow.NewWindowFromLaunch, MainWindow.HandleLaunch);
         if (!HasWebView2())
         {
-            await FailStartAsync("Не удалось запустить WebView2",
-                "Нужен Microsoft Edge WebView2 Runtime — браузерный движок, на котором работают страницы. Установите его с сайта Microsoft " +
-                "(«WebView2 Runtime», Evergreen) и запустите MyBrowser снова.\n\nПодробности — в errors.log.");
+            await FailStartAsync(L.T("app.webview2_missing_title"),
+                L.T("app.webview2_missing_text"));
             return;
         }
         try
@@ -138,7 +137,7 @@ public partial class App : Application
             {
                 Journal.Log(ex);
                 ErrorReports.Report(ex, fatal: true);
-                await FailStartAsync("MyBrowser не смог запуститься", ex.Message + "\n\nПодробности — в errors.log в папке данных.");
+                await FailStartAsync(L.T("app.start_failed_title"), L.T("app.start_failed_text", ("error", ex.Message)));
                 return;
             }
             OpenTrace.Step("окно построено");
@@ -185,11 +184,10 @@ public partial class App : Application
             AppIdentity.ReapplyJumpListLater(DispatcherQueue.GetForCurrentThread());
             // Файл настроек был испорчен и восстановлен — сказать, чтобы пропажа чего-то не была загадкой.
             if (Store.LoadProblem is { } problem)
-                DispatcherQueue.GetForCurrentThread().TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = Notice.Info("Настройки восстановлены", problem));
+                DispatcherQueue.GetForCurrentThread().TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = Notice.Info(L.T("app.settings_restored_title"), problem));
             if (Session.ReadOnly)
-                DispatcherQueue.GetForCurrentThread().TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = Notice.Info("Настройки не прочитались",
-                    "Файл настроек занят другой программой (антивирус, синхронизация облака) или недоступен. Чтобы не затереть его, " +
-                    "изменения за этот запуск не сохранятся. Выйдите из MyBrowser через трей и запустите снова.\n\nПодробности — в errors.log."));
+                DispatcherQueue.GetForCurrentThread().TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = Notice.Info(L.T("app.settings_unreadable_title"),
+                    L.T("app.settings_unreadable_text")));
             else if (Session.Config.ErrorReports == null) ErrorConsent.AskWhenVisible();
         }
         catch (Exception ex)
@@ -326,21 +324,21 @@ public partial class App : Application
             if (_exiting) return;
             if (!await OpenAnyAsync(main, null)) { _switching = false; ExitApp(); return; }
             Session.SaveSoon();
-            _ = Dialogs.Info("Профиль не открылся", NotOpenedText(failed));
+            _ = Dialogs.Info(L.T("profiles.open_failed_title"), NotOpenedText(failed));
         }
         finally { _switching = false; }
         RefreshBackgroundLater();
     }
 
     internal static Task SayRecovered(ProfileInfo p) =>
-        Dialogs.Info("Профиль «" + p.Name + "»", "В прошлый раз браузер закрылся с ошибкой, когда был открыт этот профиль. Данные того сеанса восстановлены.");
+        Dialogs.Info(L.T("profiles.named_title", ("name", p.Name)), L.T("profiles.recovered_text"));
 
-    internal static Task SayNotOpened(ProfileInfo p) => Dialogs.Info("Профиль не открылся", NotOpenedText(p));
+    internal static Task SayNotOpened(ProfileInfo p) => Dialogs.Info(L.T("profiles.open_failed_title"), NotOpenedText(p));
 
     private static string NotOpenedText(ProfileInfo p) => ProfileSealing.SealFailed(p.Id) || ProfileRecovery.HasLeftovers(p.Id)
-        ? "Данные прошлого сеанса профиля «" + p.Name + "» ещё заняты браузерным движком и не зашифровались. " +
-          "Они не потеряны: перезапустите программу — она зашифрует их сама, и профиль откроется."
-        : "Не удалось открыть профиль «" + p.Name + "»." + (p.HasPassword ? " Его зашифрованные данные не изменились." : "") + "\n\nПодробности — в errors.log.";
+        ? L.T("profiles.open_failed_busy_text", ("name", p.Name))
+        : p.HasPassword ? L.T("profiles.open_failed_password_text", ("name", p.Name))
+        : L.T("profiles.open_failed_text", ("name", p.Name));
 
     /// <summary>
     /// Закрывает открытый профиль: данные сохраняются, страницы закрываются. У профиля с паролем остальное идёт в фоне
@@ -419,7 +417,7 @@ public partial class App : Application
                 var from = System.Diagnostics.Stopwatch.GetTimestamp();
                 key = ProfileVault.Unlock(p.Crypto!, pw);
                 _passwordAccepted = (from, System.Diagnostics.Stopwatch.GetElapsedTime(from));
-                return key == null ? "Неверный пароль." : null;
+                return key == null ? L.T("password.wrong") : null;
             });
         return password == null ? null : key;
     }
@@ -447,7 +445,7 @@ public partial class App : Application
         EngineDeaths.Add(DateTime.UtcNow);
         if (EngineDeaths.Count > 3)
         {
-            await Dialogs.Info("Браузерный движок не работает", "Он несколько раз подряд завершился с ошибкой. Выйдите из MyBrowser через трей и запустите снова.\n\nПодробности — в errors.log.");
+            await Dialogs.Info(L.T("app.engine_dead_title"), L.T("app.engine_dead_text"));
             return;
         }
         await OpenInsteadAsync(profile);
@@ -466,8 +464,8 @@ public partial class App : Application
             // Открыт вкладками — пароль уже вводили.
             key = OtherProfiles.CopyKey(target.Id);
             if (key != null) _passwordAccepted = (System.Diagnostics.Stopwatch.GetTimestamp(), TimeSpan.Zero);
-            else key = await AskKeyAsync(target, "Профиль «" + target.Name + "»", again
-                ? "Браузерный движок завершился с ошибкой. Введите пароль, чтобы открыть профиль снова." : "Введите пароль профиля.");
+            else key = await AskKeyAsync(target, L.T("profiles.named_title", ("name", target.Name)), again
+                ? L.T("profiles.engine_died_password_hint") : L.T("profiles.enter_password_hint"));
             if (key == null)
             {
                 if (!again) return;
@@ -554,7 +552,7 @@ public partial class App : Application
                 OpenTrace.Step("профиль не открылся");
                 var main = Session.Config.Profiles.First(p => p.IsDefault);
                 if (target.IsDefault || !await OpenAnyAsync(main, null)) { _switching = false; ExitApp(); return; }
-                _ = Dialogs.Info("Профиль не открылся", NotOpenedText(target));
+                _ = Dialogs.Info(L.T("profiles.open_failed_title"), NotOpenedText(target));
             }
             Session.SaveSoon();
         }
@@ -700,10 +698,9 @@ public partial class App : Application
             var exit = false;
             try
             {
-                var question = window.Dialogs.Ask("Данные профиля не сохранились",
-                    "Не удалось записать на диск вкладки, закладки и историю последнего сеанса профиля с паролем. Скорее всего, на диске нет места.\n\n" +
-                    "Освободите место и нажмите «Повторить». Если выйти сейчас, эти изменения пропадут, останется то, что было записано раньше.", 460,
-                    "Повторить", "Выйти всё равно");
+                var question = window.Dialogs.Ask(L.T("app.data_not_saved_title"),
+                    L.T("app.data_not_saved_text"), 460,
+                    L.T("common.retry"), L.T("app.exit_anyway_button"));
                 var until = DateTime.UtcNow + TimeSpan.FromMinutes(3);
                 while (!question.IsCompleted && VaultFiles.HasPending && DateTime.UtcNow < until) await Task.WhenAny(question, Task.Delay(500));
                 exit = question.IsCompleted ? await question == 1 : VaultFiles.HasPending;

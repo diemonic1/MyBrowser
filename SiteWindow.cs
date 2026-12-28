@@ -227,24 +227,24 @@ public sealed class SiteWindow : Window
         Closed += (_, _) => Site.Changed -= UpdateTitle;
 
         // Кнопки шапки — серые, как WindowButton WPF-версии; крестик под курсором краснеет.
-        layoutButton = Look.IconButton("", 34, 28, 12, "Расположение окна", ShowLayoutMenu, Look.Muted);
+        layoutButton = Look.IconButton("", 34, 28, 12, L.T("app_popup.layout_button"), ShowLayoutMenu, Look.Muted);
         _buttons.Children.Add(layoutButton);
-        _buttons.Children.Add(Look.IconButton("", 34, 28, 12, "Обновить", () => Site.View?.Reload(), Look.Muted));
-        _buttons.Children.Add(Look.IconButton("", 34, 28, 12, "Открыть в браузере", () => ExpandRequested?.Invoke(this), Look.Muted));
+        _buttons.Children.Add(Look.IconButton("", 34, 28, 12, L.T("common.reload"), () => Site.View?.Reload(), Look.Muted));
+        _buttons.Children.Add(Look.IconButton("", 34, 28, 12, L.T("common.open_in_browser"), () => ExpandRequested?.Invoke(this), Look.Muted));
         _buttons.Children.Add(new Border { Width = 1, Height = 16, Background = Look.Brush(Look.Line2), Margin = new Thickness(4, 0, 4, 0) });
-        _buttons.Children.Add(Look.IconButton("", 34, 28, 10, "Свернуть", () => _presenter.Minimize(), Look.Muted));
-        var max = Look.IconButton("", 34, 28, 10, "Развернуть", ToggleMaximize, Look.Muted);
+        _buttons.Children.Add(Look.IconButton("", 34, 28, 10, L.T("common.minimize"), () => _presenter.Minimize(), Look.Muted));
+        var max = Look.IconButton("", 34, 28, 10, L.T("common.maximize"), ToggleMaximize, Look.Muted);
         maxButton = max;
         maxGlyph = (FontIcon)max.Children[^1];
         _buttons.Children.Add(max);
-        _buttons.Children.Add(Look.IconButton("", 34, 28, 10, "Закрыть", CloseByUser, Look.Muted,
+        _buttons.Children.Add(Look.IconButton("", 34, 28, 10, L.T("common.close"), CloseByUser, Look.Muted,
             Color.FromArgb(0x4D, 0xFF, 0x57, 0x57), Color.FromArgb(255, 0xFF, 0x8A, 0x8A)));
         // Крестик нажимается до самого угла окна, а выглядит как остальные кнопки (28 из 34 px высоты, 4 px от края).
         var close = Look.ExtendToCorner((Grid)_buttons.Children[^1], top: (HeaderHeight - 28) / 2, right: 4);
         close.VerticalAlignment = VerticalAlignment.Top;
         foreach (var b in _buttons.Children.OfType<Grid>().Where(x => x != max))
             Hint.Attach(b, (string)b.Tag, this, HintSide.Below);
-        Hint.Attach(max, () => _presenter.State == OverlappedPresenterState.Maximized ? "Сделать оконным" : "Развернуть",
+        Hint.Attach(max, () => _presenter.State == OverlappedPresenterState.Maximized ? L.T("common.restore_window") : L.T("common.maximize"),
             this, () => HintSide.Below);
         Grid.SetColumn(_buttons, 1);
         _header.Children.Add(_buttons);
@@ -333,17 +333,17 @@ public sealed class SiteWindow : Window
         var maximized = _presenter.State == OverlappedPresenterState.Maximized;
         var items = new List<Look.MenuItem>
         {
-            new("Обновить", false, () => Site.View?.Reload()) { Glyph = "\uE72C", Enabled = Site.IsAlive },
+            new(L.T("common.reload"), false, () => Site.View?.Reload()) { Glyph = "\uE72C", Enabled = Site.IsAlive },
             MainWindow.AutoReloadMenuItem(_autoReloadSeconds, SetAutoReload) with { Glyph = "\uE916" },
             Look.MenuItem.Separator,
-            new("Открыть в браузере", false, () => ExpandRequested?.Invoke(this)) { Glyph = "\uE740" },
-            new("Расположение окна", false, () => { }) { Glyph = "\uE700", Sub = LayoutItems().ToList() },
+            new(L.T("common.open_in_browser"), false, () => ExpandRequested?.Invoke(this)) { Glyph = "\uE740" },
+            new(L.T("app_popup.layout_button"), false, () => { }) { Glyph = "\uE700", Sub = LayoutItems().ToList() },
             Look.MenuItem.Separator,
-            new("Свернуть", false, () => _presenter.Minimize()) { Glyph = "\uE921" },
-            new(maximized ? "Сделать оконным" : "Развернуть", false, ToggleMaximize) { Glyph = maximized ? "\uE923" : "\uE922" },
+            new(L.T("common.minimize"), false, () => _presenter.Minimize()) { Glyph = "\uE921" },
+            new(maximized ? L.T("common.restore_window") : L.T("common.maximize"), false, ToggleMaximize) { Glyph = maximized ? "\uE923" : "\uE922" },
             Look.MenuItem.Separator,
             // Окно закрывается после обработки щелчка: меню — часть этого окна.
-            new("Закрыть", false, () => DispatcherQueue.TryEnqueue(CloseByUser)) { Glyph = "\uE8BB", Keys = "Alt+F4" },
+            new(L.T("common.close"), false, () => DispatcherQueue.TryEnqueue(CloseByUser)) { Glyph = "\uE8BB", Keys = "Alt+F4" },
         };
         Look.Menu(items).ShowAt(_root, new FlyoutShowOptions
         {
@@ -379,7 +379,7 @@ public sealed class SiteWindow : Window
         _autoReloadButton.Margin = new Thickness(8, 0, 0, 0);
         _autoReloadButton.VerticalAlignment = VerticalAlignment.Center;
         _autoReloadButton.Visibility = Visibility.Collapsed;
-        Hint.Attach(_autoReloadButton, "Автообновление включено — нажмите, чтобы выключить", this, HintSide.Below);
+        Hint.Attach(_autoReloadButton, L.T("auto_reload.on_tip"), this, HintSide.Below);
         return _autoReloadButton;
     }
 

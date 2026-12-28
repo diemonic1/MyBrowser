@@ -73,9 +73,9 @@ public sealed partial class MainWindow
         if (ExtensionsHub.Runtime == null || ExtensionsHub.Dialogs() is not { } dialogs) return "unknown_error";
         if (StoreEntry(id) != null && ExtensionsHub.IsOn(id)) return "already_installed";
         var rights = PermissionText.Describe(manifest);
-        var text = rights.Count == 0 ? "Особых прав расширение не просит." : "Расширение сможет:\n" + string.Join("\n", rights.Select(r => "•  " + r));
-        if (ExtensionsHub.Paused) text += "\n\nСейчас все расширения отключены. Это заработает, когда вы включите их обратно в менеджере расширений.";
-        if (await dialogs.Choose("Установить «" + (name.Length > 0 ? name : id) + "»?", text, "Установить") != 0) return "user_cancelled";
+        var text = rights.Count == 0 ? L.T("extensions.web_store.no_rights") : L.T("extensions.web_store.rights", ("rights", string.Join("\n", rights.Select(r => "•  " + r))));
+        if (ExtensionsHub.Paused) text += "\n\n" + L.T("extensions.web_store.paused_note");
+        if (await dialogs.Choose(L.T("extensions.web_store.install_title", ("name", (name.Length > 0 ? name : id))), text, L.T("common.install")) != 0) return "user_cancelled";
         StoreApproved.Add(id);
         return "success";
     }

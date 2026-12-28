@@ -5,7 +5,7 @@ namespace MyBrowser.Next;
 /// <summary>Чья вкладка — для показа: имя, цвет и значок. Профиля нет — инкогнито.</summary>
 public sealed record TabOwner(ProfileInfo? Profile)
 {
-    public string Name => Profile?.Name ?? "Инкогнито";
+    public string Name => Profile?.Name ?? L.T("incognito.title");
     public string Color => Profile is { } p ? ProfileColor.Of(p) : TabContext.IncognitoColor;
 
     /// <summary>Круглый значок: аватарка профиля или маска.</summary>

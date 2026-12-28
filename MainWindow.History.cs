@@ -19,8 +19,8 @@ public sealed partial class MainWindow
         Grid.SetRow(_history, 3);
         Grid.SetColumn(_history, 1);
         _history.OpenRequested += url => OpenTab(url, WindowContext, activate: true, after: _active);
-        _history.ConfirmClear = async () => await _dialogs.Choose("Очистить историю?",
-            $"Удалится вся история просмотров профиля «{Session.Profile?.Name}».", "Очистить", "Отмена") == 0;
+        _history.ConfirmClear = async () => await _dialogs.Choose(L.T("history.clear_title"),
+            L.T("history.clear_text", ("profile", Session.Profile?.Name)), L.T("history.clear_button"), L.T("common.cancel")) == 0;
         Root.Children.Add(_history);
         BuildSuggestOverlay();
         BuildDownloadsOverlay();
