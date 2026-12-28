@@ -1117,7 +1117,7 @@
   "tablo.panel.tiles.list_section": "List (order, folders)",
   "tablo.panel.anim.folder_section": "Opening and closing a folder",
   "tablo.panel.anim.type": "Type",
-  "tablo.panel.anim.zoom": "From the tile (as in Yandex)",
+  "tablo.panel.anim.zoom": "From the tile",
   "tablo.panel.anim.pop": "Spring from center",
   "tablo.panel.anim.fade": "Fade",
   "tablo.panel.anim.slide": "Slide from below",
