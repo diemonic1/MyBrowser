@@ -524,7 +524,9 @@ public sealed partial class MainWindow
         if (node == null)
         {
             Sep();
-            Add("Импорт и экспорт закладок…", ShowBookmarkTransfer, opens: true);
+            Add("Импорт из HTML-файла…", ImportBookmarksHtml, opens: true);
+            Add("Экспорт в HTML-файл…", ExportBookmarks, opens: true);
+            Add("Импорт из браузера…", ShowBookmarkTransfer, opens: true);
         }
         return items;
     }
@@ -874,7 +876,7 @@ public sealed partial class MainWindow
     // ───────────────────────────── импорт и экспорт ─────────────────────────────
 
     /// <summary>
-    /// «Импорт и экспорт закладок…» и ссылка на пустой панели закладок — раздел настроек «Закладки» (как в WPF-версии):
+    /// «Импорт из браузера…» и ссылка на пустой панели закладок — раздел настроек «Закладки» (как в WPF-версии):
     /// там же автоимпорт.
     /// </summary>
     private void ShowBookmarkTransfer() => OpenSettings("Закладки");
@@ -909,6 +911,12 @@ public sealed partial class MainWindow
             try
             {
                 var imported = await Task.Run(() => BookmarkTransfer.ImportHtml(file.Path));
+                if (imported.Count == 0)
+                {
+                    // Пустой импорт убрал бы закладки, взятые раньше из файла с тем же именем.
+                    await _dialogs.Info("Закладки не импортированы", $"В файле «{file.Name}» закладок не нашлось. Нужен HTML-файл, который браузер сохраняет при экспорте закладок.");
+                    return;
+                }
                 var count = Session.Bookmarks.ImportFrom("файл " + file.Name, imported);
                 await _dialogs.Info("Закладки импортированы", $"Импортировано закладок: {count}.");
             }

@@ -323,6 +323,9 @@ public sealed class ExtensionsPanel : Grid
         {
             new("Загрузить распакованное…", false, () => _ = ExtensionsHub.LoadUnpackedAsync()),
             new("Проверить обновления", false, () => _ = CheckUpdatesAsync()),
+            Look.MenuItem.Separator,
+            new("Сохранить список в файл…", false, () => _ = ExtensionsHub.ExportListAsync()),
+            new("Установить из списка…", false, () => _ = ExtensionsHub.ImportListAsync(Hide)),
         };
         var sources = ExtensionImport.FindSources();
         if (sources.Count > 0) items.Add(Look.MenuItem.Separator);

@@ -472,6 +472,63 @@ public static class ExtensionsHub
         }
     }
 
+    // ───────────────────────────── список в файле ─────────────────────────────
+
+    /// <summary>Сохранить список расширений профиля в текстовый файл (<see cref="ExtensionListFile"/>).</summary>
+    public static async Task ExportListAsync()
+    {
+        try
+        {
+            var items = Visible.OrderBy(DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .Select(e => ExtensionListFile.From(e, DisplayName(e), IsOn(e.Id))).ToList();
+            if (items.Count == 0)
+            {
+                if (Dialogs() is { } none) await none.Info("Сохранять нечего", "В этом профиле нет расширений.");
+                return;
+            }
+            var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = $"extensions_{DateTime.Now:yyyy-MM-dd}" };
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, Hwnd());
+            picker.FileTypeChoices.Add("Текстовый файл", [".txt"]);
+            Windows.Storage.StorageFile? file;
+            Picking = true;
+            try { file = await picker.PickSaveFileAsync(); }
+            finally { Picking = false; }
+            if (file == null) return;
+            await File.WriteAllTextAsync(file.Path, ExtensionListFile.Write(items, DateTime.Now), new System.Text.UTF8Encoding(true));
+            if (Dialogs() is { } d) await d.Info("Список сохранён", $"Расширений в списке: {items.Count}.");
+        }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            if (Dialogs() is { } d) await d.Info("Список не сохранён", ex.Message);
+        }
+    }
+
+    /// <summary>Поставить расширения из текстового файла. <paramref name="picked"/> — файл выбран, сейчас откроется окно установки.</summary>
+    public static async Task ImportListAsync(Action? picked = null)
+    {
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, Hwnd());
+            picker.FileTypeFilter.Add(".txt");
+            picker.FileTypeFilter.Add("*");
+            Windows.Storage.StorageFile? file;
+            Picking = true;
+            try { file = await picker.PickSingleFileAsync(); }
+            finally { Picking = false; }
+            if (file == null || Dialogs() is not { } d) return;
+            picked?.Invoke();
+            var content = await Task.Run(() => ExtensionListFile.ReadFile(file.Path));
+            await d.InstallExtensionList(file.Name, content);
+        }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            if (Dialogs() is { } d) await d.Info("Не удалось прочитать список", ex.Message);
+        }
+    }
+
     // ───────────────────────────── dev-расширения ─────────────────────────────
 
     private static readonly Dictionary<string, FileSystemWatcher> _watchers = new();

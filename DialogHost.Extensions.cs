@@ -148,29 +148,9 @@ public sealed partial class DialogHost
         foreach (var item in items.OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             var installed = ExtensionLibrary.Find(item.Id) != null;
-            var row = new Grid { Margin = new Thickness(0, 0, 0, 2) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var status = new TextBlock
-            {
-                FontSize = 11, Foreground = new SolidColorBrush(Muted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), FontFamily = Look.UiFont,
-                MaxWidth = 240, TextWrapping = TextWrapping.Wrap, // длинная причина неудачи переносится, а не вылезает за окно
-                Text = installed ? "уже есть" : item.Enabled ? "" : "выключено",
-            };
-            Grid.SetColumn(status, 1);
-            var box = new CheckBox
-            {
-                IsChecked = !installed && item.Id != ExtensionLibrary.ManagerExtensionId,
-                IsEnabled = item.Id != ExtensionLibrary.ManagerExtensionId,
-                MinWidth = 0,
-                Content = new TextBlock
-                {
-                    Text = item.Name + "  " + item.Version + (item.UnpackedPath != null ? "  (распакованное)" : ""), Foreground = new SolidColorBrush(Look.Text),
-                    FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Look.UiFont,
-                },
-            };
-            row.Children.Add(box);
-            row.Children.Add(status);
+            var (row, box, status) = ExtensionCheck(item.Name + "  " + item.Version + (item.UnpackedPath != null ? "  (распакованное)" : ""),
+                installed ? "уже есть" : item.Enabled ? "" : "выключено",
+                on: !installed && item.Id != ExtensionLibrary.ManagerExtensionId, enabled: item.Id != ExtensionLibrary.ManagerExtensionId);
             list.Children.Add(row);
             boxes.Add((box, item, status));
         }
@@ -243,6 +223,139 @@ public sealed partial class DialogHost
             LabelOf(close).Text = "Готово"; // как в WPF: после импорта «Закрыть» → «Готово»
             progress.Text = $"Готово: {ok}" + (failed > 0 ? $", не получилось: {failed}" : "") + "." +
                 (data > 0 ? $" Настройки {data} расширений применятся при следующем запуске браузера (Выход в трее и запустить снова)." : "");
+        }
+
+        _nextWidth = 560;
+        await Run<object?>(stack, _ => { }, () => null);
+    }
+
+    /// <summary>Строка с расширением в окне установки: галочка с именем и состояние справа.</summary>
+    private static (Grid Row, CheckBox Box, TextBlock Status) ExtensionCheck(string name, string state, bool on, bool enabled)
+    {
+        var row = new Grid { Margin = new Thickness(0, 0, 0, 2) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var status = new TextBlock
+        {
+            FontSize = 11, Foreground = new SolidColorBrush(Muted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), FontFamily = Look.UiFont,
+            MaxWidth = 240, TextWrapping = TextWrapping.Wrap, // длинная причина неудачи переносится, а не вылезает за окно
+            Text = state,
+        };
+        Grid.SetColumn(status, 1);
+        var box = new CheckBox
+        {
+            IsChecked = on, IsEnabled = enabled, MinWidth = 0,
+            Content = new TextBlock
+            {
+                Text = name, Foreground = new SolidColorBrush(Look.Text), FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Look.UiFont,
+            },
+        };
+        row.Children.Add(box);
+        row.Children.Add(status);
+        return (row, box, status);
+    }
+
+    /// <summary>
+    /// Установка расширений из списка в файле: отмечены все, которых здесь нет или которые выключены, а в списке включены.
+    /// Уже скачанные (файлы у профилей общие) заново не скачиваются, а только включаются.
+    /// </summary>
+    public async Task InstallExtensionList(string fileName, ExtensionListFile.Content content)
+    {
+        if (content.Items.Count == 0)
+        {
+            await Info("Расширений не нашлось", $"В файле «{fileName}» нет ни ссылок на Chrome Web Store, ни id расширений, ни папок.");
+            return;
+        }
+        if (ExtensionsHub.Runtime == null) { await Info("Расширения ещё загружаются", "Подождите несколько секунд и выберите файл снова."); return; }
+
+        var stack = new StackPanel();
+        stack.Children.Add(Heading("Установка расширений из списка"));
+        stack.Children.Add(new TextBlock
+        {
+            Text = "Расширения получат все права, которые запрашивают: ставьте только из списка, которому доверяете. Включены будут те, что включены в списке." +
+                   (content.Unread > 0 ? $" Строк, которые не удалось разобрать: {content.Unread}." : ""),
+            FontSize = 12, Foreground = new SolidColorBrush(Muted), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10), FontFamily = Look.UiFont,
+        });
+
+        var list = new StackPanel();
+        var boxes = new List<(CheckBox Box, ExtensionListFile.Item Item, TextBlock Status)>();
+        foreach (var item in content.Items)
+        {
+            var (state, can) = StateOf(item);
+            var (row, box, status) = ExtensionCheck(item.Name + "  " + item.Version + (item.Folder != null ? "  (распакованное)" : ""), state, on: can, enabled: can);
+            ToolTipService.SetToolTip(row, item.Folder ?? item.Id);
+            list.Children.Add(row);
+            if (can) boxes.Add((box, item, status));
+        }
+        stack.Children.Add(new ScrollViewer { Content = list, MaxHeight = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 0, 0, 12) });
+        var progress = new TextBlock { FontSize = 12, Foreground = new SolidColorBrush(Muted), Margin = new Thickness(0, 0, 0, 10), TextWrapping = TextWrapping.Wrap, FontFamily = Look.UiFont };
+        if (boxes.Count == 0) progress.Text = "Ставить нечего: всё, что можно, уже есть.";
+        stack.Children.Add(progress);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
+        var close = ButtonOf("Закрыть", false, () => Finish(null, stack));
+        if (boxes.Count > 0)
+        {
+            FrameworkElement go = null!;
+            go = ButtonOf("Установить", true, () => _ = Go(go));
+            buttons.Children.Add(go);
+        }
+        buttons.Children.Add(close);
+        stack.Children.Add(buttons);
+
+        static (string State, bool Can) StateOf(ExtensionListFile.Item item)
+        {
+            if (item.Id == ExtensionLibrary.ManagerExtensionId) return ("встроено в браузер", false);
+            if (ExtensionListFile.Installed(item) is { } have)
+            {
+                if (ExtensionsHub.IsOn(have.Id) || (!item.Enabled && !ExtensionsHub.IsHidden(have.Id))) return ("уже есть", false);
+                return (item.Enabled ? "есть, включится" : "есть, выключено", true);
+            }
+            if (item.Folder != null && !File.Exists(Path.Combine(item.Folder, "manifest.json"))) return ("папки нет на этом компьютере", false);
+            return (item.Enabled ? "" : "выключено", true);
+        }
+
+        async Task Go(FrameworkElement go)
+        {
+            var chosen = boxes.Where(b => b.Box.IsChecked == true).ToList();
+            if (chosen.Count == 0) return;
+            go.IsHitTestVisible = false;
+            go.Opacity = 0.4;
+            foreach (var b in boxes) b.Box.IsEnabled = false;
+            var profile = ExtensionsHub.ProfileId;
+            int ok = 0, failed = 0;
+            for (var i = 0; i < chosen.Count; i++)
+            {
+                var (_, item, status) = chosen[i];
+                progress.Text = $"Ставится {i + 1} из {chosen.Count}: {item.Name}…";
+                status.Text = "ставится…";
+                try
+                {
+                    var entry = ExtensionListFile.Installed(item) ?? await ExtensionListFile.InstallAsync(item);
+                    // Пока скачивалось, профиль могли сменить: в чужом профиле ничего не включаем.
+                    if (ExtensionsHub.ProfileId != profile || ExtensionsHub.Runtime is not { } rt) return;
+                    if (item.Enabled) await ExtensionsHub.InstalledAsync(entry);
+                    else
+                    {
+                        rt.StateOf(entry.Id).Hidden = false;
+                        ExtensionsHub.Save();
+                        await ExtensionsHub.SyncAsync();
+                    }
+                    status.Text = "готово";
+                    ok++;
+                }
+                catch (Exception ex)
+                {
+                    Journal.Log(new Exception("Установка из списка «" + item.Name + "»: " + ex.Message, ex));
+                    status.Text = ex is System.Net.Http.HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.NoContent } or InvalidDataException && item.Id != null
+                        ? "нет в Web Store" : "не получилось: " + ex.Message;
+                    failed++;
+                }
+            }
+            ExtensionsHub.WatchUnpacked();
+            ExtensionsHub.RaiseChanged();
+            LabelOf(close).Text = "Готово";
+            progress.Text = $"Готово: {ok}" + (failed > 0 ? $", не получилось: {failed}" : "") + "." +
+                (ExtensionsHub.Paused ? " Сейчас отключены все расширения: заработают, когда включите их обратно в менеджере." : "");
         }
 
         _nextWidth = 560;

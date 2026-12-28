@@ -137,6 +137,53 @@ public class ExtensionTests
     }
 
     [Fact]
+    public void Список_расширений_записывается_и_читается_обратно()
+    {
+        ExtensionListFile.Item[] items =
+        [
+            new("uBlock | Origin", "1.60.0", true, "cjpalhdlnbpafiamejdnhcphjbkeiagm", null),
+            new("Тёмная тема", "4.9", false, "eimadpbcbfnmbkopoojfekhnkhdbieeh", null),
+            new("Моё", "0.1", true, null, @"C:\Мои расширения\one"),
+        ];
+        var text = ExtensionListFile.Write(items, new DateTime(2026, 12, 28));
+        Assert.Contains("https://chromewebstore.google.com/detail/cjpalhdlnbpafiamejdnhcphjbkeiagm", text);
+        var back = ExtensionListFile.Read(text);
+        Assert.Equal(items, back.Items);
+        Assert.Equal(0, back.Unread);
+    }
+
+    [Fact]
+    public void Список_расширений_набранный_руками()
+    {
+        var back = ExtensionListFile.Read("""
+            # пояснение
+            https://chromewebstore.google.com/detail/ublock-origin/cjpalhdlnbpafiamejdnhcphjbkeiagm?hl=ru
+            Dark Reader https://chrome.google.com/webstore/detail/eimadpbcbfnmbkopoojfekhnkhdbieeh
+
+            cjpalhdlnbpafiamejdnhcphjbkeiagm
+            просто текст
+            \\сервер\папка
+            abcdefghijklmnopabcdefghijklmnopabc
+            """);
+        Assert.Equal([("cjpalhdlnbpafiamejdnhcphjbkeiagm", "cjpalhdlnbpafiamejdnhcphjbkeiagm", true), ("Dark Reader", "eimadpbcbfnmbkopoojfekhnkhdbieeh", true)],
+            back.Items.Select(i => (i.Name, i.Id!, i.Enabled)));
+        Assert.Equal(3, back.Unread); // текст, сетевая папка и слишком длинный id
+    }
+
+    [Fact]
+    public void Распакованное_из_списка_ставится_и_узнаётся_по_папке()
+    {
+        var source = TestData.NewFolder();
+        TestData.WriteText(source, "manifest.json", """{"manifest_version":3,"name":"Своё","version":"1.0"}""");
+        var item = ExtensionListFile.Read($"Своё | 1.0 | выключено | {source}\\").Items.Single();
+        Assert.False(item.Enabled);
+        Assert.Null(ExtensionListFile.Installed(item));
+        var entry = ExtensionListFile.InstallAsync(item).GetAwaiter().GetResult();
+        Assert.Equal(entry.Id, ExtensionListFile.Installed(item)?.Id);
+        ExtensionLibrary.Remove(entry.Id);
+    }
+
+    [Fact]
     public void Установка_обновление_и_удаление()
     {
         var source = TestData.NewFolder();

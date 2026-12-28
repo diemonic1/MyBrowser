@@ -644,10 +644,10 @@ public sealed partial class SettingsPage
                 sources.Select((x, i) => (i, x.Title)).ToArray());
         }
 
-        Group("Файл закладок");
-        ButtonRow("Импорт из файла", "HTML-файл закладок, который сохраняет любой браузер (Chrome, Яндекс, Firefox, Edge…).",
+        Group("Импорт и экспорт в HTML-файл");
+        ButtonRow("Импорт из HTML-файла", "HTML-файл закладок, который сохраняет любой браузер (Chrome, Яндекс, Firefox, Edge…).",
             "Выбрать файл…", () => Host?.ImportBookmarksHtml());
-        ButtonRow("Экспорт в файл", "Сохраняет все закладки в HTML-файл — его можно импортировать в любой браузер.",
+        ButtonRow("Экспорт в HTML-файл", "Сохраняет все закладки в HTML-файл — его можно импортировать в любой браузер.",
             "Сохранить…", () => Host?.ExportBookmarks());
     }
 
@@ -843,6 +843,10 @@ public sealed partial class SettingsPage
             "Несколько папок сразу — перетащите их мышью на эту страницу.",
             "Выбрать папку…", () => _ = ExtensionsHub.LoadUnpackedAsync());
         ImportRow();
+        ButtonRow("Сохранить список", "Текстовый файл с расширениями этого профиля: имя, версия, включено ли и адрес в Chrome Web Store. " +
+            "Настройки и данные расширений в него не входят.", "Сохранить…", () => _ = ExtensionsHub.ExportListAsync());
+        ButtonRow("Установить из списка", "Ставит все расширения из такого файла: из Chrome Web Store — свежими версиями, распакованные — из их папок. " +
+            "Подойдёт и свой список: по ссылке или id на строку.", "Выбрать файл…", () => _ = ExtensionsHub.ImportListAsync());
         Switch("Обновлять автоматически", "Раз в 6 часов проверять обновления расширений из Chrome Web Store.",
             _settings.ExtAutoUpdate, v => _settings.ExtAutoUpdate = v);
         var checkLabel = new TextBlock();

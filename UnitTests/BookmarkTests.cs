@@ -112,6 +112,27 @@ public class BookmarkTests
     }
 
     [Fact]
+    public void HTML_закладок_из_других_браузеров()
+    {
+        var file = TestData.NewFile("b.html", """
+            <!DOCTYPE NETSCAPE-Bookmark-file-1>
+            <DL><p>
+                <DT><H3 ADD_DATE="1" PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
+                <DL><p>
+                    <DT><A HREF="https://a.ru/" ADD_DATE="1" ICON="data:image/png;base64,AA==">a</A>
+                    <DT><H3>П</H3>
+                    <DL><p>
+                        <DT><A HREF="https://b.ru/">b</A>
+                    </DL><p>
+                </DL><p>
+                <DT><A HREF="https://c.ru/">c</A>
+            </DL><p>
+            """);
+        Assert.Equal("a, П[b], Другие закладки[c]", Show(BookmarkTransfer.ImportHtml(file)));
+        Assert.Empty(BookmarkTransfer.ImportHtml(TestData.NewFile("page.html", "<html><body><a href=\"https://a.ru/\">не закладки</a></body></html>")));
+    }
+
+    [Fact]
     public void Закладки_Chrome_вместе_с_другими()
     {
         var file = TestData.NewFile("Bookmarks", """
