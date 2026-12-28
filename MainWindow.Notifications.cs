@@ -28,18 +28,18 @@ public sealed partial class MainWindow
     private bool IsDnd => Session.Config.DndUntilUtc is { } until && until > DateTime.UtcNow;
     private DateTime? DndUntil => IsDnd ? Session.Config.DndUntilUtc : null;
 
-    /// <summary>Варианты «не беспокоить» — те же, что в настройках уведомлений.</summary>
-    public static IEnumerable<(string Text, Func<DateTime?> Until)> DndOptions()
+    /// <summary>Варианты «не беспокоить» — те же, что в настройках уведомлений. Off — вариант, который выключает режим.</summary>
+    public static IEnumerable<(string Text, bool Off, Func<DateTime?> Until)> DndOptions()
     {
-        yield return ("Выкл.", () => null);
-        yield return ("30 мин", () => DateTime.UtcNow.AddMinutes(30));
-        yield return ("1 час", () => DateTime.UtcNow.AddHours(1));
-        yield return ("До утра", () =>
+        yield return ("Выкл.", true, () => null);
+        yield return ("30 мин", false, () => DateTime.UtcNow.AddMinutes(30));
+        yield return ("1 час", false, () => DateTime.UtcNow.AddHours(1));
+        yield return ("До утра", false, () =>
         {
             var now = DateTime.Now;
             return (now.Hour < 9 ? now.Date.AddHours(9) : now.Date.AddDays(1).AddHours(9)).ToUniversalTime();
         });
-        yield return ("Пока не выключу", () => DateTime.MaxValue);
+        yield return ("Пока не выключу", false, () => DateTime.MaxValue);
     }
 
     private string DndStatus()

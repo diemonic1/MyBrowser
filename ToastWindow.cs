@@ -153,7 +153,7 @@ public sealed class ToastWindow : Window
         if (_closing || _menuOpen) return;
         Hint.HideNow();
         var dnd = Session.Config.DndUntilUtc is { } u && u > DateTime.UtcNow;
-        var items = MainWindow.DndOptions().Select(o => new Look.MenuItem(o.Text, o.Text == "Выкл." && !dnd, () =>
+        var items = MainWindow.DndOptions().Select(o => new Look.MenuItem(o.Text, o.Off && !dnd, () =>
         {
             DndChosen?.Invoke(o.Until());
             Dismiss();

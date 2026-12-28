@@ -179,9 +179,9 @@ public sealed class NotifyPanel : Grid
     {
         _statusText.Text = _status();
         _chips.Children.Clear();
-        foreach (var (text, until) in MainWindow.DndOptions())
+        foreach (var (text, off, until) in MainWindow.DndOptions())
         {
-            var active = text == "Выкл." ? !_isDnd() : false;
+            var active = off && !_isDnd();
             var label = new TextBlock { Text = text, FontSize = 12.5, Foreground = new SolidColorBrush(active ? Colors.White : Look.Text), FontFamily = Look.UiFont, VerticalAlignment = VerticalAlignment.Center };
             var chipBox = new Border
             {

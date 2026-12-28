@@ -553,9 +553,9 @@ public sealed partial class SettingsPage
         var s = _settings;
         var dnd = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, MaxWidth = 440 };
         var until = Host?.DndUntil;
-        foreach (var (text, when) in MainWindow.DndOptions())
+        foreach (var (text, off, when) in MainWindow.DndOptions())
         {
-            var on = text == "Выкл." && until == null;
+            var on = off && until == null;
             var label = new TextBlock
             {
                 Text = text, FontSize = 13, FontFamily = Look.UiFont,
