@@ -168,6 +168,7 @@ public sealed partial class SettingsPage : Grid
             new("", "Расширения", "Расширения Chrome: менеджер у строки адреса, установка из Chrome Web Store, распакованные (dev) и импорт из других браузеров.", false, BuildExtensions),
             new("", "Сочетания клавиш", "Сочетания клавиш браузера — как в Chrome, Edge и Яндексе.", false, BuildShortcuts),
             new("\uEDA2", "Данные сайтов", "Cookie и хранилища сайтов текущего профиля: сколько и чего сохранено. Удаление сайта выходит из его аккаунтов.", false, BuildSiteData),
+            new("\uE71B", "Ссылки на приложения", "Сайт может попросить открыть приложение компьютера (tg:, mailto:, videoplayer:). Браузер спрашивает, а выбравшие «Всегда открывать» — здесь.", false, BuildAppLinks),
         ];
 
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(260) });
