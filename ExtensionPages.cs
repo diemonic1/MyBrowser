@@ -211,17 +211,6 @@ public sealed class ExtensionPage : Grid
                 };
                 cw.ProcessFailed += (_, e) => Journal.Log(new Exception("Попап расширения " + ExtensionId + ": сбой процесса " + e.ProcessFailedKind));
             }
-            else
-                cw.DOMContentLoaded += async (_, _) =>
-                {
-                    // Страница без своего фона в Chrome белая: тёмный фон загрузки меняется на белый, если странице он не задан.
-                    try
-                    {
-                        var bg = await cw.ExecuteScriptAsync("(() => { const t = (e) => !e || getComputedStyle(e).backgroundColor === 'rgba(0, 0, 0, 0)'; return t(document.documentElement) && t(document.body); })()");
-                        if (bg == "true") _view.DefaultBackgroundColor = Colors.White;
-                    }
-                    catch { /* уже закрыли */ }
-                };
             cw.Navigate(url);
             Attached?.Invoke();
             try { if (await ExtensionRuntime.WindowIdAsync(cw) is { } w) EngineWindow?.Invoke(w); } catch { /* не важно */ }

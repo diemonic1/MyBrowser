@@ -295,7 +295,14 @@ public sealed class EngineHost
             }
         }
         ErrorPage.Attach(view.CoreWebView2);
-        view.DefaultBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 0x16, 0x16, 0x16);
+        view.DefaultBackgroundColor = Look.ContentBg;
+        // Сайт без своего фона рассчитывает на белый, как в Chrome. Тёмный — только пока данных сайта ещё нет и под страницей ошибки.
+        // Тёмные сайты белым не вспыхивают (docs/ARCHITECTURE.md, «Фон под страницей»).
+        view.CoreWebView2.ContentLoading += (_, e) =>
+        {
+            var color = e.IsErrorPage ? Look.ContentBg : Microsoft.UI.Colors.White;
+            if (view.DefaultBackgroundColor != color) view.DefaultBackgroundColor = color;
+        };
     }
 
     /// <summary>
