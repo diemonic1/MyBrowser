@@ -843,10 +843,6 @@ public sealed partial class SettingsPage
             "Несколько папок сразу — перетащите их мышью на эту страницу.",
             "Выбрать папку…", () => _ = ExtensionsHub.LoadUnpackedAsync());
         ImportRow();
-        ButtonRow("Сохранить список", "Текстовый файл с расширениями этого профиля: имя, версия, включено ли и адрес в Chrome Web Store. " +
-            "Настройки и данные расширений в него не входят.", "Сохранить…", () => _ = ExtensionsHub.ExportListAsync());
-        ButtonRow("Установить из списка", "Ставит все расширения из такого файла: из Chrome Web Store — свежими версиями, распакованные — из их папок. " +
-            "Подойдёт и свой список: по ссылке или id на строку.", "Выбрать файл…", () => _ = ExtensionsHub.ImportListAsync());
         Switch("Обновлять автоматически", "Раз в 6 часов проверять обновления расширений из Chrome Web Store.",
             _settings.ExtAutoUpdate, v => _settings.ExtAutoUpdate = v);
         var checkLabel = new TextBlock();
@@ -861,6 +857,12 @@ public sealed partial class SettingsPage
             check.IsHitTestVisible = true;
         };
         Row("Проверить обновления", "Обновления берутся только с сервера Chrome Web Store.", check, "Проверить сейчас");
+
+        Group("Импорт и экспорт");
+        ButtonRow("Сохранить список", "Текстовый файл с расширениями этого профиля: имя, версия, включено ли и адрес в Chrome Web Store. " +
+            "Настройки и данные расширений в него не входят.", "Сохранить…", () => _ = ExtensionsHub.ExportListAsync());
+        ButtonRow("Установить из списка", "Ставит все расширения из такого файла: из Chrome Web Store — свежими версиями, распакованные — из их папок. " +
+            "Подойдёт и свой список: по ссылке или id на строку.", "Выбрать файл…", () => _ = ExtensionsHub.ImportListAsync());
 
         var visible = ExtensionsHub.Visible;
         Group("Расширения (" + visible.Count + ")");
