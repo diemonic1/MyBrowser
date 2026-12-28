@@ -117,7 +117,7 @@ public sealed partial class MainWindow
         var q = _address.Text.Trim();
         if (q.Length == 0) { HideSuggestions(); return; }
         _suggestBookmarks.Clear();
-        _suggestBookmarks.AddRange(MatchBookmarks(q));
+        if (!IsOther) _suggestBookmarks.AddRange(MatchBookmarks(q)); // закладки — открытого профиля
         // Адрес сайта — не поисковый запрос: подсказки поисковика не нужны (закладки — нужны).
         if (!SiteSuggest.IsQuery(q)) { _suggestWeb.Clear(); _suggestSites.Clear(); }
         ShowSuggestions(q);

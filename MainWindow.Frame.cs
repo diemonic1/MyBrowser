@@ -231,7 +231,7 @@ public sealed partial class MainWindow
                 TraceFrameChange("не окрашивается", "стартовая дорисована, она светлая");
                 _frameLight = true;
                 ApplyTint();
-                if (IsIncognito) return; // картинки профиля меняют только его окна
+                if (!IsRegular) return; // картинки профиля меняют только его окна
                 _savedFrames = SavedFrames.None;
                 Session.Files?.Delete(FramePicture.File);
                 Session.Files?.Delete(FramePicture.WindowFile);
@@ -263,7 +263,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            if (IsIncognito || Session.Files is not { } files) return;
+            if (!IsRegular || Session.Files is not { } files) return;
             // Дополнительное окно другого размера не переписывает картинку основного: окна перекрашивали бы друг друга.
             if (!_isPrimary && _savedFrames.Own(maximized) is { } own && own.H != picture.H) return;
             _savedFrames = _savedFrames.With(maximized, picture);

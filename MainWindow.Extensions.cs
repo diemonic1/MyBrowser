@@ -477,13 +477,13 @@ public sealed partial class MainWindow
     /// <summary>Среды расширений, которым видно это окно: профиля — обычное, инкогнито — то, где есть страницы сессии.</summary>
     private IEnumerable<ExtensionRuntime> Runtimes()
     {
-        if (!IsIncognito && ExtensionsHub.Runtime is { } own) yield return own;
+        if (IsRegular && ExtensionsHub.Runtime is { } own) yield return own;
         if (IncognitoSession.Current is { Extensions: { } rt } session && Sees(session)) yield return rt;
     }
 
     /// <summary>В окне бывают страницы этого владельца: для его расширений оно — окно браузера.</summary>
     private bool Sees(TabContext owner) =>
-        !_closed && (owner.IsIncognito ? _incognito == owner || _strip.Tabs.Any(t => t.Context == owner) : !IsIncognito);
+        !_closed && (owner.IsIncognito ? _owner == owner || _strip.Tabs.Any(t => t.Context == owner) : IsRegular);
 
     /// <summary>Окна или вкладки изменились, а чьи — сразу не сказать.</summary>
     private static void ExtStateChanged()

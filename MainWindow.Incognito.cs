@@ -12,14 +12,19 @@ public sealed partial class MainWindow
     /// <summary>Заголовок всех окон инкогнито: на панели задач и в Alt+Tab — ни сайта, ни программы.</summary>
     internal static readonly string IncognitoTitle = L.T("incognito.title");
 
-    /// <summary>Владелец страниц окна инкогнито; null — окно обычное. Меняется только после падения движка.</summary>
-    private TabContext? _incognito;
-    internal bool IsIncognito => _incognito != null;
-    /// <summary>Место окна инкогнито в сессии (<see cref="IncognitoSession.Enter"/>).</summary>
-    private object? _incognitoSeat;
+    /// <summary>
+    /// Владелец страниц окна инкогнито или окна другого профиля (MainWindow.ProfileWindow.cs); null — окно обычное, открытого профиля. Меняется
+    /// только после падения движка.
+    /// </summary>
+    private TabContext? _owner;
+    internal bool IsIncognito => _owner is { IsIncognito: true };
+    /// <summary>Окно открытого профиля: сохраняется, и программа сама открывает страницы только в таком.</summary>
+    internal bool IsRegular => _owner == null;
+    /// <summary>Место этого окна у его владельца: <see cref="IncognitoSession.Enter"/> или <see cref="OtherProfile.Enter"/>.</summary>
+    private object? _seat;
 
     /// <summary>Сессия инкогнито, страница которой сейчас открыта в окне: в обычном — когда открыта вкладка инкогнито; null — страница профиля.</summary>
-    private TabContext? ActiveIncognito => _incognito ?? (_active is { IsSettings: false, Context: { IsIncognito: true } context } ? context : null);
+    private TabContext? ActiveIncognito => IsIncognito ? _owner : (_active is { IsSettings: false, Context: { IsIncognito: true } context } ? context : null);
 
     /// <summary>Чья страница открыта. Ей принадлежит то, что человек делает с ней из окна: набранный адрес, поиск, ссылка на программу.</summary>
     private TabContext ActiveContext => ActiveIncognito ?? ActiveOther ?? WindowContext;
@@ -28,26 +33,28 @@ public sealed partial class MainWindow
     private List<BrowserTab> IncognitoTabs => IsIncognito ? [] : _strip.Tabs.Where(t => !t.IsSettings && t.Context.IsIncognito).ToList();
 
     /// <summary>Кто уйдёт из сессии вместе с этим окном.</summary>
-    private IEnumerable<object> SessionSeats => _incognitoSeat is { } seat ? [seat] : IncognitoTabs;
+    private IEnumerable<object> SessionSeats => IsIncognito && _seat is { } seat ? [seat] : IncognitoTabs;
 
-    /// <summary>Окна профиля — все, кроме инкогнито.</summary>
-    private static IEnumerable<MainWindow> Regular => All.Where(w => !w.IsIncognito);
+    /// <summary>Окна открытого профиля — все, кроме инкогнито и окон других профилей.</summary>
+    private static IEnumerable<MainWindow> Regular => All.Where(w => w.IsRegular);
 
     /// <summary>Ни одного обычного окна не видно (все в трее).</summary>
     private static bool RegularHidden => Regular.All(w => w._closed || !w.AppWindow.IsVisible);
 
-    /// <summary>Окно, с которым сейчас работают, — любое, и инкогнито. Для вопросов программы и места нового окна; открывать в нём — нельзя.</summary>
+    /// <summary>Окно, с которым сейчас работают, — любое, и инкогнито, и другого профиля. Для вопросов программы и места нового окна; открывать в нём — нельзя.</summary>
     internal static MainWindow? FocusedAny => _lastActive is { _closed: false } w && w.AppWindow.IsVisible ? w : Focused;
 
     /// <summary>
-    /// Окно для страниц этого владельца, когда своего окна у них нет: у инкогнито — то, где оно уже есть (лучше окно инкогнито), у остальных —
-    /// обычное.
+    /// Окно для страниц этого владельца, когда своего окна у них нет: у инкогнито и другого профиля — то, где они уже есть (лучше их собственное),
+    /// у открытого — обычное.
     /// </summary>
     private static MainWindow? HostFor(TabContext context)
     {
-        if (context.Kind != PageOwnerKind.Incognito) return Focused;
-        bool Has(MainWindow w) => !w._closed && (w.IsIncognito || w._strip.Tabs.Any(t => t.Context == context));
-        return FocusedAny is { } w && Has(w) ? w : All.LastOrDefault(x => x.IsIncognito && !x._closed) ?? All.LastOrDefault(Has) ?? Focused;
+        if (context.Kind == PageOwnerKind.OpenProfile) return Focused;
+        // Профиль сравнивается сам, а не его владелец: после падения движка владелец уже новый.
+        bool Own(MainWindow w) => !w._closed && (context.Other is { } other ? w._owner?.Other?.Profile == other.Profile : w.IsIncognito);
+        bool Has(MainWindow w) => Own(w) || !w._closed && w._strip.Tabs.Any(t => t.Context == context);
+        return FocusedAny is { } w && Has(w) ? w : All.LastOrDefault(Own) ?? All.LastOrDefault(Has) ?? Focused;
     }
 
     /// <summary>Инкогнито открывают: дальше в open-trace.log — сколько прошло до каждого шага, без адресов и названий.</summary>
@@ -64,6 +71,13 @@ public sealed partial class MainWindow
     private void OpenInIncognitoTab(string url, BrowserTab? after = null)
     {
         if (_closed || Session.Profile == null || App.IsExiting || App.IsSwitching) return;
+        if (IsOther) // в окне другого профиля — только его вкладки
+        {
+            if (Focused is not { _closed: false } window) return;
+            window.BringToFront();
+            window.OpenInIncognitoTab(url);
+            return;
+        }
         TraceIncognito();
         var seat = new object(); // держит новую сессию, пока у неё нет ни одной вкладки
         try { OpenTab(url, IncognitoSession.Enter(seat), activate: true, after: after); }
@@ -94,13 +108,14 @@ public sealed partial class MainWindow
         UpdateDownloadsButton();
     }
 
-    /// <summary>Профиль выбрали в меню или сочетанием. Окно инкогнито остаётся как есть, поэтому выбранный профиль показывается в обычном.</summary>
-    private static async Task ChooseProfileAsync(ProfileInfo p, bool fromIncognito)
+    /// <summary>Профиль выбрали в меню или сочетанием. Окно инкогнито и окно другого профиля остаются как есть, поэтому выбранный показывается в обычном.</summary>
+    /// <param name="showRegular">Выбирали не в обычном окне: его надо показать.</param>
+    private static async Task ChooseProfileAsync(ProfileInfo p, bool showRegular)
     {
         try
         {
             await App.SwitchProfileAsync(p);
-            if (fromIncognito && Session.Profile == p && !App.IsExiting) Focused?.BringToFront();
+            if (showRegular && Session.Profile == p && !App.IsExiting) Focused?.BringToFront();
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
@@ -108,13 +123,13 @@ public sealed partial class MainWindow
     // ───────────────────────────── смена профиля ─────────────────────────────
 
     /// <summary>
-    /// Профиль закрыли или открыли: в окнах инкогнито меняется только то, что было его, — закладки, приложения, табло. Без ожиданий: закрытие и
+    /// Профиль закрыли или открыли: в окнах инкогнито и других профилей меняется только то, что было его, — закладки, приложения, табло. Без ожиданий: закрытие и
     /// открытие укладываются в один кадр.
     /// </summary>
     internal static void ProfileChangedInIncognito()
     {
         _ = IncognitoSession.RefreshExtensionsAsync();
-        var windows = All.Where(w => w.IsIncognito && !w._closed).ToList();
+        var windows = All.Where(w => !w.IsRegular && !w._closed).ToList();
         if (windows.Count == 0) return;
         foreach (var w in windows)
             try { w.ShowProfileParts(); }
@@ -130,7 +145,7 @@ public sealed partial class MainWindow
         CloseBookmarkPanels();
         var opened = Session.Profile != null;
         if (!opened) _dialogs?.Dismiss(keepPages: true); // в окне-вопросе может быть закладка закрытого профиля; вопросы страниц — не его
-        _sites = opened ? Apps.All : [];
+        _sites = AppsHere;
         RebuildSidebar();
         RenderBookmarks(force: true);
         UpdateStar();
@@ -202,14 +217,14 @@ public sealed partial class MainWindow
         finally { _asking = false; }
     }
 
-    /// <summary>Выход из программы: закрыть окна и вкладки инкогнито и немного подождать, пока их папка удалится. Окна уже спрятаны.</summary>
+    /// <summary>Выход из программы: закрыть окна и вкладки инкогнито, окна других профилей (их профили запечатываются) и немного подождать, пока их папка удалится. Окна уже спрятаны.</summary>
     internal static async Task EndIncognitoAsync()
     {
         IncognitoSession.CancelDownloadsWithout(All.SelectMany(w => w.SessionSeats));
         foreach (var w in All.Where(w => !w._closed).ToList())
             try
             {
-                if (w.IsIncognito) w.Close();
+                if (!w.IsRegular) w.Close();
                 else w.DropIncognitoTabs();
             }
             catch (Exception ex) { Journal.Log(ex); }
@@ -243,8 +258,8 @@ public sealed partial class MainWindow
         foreach (var w in All.ToList())
             try
             {
-                if (w._incognito == dead) w.MoveToSession(next);
-                else if (!w._closed && !w.IsIncognito) w.MoveTabsToSession(dead, next);
+                if (w._owner == dead) w.MoveToSession(next);
+                else if (!w._closed && w.IsRegular) w.MoveTabsToSession(dead, next);
             }
             catch (Exception ex) { Journal.Log(ex); }
     }
@@ -271,9 +286,22 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>Окно целиком переходит к новому владельцу взамен упавшего: инкогнито или другого профиля.</summary>
     private void MoveToSession(TabContext next)
     {
-        if (_closed) { _incognito = next; return; }
+        if (_closed) return;
+        var dead = _owner?.Other;
+        if (_seat != null) next.Other?.Enter(_seat); // раньше, чем уйдёт от прежнего; у инкогнито место в сессии остаётся то же
+        try { ReopenIn(next); }
+        finally
+        {
+            _owner = next;
+            if (_seat != null) dead?.Leave(_seat);
+        }
+    }
+
+    private void ReopenIn(TabContext next)
+    {
         using var instantly = Motion.Instantly();
         var kept = _strip.Tabs.Where(t => !t.IsSettings && IsSaved(t.Url)).ToList();
         var active = _active != null ? kept.IndexOf(_active) : -1;
@@ -285,7 +313,7 @@ public sealed partial class MainWindow
         Activate(null);
         _home = home;
         ReleasePages();
-        _incognito = next;
+        _owner = next;
         WatchDownloads();
         UpdateDownloadsButton();
         var fresh = CreateHome();

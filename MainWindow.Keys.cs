@@ -172,7 +172,7 @@ public sealed partial class MainWindow
         switch (action)
         {
             case "newtab": OpenStart(); break;
-            case "window": OpenWindow(from: this); break;
+            case "window": OpenWindow(from: this, profile: SameOwner); break;
             case "incognito": OpenIncognito(this); break;
             case "reopen": ReopenClosedTab(); break;
             case "close": if (_active != null) CloseTab(_active); break;
@@ -226,7 +226,7 @@ public sealed partial class MainWindow
     private static void SwitchToMainProfile()
     {
         if (Session.Config.Profiles.FirstOrDefault(p => p.IsDefault) is { } main)
-            _ = ChooseProfileAsync(main, fromIncognito: FocusedAny is { IsIncognito: true });
+            _ = ChooseProfileAsync(main, showRegular: FocusedAny is { IsRegular: false });
     }
 
     /// <summary>

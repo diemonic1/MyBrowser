@@ -28,7 +28,7 @@ public sealed partial class MainWindow
     /// <summary>Дополнительное окно свернули в трей: «Открыть» из трея (и с панели) возвращает его вместе с основным.</summary>
     private bool _inTray;
 
-    /// <summary>Последнее активное окно — любое и обычное (не инкогнито).</summary>
+    /// <summary>Последнее активное окно — любое и обычное (не инкогнито и не другого профиля).</summary>
     private static MainWindow? _lastActive, _lastRegular;
     /// <summary>Окно, с боковой панели которого открыли попап приложения (или список «⋯»).</summary>
     private static MainWindow? _sidebarWindow;
@@ -40,8 +40,8 @@ public sealed partial class MainWindow
     private bool Shown => !_closed && AppWindow.IsVisible && _presenter.State != OverlappedPresenterState.Minimized;
 
     /// <summary>
-    /// Обычное окно, с которым сейчас работают: последнее активное из видимых, иначе основное. Инкогнито здесь не бывает: ссылки из других
-    /// программ, приложения, расширения и всё, что программа открывает сама, туда не попадает. Нужно и оно — <see cref="FocusedAny"/>.
+    /// Обычное окно, с которым сейчас работают: последнее активное из видимых, иначе основное. Окон инкогнито и других профилей здесь не бывает: ссылки из других
+    /// программ, приложения, расширения и всё, что программа открывает сама, туда не попадает. Нужны и они — <see cref="FocusedAny"/>.
     /// </summary>
     internal static MainWindow? Focused =>
         _lastRegular is { _closed: false } w && w.AppWindow.IsVisible ? w : Primary;
@@ -77,19 +77,38 @@ public sealed partial class MainWindow
     /// <param name="at">Точка экрана, где отпустили вынесенную вкладку: окно встаёт так, чтобы вкладка оказалась под курсором.</param>
     /// <param name="maximized">Развёрнутым или оконным; null — по настройке «Как открываются новые окна».</param>
     /// <param name="incognito">Окно инкогнито: открытая сессия или новая (<see cref="IncognitoSession"/>).</param>
+    /// <param name="profile">Окно этого, не открытого сейчас профиля (MainWindow.ProfileWindow.cs); с паролем — уже расшифрованного, иначе окна не будет.</param>
     /// <param name="showLast">На экране — последняя из <paramref name="urls"/>, а не первая (<see cref="OpenUrls"/>).</param>
     public static MainWindow? OpenWindow(MainWindow? from = null, IReadOnlyList<string>? urls = null, bool focused = true, Native.Monitor? monitor = null,
-        BrowserTab? adopt = null, Native.POINT? at = null, bool? maximized = null, bool showLast = false, bool incognito = false)
+        BrowserTab? adopt = null, Native.POINT? at = null, bool? maximized = null, bool showLast = false, bool incognito = false,
+        ProfileInfo? profile = null)
     {
         if (Primary == null || Session.Profile == null || App.IsExiting || App.IsSwitching) return null;
         MainWindow w;
         if (incognito) TraceIncognito();
-        var seat = incognito ? new object() : null;
-        try { w = new MainWindow(Session.Ui, primary: false, seat != null ? IncognitoSession.Enter(seat) : null) { _incognitoSeat = seat }; }
+        var seat = incognito || profile != null ? new object() : null;
+        TabContext? owner = null;
+        try
+        {
+            if (incognito) owner = IncognitoSession.Enter(seat!);
+            else if (profile != null)
+            {
+                owner = OtherProfiles.Enter(profile, seat!);
+                // Открыть его сейчас нельзя, или у вкладки прежний владелец (движок не удержался) — в этом окне она была бы чужой.
+                if (owner == null || adopt != null && adopt.Context != owner)
+                {
+                    owner?.Other?.Leave(seat!);
+                    return null;
+                }
+            }
+            w = new MainWindow(Session.Ui, primary: false, owner) { _seat = seat };
+        }
         catch (Exception ex)
         {
             Journal.Log(ex);
             if (seat == null) return null;
+            owner?.Other?.Leave(seat);
+            if (!incognito) return null;
             IncognitoSession.Leave(seat);
             SayIncognitoFailed(from);
             return null;
@@ -429,11 +448,11 @@ public sealed partial class MainWindow
     private void StartSecondary(IReadOnlyList<string>? urls, BrowserTab? adopt = null, bool showLast = false, WindowState? restore = null)
     {
         if (Session.Profile is { } profile) ShowProfileBadge(profile);
-        _sites = Apps.All;
+        _sites = AppsHere;
         RebuildSidebar();
         UpdateBell();
         var home = CreateHome();
-        if (adopt == null && (IsIncognito || restore != null)) StartOpening();
+        if (adopt == null && (!IsRegular || restore != null)) StartOpening();
         OpenFrame();
         RenderBookmarks(); // закладки прочитаны до появления окна: события «изменились» для него не будет
         RenderExtensionsBar();
@@ -482,8 +501,13 @@ public sealed partial class MainWindow
             _sidebarWindow = null;
         }
         IncognitoSession.CancelDownloadsWithout(SessionSeats);
-        ReleasePages();
-        if (_incognitoSeat is { } seat) IncognitoSession.Leave(seat);
+        // Уйти от владельца окно обязано при любой ошибке: иначе профиль с паролем остался бы расшифрованным, а сессия инкогнито — открытой.
+        Steps.Each(ReleasePages, () =>
+        {
+            if (_seat is not { } seat) return;
+            if (_owner?.Other is { } other) other.Leave(seat);
+            else IncognitoSession.Leave(seat);
+        });
         if (App.IsExiting) return;
         Session.SaveSoon(); // вкладки закрытого окна больше не сохраняются
         ExtStateChanged();
@@ -496,17 +520,19 @@ public sealed partial class MainWindow
     /// <summary>Закрывает страницы окна (вкладки и стартовую) и всё, что висит над ними.</summary>
     private void ReleasePages()
     {
-        _history?.Hide();
-        HideSuggestions();
-        CloseBookmarkPanels();
-        _downloadsPanel?.Hide();
-        _notifyPanel?.Hide();
-        _extPanel?.Hide();
-        _extPopup?.Close();
-        _extSide?.Close();
-        CloseSiteDataView();
-        _audioTimer?.Stop();
-        ForgetFrame(); // замеры стартовой для окрашивания рамки останавливаются
+        // Ошибка в панелях не мешает закрыть страницы: каждая держит своего владельца.
+        Steps.Each(
+            () => _history?.Hide(),
+            HideSuggestions,
+            CloseBookmarkPanels,
+            () => _downloadsPanel?.Hide(),
+            () => _notifyPanel?.Hide(),
+            () => _extPanel?.Hide(),
+            () => _extPopup?.Close(),
+            () => _extSide?.Close(),
+            CloseSiteDataView,
+            () => _audioTimer?.Stop(),
+            ForgetFrame); // замеры стартовой для окрашивания рамки останавливаются
         foreach (var tab in _strip.Tabs.ToList())
         {
             try { RemoveTab(tab); }
@@ -520,7 +546,7 @@ public sealed partial class MainWindow
         try { home.Close(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Закрывает все дополнительные окна профиля (смена профиля). Вкладки к этому моменту уже сохранены. Окна инкогнито остаются.</summary>
+    /// <summary>Закрывает все дополнительные окна профиля (смена профиля). Вкладки к этому моменту уже сохранены. Окна инкогнито и других профилей остаются.</summary>
     /// <param name="monitor">Монитор окна, из которого меняют профиль: основное окно (оно остаётся одно) переходит туда; null — не двигать.</param>
     public static void CloseSecondaries(Native.Monitor? monitor = null)
     {
@@ -683,8 +709,10 @@ public sealed partial class MainWindow
     /// </summary>
     public static void RestoreWindows()
     {
-        var saved = _windowsToRestore;
+        // Последними — окна этого профиля, что были открыты рядом с прежним: с одним из них только что работали.
+        var saved = _windowsToRestore.Concat(Handover.Take(Session.Profile?.Id)).ToList();
         _windowsToRestore = new();
+        DropHandover();
         MainWindow? front = null;
         foreach (var state in saved)
         {
@@ -844,7 +872,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Можно ли этой вкладке в это окно (<see cref="TabMoves"/>).</summary>
-    private bool Accepts(BrowserTab tab) => TabMoves.CanJoin(tab.Context.Kind, WindowContext.Kind);
+    private bool Accepts(BrowserTab tab) => IsRegular
+        || TabMoves.CanJoin(tab.Context.Kind, tab.Context.Profile?.Id, WindowContext.Kind, WindowContext.Profile?.Id) && tab.Context == WindowContext;
 
     /// <summary>
     /// Над полосой вкладок какого окна точка экрана (вкладку тащат туда); null — ни одного. Окна могут стоять друг над другом — берётся верхнее:
@@ -869,7 +898,8 @@ public sealed partial class MainWindow
     {
         if (!CanMove(tab)) return;
         var hint = DropTarget(Native.Cursor()) is { } target
-            ? target.Accepts(tab) ? L.T("tabs.drop_to_window") : L.T("tabs.drop_to_incognito_denied")
+            ? target.Accepts(tab) ? L.T("tabs.drop_to_window")
+                : target.IsOther ? L.T("tabs.drop_to_profile_denied", ("name", target.WindowContext.Name)) : L.T("tabs.drop_to_incognito_denied")
             : IsLoneTab(tab) ? null : tab.Context.IsIncognito && !IsIncognito ? L.T("common.open_in_incognito_window") : L.T("tabs.open_in_new_window");
         TabGhost.Show(tab, _strip.TabWidth, _strip.DragGrab, hint, Math.Clamp(_ui.TabTextSize, 9, 18),
             _strip.SpecialOwner(tab), _ui.SpecialTabs ?? SpecialTabStyle.Outline);
@@ -877,8 +907,9 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// Вкладку отпустили за пределами полосы (как DropTabOutside WPF-версии): над полосой другого окна — переезжает туда
-    /// (дополнительное окно, оставшееся без вкладок, закрывается), иначе — открывается новым окном там, где её отпустили. Окно инкогнито чужую
-    /// вкладку не принимает — она остаётся на месте. Вынесенная вкладка инкогнито — всегда окно инкогнито.
+    /// (дополнительное окно, оставшееся без вкладок, закрывается), иначе — открывается новым окном там, где её отпустили. Окно инкогнито и окно
+    /// другого профиля чужую вкладку не принимают — она остаётся на месте. Вынесенная вкладка инкогнито — всегда окно инкогнито, а из окна другого
+    /// профиля — ещё одно его окно.
     /// </summary>
     private void OnTabDroppedOutside(BrowserTab tab)
     {
@@ -894,7 +925,7 @@ public sealed partial class MainWindow
         }
         if (IsLoneTab(tab)) return;
         DetachTab(tab);
-        if (OpenWindow(this, adopt: tab, at: p, incognito: tab.Context.IsIncognito) == null) AdoptTab(tab); // окно не открылось — вкладка остаётся здесь
+        if (OpenWindow(this, adopt: tab, at: p, incognito: tab.Context.IsIncognito, profile: SameOwner) == null) AdoptTab(tab); // окно не открылось — вкладка остаётся здесь
         else CloseIfEmpty();
     }
 
@@ -905,15 +936,15 @@ public sealed partial class MainWindow
     private void MoveTabToOtherMonitor(BrowserTab tab)
     {
         if (!CanMove(tab) || !_strip.Tabs.Contains(tab) || NextMonitor() is not { } m) return;
-        // Вкладке инкогнито лучше окно инкогнито, но подойдёт и обычное.
+        // Вкладке инкогнито или другого профиля лучше её собственное окно, но подойдёт и обычное.
         var there = All.Where(w => w != this && w.Accepts(tab) && w.Shown && !w._inTray && Native.MonitorOf(w._hwnd)?.Handle == m.Handle)
-            .OrderByDescending(w => w.IsIncognito == tab.Context.IsIncognito).FirstOrDefault();
+            .OrderByDescending(w => w.WindowContext == tab.Context).FirstOrDefault();
         if (there != null)
         {
             MoveTabTo(tab, there);
             return;
         }
         DetachTab(tab);
-        if (OpenWindow(this, monitor: m, adopt: tab, maximized: true, incognito: tab.Context.IsIncognito) == null) AdoptTab(tab);
+        if (OpenWindow(this, monitor: m, adopt: tab, maximized: true, incognito: tab.Context.IsIncognito, profile: SameOwner) == null) AdoptTab(tab);
     }
 }

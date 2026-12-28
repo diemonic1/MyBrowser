@@ -86,8 +86,10 @@ public static class TabloPage
     private static readonly List<WeakReference<CoreWebView2>> Pages = new();
 
     /// <summary>Подключает табло к вкладке или стартовой странице. <paramref name="open"/> — открыть адрес закладки (адрес, в новой вкладке).</summary>
-    /// <param name="keeps">Правки на самой странице (плитки, обои) сохраняются в профиль; у инкогнито живут до её закрытия.</param>
-    public static void Attach(CoreWebView2 cw, bool keeps, Action<string, bool> open)
+    /// <param name="keeps">Правки на самой странице (плитки, обои) сохраняются в открытый профиль; у инкогнито и другого профиля живут до её закрытия.
+    /// У другого профиля на той же странице лежат его прежние плитки (localStorage), и она перенесла бы их в чужой профиль.</param>
+    /// <param name="bookmarks">Искать ли в закладках открытого профиля.</param>
+    public static void Attach(CoreWebView2 cw, bool keeps, bool bookmarks, Action<string, bool> open)
     {
         Pages.RemoveAll(p => !p.TryGetTarget(out _));
         Pages.Add(new WeakReference<CoreWebView2>(cw));
@@ -109,7 +111,7 @@ public static class TabloPage
             string? message;
             try { message = e.TryGetWebMessageAsString(); } catch { return; /* не строка */ }
             if (message == null || !message.StartsWith(Prefix, StringComparison.Ordinal) || !IsPage(e.Source)) return;
-            try { OnMessage(cw, message[Prefix.Length..], keeps, open, asked); }
+            try { OnMessage(cw, message[Prefix.Length..], keeps, bookmarks, open, asked); }
             catch (Exception ex) { Journal.Log(ex); }
         };
     }
@@ -400,7 +402,7 @@ public static class TabloPage
 
     // ───────────────────────────── сообщения страницы ─────────────────────────────
 
-    private static void OnMessage(CoreWebView2 cw, string json, bool keeps, Action<string, bool> open, Asked asked)
+    private static void OnMessage(CoreWebView2 cw, string json, bool keeps, bool bookmarks, Action<string, bool> open, Asked asked)
     {
         if (JsonNode.Parse(json) is not JsonObject m) return;
         switch (m["op"]?.ToString())
@@ -421,7 +423,7 @@ public static class TabloPage
                 break;
             case "find":
                 asked.Query = m["q"]?.ToString() ?? "";
-                _ = FindAsync(cw, asked.Query);
+                _ = FindAsync(cw, asked.Query, bookmarks);
                 _ = FindServicesAsync(cw, asked.Query, asked);
                 _ = FindWebAsync(cw, asked.Query, asked);
                 break;
@@ -431,7 +433,7 @@ public static class TabloPage
             case "cities":
                 _ = CitiesAsync(cw, m["q"]?.ToString() ?? "");
                 break;
-            case "open" when m["url"]?.ToString() is { } url:
+            case "open" when bookmarks && m["url"]?.ToString() is { } url:
                 // Только адреса закладок: остальное страница открывает обычным переходом.
                 if (Session.Bookmarks.AllLinks().Any(n => n.Url == url)) open(url, m["newTab"]?.GetValue<bool>() == true);
                 break;
@@ -496,12 +498,12 @@ public static class TabloPage
     };
 
     /// <summary>Закладки для строки поиска табло — те же, что под строкой адреса, вместе с иконками.</summary>
-    private static async Task FindAsync(CoreWebView2 cw, string q)
+    private static async Task FindAsync(CoreWebView2 cw, string q, bool bookmarks)
     {
         try
         {
             var files = Session.Files;
-            var found = q.Trim().Length == 0 ? [] : MainWindow.MatchBookmarks(q.Trim()).Select(n => (n.Title, Url: n.Url!)).ToList();
+            var found = !bookmarks || q.Trim().Length == 0 ? [] : MainWindow.MatchBookmarks(q.Trim()).Select(n => (n.Title, Url: n.Url!)).ToList();
             var icons = await Task.Run(() => found.Select(n => BookmarkIcons.CurrentBytes(files, n.Url, false)).ToList());
             if (Session.Files != files) return; // профиль сменили
             Post(cw, new JsonObject

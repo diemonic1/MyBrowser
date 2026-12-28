@@ -63,12 +63,12 @@ public sealed partial class MainWindow : Window
     private LinkStatus _linkStatus = null!;
 
     /// <param name="primary">Основное окно (его создаёт App; держит приложения, трей, уведомления, расширения) или дополнительное (Ctrl+N).</param>
-    /// <param name="incognito">Окно инкогнито: владелец его страниц (<see cref="IncognitoSession"/>); null — обычное.</param>
-    public MainWindow(UiSettings ui, bool primary = true, TabContext? incognito = null)
+    /// <param name="owner">Владелец страниц окна инкогнито (<see cref="IncognitoSession"/>) или окна другого профиля (<see cref="OtherProfiles"/>); null — обычное.</param>
+    public MainWindow(UiSettings ui, bool primary = true, TabContext? owner = null)
     {
         InitializeComponent();
         _ui = ui;
-        _incognito = incognito; // до построения: от него зависят кнопки и заголовок
+        _owner = owner; // до построения: от него зависят кнопки и заголовок
         _isPrimary = primary;
         _vw = primary ? ExtVw : ++_vwSeq;
         All.Add(this);
@@ -122,7 +122,7 @@ public sealed partial class MainWindow : Window
             if (e.WindowActivationState != WindowActivationState.Deactivated)
             {
                 _lastActive = this;
-                if (!IsIncognito) _lastRegular = this;
+                if (IsRegular) _lastRegular = this;
             }
             else _linkStatus?.Clear(); // ушли в другую программу — адрес ссылки не висит над страницей
         };
@@ -175,7 +175,7 @@ public sealed partial class MainWindow : Window
         _profileButton.HorizontalAlignment = HorizontalAlignment.Center;
         _profileButton.VerticalAlignment = VerticalAlignment.Center;
         _profileButton.Visibility = Visibility.Collapsed;
-        Hint.Attach(_profileButton, () => IsIncognito ? L.T("incognito.mode") : ProfileTip(), this, () => HintSide.Below);
+        Hint.Attach(_profileButton, () => IsIncognito ? L.T("incognito.mode") : IsOther ? L.T("profiles.window_tip", ("name", WindowContext.Name)) : ProfileTip(), this, () => HintSide.Below);
         cornerGrid.Children.Add(_profileButton);
         Root.Children.Add(cornerGrid);
 
@@ -290,8 +290,9 @@ public sealed partial class MainWindow : Window
     private Grid _gearButton = null!;
     private bool _buttonsInTitle, _quickHidden;
 
-    /// <summary>Кнопки боковой панели сверху вниз. В окне инкогнито нет ни синхронизации, ни уведомлений, ни истории профиля.</summary>
-    private Grid[] SideButtons => IsIncognito ? [_gearButton] : [_syncButton, _gearButton, _bellButton, _historyButton];
+    /// <summary>Кнопки боковой панели сверху вниз. В окне инкогнито нет ни синхронизации, ни уведомлений, ни истории профиля; в окне другого
+    /// профиля есть его история.</summary>
+    private Grid[] SideButtons => IsIncognito ? [_gearButton] : IsOther ? [_gearButton, _historyButton] : [_syncButton, _gearButton, _bellButton, _historyButton];
 
     /// <summary>Видны ли приложения на боковой панели (панель есть, и приложения на ней не выключены).</summary>
     private bool SidebarHasApps => _ui.ShowSidebarPanel && _ui.ShowSidebar;
@@ -444,6 +445,7 @@ public sealed partial class MainWindow : Window
         bar.Children.Add(frame);
         BuildTranslateButton(bar);
         BuildExtensionsBar(bar);
+        BuildOwnerChip(bar);
         BuildDownloadsButton(bar);
         Root.Children.Insert(Root.Children.IndexOf(_titleBar), bar); // под шапкой: смайлики вкладок свисают на строку адреса
         Root.Children.Add(_focusHolder);
@@ -654,6 +656,11 @@ public sealed partial class MainWindow : Window
         {
             if (_home != view || _homeDrawn) return;
             _homeDrawn = true;
+            if (WindowContext.Other is { Opening: not null } other)
+            {
+                other.Opening = null;
+                UpdateLoadingOf(WindowContext);
+            }
         }
         var w = Host(tab);
         if (view != w.CurrentView) return;
@@ -767,7 +774,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void TraceTaskbar(string what)
     {
-        var title = Session.Profile is { HasPassword: true } || _active?.Context.Profile is { HasPassword: true } ? "не пишется" : Title.Length + " зн.";
+        var title = Session.Profile is { HasPassword: true } || WindowContext.Profile is { HasPassword: true } || _active?.Context.Profile is { HasPassword: true } ? "не пишется" : Title.Length + " зн.";
         OpenTrace.Step($"кнопка окна {_vw}: {what}; накрыто — {(Native.IsCloaked(_hwnd) ? "да" : "нет")}, показано — {(AppWindow.IsVisible ? "да" : "нет")}, "
             + $"{_presenter.State}, заголовок — {title}");
     }
@@ -889,7 +896,7 @@ public sealed partial class MainWindow : Window
     // ───────────────────────────── стартовая страница и вкладки ─────────────────────────────
 
     /// <summary>Чьи страницы открывает само окно: «+», строка адреса, закладки, история. Ссылки со страницы берут владельца страницы.</summary>
-    internal TabContext WindowContext => _incognito ?? TabContext.Open;
+    internal TabContext WindowContext => _owner ?? TabContext.Open;
 
     /// <summary>Чья вкладка, если она в этом окне особая.</summary>
     internal TabOwner? OwnerOf(BrowserTab tab) => _strip.SpecialOwner(tab);
@@ -919,7 +926,10 @@ public sealed partial class MainWindow : Window
             if (_active is { IsSettings: false }) await Task.WhenAny(_homeGo.Task, FirstPageAsync(home));
             if (_home != home) return;
             OpenTrace.Step($"окно {_vw}: подключаю стартовую");
-            await home.Context.Engine.AttachAsync(home);
+            var engine = home.Context.Engine; // запускается, пока читаются данные
+            await home.Context.ReadyAsync();
+            if (_home != home) return;
+            await engine.AttachAsync(home);
             if (_home != home) return; // профиль уже сменили
             EngineStarted(home.Context);
             var cw = home.CoreWebView2;
@@ -1264,7 +1274,7 @@ public sealed partial class MainWindow : Window
         WireTabNotifications(cw, tab);
         AttachPageExtras(cw, view.Context, tab, null);
         if (tab == null) TabloPage.OnWallpaper(cw, () => { if (_home == view) { OpenTrace.Step("стартовая: обои загрузились"); RetakeFrame(); } });
-        TabloPage.Attach(cw, keeps: view.Context.Kind != PageOwnerKind.Incognito, (url, newTab) => DispatcherQueue.TryEnqueue(() =>
+        TabloPage.Attach(cw, keeps: view.Context.Kind == PageOwnerKind.OpenProfile, bookmarks: view.Context.Other == null, (url, newTab) => DispatcherQueue.TryEnqueue(() =>
         {
             if (tab == null ? _home != view : tab.Removed) return; // страницу уже закрыли, а профиль могли и сменить
             var w = Host(tab);
@@ -1380,7 +1390,7 @@ public sealed partial class MainWindow : Window
             _strip.Refresh(t);
         }
         if (old != tab) ShowLinkStatus(null, now: true);
-        SetTitle(tab != null ? TitleOf(tab) : "MyBrowser");
+        SetTitle(tab != null ? TitleOf(tab) : StartTitle);
         TraceTaskbar("заголовок поставлен");
         // «+» — только когда он ведёт в новое место: в режиме «одна» с открытой стартовой он не нужен (этап 4 плана).
         _strip.NewTabAllowed = tab != null || _ui.StartMode == StartTabMode.Multiple;
@@ -1785,12 +1795,14 @@ public sealed partial class MainWindow : Window
             // Порядок — как в меню шапки WPF-версии (ShowWindowMenu).
             var items = new List<Look.MenuItem>
             {
-                new(L.T("common.new_window"), false, () => OpenWindow(from: this)) { Glyph = "\uE737", Keys = "Ctrl+N" },
+                new(L.T("common.new_window"), false, () => OpenWindow(from: this, profile: SameOwner)) { Glyph = "\uE737", Keys = "Ctrl+N" },
             };
             // Мониторов больше одного — «Новое окно на другом мониторе».
             if (NextMonitor() != null)
-                items.Add(new(L.T("main_window.menu_new_window_other_monitor"), false, () => { if (NextMonitor() is { } m) OpenWindow(from: this, monitor: m); }) { Glyph = "\uE7F4" });
+                items.Add(new(L.T("main_window.menu_new_window_other_monitor"), false, () => { if (NextMonitor() is { } m) OpenWindow(from: this, monitor: m, profile: SameOwner); }) { Glyph = "\uE7F4" });
             items.Add(new(L.T("shortcuts.incognito_window"), false, () => OpenIncognito(this)) { Icon = IncognitoMask.Line(16, Look.Text), Keys = "Ctrl+Shift+N" });
+            // В окне другого профиля — только его вкладки.
+            if (!IsOther) items.Add(new(L.T("main_window.menu_new_incognito_tab"), false, () => OpenInIncognitoTab("https://www.google.com/")) { Icon = IncognitoMask.Line(16, Look.Text) });
             items.Add(new(L.T("tabs.new_tab"), false, () => RunShortcut("newtab", 0)) { Glyph = "\uE710", Keys = "Ctrl+T" });
             items.Add(Look.MenuItem.Separator);
             items.Add(new(L.T("common.minimize"), false, () => _presenter.Minimize()) { Glyph = "\uE921" });

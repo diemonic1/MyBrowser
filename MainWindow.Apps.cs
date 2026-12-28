@@ -18,13 +18,13 @@ public sealed partial class MainWindow
         if (!_appsWired)
         {
             _appsWired = true;
-            Action changed = () => { _sites = Apps.All; RebuildSidebar(); };
+            Action changed = () => { _sites = AppsHere; RebuildSidebar(); };
             Apps.Changed += changed;
             Closed += (_, _) => Apps.Changed -= changed;
             _sidebar.RightTapped += (_, e) =>
             {
                 e.Handled = true;
-                ShowSidebarMenu();
+                if (!IsOther) ShowSidebarMenu();
             };
         }
         // Значок в трее и уведомление по счётчику — одни на программу: их ведёт основное окно.

@@ -209,6 +209,57 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
         Assert.Contains(New, Archive(_a).Keys);
     }
 
+    /// <summary>Своё окно профиля держит его наравне с вкладками: сначала окно, потом последняя вкладка в чужом окне — и только тогда он запечатывается.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Окно_и_вкладки_держат_профиль_вместе_запечатывается_он_один_раз_с_последним(bool windowFirst)
+    {
+        var a = await Open(_a);
+        TestData.WriteText(a.Work.Path, New, "вход");
+        var (users, window, inside, outside) = (new SessionUsers(), new object(), new object(), new object());
+        foreach (var user in new[] { window, inside, outside }) users.Enter(user);
+        var ends = 0;
+        void Leave(object user)
+        {
+            if (!users.Leave(user)) return;
+            ends++;
+            ProfileSealing.Start(a, Task.CompletedTask);
+        }
+        // Так закрывается окно: его вкладки, потом оно само; сломалась разметка — это не мешает.
+        void CloseWindow() => Steps.Each(() => throw new InvalidOperationException("панели"), () => Leave(inside), () => Leave(window));
+        Action[] steps = windowFirst ? [CloseWindow, () => Leave(outside)] : [() => Leave(outside), CloseWindow];
+        steps[0]();
+        Assert.True(OpenedVault.IsOpen(_a.Id));
+        steps[1]();
+        CloseWindow(); // закрытие пришло второй раз
+        Assert.Equal(1, ends);
+        Assert.True(await ProfileSealing.WaitAsync(_a.Id));
+        Assert.Contains(New, Archive(_a).Keys);
+    }
+
+    /// <summary>Движок упал при открытом окне: оно переходит к следующему владельцу раньше, чем уходит от прежнего, и та же рабочая папка не запечатывается под ним.</summary>
+    [Fact]
+    public async Task Окно_переходит_после_падения_движка_профиль_остаётся_открытым()
+    {
+        var a = await Open(_a);
+        var (dead, next, window, tab) = (new SessionUsers(), new SessionUsers(), new object(), new object());
+        dead.Enter(window);
+        dead.Enter(tab);
+        OpenedVault? held = null, moved = a; // папку забрал следующий: прежний, кончаясь, её не запечатывает
+        void Left(SessionUsers users, object user, OpenedVault? vault) { if (users.Leave(user) && vault != null) ProfileSealing.Start(vault, Task.CompletedTask); }
+        next.Enter(window);
+        Left(dead, tab, held);
+        Left(dead, window, held);
+        Assert.True(OpenedVault.IsOpen(_a.Id));
+        Assert.False(next.IsEmpty); // пустое окно, без вкладок, тоже держит
+        TestData.WriteText(a.Work.Path, New, "вход после падения");
+        Left(next, window, moved);
+        Assert.False(OpenedVault.IsOpen(_a.Id));
+        Assert.True(await ProfileSealing.WaitAsync(_a.Id));
+        Assert.True(TestData.Contains(Archive(_a)[New], "вход после падения"));
+    }
+
     [Fact]
     public async Task Зависшая_работа_не_держит_дольше_предела_а_её_ошибка_не_мешает()
     {

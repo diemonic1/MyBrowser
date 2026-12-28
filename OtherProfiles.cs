@@ -4,7 +4,8 @@ using Microsoft.Web.WebView2.Core;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Профили, чьи вкладки открыты в окнах другого профиля (docs/ARCHITECTURE.md, п. 72). Профиль здесь — пока есть хоть одна его вкладка.
+/// Профили, чьи вкладки или собственные окна открыты рядом с окнами основного (docs/ARCHITECTURE.md, п. 72 и 77). Профиль здесь — пока есть хоть одно
+/// его окно или вкладка.
 /// Все вызовы — из потока интерфейса.
 /// </summary>
 internal static class OtherProfiles
@@ -38,11 +39,17 @@ internal static class OtherProfiles
     /// Профиль с паролем: спрашивает пароль, расшифровывает данные и начинает распаковку движка. <paramref name="seat"/> держит профиль открытым,
     /// пока у него нет вкладок. null — не открыт (отмена, выход или ошибка — о ней уже сказано).
     /// </summary>
-    public static async Task<TabContext?> UnlockAsync(ProfileInfo profile, object seat)
+    /// <param name="forWindow">Открывают окно, а не вкладку: так и сказать.</param>
+    public static async Task<TabContext?> UnlockAsync(ProfileInfo profile, object seat, bool forWindow = false)
     {
         if (Enter(profile, seat) is { } already) return already;
-        if (await App.AskKeyAsync(profile, L.T("profiles.named_title", ("name", profile.Name)), ProfileSealing.IsBusy(profile)
-            ? L.T("profiles.unlock_tab_busy_text") : L.T("profiles.unlock_tab_text")) is not { } key) return null;
+        if (await App.AskKeyAsync(profile, L.T("profiles.named_title", ("name", profile.Name)), (ProfileSealing.IsBusy(profile), forWindow) switch
+            {
+                (true, false) => L.T("profiles.unlock_tab_busy_text"),
+                (false, false) => L.T("profiles.unlock_tab_text"),
+                (true, true) => L.T("profiles.unlock_window_busy_text"),
+                (false, true) => L.T("profiles.unlock_window_text"),
+            }) is not { } key) return null;
         try
         {
             TabContext? context = null;
@@ -83,7 +90,8 @@ internal static class OtherProfiles
             });
             BackgroundProfiles.Refresh(); // пока расшифровывали, их запуск мог быть пропущен
             if (!ran && !App.IsExiting)
-                await Notice.Info(L.T("tabs.open_failed_title"), L.T("tabs.open_failed_busy"));
+                await (forWindow ? Notice.Info(L.T("profiles.window_failed_title"), L.T("profiles.window_failed_busy"))
+                    : Notice.Info(L.T("tabs.open_failed_title"), L.T("tabs.open_failed_busy")));
             if (failed && !App.IsExiting) await App.SayNotOpened(profile);
             return context;
         }
@@ -159,9 +167,11 @@ internal static class OtherProfiles
         if (dead.Profile.HasPassword && dead.Vault == null) return; // вкладок не было, только загрузка: он уже запечатывается
         if (deaths.Count > 3)
         {
-            MainWindow.SayOtherBroken(dead.Context, dead.Vault != null);
-            // Профиль с паролем расшифрованным не остаётся: вкладки мертвы, а новую открыть он бы не дал.
-            if (dead.Vault != null) MainWindow.CloseTabsOf(dead.Context);
+            var locked = dead.Vault != null;
+            // Профиль с паролем расшифрованным не остаётся: вкладки мертвы, а новую открыть он бы не дал. Без пароля — закрываются только его окна.
+            if (locked) MainWindow.CloseTabsOf(dead.Context);
+            else MainWindow.CloseBrokenWindows(dead.Context);
+            MainWindow.SayOtherBroken(dead.Context, locked); // после: вопрос в закрытом окне пропал бы
         }
         else
         {
@@ -174,7 +184,7 @@ internal static class OtherProfiles
 }
 
 /// <summary>
-/// Один такой профиль: движок, история и загрузки, общие для всех его вкладок. Движок запускается с первой показанной вкладкой; тогда же
+/// Один такой профиль: движок, история и загрузки, общие для всех его окон и вкладок. Движок запускается с первой показанной вкладкой; тогда же
 /// читаются история и загрузки — и с этой минуты до <see cref="CloseData"/> их файлы пишет только он (синхронизация — через <see cref="LiveHistory"/>).
 /// Остальное (profile.json, закладки) он в памяти не держит: там каждый, кто пишет, читает и записывает разом.
 /// Профиль с паролем живёт в своём <see cref="OpenedVault"/>: ушла последняя вкладка — он запечатывается.
@@ -251,6 +261,9 @@ internal sealed class OtherProfile
     /// <summary>История, пока файл ведёт этот объект; null — читать и писать файл можно самим.</summary>
     public BrowsingHistory? LiveHistory => _loaded && !_closed ? _history : null;
 
+    /// <summary>История для панели в окне этого профиля; до чтения и после закрытия она пустая.</summary>
+    public BrowsingHistory History => _history;
+
     /// <summary>Файлы как раз читаются: до конца чтения менять их нельзя.</summary>
     public bool IsLoading => _ready != null && !_loaded && !_closed;
 
@@ -292,6 +305,7 @@ internal sealed class OtherProfile
 
     // ───────────────────────────── вкладки ─────────────────────────────
 
+    /// <param name="tab">Вкладка, окно этого профиля или временное место, пока их ещё нет.</param>
     public void Enter(object tab)
     {
         if (!_ended) _tabs.Enter(tab);

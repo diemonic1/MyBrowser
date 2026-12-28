@@ -15,12 +15,12 @@ public sealed partial class MainWindow
     /// <summary>То, что рисуется поверх страницы: история и подсказки строки адреса (в самом конце — над всем остальным).</summary>
     private void BuildOverlays()
     {
-        _history = new HistoryPanel(this, HistoryIconAsync);
+        _history = new HistoryPanel(this, () => _owner?.Other?.History ?? Session.History, HistoryIconAsync);
         Grid.SetRow(_history, 3);
         Grid.SetColumn(_history, 1);
         _history.OpenRequested += url => OpenTab(url, WindowContext, activate: true, after: _active);
         _history.ConfirmClear = async () => await _dialogs.Choose(L.T("history.clear_title"),
-            L.T("history.clear_text", ("profile", Session.Profile?.Name)), L.T("history.clear_button"), L.T("common.cancel")) == 0;
+            L.T("history.clear_text", ("profile", IsOther ? WindowContext.Name : Session.Profile?.Name)), L.T("history.clear_button"), L.T("common.cancel")) == 0;
         Root.Children.Add(_history);
         BuildSuggestOverlay();
         BuildDownloadsOverlay();
@@ -100,6 +100,11 @@ public sealed partial class MainWindow
             _history.Hide();
             return;
         }
+        if (_owner?.Other is { LiveHistory: null })
+        {
+            _ = ShowHistoryWhenReadAsync();
+            return;
+        }
         CloseOverlays();
         _history.AtRight = !_ui.ShowSidebarPanel;
         _history.Show();
@@ -112,6 +117,7 @@ public sealed partial class MainWindow
     private async Task<ImageSource?> HistoryIconAsync(HistoryEntry entry)
     {
         if (entry.SiteId != null && _sites.FirstOrDefault(s => s.Id == entry.SiteId)?.Icon is { } own) return own;
+        if (IsOther) return await WindowContext.IconForAsync(entry.Url);
         if (await Icons.ForUrlAsync(entry.Url) is { } page) return page;
         var host = entry.Host;
         return host.Length == 0 ? null

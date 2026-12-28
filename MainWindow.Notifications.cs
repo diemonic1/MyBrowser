@@ -183,7 +183,7 @@ public sealed partial class MainWindow
 
     private void ToggleNotifyPanel()
     {
-        if (IsIncognito) return;
+        if (!IsRegular) return;
         if (_notifyPanel.IsOpen)
         {
             _notifyPanel.Hide();

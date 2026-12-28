@@ -92,6 +92,7 @@ public class SpecialTabTests
         Assert.False(SpecialTabLook.IsSpecial(PageOwnerKind.OpenProfile, PageOwnerKind.OpenProfile));
         Assert.True(SpecialTabLook.IsSpecial(PageOwnerKind.Incognito, PageOwnerKind.OpenProfile));
         Assert.True(SpecialTabLook.IsSpecial(PageOwnerKind.OtherProfile, PageOwnerKind.OpenProfile));
+        Assert.False(SpecialTabLook.IsSpecial(PageOwnerKind.OtherProfile, PageOwnerKind.OtherProfile)); // своё окно этого профиля
         Assert.False(SpecialTabLook.IsSpecial(PageOwnerKind.Incognito, PageOwnerKind.Incognito));
     }
 

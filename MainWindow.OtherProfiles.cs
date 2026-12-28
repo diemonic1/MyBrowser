@@ -6,12 +6,12 @@ using Microsoft.Web.WebView2.Core;
 
 namespace MyBrowser.Next;
 
-// Вкладки другого профиля в окнах открытого (docs/ARCHITECTURE.md, п. 72): страница живёт в движке и данных своего профиля (OtherProfile),
+// Вкладки другого профиля в окнах открытого (docs/ARCHITECTURE.md, п. 72; его собственные окна — MainWindow.ProfileWindow.cs): страница живёт в движке и данных своего профиля (OtherProfile),
 // окно остаётся окном открытого. Пока такая вкладка на экране, загрузки — её профиля, а кнопок расширений нет.
 public sealed partial class MainWindow
 {
-    /// <summary>Владелец открытой в окне страницы, если это вкладка другого профиля.</summary>
-    private TabContext? ActiveOther => _active is { IsSettings: false, Context: { Other: not null } context } ? context : null;
+    /// <summary>Владелец открытой в окне страницы, если это страница другого профиля (в его собственном окне — любая, и стартовая).</summary>
+    private TabContext? ActiveOther => _active is { IsSettings: false, Context: { Other: not null } context } ? context : IsOther ? _owner : null;
 
     /// <summary>Вкладка держит своего владельца, пока её не закроют (<see cref="RemoveTab"/>): другой профиль, а в обычном окне — и сессию инкогнито.</summary>
     private void Hold(BrowserTab tab)
@@ -25,9 +25,14 @@ public sealed partial class MainWindow
     private void OpenInOtherProfile(string url, ProfileInfo profile, BrowserTab? after = null)
     {
         if (App.IsExiting || App.IsSwitching || Session.Profile == null) return;
-        if (IsIncognito || _closed) // в окне инкогнито вкладкам профилей не место
+        if (IsOther && !_closed && WindowContext.Profile == profile) // окно этого же профиля
         {
-            if (Focused is not { IsIncognito: false, _closed: false } window) return;
+            OpenTab(url, WindowContext, activate: true, after: after is { Removed: false } && after.Owner == this ? after : null);
+            return;
+        }
+        if (!IsRegular || _closed) // в окне инкогнито вкладкам профилей не место, а в окне другого профиля — только его вкладкам
+        {
+            if (Focused is not { IsRegular: true, _closed: false } window) return;
             window.BringToFront();
             window.OpenInOtherProfile(url, profile);
             return;
@@ -57,7 +62,7 @@ public sealed partial class MainWindow
             try
             {
                 // Пока вводили пароль, окно могли закрыть, а программу — попросить выйти: тогда профиль просто запечатается.
-                var window = _closed ? Focused is { IsIncognito: false, _closed: false } w ? w : Primary : this;
+                var window = _closed ? Focused is { _closed: false } w ? w : Primary : this;
                 if (App.IsExiting || context.IsClosed || window is not { _closed: false }) return;
                 window.OpenTab(url, context, activate: true, after: after is { Removed: false } && after.Owner == window ? after : null);
             }
@@ -73,23 +78,28 @@ public sealed partial class MainWindow
     /// <summary>Изменился ход распаковки этого профиля — обновить окна, где его вкладка на экране.</summary>
     internal static void UpdateLoadingOf(TabContext context)
     {
-        foreach (var w in All.Where(w => w._active?.Context == context).ToList()) w.UpdateLoading();
+        foreach (var w in All.Where(w => w._active?.Context == context || w._owner == context).ToList()) w.UpdateLoading();
     }
 
-    /// <summary>Закрывает вкладки этого владельца во всех окнах.</summary>
+    /// <summary>Закрывает окна этого владельца и его вкладки во всех остальных.</summary>
     internal static void CloseTabsOf(TabContext context)
     {
+        CloseWindows(WindowsOf(context));
         foreach (var w in All.ToList())
             foreach (var tab in w._strip.Tabs.Where(t => t.Context == context).OrderBy(t => t == w._active).ToList()) // открытая — последней: иначе открывались бы её соседки
                 try { w.CloseTabNow(tab); }
                 catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Движок другого профиля упал: его вкладки открываются заново, каждая на своём месте. Остальные не трогаются.</summary>
+    /// <summary>Движок другого профиля упал: его окна и вкладки открываются заново, каждая на своём месте. Остальные не трогаются.</summary>
     internal static void MoveOther(TabContext dead, TabContext next)
     {
-        foreach (var w in All.Where(w => !w._closed && !w.IsIncognito).ToList())
-            try { w.MoveTabsToSession(dead, next); }
+        foreach (var w in All.Where(w => !w._closed && (w.IsRegular || w._owner == dead)).ToList())
+            try
+            {
+                if (w.IsRegular) w.MoveTabsToSession(dead, next);
+                else w.MoveToSession(next);
+            }
             catch (Exception ex) { Journal.Log(ex); }
         Session.SaveSoon();
     }

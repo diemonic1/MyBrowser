@@ -177,6 +177,7 @@ public sealed partial class MainWindow
 
     private void RenderBookmarks(bool force = false)
     {
+        if (IsOther) return; // закладки — открытого профиля
         var bar = Session.Bookmarks.Bar;
         DebugLog.Write($"BAR render force={force} panels={_panels.Count} by {DebugLog.Stack(5)}");
         _bookmarksBar.Height = BookmarkItemHeight + 4;
@@ -255,7 +256,7 @@ public sealed partial class MainWindow
     private void UpdateBookmarksBar()
     {
         if (_bookmarksBar == null || _pageFullScreen) return; // во весь экран панели спрятаны; обновится при выходе
-        var show = _ui.BookmarksBar switch
+        var show = !IsOther && _ui.BookmarksBar switch
         {
             BookmarksBarMode.Always => true,
             BookmarksBarMode.StartPage => _active == null,
@@ -409,7 +410,7 @@ public sealed partial class MainWindow
     {
         if (_star == null) return;
         var url = _active?.Url;
-        if (!IsBookmarkable(url))
+        if (IsOther || !IsBookmarkable(url))
         {
             _star.Visibility = Visibility.Collapsed;
             return;
@@ -423,7 +424,7 @@ public sealed partial class MainWindow
     /// <summary>Звёздочка и Ctrl+D: добавляет открытую страницу на панель закладок, а уже добавленную — даёт изменить или удалить.</summary>
     private void ToggleBookmark()
     {
-        if (_active == null || !IsBookmarkable(_active.Url)) return;
+        if (IsOther || _active == null || !IsBookmarkable(_active.Url)) return;
         var url = _active.Url;
         if (Session.Bookmarks.FindByUrl(url) is { } existing)
         {

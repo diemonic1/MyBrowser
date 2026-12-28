@@ -31,7 +31,9 @@ public sealed class HistoryPanel : Grid
 
     private readonly Window _owner;
     private readonly Func<HistoryEntry, Task<ImageSource?>> _iconLoader;
-    private BrowsingHistory History => Session.History;
+    /// <summary>Чья история: спрашивается каждый раз — после падения движка у окна другого профиля она уже новая.</summary>
+    private readonly Func<BrowsingHistory> _source;
+    private BrowsingHistory History => _source();
 
     private readonly Grid _stage = new();
     private readonly Border _box;
@@ -61,8 +63,9 @@ public sealed class HistoryPanel : Grid
     /// <summary>Выбрали запись: адрес открывается в новой вкладке.</summary>
     public event Action<string>? OpenRequested;
 
-    public HistoryPanel(Window owner, Func<HistoryEntry, Task<ImageSource?>> iconLoader)
+    public HistoryPanel(Window owner, Func<BrowsingHistory> source, Func<HistoryEntry, Task<ImageSource?>> iconLoader)
     {
+        _source = source;
         _owner = owner;
         _iconLoader = iconLoader;
         Background = new SolidColorBrush(Colors.Transparent); // щелчок мимо панели закрывает её

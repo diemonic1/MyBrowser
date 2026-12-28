@@ -105,7 +105,7 @@ public sealed partial class MainWindow
         place.MonitorX = pos.X + size.Width / 2;
         place.MonitorY = pos.Y + size.Height / 2;
         if (!place.Maximized) (place.Left, place.Top, place.Width, place.Height) = (pos.X, pos.Y, size.Width, size.Height);
-        Session.SaveSoon();
+        if (IsRegular) Session.SaveSoon(); // место окна другого профиля — только в памяти (HandOverWindows)
     }
 
     // ───────────────────────────── вкладки между запусками ─────────────────────────────
@@ -215,16 +215,19 @@ public sealed partial class MainWindow
 
     private void RememberClosed(BrowserTab tab)
     {
-        if (tab.Context.Other is { } owner && !OtherProfileTabs.CanRemember(owner.Profile)) return;
+        // Вкладки профиля с паролем помнит только его собственное окно — в памяти, до закрытия.
+        if (tab.Context.Other is { } owner && !OtherProfileTabs.CanRemember(owner.Profile) && !IsOther) return;
         if (!tab.Context.Store.KeepsPages || !IsSaved(tab.Url) && !tab.IsSettings) return; // «Настройки» Ctrl+Shift+T тоже возвращает
         _closedTabs.Add((tab.Url, tab.Context, tab.IsSettings ? null : tab.Context.Other?.Profile));
-        if (_closedTabs.Count > 25) _closedTabs.RemoveAt(0);
+        if (_closedTabs.Count > ClosedTabsMax) _closedTabs.RemoveAt(0);
     }
+
+    private const int ClosedTabsMax = 25;
 
     private void ReopenClosedTab()
     {
         if (App.IsSwitching) return;
-        _closedTabs.RemoveAll(t => t.Other is { } p ? !Session.Config.Profiles.Contains(p) || !OtherProfileTabs.CanOpen(p, Session.Profile) : t.Context.IsClosed);
+        _closedTabs.RemoveAll(t => t.Other is { } p ? !Session.Config.Profiles.Contains(p) || !OtherProfileTabs.CanOpen(p, Session.Profile, OtherProfiles.IsUnlocked(p.Id)) : t.Context.IsClosed);
         if (_closedTabs.Count == 0) return;
         var (url, context, other) = _closedTabs[^1];
         _closedTabs.RemoveAt(_closedTabs.Count - 1);
@@ -310,8 +313,9 @@ public sealed partial class MainWindow
             _profileButton.Visibility = Visibility.Visible;
             return;
         }
-        _profileBadge.Children.Add(ProfileBadge.Create(profile, 22));
-        _profileBadge.Children.Add(_syncRing);
+        // В окне другого профиля — он сам, какой бы ни открывали в обычных.
+        _profileBadge.Children.Add(ProfileBadge.Create(IsOther ? WindowContext.Profile! : profile, 22));
+        if (!IsOther) _profileBadge.Children.Add(_syncRing);
         _profileButton.Visibility = Visibility.Visible;
     }
 
@@ -361,8 +365,12 @@ public sealed partial class MainWindow
     private List<Look.MenuItem> ProfileMenuItems()
     {
         var items = Session.Config.Profiles.Select(p => new Look.MenuItem(
-            ProfileSealing.IsBusy(p) ? L.T("profiles.menu.saving", ("name", p.Name)) : p.Name, p == Session.Profile && !IsIncognito, () => _ = ChooseProfileAsync(p, IsIncognito))
+            ProfileSealing.IsBusy(p) ? L.T("profiles.menu.saving", ("name", p.Name)) : p.Name, p == WindowContext.Profile && !IsIncognito, () =>
+            {
+                if (!IsOther || p != WindowContext.Profile) _ = ChooseProfileAsync(p, showRegular: !IsRegular); // это окно и так его
+            })
         {
+            RightClick = () => ShowProfileItemMenu(p),
             Icon = ProfileBadge.Create(p, 16),
             // Как подсказки значков в WPF-версии: что значат галочка и замок
             Tip = string.Join(", ", new[] { p == Session.Profile ? L.T("profiles.menu.open_now") : null, p.HasPassword ? L.T("profiles.menu.has_password") : null }.Where(t => t != null)) is { Length: > 0 } tip ? tip : null,
@@ -383,6 +391,12 @@ public sealed partial class MainWindow
         // Синхронизация (если включена), настройки, уведомления и история доступны отсюда всегда — даже когда их кнопки убраны (ShowQuickButtons).
         // Панель открывается, когда меню уже закрылось: закрываясь, оно возвращает фокус прежнему элементу.
         Action Later(Action open) => () => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => open());
+        if (IsOther) // синхронизация и уведомления — открытого профиля
+        {
+            items.Add(new(L.T("settings.title"), false, () => OpenSettings()) { Glyph = "\uE713" });
+            items.Add(new(L.T("history.title"), false, Later(ToggleHistory)) { Glyph = "\uE81C", Keys = "Ctrl+H" });
+            return items;
+        }
         if (SyncHub.Phase != SyncPhase.Off) items.Add(SyncMenuItem(Later(ToggleSyncPopup)));
         items.Add(new(L.T("settings.title"), false, () => OpenSettings()) { Glyph = "\uE713" });
         items.Add(new(L.T("notifications.title"), false, Later(ToggleNotifyPanel)) { Glyph = _bellGlyph.Glyph, Tip = DndStatus() });

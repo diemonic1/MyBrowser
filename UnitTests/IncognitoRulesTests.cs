@@ -62,12 +62,27 @@ public class IncognitoRulesTests
     [Fact]
     public void В_окно_инкогнито_переносится_только_вкладка_инкогнито()
     {
-        foreach (var window in Enum.GetValues<PageOwnerKind>())
-            Assert.True(TabMoves.CanJoin(PageOwnerKind.Incognito, window));
-        Assert.True(TabMoves.CanJoin(PageOwnerKind.OpenProfile, PageOwnerKind.OpenProfile));
-        Assert.True(TabMoves.CanJoin(PageOwnerKind.OtherProfile, PageOwnerKind.OpenProfile));
-        Assert.False(TabMoves.CanJoin(PageOwnerKind.OpenProfile, PageOwnerKind.Incognito));
-        Assert.False(TabMoves.CanJoin(PageOwnerKind.OtherProfile, PageOwnerKind.Incognito));
+        Assert.True(TabMoves.CanJoin(PageOwnerKind.Incognito, null, PageOwnerKind.Incognito, null));
+        Assert.False(TabMoves.CanJoin(PageOwnerKind.OpenProfile, "a", PageOwnerKind.Incognito, null));
+        Assert.False(TabMoves.CanJoin(PageOwnerKind.OtherProfile, "b", PageOwnerKind.Incognito, null));
+    }
+
+    [Fact]
+    public void В_обычное_окно_переносится_любая_вкладка()
+    {
+        Assert.True(TabMoves.CanJoin(PageOwnerKind.OpenProfile, "a", PageOwnerKind.OpenProfile, "a"));
+        Assert.True(TabMoves.CanJoin(PageOwnerKind.OtherProfile, "b", PageOwnerKind.OpenProfile, "a"));
+        Assert.True(TabMoves.CanJoin(PageOwnerKind.Incognito, null, PageOwnerKind.OpenProfile, "a"));
+    }
+
+    [Fact]
+    public void В_окно_другого_профиля_переносятся_только_его_вкладки()
+    {
+        Assert.True(TabMoves.CanJoin(PageOwnerKind.OtherProfile, "b", PageOwnerKind.OtherProfile, "b"));
+        Assert.False(TabMoves.CanJoin(PageOwnerKind.OtherProfile, "c", PageOwnerKind.OtherProfile, "b"));
+        Assert.False(TabMoves.CanJoin(PageOwnerKind.OtherProfile, null, PageOwnerKind.OtherProfile, null));
+        Assert.False(TabMoves.CanJoin(PageOwnerKind.OpenProfile, "a", PageOwnerKind.OtherProfile, "b"));
+        Assert.False(TabMoves.CanJoin(PageOwnerKind.Incognito, null, PageOwnerKind.OtherProfile, "b"));
     }
 
     [Theory]

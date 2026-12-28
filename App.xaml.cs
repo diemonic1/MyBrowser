@@ -249,6 +249,7 @@ public partial class App : Application
         try
         {
             OtherProfiles.Release(p.Id); // его файлы дальше ведёт Session
+            MainWindow.HandOverWindows(p); // его собственные окна станут обычными
             if (!p.HasPassword)
             {
                 if (ready == null)
@@ -565,6 +566,8 @@ public partial class App : Application
                 if (tabs != null) MainWindow.CloseTabsOf(tabs); // пока они живы, движок не завершится
                 ProfileSealing.Start(live, EngineHosts.ExitedAsync(live.Work.Path, 30));
             }
+            // Профиль без пароля не открылся из-за ошибки, а его окна уже ничьи: закрыть, адреса — в Ctrl+Shift+T.
+            else if (tabs != null && !_exiting && Session.Profile != target) MainWindow.CloseBrokenWindows(tabs);
             if (key != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
             _switching = false;
             MainWindow.SwitchMonitor = null;
@@ -660,8 +663,10 @@ public partial class App : Application
             if (_switch is { } changing) await Task.WhenAny(changing, Task.Delay(_mustFinish ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(45)));
             OtherProfiles.CloseAll(); // идущие загрузки профили с паролем открытыми больше не держат
             await CloseCurrentAsync();
-            await MainWindow.EndIncognitoAsync();
         }
+        catch (Exception ex) { Journal.Log(ex); }
+        // Окна других профилей закрываются при любой ошибке выше: пока жива хоть одна страница, движок не завершится и запечатать профиль не даст.
+        try { await MainWindow.EndIncognitoAsync(); }
         catch (Exception ex) { Journal.Log(ex); }
         // Что бы ни случилось выше, каждый расшифрованный профиль запечатывается: и тот, чьи вкладки почему-то не закрылись.
         try

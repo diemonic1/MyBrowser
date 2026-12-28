@@ -186,6 +186,8 @@ public static class Look
         /// <summary>Серый значок справа (замок у профиля с паролем).</summary>
         public string? Mark { get; init; }
         public bool Enabled { get; init; } = true;
+        /// <summary>Правая кнопка по пункту: меню закрывается; своё меню показывать, когда оно уже закрылось.</summary>
+        public Action? RightClick { get; init; }
         /// <summary>Пояснение при наведении (подсказка у курсора).</summary>
         public string? Tip { get; init; }
         /// <summary>Вложенные пункты: справа стрелка, подменю открывается наведением или щелчком.</summary>
@@ -304,6 +306,7 @@ public static class Look
                 flyout.Hide();
                 item.Click();
             };
+            WireRightClick(cell, item, flyout);
             list.Children.Add(cell);
         }
         flyout.Content = list;
@@ -372,7 +375,19 @@ public static class Look
             flyout.Hide();
             item.Click();
         };
+        WireRightClick(cell, item, flyout);
         return cell;
+    }
+
+    private static void WireRightClick(FrameworkElement cell, MenuItem item, Flyout flyout)
+    {
+        if (item.RightClick is not { } click) return;
+        cell.RightTapped += (_, e) =>
+        {
+            e.Handled = true;
+            flyout.Hide();
+            click();
+        };
     }
 }
 

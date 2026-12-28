@@ -89,7 +89,7 @@ public sealed partial class MainWindow
     private void UpdateDevices()
     {
         if (_closed) return;
-        _devices = IsIncognito ? [] : SyncHub.OtherTabs();
+        _devices = !IsRegular ? [] : SyncHub.OtherTabs();
         var shown = _devices.FirstOrDefault(d => d.DeviceId == _device);
         if (shown == null) _device = null; // вкладок там больше нет
         _deviceButton.Visibility = _devices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;

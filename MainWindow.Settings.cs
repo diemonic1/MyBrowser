@@ -35,7 +35,7 @@ public sealed partial class MainWindow
     public void OpenSettings(string? section = null, bool activate = true)
     {
         if (Session.Profile == null) return;
-        if (IsIncognito) // настройки — программы и профиля: их место в обычном окне
+        if (!IsRegular) // настройки — программы и профиля: их место в обычном окне
         {
             Focused?.OpenSettings(section, activate);
             return;
@@ -209,10 +209,14 @@ public sealed partial class MainWindow
         foreach (var w in All.ToList()) w.ShowProfileBadge(p);
     }
 
-    /// <summary>Сменились цвет, имя или аватарка какого-то профиля: перерисовать его вкладки в чужих окнах.</summary>
+    /// <summary>Сменились цвет, имя или аватарка какого-то профиля: перерисовать его вкладки в чужих окнах и его собственные окна.</summary>
     internal static void RefreshTabOwners()
     {
-        foreach (var w in All.ToList()) w._strip.RefreshOwners();
+        foreach (var w in All.ToList())
+        {
+            w._strip.RefreshOwners();
+            w.ShowOwner();
+        }
     }
 
     /// <summary>Пришли значки сайтов и закладок: перечитать и перерисовать.</summary>

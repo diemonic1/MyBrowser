@@ -60,6 +60,6 @@ public sealed class SpecialTabLook
         };
     }
 
-    /// <summary>Выделять ли вкладку в этом окне: в окне инкогнито свои вкладки обычные.</summary>
+    /// <summary>Выделять ли вкладку в этом окне: в окне инкогнито и в окне другого профиля свои вкладки обычные (чужих там не бывает — <see cref="TabMoves"/>).</summary>
     public static bool IsSpecial(PageOwnerKind tab, PageOwnerKind window) => tab != PageOwnerKind.OpenProfile && tab != window;
 }

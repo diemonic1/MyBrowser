@@ -180,8 +180,8 @@ public sealed partial class MainWindow
     /// <summary>Загрузки страницы — в менеджер. Для вкладки, открытой ради «Скачать снова», вкладка закрывается, когда загрузка началась.</summary>
     private void WireDownloads(CoreWebView2 cw, TabContext context, BrowserTab? tab, Func<nint>? window = null)
     {
-        // Основное окно, от которого обычно открывается «Сохранить как», при работе в инкогнито бывает спрятано.
-        if (window == null && context.IsIncognito) window = () => Host(tab)._hwnd;
+        // Основное окно, от которого обычно открывается «Сохранить как», при работе в инкогнито или в окне другого профиля бывает спрятано.
+        if (window == null && !context.IsOpenProfile) window = () => Host(tab)._hwnd;
         if (tab == null)
         {
             Downloads.Attach(cw, context, () => false, () => { }, window);
