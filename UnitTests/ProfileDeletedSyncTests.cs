@@ -76,7 +76,7 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
                 done.Add(k);
                 if (v == null) continue;
                 if (P1 == null) Items.Add(new ProfileInfo { Id = k[8..], Crypto = changes.GetValueOrDefault("pcrypto/" + k[8..]) is { } c ? JsonSerializer.Deserialize<ProfileCrypto>(c, SyncProfile.Json) : null });
-                Items.First(p => p.Id == k[8..]).Name = JsonNode.Parse(v)!["n"]!.ToString();
+                Items.First(p => p.Id == k[8..]).StoredName = JsonNode.Parse(v)!["n"]!.ToString();
             }
             foreach (var k in changes.Keys.Where(k => k.StartsWith("pcrypto/"))) done.Add(k);
             foreach (var (k, v) in changes.Where(c => c.Key.StartsWith("avatar/")))
@@ -173,7 +173,7 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
         a.Delete();
         await a.Sync();
         await b.Sync();
-        b.P1!.Name = "Другое";
+        b.P1!.StoredName = "Другое";
         await b.Sync();
         Assert.Equal((false, 1), (b.Asks, b.Seal));
         await a.Sync();
@@ -187,7 +187,7 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
         var (a, b) = await Pair();
         a.Delete();
         await a.Sync();
-        b.P1!.Name = "Другое"; // об удалении здесь ещё не знают
+        b.P1!.StoredName = "Другое"; // об удалении здесь ещё не знают
         await b.Sync();
         Assert.Equal((false, 1), (b.Asks, b.Seal));
         await a.Sync();

@@ -100,6 +100,35 @@ public class SyncVectorsTests
         Assert.All(v["records"]!.AsArray(), x => Assert.Equal(x!["color"]?.ToString(), ProfileColor.Read(x["value"]!.ToJsonString())));
     }
 
+    [Fact]
+    public void Имя_основного_профиля()
+    {
+        var v = Vectors["mainName"]!;
+        Assert.Equal(MainName.Record, S(v["key"]));
+        Assert.Equal(v["words"]!.AsArray().Select(S), MainName.Words);
+        try
+        {
+            foreach (var x in v["shown"]!.AsArray())
+                foreach (var language in new[] { "ru", "en" })
+                {
+                    L.Use(language);
+                    Assert.Equal(S(x![language]), new ProfileInfo { Id = "default", IsDefault = true, Name = S(x["name"]), TypedName = x["typed"]?.ToString() }.Name);
+                }
+        }
+        finally { L.Use("ru"); }
+        Assert.All(v["records"]!.AsArray(), x => Assert.Equal(x!["name"]?.ToString(), MainName.Read(x["value"]?.ToJsonString() ?? "null")));
+        foreach (var x in v["join"]!.AsArray())
+        {
+            var state = new SyncState();
+            var local = x!["local"]!.AsObject().ToDictionary(l => l.Key, l => l.Value!.ToJsonString(SyncProfile.Json));
+            var now = x["now"]!.GetValue<long>();
+            state.Diff(local, now, S(x["device"]), join: true);
+            state.Merge(Items(x["remote"]), now);
+            MainName.KeepTyped(state, local, now, S(x["device"]));
+            Same(x["result"], state);
+        }
+    }
+
     public static TheoryData<string> Names(string part)
     {
         var data = new TheoryData<string>();
@@ -137,5 +166,5 @@ public class SyncVectorsTests
 
     [Fact]
     public void Все_примеры_проверяются() =>
-        Assert.Equal(new[] { "about", "deriveKey", "diff", "hash", "legacyHistoryId", "merge", "passwordProfile", "profileColor", "s3Requests", "sealedFiles" }, Vectors.Select(v => v.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "about", "deriveKey", "diff", "hash", "legacyHistoryId", "mainName", "merge", "passwordProfile", "profileColor", "s3Requests", "sealedFiles" }, Vectors.Select(v => v.Key).Order(StringComparer.Ordinal));
 }

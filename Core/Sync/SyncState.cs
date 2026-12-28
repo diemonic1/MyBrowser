@@ -88,7 +88,8 @@ public sealed class SyncState
     /// <summary>
     /// Состояние для записи на диск. Прежнюю версию программы могут запустить на тех же данных: записи, которой она не знает, у неё нет,
     /// и она удалила бы её на всех устройствах. Поэтому такие записи лежат как неизвестные (раздел 6.6 протокола), а настоящие отметки — рядом,
-    /// в поле, которое прежняя версия отбросит. Тогда здесь запись применится заново.
+    /// в поле, которое прежняя версия отбросит. Тогда здесь запись применится заново. У pname (<see cref="MainName"/>) отметок рядом нет: это поле
+    /// версии 2.0.151–2.0.181 уже понимают, а саму запись — нет, и удалили бы её. После запуска она просто применяется ещё раз.
     /// </summary>
     public SyncState ForDisk()
     {
@@ -99,13 +100,13 @@ public sealed class SyncState
             Items = Items.ToDictionary(i => i.Key, i => !Hides(i) ? i.Value : new SyncItem
             {
                 V = i.Value.V, S = i.Value.S, D = i.Value.D, HasL = true, P = true,
-                Own = new SyncItem { L = i.Value.L, HasL = i.Value.HasL, P = i.Value.P },
+                Own = i.Key == MainName.Record ? null : new SyncItem { L = i.Value.L, HasL = i.Value.HasL, P = i.Value.P },
             }),
         };
     }
 
     private static bool Hides(KeyValuePair<string, SyncItem> i) =>
-        (i.Key == LateSetting || i.Key.StartsWith(ProfileColor.Key, StringComparison.Ordinal)) && i.Value is { X: false, Expected: not null };
+        (i.Key == LateSetting || i.Key.StartsWith(ProfileColor.Key, StringComparison.Ordinal) || i.Key == MainName.Record) && i.Value is { X: false, Expected: not null };
 
     /// <summary>Обратно после <see cref="ForDisk"/>.</summary>
     public SyncState FromDisk()
@@ -122,12 +123,12 @@ public sealed class SyncState
     public void Diff(IReadOnlyDictionary<string, string> local, long now, string device, bool join)
     {
         // Настройки табло каждое устройство один раз переносит из страницы (TabloPage): впервые появившиеся — самые старые (S = 0),
-        // иначе устройство, которое обновили последним, затёрло бы ими настройки остальных.
+        // иначе устройство, которое обновили последним, затёрло бы ими настройки остальных. Нетронутое имя основного профиля (MainName) уступает набранному.
         foreach (var (key, value) in local)
         {
             if (!Items.TryGetValue(key, out var it))
             {
-                Items[key] = new SyncItem { V = value, S = join || IsTablo(key) ? 0 : now, D = device };
+                Items[key] = new SyncItem { V = value, S = join || IsTablo(key) ? 0 : MainName.IsUntouched(key, local) ? 1 : now, D = device };
                 continue;
             }
             if (value == it.Expected) continue;

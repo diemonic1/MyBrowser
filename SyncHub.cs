@@ -475,7 +475,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
                 if (p.GetValue(Session.Ui) is { } value) m["ui/" + name] = JsonSerializer.Serialize(value, p.PropertyType, SyncProfile.Json);
             foreach (var p in Session.Config.Profiles)
             {
-                m["profile/" + p.Id] = SyncProfile.Text(new SharedProfile { Name = p.Name, NotifyInBackground = p.NotifyInBackground, CreatedUtc = p.CreatedUtc });
+                m["profile/" + p.Id] = SyncProfile.Text(new SharedProfile { Name = p.StoredName, NotifyInBackground = p.NotifyInBackground, CreatedUtc = p.CreatedUtc });
                 if (p.Crypto != null) m["pcrypto/" + p.Id] = SyncProfile.Text(p.Crypto);
             }
             if (!dry && !Session.Config.KnowsProfileColors)
@@ -485,6 +485,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
                 Session.SaveSoon();
             }
             ProfileColor.Capture(Session.Config.Profiles, m);
+            MainName.Capture(Session.Config.Profiles, m);
             return m;
         });
         foreach (var id in map.Keys.Where(k => k.StartsWith("profile/")).Select(k => k[8..]).ToList())
@@ -582,7 +583,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
     {
         var text = new System.Text.StringBuilder();
         foreach (var (name, p) in UiProps) text.Append(name).Append('=').Append(JsonSerializer.Serialize(p.GetValue(Session.Ui), p.PropertyType, SyncProfile.Json)).Append('\n');
-        foreach (var p in Session.Config.Profiles) text.Append(p.Id).Append(p.Name).Append(p.Color).Append(p.NotifyInBackground).Append(p.Crypto?.PublicKey).Append(p.Crypto?.Salt).Append('\n');
+        foreach (var p in Session.Config.Profiles) text.Append(p.Id).Append(p.StoredName).Append('|').Append(p.TypedName).Append(p.Color).Append(p.NotifyInBackground).Append(p.Crypto?.PublicKey).Append(p.Crypto?.Salt).Append('\n');
         if (Session.Files is { } files)
             foreach (var (k, v) in new SyncProfile
                      {
@@ -653,10 +654,12 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
                 profiles.Add(p);
                 created.Add(id);
             }
-            p.Name = r.Name;
+            p.StoredName = r.Name;
             p.NotifyInBackground = r.NotifyInBackground && !p.HasPassword;
             if (p == Session.Profile) MainWindow.ShowSynced(p);
         }
+        var named = MainName.Apply(profiles, changes, done);
+        if (named && Session.Profile is { IsDefault: true } main) MainWindow.ShowSynced(main);
         foreach (var (k, value) in changes.Where(c => c.Key.StartsWith("pcrypto/")))
         {
             var p = profiles.FirstOrDefault(x => x.Id == k[8..]);
@@ -670,7 +673,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
                 p.NotifyInBackground = false;
             }
         }
-        if (changes.Keys.Any(k => k.StartsWith("profile/") || k.StartsWith("pcrypto/")))
+        if (named || changes.Keys.Any(k => k.StartsWith("profile/") || k.StartsWith("pcrypto/")))
         {
             Store.SaveChecked(Session.Config);
             MainWindow.RefreshSettingsPages();

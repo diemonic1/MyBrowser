@@ -12,7 +12,13 @@ namespace MyBrowser;
 public sealed class ProfileInfo
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Name { get; set; } = "";
+    /// <summary>Записанное имя: лежит в настройках и синхронизируется. На экран — <see cref="Name"/>.</summary>
+    [JsonPropertyName("Name")] public string StoredName { get; set; } = "";
+    /// <summary>Как показывать: у основного профиля, который не переименовывали, — имя по умолчанию на языке интерфейса (<see cref="MainName"/>). Набранное пользователем — через <see cref="MainName.Rename"/>.</summary>
+    [JsonIgnore] public string Name { get => MainName.Shown(this); init => StoredName = value; }
+    /// <summary>Имя основного профиля набрали руками, хотя оно совпало с именем по умолчанию; null — такого не было.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TypedName { get; set; }
     /// <summary>Основной профиль: его нельзя удалить и защитить паролем; на него переключает горячая клавиша.</summary>
     public bool IsDefault { get; set; }
     /// <summary>Получать уведомления этого профиля, пока открыт другой (только у профиля без пароля).</summary>
@@ -193,7 +199,7 @@ public static class ProfileStore
     public static bool Migrate(AppConfig config)
     {
         if (config.Profiles.Count > 0) return false;
-        var def = new ProfileInfo { Id = DefaultId, Name = L.T("profiles.default_name"), IsDefault = true, CreatedUtc = DateTime.UtcNow };
+        var def = new ProfileInfo { Id = DefaultId, Name = MainName.First(L.T("profiles.default_name")), IsDefault = true, CreatedUtc = DateTime.UtcNow };
         var dir = ProfileDir(DefaultId);
         Directory.CreateDirectory(dir);
         var files = new FolderFiles(dir);

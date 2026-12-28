@@ -21,7 +21,7 @@ public sealed class SyncReport
         "site" => "apps",
         "h" => "history",
         "ui" => "settings",
-        "profile" or "pcrypto" or "pcolor" or "avatar" => "profiles",
+        "profile" or "pname" or "pcrypto" or "pcolor" or "avatar" => "profiles",
         "ext" or "exh" => "extensions",
         "f" => key.StartsWith("f/" + SyncState.TabloDir, StringComparison.Ordinal) ? "start_page" : "icons",
         _ => key == "pins" ? "extensions" : "order",

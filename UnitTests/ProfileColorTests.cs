@@ -52,7 +52,7 @@ public class ProfileColorTests
                 done.Add(k);
                 if (v == null) continue; // удалённый на другом устройстве остаётся до ответа пользователя
                 if (Items.All(p => p.Id != k[8..])) Items.Add(new ProfileInfo { Id = k[8..] });
-                Items.First(p => p.Id == k[8..]).Name = JsonNode.Parse(v)!["n"]!.ToString();
+                Items.First(p => p.Id == k[8..]).StoredName = JsonNode.Parse(v)!["n"]!.ToString();
             }
             if (!old) ProfileColor.Apply(Items, changes, done, p => Engine.CommonValue("profile/" + p) == null);
             return Task.FromResult<ICollection<string>>(done);
@@ -178,7 +178,7 @@ public class ProfileColorTests
         await a.Sync();
         var made = a.InCloud()!;
         for (var i = 0; i < 2; i++) await old.Sync();
-        old.P1!.Name = "Переименован"; // старое меняет сам профиль
+        old.P1!.StoredName = "Переименован"; // старое меняет сам профиль
         await old.Sync();
         await old.Start().Sync();
         var passed = old.InCloud()!;

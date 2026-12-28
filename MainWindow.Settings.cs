@@ -451,7 +451,7 @@ public sealed partial class MainWindow
 
         public void RenameProfile(ProfileInfo p, string name)
         {
-            p.Name = name;
+            MainName.Rename(p, name);
             if (p == Session.Profile) w.ShowProfileBadge(p);
             Changed();
         }

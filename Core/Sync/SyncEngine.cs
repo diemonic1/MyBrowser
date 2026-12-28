@@ -343,8 +343,10 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         lock (state)
         {
             var gone = ProfileRecords.DeletedWithProfile(state);
-            Diff(state, "c", local, join: state.IsNew && documents.Count > 0);
+            var join = state.IsNew && documents.Count > 0;
+            Diff(state, "c", local, join);
             MergeAll(state, documents);
+            if (join) MainName.KeepTyped(state, local, Now, device);
             ProfileRecords.RestoreRevived(state, gone, documents.Select(d => d.Items), Now, device);
             pending = state.Items.Where(i => i.Value.P).ToDictionary(i => i.Key, i => i.Value.Shared);
         }
