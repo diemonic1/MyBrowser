@@ -12,16 +12,21 @@
   const tag = (e) => e.tagName.toUpperCase();
 
   function off(e) { // сайт просит не переводить, поле ввода, значки-буквы
-    if (SKIP.has(tag(e)) || e.isContentEditable) return true;
+    return SKIP.has(tag(e)) || e.isContentEditable || refuses(e);
+  }
+  function refuses(e) {
     const t = e.getAttribute('translate');
     if (t === 'no') return true;
     const c = e.getAttribute('class');
     return !!c && ICONS.test(c);
   }
   const inline = (e) => { const d = getComputedStyle(e).display; return d === 'inline' || d === 'contents' || d === 'ruby'; };
+  const alive = (n) => (n.nodeType === 2 ? !!n.ownerElement && n.ownerElement.isConnected : n.isConnected);
+  const elementOf = (n) => (n.nodeType === 1 ? n : n.nodeType === 2 ? n.ownerElement : n.parentElement);
   const parentOf = (n) => n.parentElement || (n.getRootNode() instanceof ShadowRoot ? n.getRootNode().host : null);
 
   let on = false;
+  let pinned = new WeakSet();    // пункты списков, которым на время перевода дано value
   let done = new WeakMap();      // узел → { o: оригинал, t: перевод }
   let waiting = new WeakMap();   // узел → текст, который сейчас переводится
   let units = new WeakMap();     // блок → фразы, ждущие, пока блок покажется
@@ -36,12 +41,7 @@
     const flush = (block) => {
       const nodes = group;
       group = [];
-      if (!nodes.some((p) => !p.keep && LETTER.test(source(p.n)))) return;
-      if (nodes.every((p) => p.keep || !LETTER.test(source(p.n)) || fresh(p.n))) return;
-      // Пустые узлы по краям фразы переводчику не нужны.
-      while (nodes.length && !source(nodes[0].n).trim()) nodes.shift();
-      while (nodes.length && !source(nodes[nodes.length - 1].n).trim()) nodes.pop();
-      if (!nodes.length) return;
+      if (!needed(nodes)) return;
       if (!blocks.has(block)) blocks.set(block, []);
       blocks.get(block).push(nodes);
     };
@@ -54,6 +54,7 @@
         if (c.nodeType !== 1) continue;
         const name = tag(c);
         if (name === 'BR' || name === 'HR') { flush(block); continue; }
+        if (name === 'SELECT') { if (!inline(c)) flush(block); if (!keep) pick(c); continue; }
         if (off(c)) {
           if (inline(c) && !SKIP.has(name) && c.textContent.length < 200) walk(c, block, true);
           else if (!inline(c)) flush(block);
@@ -68,11 +69,56 @@
     const start = root instanceof ShadowRoot ? root.host : root;
     walk(root, start, false);
     flush(start);
-    for (const [block, list] of blocks) {
-      units.set(block, list);
-      io.unobserve(block);
-      io.observe(block);
+    for (const [block, list] of blocks) awaitShown(block, list);
+  }
+
+  /** Есть ли во фразе что переводить. Пустые узлы по краям убираются: переводчику они не нужны. */
+  function needed(nodes) {
+    if (!nodes.some((p) => !p.keep && LETTER.test(source(p.n)))) return false;
+    if (nodes.every((p) => p.keep || !LETTER.test(source(p.n)) || fresh(p.n))) return false;
+    while (nodes.length && !source(nodes[0].n).trim()) nodes.shift();
+    while (nodes.length && !source(nodes[nodes.length - 1].n).trim()) nodes.pop();
+    return nodes.length > 0;
+  }
+
+  function awaitShown(block, list) {
+    units.set(block, list);
+    io.unobserve(block);
+    io.observe(block);
+  }
+
+  // ───────── выпадающий список: каждый пункт — фраза; ждут они показа самого списка (у пунктов места на странице нет) ─────────
+
+  function pick(select) {
+    if (refuses(select)) return;
+    const list = [];
+    for (const e of select.querySelectorAll('option, optgroup')) {
+      if (refuses(e) || (e.parentElement !== select && refuses(e.parentElement))) continue;
+      const label = e.getAttributeNode('label'); // если есть, показан он, а не текст пункта
+      let nodes = [];
+      if (label && label.nodeValue) nodes.push({ n: label, keep: false, bare: true });
+      else if (tag(e) === 'OPTION') {
+        textNodes(e, (n) => nodes.push({ n, keep: false, bare: n.parentNode === e }));
+        // Сайт сменил текст пункта: прежнее значение ему больше не подходит.
+        if (pinned.has(e) && nodes.some((p) => done.has(p.n) && done.get(p.n).t !== p.n.nodeValue)) unpin(e);
+      }
+      if (needed(nodes)) list.push(nodes);
     }
+    if (list.length) awaitShown(select, list);
+  }
+
+  /** Пункт без value отправляет сайту свой текст. Чтобы сайт не получил перевод, на это время value — исходный текст. */
+  function pin(n) {
+    const option = n.nodeType === 3 && n.parentElement && n.parentElement.closest('option');
+    if (!option || option.hasAttribute('value')) return;
+    let text = '';
+    textNodes(option, (x) => { text += source(x); });
+    option.setAttribute('value', text.replace(/[\t\n\f\r ]+/g, ' ').trim());
+    pinned.add(option);
+  }
+  function unpin(option) {
+    pinned.delete(option);
+    option.removeAttribute('value');
   }
 
   const source = (n) => { const d = done.get(n); return d && d.t === n.nodeValue ? d.o : n.nodeValue; };
@@ -101,7 +147,7 @@
       let size = 0;
       while (queue.length && batch.length < 60 && size < 4000) {
         const nodes = queue.shift();
-        if (!nodes.every((p) => p.n.isConnected)) { for (const p of nodes) waiting.delete(p.n); continue; }
+        if (!nodes.every((p) => alive(p.n))) { for (const p of nodes) waiting.delete(p.n); continue; }
         const pre = getComputedStyle(parentOf(nodes[0].n) || document.body).whiteSpace.startsWith('pre');
         const parts = nodes.map((p) => {
           const text = source(p.n);
@@ -147,16 +193,18 @@
   function rescan() {
     dirtyTimer = 0;
     if (!on) return;
-    const roots = new Set();
+    const roots = new Set(), selects = new Set();
     for (const n of dirty) {
-      if (!n.isConnected) continue;
-      const b = blockOf(n);
+      if (!alive(n)) continue;
+      const near = elementOf(n), select = near && near.closest('select');
+      const b = select || blockOf(n);
       if (!b) continue;
       let skip = false;
-      for (let e = b; e && !skip; e = parentOf(e)) skip = off(e) || KEEP.has(tag(e));
-      if (!skip) roots.add(b);
+      for (let e = select ? parentOf(select) : b; e && !skip; e = parentOf(e)) skip = off(e) || KEEP.has(tag(e));
+      if (!skip) (select ? selects : roots).add(b);
     }
     dirty.clear();
+    selects.forEach(pick);
     for (const b of roots) {
       let inside = false;
       for (let e = parentOf(b); e && !inside; e = parentOf(e)) inside = roots.has(e);
@@ -164,11 +212,12 @@
     }
   }
 
-  function textNodes(root, visit) {
+  function textNodes(root, visit, element) {
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     for (let n = w.nextNode(); n; n = w.nextNode()) {
-      if (n.nodeType === 3) visit(n);
-      else if (n.shadowRoot) textNodes(n.shadowRoot, visit);
+      if (n.nodeType === 3) { visit(n); continue; }
+      if (element) element(n);
+      if (n.shadowRoot) textNodes(n.shadowRoot, visit, element);
     }
   }
 
@@ -178,9 +227,15 @@
     if (mo) mo.disconnect();
     clearTimeout(timer); clearTimeout(dirtyTimer);
     timer = dirtyTimer = 0;
-    if (document.body) textNodes(document.body, (n) => {
-      const d = done.get(n);
+    const back = (n) => {
+      const d = n && done.get(n);
       if (d && d.t === n.nodeValue) n.nodeValue = d.o;
+    };
+    if (document.body) textNodes(document.body, back, (e) => {
+      const name = tag(e);
+      if (name !== 'OPTION' && name !== 'OPTGROUP') return;
+      back(e.getAttributeNode('label'));
+      if (pinned.has(e)) unpin(e);
     });
     done = new WeakMap(); waiting = new WeakMap(); units = new WeakMap();
     queue = []; sent.clear(); dirty.clear();
@@ -236,8 +291,9 @@
         if (p.keep) return;
         waiting.delete(p.n);
         // Пока фраза переводилась, сайт её сменил — новый текст уже в очереди (наблюдатель изменений).
-        if (p.n.nodeValue !== p.was) { if (p.n.isConnected && !fresh(p.n)) changed([{ type: 'characterData', target: p.n }]); return; }
+        if (p.n.nodeValue !== p.was) { if (alive(p.n) && !fresh(p.n)) changed([{ type: 'characterData', target: p.n }]); return; }
         const t = texts[i][j];
+        if (t !== p.was) pin(p.n);
         done.set(p.n, { o: p.o, t });
         if (t !== p.was) p.n.nodeValue = t;
       }));
