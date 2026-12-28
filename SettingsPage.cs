@@ -472,18 +472,12 @@ public sealed partial class SettingsPage : Grid
         _searchClear.Visibility = Visibility.Collapsed;
     }
 
-    private static string Fold(string s) => s.ToLowerInvariant().Replace('ё', 'е');
-
-    private static bool Matches(string text, string[] words)
-    {
-        var t = Fold(text);
-        return words.All(t.Contains);
-    }
+    private static bool Matches(string text, string[] words) => SearchText.Matches(text, words);
 
     /// <summary>Строит каждый раздел и оставляет строки, где есть все слова запроса, под заголовком раздела.</summary>
     private void ShowSearch(bool keepScroll = false)
     {
-        var words = Fold(_query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var words = SearchText.Words(_query);
         _title.Text = L.T("settings.search_title", ("query", _query));
         _rebuildPending = false;
         _ready = false;

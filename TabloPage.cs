@@ -54,8 +54,8 @@ public static class TabloPage
         };
     }
 
-    /// <summary>Тексты для tablo.js. Знаки &lt; &gt; &amp; внутри экранированы.</summary>
-    private static string TextsHtml() => "<script type=\"application/json\" id=\"mb-texts\">" + L.Page("tablo.") + "</script>";
+    /// <summary>Тексты для tablo.js и вид часов. Знаки &lt; &gt; &amp; внутри экранированы.</summary>
+    private static string TextsHtml() => "<script type=\"application/json\" id=\"mb-texts\" data-clock=\"" + (L.Is24Hour ? "h23" : "h12") + "\">" + L.Page("tablo.") + "</script>";
 
     /// <summary>Начать читать файлы страницы, пока подключается движок.</summary>
     public static void Warm() => _ = Assets;
@@ -267,7 +267,7 @@ public static class TabloPage
         var all = (JsonObject)Panel["defaults"]!.DeepClone();
         if (saved != null) Over(all, saved);
         FixFonts(all);
-        if (all["items"] is not JsonArray) all["items"] = DefaultItems();
+        if (all["items"] is not JsonArray) all["items"] = TabloDefaults.Items(Panel, "ru"); // свои настройки есть у всех, кому положен другой набор
         return all;
     }
 
@@ -295,18 +295,20 @@ public static class TabloPage
             else if (target[key] is not JsonObject) target[key] = value?.DeepClone();
     }
 
-    private static JsonArray DefaultItems()
-    {
-        var items = (JsonArray)Panel["items"]!.DeepClone();
-        foreach (var item in items.OfType<JsonObject>())
-        {
-            item["id"] = NewId();
-            foreach (var link in (item["items"] as JsonArray)?.OfType<JsonObject>() ?? []) link["id"] = NewId();
-        }
-        return items;
-    }
+    public static string NewId() => TabloDefaults.NewId();
 
-    public static string NewId() => Guid.NewGuid().ToString("N")[..8];
+    /// <summary>
+    /// Профиль только что создан: на языках со своим набором (<see cref="TabloDefaults"/>) записать его сразу. Не вышло — набор будет русским.
+    /// </summary>
+    public static void Start(ProfileInfo created)
+    {
+        try
+        {
+            if (TabloDefaults.Starter(Panel, L.Code) is { } starter)
+                new FolderFiles(ProfileStore.ProfileDir(created.Id)).WriteChecked(SettingsFile, Encoding.UTF8.GetBytes(starter.ToJsonString()));
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
 
     /// <summary>Меняет настройки; запись и открытые страницы — чуть позже, одним разом: бегунок отдаёт десятки изменений в секунду.</summary>
     public static void Edit(Action<JsonObject> change)
@@ -336,19 +338,19 @@ public static class TabloPage
         Broadcast(null);
     }
 
-    /// <summary>Все настройки и плитки — по умолчанию, обои — стандартные.</summary>
+    /// <summary>Все настройки и плитки — по умолчанию для нынешнего языка, обои — стандартные.</summary>
     public static void Reset()
     {
         Edit(s =>
         {
-            var fresh = Merge(null);
+            var fresh = Merge(TabloDefaults.Starter(Panel, L.Code));
             s.Clear();
             foreach (var (key, value) in fresh) s[key] = value?.DeepClone();
         });
         SetWallpaper(null);
     }
 
-    public static void ResetItems() => Edit(s => s["items"] = DefaultItems());
+    public static void ResetItems() => Edit(s => s["items"] = TabloDefaults.Items(Panel, L.Code));
 
     /// <summary>Свои обои; null — вернуть стандартные. false — файл не картинка.</summary>
     public static bool SetWallpaper(byte[]? image)

@@ -313,4 +313,39 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
         PasswordChange.SettleAll();
         AssertOpen();
     }
+
+    [Fact]
+    public void Удалили_профиль_чью_папку_ещё_открывает_движок_доудаляет_следующий_запуск()
+    {
+        var mark = Path.Combine(ProfileStore.WebRoot, "p1.deleted");
+        using (EngineFolders.Open(Web)) ProfileStore.DeleteAll(_p);
+        Assert.True(File.Exists(mark));
+        Assert.False(Directory.Exists(Dir));
+        // Зависший движок всё-таки запустился и создал папку заново.
+        TestData.WriteText(Web, "Local State", "{}");
+        _config.Profiles.Remove(_p);
+        Store.SaveChecked(_config);
+        PasswordChange.SettleAll();
+        Assert.Empty(Directory.GetFileSystemEntries(ProfileStore.WebRoot));
+    }
+
+    [Fact]
+    public void Профиль_вернулся_после_удаления_при_открывавшейся_папке_его_данные_целы()
+    {
+        using (EngineFolders.Open(Web)) ProfileStore.DeleteAll(_p);
+        TestData.WriteText(Web, "Local State", "{}");
+        TestData.WriteText(Dir, "profile.json", "{}");
+        Store.SaveChecked(_config); // «Оставить»: профиль снова в списке
+        PasswordChange.SettleAll();
+        Assert.True(File.Exists(Path.Combine(Web, "Local State")));
+        Assert.True(File.Exists(Path.Combine(Dir, "profile.json")));
+        Assert.False(File.Exists(Path.Combine(ProfileStore.WebRoot, "p1.deleted")));
+    }
+
+    [Fact]
+    public void Открывают_папку_другого_профиля_отметка_не_задерживается()
+    {
+        using (EngineFolders.Open(ProfileStore.PlainWebDir(new ProfileInfo { Id = "p11" }))) ProfileStore.DeleteAll(_p);
+        Assert.False(File.Exists(Path.Combine(ProfileStore.WebRoot, "p1.deleted")));
+    }
 }

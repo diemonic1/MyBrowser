@@ -38,6 +38,12 @@ public partial class PageView : WebView2
     /// <summary>Страницу закрыли: подключать её к движку уже не надо.</summary>
     public Task Gone => _gone.Task;
 
+    private readonly TaskCompletionSource _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Страница подключилась к движку и настроена — бывает, что уже после того, как её перестали ждать (<see cref="EngineHost"/>).</summary>
+    internal Task Connected => _connected.Task;
+    internal void SetConnected() => _connected.TrySetResult();
+
     /// <summary>Сам WebView2 не говорит, что его закрыли, поэтому страницы закрываются только отсюда.</summary>
     public new void Close()
     {

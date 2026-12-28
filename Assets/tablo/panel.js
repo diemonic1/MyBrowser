@@ -4,6 +4,7 @@
 // Внутри PANEL — строгий JSON без комментариев: программа читает его от первой «{» после «=» до последней «}».
 // label — подпись в панели; title и hint — название и пояснение в настройках браузера (нет — берётся label).
 // fonts — шрифт и подпись; третьим — единственная настройка, где его можно выбрать (в шрифте только цифры).
+// defaults и items — русский набор; sets — чем от него отличаются остальные, по языку, «*» — всем, кого здесь нет (Core/TabloDefaults.cs).
 // custom — то, что каждая сторона рисует сама; when — показывать, только если у другой настройки такое значение.
 const PANEL = {
 "defaults": {
@@ -23,6 +24,19 @@ const PANEL = {
   {"type": "folder", "title": "@tablo.default_tiles.shops", "items": [{"type": "link", "title": "@tablo.default_tiles.mvideo", "url": "https://www.mvideo.ru/", "logoMode": "custom", "logoData": "icons/logo-mvideo.png", "logoScale": 115}, {"type": "link", "title": "@tablo.default_tiles.ozon", "url": "https://www.ozon.ru/my/favorites", "label": "hide"}, {"type": "link", "title": "Wildberries", "url": "https://www.wildberries.ru/", "logoMode": "custom", "logoData": "icons/logo-wildberries.png", "label": "hide", "logoScale": 120}, {"type": "link", "title": "@tablo.default_tiles.yandex_market", "url": "https://market.yandex.ru/", "logoMode": "custom", "logoData": "icons/logo-ymarket.png", "label": "hide", "bg": "#ff4112", "logoScale": 135}, {"type": "link", "title": "Megamarket", "url": "https://megamarket.ru/", "logoMode": "custom", "logoData": "icons/logo-megamarket.png", "bg": "#f5f5f5"}, {"type": "link", "title": "AliExpress", "url": "https://aliexpress.ru/", "logoMode": "custom", "logoData": "icons/logo-aliexpress.png", "logoScale": 120}, {"type": "link", "title": "lamoda", "url": "https://www.lamoda.ru/", "logoMode": "custom", "logoData": "icons/logo-lamoda.png", "logoScale": 115}, {"type": "link", "title": "DNS", "url": "https://www.dns-shop.ru/", "logoMode": "custom", "logoData": "icons/logo-dns.png", "bg": "#ea7e23", "logoScale": 105}]},
   {"type": "folder", "title": "@tablo.default_tiles.yandex", "items": [{"type": "link", "title": "@tablo.default_tiles.images", "url": "https://yandex.ru/images/"}, {"type": "link", "title": "@tablo.default_tiles.maps", "url": "https://yandex.ru/maps/"}, {"type": "link", "title": "@tablo.default_tiles.weather", "url": "https://yandex.ru/pogoda/"}, {"type": "link", "title": "@tablo.default_tiles.translate", "url": "https://translate.yandex.ru/"}, {"type": "link", "title": "@tablo.default_tiles.mail", "url": "https://mail.yandex.ru/"}, {"type": "link", "title": "@tablo.default_tiles.disk", "url": "https://disk.yandex.ru/"}, {"type": "link", "title": "@tablo.default_tiles.taxi", "url": "https://taxi.yandex.ru/"}, {"type": "link", "title": "@tablo.default_tiles.auto_ru", "url": "https://auto.ru/"}, {"type": "link", "title": "@tablo.default_tiles.yandex", "url": "https://ya.ru/"}, {"type": "link", "title": "@tablo.default_tiles.music", "url": "https://music.yandex.ru/"}, {"type": "link", "title": "@tablo.default_tiles.food", "url": "https://eda.yandex.ru/"}, {"type": "link", "title": "@tablo.default_tiles.market", "url": "https://market.yandex.ru/"}]}
 ],
+"sets": {
+  "ru": {},
+  "*": {"weather": {"site": "weathercom"}, "items": [
+    {"type": "link", "title": "YouTube", "url": "https://www.youtube.com/", "label": "hide", "bg": "#c52020", "logoScale": 110},
+    {"type": "link", "title": "Gmail", "url": "https://mail.google.com/"},
+    {"type": "link", "title": "Google Maps", "url": "https://www.google.com/maps"},
+    {"type": "link", "title": "ChatGPT", "url": "https://chatgpt.com/"},
+    {"type": "link", "title": "Wikipedia", "url": "https://www.wikipedia.org/"},
+    {"type": "link", "title": "Google Translate", "url": "https://translate.google.com/"},
+    {"type": "link", "title": "Google Drive", "url": "https://drive.google.com/"},
+    {"type": "link", "title": "Reddit", "url": "https://www.reddit.com/"}
+  ]}
+},
 "fonts": [
   ["Segoe UI", "Segoe UI"],
   ["Arial", "Arial"],
@@ -120,7 +134,7 @@ const PANEL = {
     {"type": "select", "path": "weather.unit", "label": "@tablo.panel.weather.unit", "options": [["c", "@tablo.panel.weather.celsius"], ["f", "@tablo.panel.weather.fahrenheit"]]},
     {"type": "select", "path": "weather.icon", "label": "@tablo.panel.weather.icon", "options": [["color", "@tablo.panel.weather.icon_color"], ["mono", "@tablo.panel.weather.icon_mono"]]},
     {"type": "section", "label": "@tablo.panel.weather.click_section"},
-    {"type": "select", "path": "weather.site", "label": "@tablo.panel.weather.site", "options": [["yandex", "@tablo.panel.weather.site_yandex"], ["gismeteo", "@tablo.panel.weather.site_gismeteo"], ["other", "@tablo.panel.weather.site_other"]]},
+    {"type": "select", "path": "weather.site", "label": "@tablo.panel.weather.site", "options": [["yandex", "@tablo.panel.weather.site_yandex"], ["gismeteo", "@tablo.panel.weather.site_gismeteo"], ["weathercom", "@tablo.panel.weather.site_weather_com"], ["other", "@tablo.panel.weather.site_other"]]},
     {"type": "url", "path": "weather.siteUrl", "label": "@tablo.panel.weather.site_url", "title": "@tablo.panel.weather.site_url_title", "placeholder": "https://example.com", "when": ["weather.site", "other"]},
     {"type": "section", "label": "@tablo.panel.weather.source_section"},
     {"type": "custom", "name": "source"}

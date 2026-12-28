@@ -435,6 +435,7 @@ public sealed partial class MainWindow
                 if (!r.Saved || r.Title.Length == 0) return;
                 var p = new ProfileInfo { Name = r.Title, CreatedUtc = DateTime.UtcNow };
                 Directory.CreateDirectory(ProfileStore.ProfileDir(p.Id));
+                TabloPage.Start(p);
                 Session.Config.Profiles.Add(p);
                 Changed();
             }

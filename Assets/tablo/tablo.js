@@ -15,6 +15,7 @@ const el = (tag, cls, text) => {
 let TEXTS = {};
 try { TEXTS = JSON.parse($("#mb-texts").textContent); } catch {}
 const LANG = document.documentElement.lang;
+const CLOCK = $("#mb-texts")?.dataset.clock || "h23"; // h23 или h12, как у остальной программы
 function parts(key, values) {
   let text = TEXTS[key] ?? key;
   if (typeof text === "object") text = text[new Intl.PluralRules(text["@"]).select(Number(values.count))] ?? text.other;
@@ -129,8 +130,10 @@ function takeData(m) {
   // открыта правка плитки или только что что-то поменяли здесь — подождёт: своя правка новее
   if (saveTimer || dlg.classList.contains("open")) { waiting = m; return; }
   waiting = null;
+  // нетронутый набор нового профиля уступил тому, что у профиля на других устройствах (Core/TabloDefaults.cs)
+  const dropped = !m.settings && stored.settings && !stored.settings.clock;
   stored = { settings: m.settings, wallpaper: m.wallpaper, search: m.search };
-  if (m.settings && JSON.stringify(m.settings) !== JSON.stringify(S)) {
+  if (dropped || m.settings && JSON.stringify(m.settings) !== JSON.stringify(S)) {
     if (openFolderId) closeFolder(true);
     loadSettings(); applySettings(); updateClock(); renderMain(); renderTab();
   }
@@ -207,7 +210,9 @@ function brandFor(url) {
 // сами значения и стандартные плитки — в panel.js
 const DEFAULTS = PANEL.defaults;
 const withId = it => ({ ...it, id: uid(), ...(it.items && { items: it.items.map(withId) }) });
-const defaultItems = () => PANEL.items.map(withId);
+const defaultItems = () => PANEL.items.map(withId); // у профиля нет своих настроек
+// «Вернуть стандартные» — набор языка, на котором программа сейчас (как TabloDefaults.Items)
+const languageItems = () => ((PANEL.sets[LANG.split("-")[0]] || PANEL.sets["*"]).items || PANEL.items).map(withId);
 
 const LS_KEY = "tablo.settings.v2";
 let S;
@@ -514,9 +519,10 @@ async function loadWallpaper() {
 
 function updateClock() {
   const now = new Date();
-  $("#timeText").textContent = now.toLocaleTimeString(LANG, {
-    hour: "2-digit", minute: "2-digit", second: S.clock.seconds ? "2-digit" : undefined, hourCycle: "h23",
-  });
+  // Без «AM» и «PM», как на экране телефона: в шрифтах часов есть только цифры.
+  $("#timeText").textContent = new Intl.DateTimeFormat(LANG, {
+    hour: CLOCK === "h23" ? "2-digit" : "numeric", minute: "2-digit", second: S.clock.seconds ? "2-digit" : undefined, hourCycle: CLOCK,
+  }).formatToParts(now).filter(p => p.type !== "dayPeriod").map(p => p.value).join("").trim();
   const fmt = {
     long:  { weekday: "long", day: "numeric", month: "long" },
     full:  { weekday: "long", day: "numeric", month: "long", year: "numeric" },
@@ -629,6 +635,7 @@ function weatherPage() {
     if (/^https?:$/.test(u.protocol) && u.hostname.includes(".")) return u.href;
   } catch {}
   if (site === "gismeteo") return "https://www.gismeteo.ru/weather-sankt-peterburg-4079/";
+  if (site === "weathercom") return "https://weather.com/" + (city ? `weather/today/l/${city.lat.toFixed(2)},${city.lon.toFixed(2)}` : "");
   // и когда своего адреса ещё нет
   return "https://yandex.ru/pogoda/" + (city ? `?lat=${city.lat.toFixed(2)}&lon=${city.lon.toFixed(2)}` : "");
 }
@@ -669,7 +676,7 @@ function renderWeatherCard() {
     fillWeather(line, w);
     line.style.fontSize = 26 * S.weather.scale / 100 + "px";
     card.append(line, el("div", null, skyText(w.code)),
-      el("small", null, T("tablo.weather.received_at", { time: new Date(w.at).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" }) })));
+      el("small", null, T("tablo.weather.received_at", { time: new Date(w.at).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit", hourCycle: CLOCK }) })));
   } else if (weatherFailed) {
     const again = el("button", "btn", T("tablo.weather.retry"));
     again.onclick = () => { weatherAsked.at = 0; weatherFailed = false; renderWeatherCard(); keepWeather(); };
@@ -1520,7 +1527,7 @@ const CUSTOM = {
     rst.onclick = () => {
       if (!confirm(T("tablo.panel.reset_tiles_question"))) return;
       if (openFolderId) closeFolder(true);
-      S.items = defaultItems(); rerender();
+      S.items = languageItems(); rerender();
     };
     box.appendChild(rst);
     return [el("div", "bm-list"), box, noteEl(T("tablo.panel.tiles_note"))];

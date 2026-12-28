@@ -43,7 +43,7 @@ public static class Session
     public static bool FirstRun { get; private set; }
 
     /// <summary>Готовые приложения первого запуска (как DefaultConfig WPF-версии).</summary>
-    private static readonly string[] DefaultApps = ["ChatGPT", "Telegram", "VK", "Discord", "Gmail"];
+    private static string[] DefaultApps => ["ChatGPT", "Telegram", Languages.Base(L.Code) == "ru" ? "VK" : "WhatsApp", "Discord", "Gmail"];
 
     public static void Load()
     {
@@ -60,6 +60,7 @@ public static class Session
                 .Select(e => new SiteConfig { Id = Guid.NewGuid().ToString("N"), Url = e.Url, Name = e.Name, IconUrl = e.IconUrl }).ToList();
         else FirstRun = false;
         if (!_readOnly && ProfileStore.Migrate(Config)) Store.SaveLater(Config);
+        if (FirstRun) TabloPage.Start(Config.Profiles[0]);
     }
 
     /// <summary>Профиль, с которого стартуем: последний открытый без пароля, иначе основной.</summary>

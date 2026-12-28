@@ -71,7 +71,7 @@ public sealed partial class SettingsPage
         var devices = RequestStats.Current.Devices(s.DeviceName);
         var kinds = RequestStats.ByKind(devices);
         Group(L.T("settings.sync.stats_group"));
-        ButtonRow(L.T("settings.sync.requests"), L.T("settings.sync.requests_hint", ("count", Number(kinds.Sum(k => k.Count)))), _statsOpen ? L.T("common.hide") : L.T("common.show"),
+        ButtonRow(L.T("settings.sync.requests"), L.T("settings.sync.requests_hint", ("count", L.Grouping(kinds.Sum(k => k.Count)))), _statsOpen ? L.T("common.hide") : L.T("common.show"),
             () => { _statsOpen = !_statsOpen; Rebuild(); });
         if (!_statsOpen) return;
         foreach (var (kind, count) in kinds)

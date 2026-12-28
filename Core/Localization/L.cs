@@ -224,9 +224,17 @@ public static partial class L
     {
         var category = "other";
         foreach (var (name, value) in args)
-            if (name == "count" && value is int or long or uint or short or byte)
-                category = PluralRules.Category(language, Convert.ToInt64(value, CultureInfo.InvariantCulture));
+            if (name == "count" && (value is Grouped g ? g.Value : value) is (int or long or uint or short or byte) and var number)
+                category = PluralRules.Category(language, Convert.ToInt64(number, CultureInfo.InvariantCulture));
         return forms.TryGetValue(category, out var text) || forms.TryGetValue("other", out text) ? text : forms.Values.First();
+    }
+
+    /// <summary>Большое число для <c>count</c>: видно с разделителями тысяч, а форму слова выбирает само число.</summary>
+    public static object Grouping(long value) => new Grouped(value);
+
+    private readonly record struct Grouped(long Value) : IFormattable
+    {
+        public string ToString(string? format, IFormatProvider? provider) => Value.ToString("#,0", provider);
     }
 
     /// <summary>Подстановка за один проход: скобки внутри самих значений (название страницы «{title}») не раскрываются.</summary>
@@ -272,6 +280,12 @@ public static partial class L
         "d MMMM, dddd" or "d MMMM yyyy" => "D",
         _ => "g",
     }, Culture);
+
+    /// <summary>
+    /// Время 24-часовое. По-русски — всегда, у остальных языков — как в <see cref="Culture"/>, то есть как у <see cref="Date"/>. Для страниц:
+    /// движок настроек Windows не знает.
+    /// </summary>
+    public static bool Is24Hour => Languages.Base(Code) == "ru" || Culture.DateTimeFormat.ShortTimePattern.Contains('H');
 
     // ───────────────────────────── встроенные страницы и скрипты ─────────────────────────────
 

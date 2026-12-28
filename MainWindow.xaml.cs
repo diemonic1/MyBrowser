@@ -405,6 +405,8 @@ public sealed partial class MainWindow : Window
         };
         Look.BareTextBox(_address);
         _address.KeyDown += Address_KeyDown;
+        _address.CopyingToClipboard += (_, e) => { if (CopyAddress()) e.Handled = true; };
+        _address.CuttingToClipboard += (_, e) => { if (!CopyAddress()) return; e.Handled = true; _address.SelectedText = ""; };
         GuardAddressFocus();
         _address.GotFocus += (_, _) =>
         {
@@ -921,6 +923,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Подключает стартовую к движку. Открыта вкладка — после её страницы, чтобы не отнимать у неё время; понадобилась раньше — сразу.</summary>
     private async Task StartHomeAsync(PageView home)
     {
+        var attached = false;
         try
         {
             if (_active is { IsSettings: false }) await Task.WhenAny(_homeGo.Task, FirstPageAsync(home));
@@ -930,6 +933,7 @@ public sealed partial class MainWindow : Window
             await home.Context.ReadyAsync();
             if (_home != home) return;
             await engine.AttachAsync(home);
+            attached = true;
             if (_home != home) return; // профиль уже сменили
             EngineStarted(home.Context);
             var cw = home.CoreWebView2;
@@ -963,6 +967,7 @@ public sealed partial class MainWindow : Window
             Journal.Log(ex);
             Fail(home);
             MarkDrawn(home, null); // показывать нечего, но и ждать тоже
+            if (!attached && ex is TimeoutException) LoadWhenLate(home, () => _home == home && !LeftAlone(home), () => _ = StartHomeAsync(home));
         }
     }
 
@@ -1138,14 +1143,44 @@ public sealed partial class MainWindow : Window
         tab.Context.Store.RecordVisit(tab.Url, tab.Title, null);
     }
 
+    /// <summary>
+    /// Страницу перестали ждать, и на её месте ошибка, а она всё-таки подключилась: загрузить, как будто ошибки не было. Звать, только пока на
+    /// страницу ничего не подписано, — иначе всё подписалось бы дважды.
+    /// </summary>
+    private async void LoadWhenLate(PageView view, Func<bool> stillNeeded, Action load)
+    {
+        await Task.WhenAny(view.Connected, view.Gone);
+        if (!view.Connected.IsCompleted || !stillNeeded()) return;
+        Journal.Log(new Exception("Страница подключилась к движку позже, чем её ждали: загружаю"));
+        if (_failed == view) _failed = null;
+        UpdateLoading();
+        load();
+    }
+
+    /// <summary>Вкладка с ошибкой ожила: открывается адрес, который на ней просили последним.</summary>
+    private void LoadLate(BrowserTab tab, string? url)
+    {
+        var w = Host(tab);
+        if (w._failed == tab.View) { w._failed = null; w.UpdateLoading(); }
+        // Без адреса вкладку открывает другая страница; ей уже ответили, что окна не будет, но адрес у вкладки есть.
+        url ??= IsSaved(tab.Url) ? tab.Url : null;
+        tab.Title = "";
+        tab.Loading = true;
+        w._strip.Refresh(tab);
+        if (tab == w._active) { w.UpdateReloadGlyph(); w.SetTitle(TitleOf(tab)); }
+        tab.Loaded = LoadTabAsync(tab, url);
+    }
+
     private async Task LoadTabAsync(BrowserTab tab, string? url)
     {
+        var attached = false;
         try
         {
             var engine = tab.Context.Engine; // запускается, пока читаются данные
             await tab.Context.ReadyAsync();
             if (tab.Removed) return;
             await engine.AttachAsync(tab.View);
+            attached = true;
             if (tab.Removed) return;
             Host(tab).EngineStarted(tab.Context);
             var cw = tab.View.CoreWebView2;
@@ -1251,6 +1286,7 @@ public sealed partial class MainWindow : Window
                 if (tab == w._active) { w.UpdateReloadGlyph(); w.SetTitle(TitleOf(tab)); }
                 w.Fail(tab.View);
                 MarkDrawn(tab.View, tab);
+                if (!attached && ex is TimeoutException) LoadWhenLate(tab.View, () => !tab.Removed && !Host(tab).LeftAlone(tab.View), () => LoadLate(tab, url));
             }
         }
     }
@@ -1631,6 +1667,14 @@ public sealed partial class MainWindow : Window
             Session.SaveSoon();
         }
         tab.View.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Из строки адреса инкогнито копируем сами: само поле положило бы адрес и в журнал буфера Windows. false — вкладка обычная.</summary>
+    private bool CopyAddress()
+    {
+        if (!ActiveContext.IsIncognito || _address.SelectedText is not { Length: > 0 } text) return false;
+        CopyText(text, incognito: true);
+        return true;
     }
 
     private bool AddressFocused => _address.FocusState != FocusState.Unfocused;

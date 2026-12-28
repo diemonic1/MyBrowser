@@ -193,4 +193,29 @@ public class DataTransferTests
         Assert.Empty(Directory.GetFiles(TestData.Root, "вор.txt", SearchOption.AllDirectories));
         Assert.Equal("ok", File.ReadAllText(Path.Combine(Store.Dir, "config.json")));
     }
+
+    [Fact]
+    public void Значок_пишется_хотя_его_как_раз_читают()
+    {
+        var files = new FolderFiles(TestData.NewFolder());
+        files.WriteChecked("tab-icons/a.png", [1]);
+        var reading = File.Open(files.PathOf("tab-icons/a.png"), FileMode.Open, FileAccess.Read, FileShare.Read);
+        _ = Task.Delay(50).ContinueWith(_ => reading.Dispose());
+        files.WriteChecked("tab-icons/a.png", [2, 3]);
+        Assert.Equal([2, 3], files.Read("tab-icons/a.png"));
+        // Занят надолго — ошибка, а прежний значок цел.
+        using (File.Open(files.PathOf("tab-icons/a.png"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.Throws<IOException>(() => files.WriteChecked("tab-icons/a.png", [4]));
+        Assert.Equal([2, 3], files.Read("tab-icons/a.png"));
+    }
+
+    [Fact]
+    public void Один_значок_пишут_сразу_многие()
+    {
+        var files = new FolderFiles(TestData.NewFolder());
+        Parallel.For(0, 200, new ParallelOptions { MaxDegreeOfParallelism = 16 }, i => files.WriteChecked("tab-icons/a.png", Enumerable.Repeat((byte)i, 5000).ToArray()));
+        var left = files.Read("tab-icons/a.png")!;
+        Assert.Equal(5000, left.Length);
+        Assert.Single(left.Distinct());
+    }
 }

@@ -1104,6 +1104,7 @@
   "tablo.panel.weather.site": "Открывать",
   "tablo.panel.weather.site_yandex": "Яндекс Погода",
   "tablo.panel.weather.site_gismeteo": "Gismeteo, Санкт-Петербург",
+  "tablo.panel.weather.site_weather_com": "Weather.com",
   "tablo.panel.weather.site_other": "Другой сайт",
   "tablo.panel.weather.site_url": "Адрес",
   "tablo.panel.weather.site_url_title": "Адрес сайта",

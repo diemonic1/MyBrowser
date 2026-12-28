@@ -529,6 +529,13 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
                 if (live.AdoptIds(union.Items)) host.CommitProfile(p, live, false);
                 return live.Copy();
             });
+            // Табло здесь ещё не меняли, а у профиля на других устройствах оно уже есть (нет файла — русское): верх берёт оно, иначе здешний
+            // набор плиток заменил бы его там.
+            if (!dry && TabloDefaults.IsStarter(data.Files.Read(TabloFiles[0])))
+            {
+                data.Files.Delete(TabloFiles[0]);
+                await host.Ui(() => { host.FilesChanged(p, [TabloFiles[0]]); return true; });
+            }
         }
         var local = isHistory ? data.CaptureHistory() : data.Capture();
         if (!isHistory)

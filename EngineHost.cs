@@ -343,6 +343,7 @@ public sealed class EngineHost
             var color = e.IsErrorPage ? Look.ContentBg : Microsoft.UI.Colors.White;
             if (view.DefaultBackgroundColor != color) view.DefaultBackgroundColor = color;
         };
+        view.SetConnected();
     }
 
     /// <summary>

@@ -214,4 +214,50 @@ public sealed class LocalizationTests : IDisposable
         Assert.Contains("| off |", english);
         Assert.Equal(items, ExtensionListFile.Read(english).Items);
     }
+
+    [Fact]
+    public void Большое_число_с_разделителями_и_формой_слова()
+    {
+        Language("en", """{ "a.hint": { "one": "{count} request", "other": "{count} requests" }, "a.text": "All: {count}." }""");
+        L.Use("en", _folder);
+        Assert.Equal(["1 request", "2 requests", "12,345 requests"], new[] { 1L, 2, 12345 }.Select(n => L.T("a.hint", ("count", L.Grouping(n)))));
+        Assert.Equal("All: 12,345.", L.T("a.text", ("count", L.Grouping(12345))));
+        Language("ru", """{ "a.hint": { "one": "{count} запрос", "few": "{count} запроса", "many": "{count} запросов", "other": "{count} запроса" } }""");
+        L.Use("ru", _folder);
+        Assert.Equal(1021L.ToString("#,0", L.Culture) + " запрос", L.T("a.hint", ("count", L.Grouping(1021))));
+        Assert.Equal("5 запросов", L.T("a.hint", ("count", L.Grouping(5))));
+    }
+
+    [Fact]
+    public void Часы_по_русски_всегда_24_часовые_а_иначе_как_принято_в_языке()
+    {
+        foreach (var code in new[] { "ru", "en", "de" }) Language(code, """{ "a.x": "x" }""");
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            var twelve = (CultureInfo)CultureInfo.GetCultureInfo("ru-RU").Clone();
+            twelve.DateTimeFormat.ShortTimePattern = "h:mm tt";
+            CultureInfo.CurrentCulture = twelve;
+            L.Use("ru", _folder);
+            Assert.True(L.Is24Hour);
+            L.Use("en", _folder);
+            Assert.False(L.Is24Hour);
+            L.Use("de", _folder);
+            Assert.True(L.Is24Hour);
+            // Язык системы тот же — действует то, что человек выбрал в Windows.
+            var own = (CultureInfo)CultureInfo.GetCultureInfo("en-US").Clone();
+            own.DateTimeFormat.ShortTimePattern = "HH:mm";
+            CultureInfo.CurrentCulture = own;
+            L.Use("en", _folder);
+            Assert.True(L.Is24Hour);
+        }
+        finally { CultureInfo.CurrentCulture = before; }
+    }
+
+    [Theory]
+    [InlineData("doesn't", "Sync doesn’t make these requests."), InlineData("doesn’t", "It doesn't"), InlineData("ещЕ", "Еще раз"), InlineData("make  SYNC", "Sync doesn’t make these requests.")]
+    public void Поиск_не_различает_апострофы_и_ё(string query, string text) => Assert.True(SearchText.Matches(text, SearchText.Words(query)));
+
+    [Fact]
+    public void Поиск_требует_все_слова() => Assert.False(SearchText.Matches("Sync doesn’t make", SearchText.Words("sync don't")));
 }

@@ -175,8 +175,11 @@ public sealed class PageTranslation
     }
 
     /// <summary>Переводчик отказал: новых запросов нет, переведённое остаётся, на кнопке — «Повторить».</summary>
-    private void Fail(CancellationTokenSource run, Exception ex)
+    private async void Fail(CancellationTokenSource run, Exception ex)
     {
+        // Со страницы ушли — её «мира» больше нет, и движок отвечает «параметр задан неверно» раньше, чем говорит о новой странице (Reset).
+        // Подождать эту весть: придёт — перевод просто отменён, нет — это настоящая ошибка.
+        if (ex is ArgumentException) await Task.Delay(1000);
         if (run.IsCancellationRequested || run != _run) return; // страница сменилась или показали оригинал
         run.Cancel();
         Journal.Log(ex);
@@ -193,6 +196,7 @@ public sealed class PageTranslation
         // Язык не определён (перевод начали из меню страницы) — предлагать кнопкой нечего.
         Set(From.Length > 0 ? TranslateState.Offered : TranslateState.None);
         try { await EvalAsync(await PrepareAsync(), "__mbTranslate.restore()"); }
+        catch (ArgumentException) { /* страницы, которой возвращали текст, уже нет */ }
         catch (Exception ex) { Journal.Log(ex); }
     }
 

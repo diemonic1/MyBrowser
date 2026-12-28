@@ -507,7 +507,7 @@ public sealed partial class MainWindow
                 Add(L.T("common.open_in_incognito_window"), () => OpenInIncognitoWindow(node.Url!), opens: true);
                 Add(L.T("common.open_in_incognito_tab"), () => OpenInIncognitoTab(node.Url!), opens: true);
             }
-            Add(L.T("common.copy_link"), () => CopyText(node.Url!));
+            Add(L.T("common.copy_link"), () => CopyText(node.Url!, WindowContext.IsIncognito));
             Sep();
             Add(L.T("common.edit_ellipsis"), () => EditBookmark(node));
             Add(L.T("common.delete"), () => Session.Bookmarks.Remove(node));

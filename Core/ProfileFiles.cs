@@ -65,13 +65,16 @@ public static class JsonFiles
     private static readonly ConcurrentDictionary<string, (long Length, DateTime Time)> Ours = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, object> Locks = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Один файл пишет один поток за раз.</summary>
+    internal static object LockOf(string full) => Locks.GetOrAdd(full, _ => new object());
+
     /// <summary>
     /// Записывает файл; ошибка — исключение. <paramref name="durable"/> — дождаться, пока данные лягут на диск
     /// (для ключей профилей и смены пароля); обычным сохранениям хватает подмены через временный файл и .bak.
     /// </summary>
     public static void Write(string full, byte[] data, bool durable)
     {
-        lock (Locks.GetOrAdd(full, _ => new object()))
+        lock (LockOf(full))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             var tmp = full + ".tmp";
@@ -211,11 +214,26 @@ public sealed class FolderFiles : ProfileFiles
     {
         var full = PathOf(path);
         if (path.EndsWith(".json")) { JsonFiles.Write(full, data, durable); return; }
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        using var fs = new FileStream(full, FileMode.Create, FileAccess.Write, FileShare.None);
-        fs.Write(data);
-        fs.Flush(flushToDisk: durable);
+        lock (JsonFiles.LockOf(full)) // значок сайта пишут несколько вкладок сразу
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            using var fs = OpenForWriting(full);
+            fs.Write(data);
+            fs.Flush(flushToDisk: durable);
+        }
     }
+
+    /// <summary>Файл как раз читают (мы сами, антивирус, индексатор) — это доли секунды: ещё несколько попыток.</summary>
+    private static FileStream OpenForWriting(string full)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { return new FileStream(full, FileMode.Create, FileAccess.Write, FileShare.None); }
+            catch (IOException ex) when (attempt < 5 && (ex.HResult & 0xFFFF) is SharingViolation or LockViolation) { Thread.Sleep(20 * attempt); }
+        }
+    }
+
+    private const int SharingViolation = 32, LockViolation = 33;
 
     public override void Delete(string path)
     {

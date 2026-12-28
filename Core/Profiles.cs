@@ -263,10 +263,12 @@ public static class ProfileStore
 
     /// <summary>
     /// Удаляет все данные профиля (обе папки, запечатанные копии); занятые файлы пробует до 5 секунд. Удалилось не всё — остаётся отметка,
-    /// и остальное уберёт следующий запуск (<see cref="FinishDeleted"/>).
+    /// и остальное уберёт следующий запуск (<see cref="FinishDeleted"/>). Папку движка в это время ещё открывает WebView2 (зависший при подключении) —
+    /// отметка тоже остаётся: он может создать папку заново уже после удаления.
     /// </summary>
     public static void DeleteAll(ProfileInfo p)
     {
+        var opening = IsOpening(p.Id);
         try
         {
             Directory.CreateDirectory(WebRoot);
@@ -275,7 +277,7 @@ public static class ProfileStore
         catch (Exception ex) { Journal.Log(ex); }
         foreach (var d in FoldersOf(p.Id)) ProfileVault.DeleteFolder(d);
         IncognitoTemplate.Remove(p.Id);
-        DeleteLeft(p.Id);
+        DeleteLeft(p.Id, keepMark: opening);
     }
 
     /// <summary>
@@ -296,8 +298,10 @@ public static class ProfileStore
 
     private static string[] FoldersOf(string id) => [ProfileDir(id), Path.Combine(WebRoot, id)];
 
-    /// <summary>Одна попытка, без ожиданий; удалено всё — уходит и отметка.</summary>
-    private static void DeleteLeft(string id)
+    private static bool IsOpening(string id) => EngineFolders.IsOpening(Path.Combine(WebRoot, id, "WebView2"));
+
+    /// <summary>Одна попытка, без ожиданий; удалено всё, и папку никто не открывает — уходит и отметка.</summary>
+    private static void DeleteLeft(string id, bool keepMark = false)
     {
         foreach (var d in FoldersOf(id))
             try { if (Directory.Exists(d)) Directory.Delete(d, recursive: true); } catch (Exception ex) { Journal.Log(ex); }
@@ -305,7 +309,7 @@ public static class ProfileStore
         var clean = true;
         foreach (var f in old.Concat([WebVaultPath(id), RecoveryVaultPath(id)])) clean &= TryDelete(f);
         PasswordChange.Forget(id);
-        if (clean && !FoldersOf(id).Any(Directory.Exists)) TryDelete(DeletedMark(id));
+        if (clean && !keepMark && !IsOpening(id) && !FoldersOf(id).Any(Directory.Exists)) TryDelete(DeletedMark(id));
     }
 
     private static bool TryDelete(string file)

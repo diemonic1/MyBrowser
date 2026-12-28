@@ -296,4 +296,52 @@ public class SyncDevicesTests
         Assert.Contains("Обновите MyBrowser", (await Assert.ThrowsAsync<InvalidDataException>(() => a.Sync())).Message);
         Assert.Equal("x", a.Titles);
     }
+
+    // ───────────────────────────── с чего начинается табло (TabloDefaults) ─────────────────────────────
+
+    private const string Tablo = "tablo/settings.json";
+    private static byte[] Starter() => Encoding.UTF8.GetBytes(TabloDefaults.Starter(TabloDefaultsTests.Panel, "en")!.ToJsonString());
+
+    [Fact]
+    public async Task Английское_устройство_не_меняет_русское_табло_которое_не_трогали()
+    {
+        var a = New("a");
+        a.Data.Bar = [Link("x")];
+        await a.Sync();
+        var b = New("b");
+        b.Data.Files.Write(Tablo, Starter());
+        await b.Sync();
+        await a.Sync();
+        Assert.Null(a.Data.Files.Read(Tablo));
+        Assert.Null(b.Data.Files.Read(Tablo)); // у профиля табло русское — и здесь такое же
+    }
+
+    [Theory, InlineData("a", "b"), InlineData("b", "a")]
+    public async Task Английское_устройство_не_меняет_табло_которое_настроено(string first, string second)
+    {
+        var a = New(first);
+        a.Data.Files.Write(Tablo, TestData.Bytes("""{"clock":{},"items":[]}"""));
+        await a.Sync();
+        var b = New(second);
+        b.Data.Files.Write(Tablo, Starter());
+        await b.Sync();
+        await a.Sync();
+        Assert.Equal("""{"clock":{},"items":[]}""", Encoding.UTF8.GetString(a.Data.Files.Read(Tablo)!));
+        Assert.Equal(a.Data.Files.Read(Tablo), b.Data.Files.Read(Tablo));
+    }
+
+    [Theory, InlineData("a", "b"), InlineData("b", "a")]
+    public async Task Табло_начатое_по_английски_одинаково_на_всех_устройствах(string first, string second)
+    {
+        var a = New(first);
+        var starter = Starter();
+        a.Data.Files.Write(Tablo, starter);
+        await a.Sync();
+        var b = New(second);
+        b.Data.Files.Write(Tablo, Starter()); // те же плитки, но свои id
+        await b.Sync();
+        await a.Sync();
+        Assert.Equal(starter, a.Data.Files.Read(Tablo));
+        Assert.Equal(starter, b.Data.Files.Read(Tablo));
+    }
 }
