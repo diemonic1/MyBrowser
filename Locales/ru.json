@@ -1565,7 +1565,7 @@
   "settings.extensions.icon_gap": "Отступ между значками у строки адреса",
   "settings.extensions.icon_gap_hint": "Промежуток между закреплёнными расширениями и кнопками менеджеров.",
   "settings.extensions.popup_mode": "Вид попапа",
-  "settings.extensions.popup_mode_hint": "Профессиональный — подробный список с кнопками. Компактный — короткий, как в Яндекс Браузере.",
+  "settings.extensions.popup_mode_hint": "Профессиональный — подробный список с кнопками. Компактный — короткий.",
   "settings.extensions.popup_professional": "Профессиональный",
   "settings.extensions.popup_compact": "Компактный",
   "settings.extensions.install_group": "Установка",

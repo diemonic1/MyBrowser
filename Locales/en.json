@@ -1565,7 +1565,7 @@
   "settings.extensions.icon_gap": "Space between icons by the address bar",
   "settings.extensions.icon_gap_hint": "The gap between pinned extensions and the manager buttons.",
   "settings.extensions.popup_mode": "Popup view",
-  "settings.extensions.popup_mode_hint": "Professional is a detailed list with buttons. Compact is a short one, as in Yandex Browser.",
+  "settings.extensions.popup_mode_hint": "Professional is a detailed list with buttons. Compact is a short one.",
   "settings.extensions.popup_professional": "Professional",
   "settings.extensions.popup_compact": "Compact",
   "settings.extensions.install_group": "Installation",
