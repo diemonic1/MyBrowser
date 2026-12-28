@@ -50,6 +50,7 @@ internal static class PageHost
     /// </summary>
     public static void MoveTo(WebView2 view, nint window)
     {
+        if (view is PageView page && BridgeOf(window) is not 0 and var bridge) page.SetParentWindow(bridge);
         foreach (var (host, owner) in Owners)
             if (owner.TryGetTarget(out var v) && v == view && IsWindow(host)) { Reparent(host, window); return; }
     }
@@ -122,9 +123,11 @@ internal static class PageHost
     private static void Reparent(nint host, nint window)
     {
         if (GetAncestor(host, 2 /* GA_ROOT */) == window) return;
-        var bridge = FindWindowExW(window, 0, "Microsoft.UI.Content.DesktopChildSiteBridge", null);
-        if (bridge != 0) SetParent(host, bridge);
+        if (BridgeOf(window) is not 0 and var bridge) SetParent(host, bridge);
     }
+
+    /// <summary>Окно внутри окна программы, где WinUI рисует содержимое: в нём WebView2 и создаёт страницы.</summary>
+    private static nint BridgeOf(nint window) => FindWindowExW(window, 0, "Microsoft.UI.Content.DesktopChildSiteBridge", null);
 
     private static nint OnHook(int code, nint wParam, nint lParam)
     {

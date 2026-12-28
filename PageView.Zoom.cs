@@ -20,6 +20,21 @@ public partial class PageView
     /// <summary>На странице что-то развёрнуто во весь экран (видео).</summary>
     internal bool FullScreenElement { get; private set; }
 
+    /// <summary>
+    /// Сказать движку, в каком окне теперь страница: от него он отсчитывает место выпадающих списков, выбора даты и подсказок.
+    /// WebView2 из WinUI при переносе этого не делает, и список открывался над прежним окном (docs/ARCHITECTURE.md, п. 42).
+    /// </summary>
+    internal void SetParentWindow(nint window)
+    {
+        if (_controller is not { } controller) return; // ещё подключается — создастся сразу в нужном или перенесут после (EngineHost.AttachAsync)
+        try
+        {
+            if (controller.ParentWindow?.WindowHandle != (ulong)window)
+                controller.ParentWindow = CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)window);
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
     private void AttachZoom(CoreWebView2 cw)
     {
         try { _controller = ControllerCatch.Take(cw); }
