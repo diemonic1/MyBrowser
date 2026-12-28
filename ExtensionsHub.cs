@@ -474,7 +474,7 @@ public static class ExtensionsHub
 
     // ───────────────────────────── список в файле ─────────────────────────────
 
-    /// <summary>Сохранить список расширений профиля в текстовый файл (<see cref="ExtensionListFile"/>).</summary>
+    /// <summary>Сохранить список расширений профиля в текстовый файл (<see cref="ExtensionListFile"/>): сразу в папку загрузок, без окна выбора места.</summary>
     public static async Task ExportListAsync()
     {
         try
@@ -486,16 +486,9 @@ public static class ExtensionsHub
                 if (Dialogs() is { } none) await none.Info("Сохранять нечего", "В этом профиле нет расширений.");
                 return;
             }
-            var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = $"extensions_{DateTime.Now:yyyy-MM-dd}" };
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, Hwnd());
-            picker.FileTypeChoices.Add("Текстовый файл", [".txt"]);
-            Windows.Storage.StorageFile? file;
-            Picking = true;
-            try { file = await picker.PickSaveFileAsync(); }
-            finally { Picking = false; }
-            if (file == null) return;
-            await File.WriteAllTextAsync(file.Path, ExtensionListFile.Write(items, DateTime.Now), new System.Text.UTF8Encoding(true));
-            if (Dialogs() is { } d) await d.Info("Список сохранён", $"Расширений в списке: {items.Count}.");
+            var path = Downloads.UniquePath(Downloads.Folder(), $"extensions_{DateTime.Now:yyyy-MM-dd}.txt");
+            await File.WriteAllTextAsync(path, ExtensionListFile.Write(items, DateTime.Now), new System.Text.UTF8Encoding(true));
+            if (Dialogs() is { } d) await d.Info("Список сохранён", $"Расширений в списке: {items.Count}. Файл в папке загрузок:\n{path}");
         }
         catch (Exception ex)
         {
