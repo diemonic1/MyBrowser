@@ -826,6 +826,7 @@
   "engine.profile_closed_page": "The profile is closed, so the page can’t be opened.",
   "engine.page_closed_attaching": "The page was closed while it was connecting.",
   "engine.page_closed_early": "The page was closed before it connected.",
+  "engine.start_timeout": "The browser engine didn’t start within {seconds} s. Exit MyBrowser from the system tray and start it again.",
   "engine.attach_timeout": "The page didn’t connect to the engine within {seconds} s.",
   "error_page.back_button": "Go back",
   "error_page.retry_button": "Try again",
