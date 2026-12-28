@@ -13,5 +13,5 @@
 @font-face{font-family:'Tablo Sans Display Regular Italic';src:url('TabloSansDisplay-RegularItalic.woff2') format('woff2');font-weight:normal;font-style:normal;font-display:swap}
 @font-face{font-family:'Tablo Sans Display Bold';src:url('TabloSansDisplay-Bold.woff2') format('woff2');font-weight:normal;font-style:normal;font-display:swap}
 
-/* Special Sans — вариативный встроенный шрифт (толщина 100–900) */
-@font-face{font-family:'Special Sans';src:url('SpecialSansVariable.ttf') format('truetype');font-weight:100 900;font-style:normal;font-display:swap}
+/* Special Sans Digits — встроенный шрифт часов: в нём только цифры и двоеточие, начертание одно */
+@font-face{font-family:'Special Sans Digits';src:url('SpecialSansDigits.ttf') format('truetype');font-weight:normal;font-style:normal;font-display:swap}

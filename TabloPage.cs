@@ -248,8 +248,25 @@ public static class TabloPage
     {
         var all = (JsonObject)Panel["defaults"]!.DeepClone();
         if (saved != null) Over(all, saved);
+        FixFonts(all);
         if (all["items"] is not JsonArray) all["items"] = DefaultItems();
         return all;
+    }
+
+    /// <summary>Шрифты, которые можно выбрать для этой настройки: у некоторых есть только цифры — они лишь для часов.</summary>
+    public static JsonArray FontsFor(string path) =>
+        new(Panel["fonts"]!.AsArray().Where(f => f!.AsArray().Count < 3 || f[2]!.ToString() == path).Select(f => f!.DeepClone()).ToArray());
+
+    /// <summary>Убранный шрифт Special Sans и шрифт не на своём месте — на стандартный. То же — в loadSettings в tablo.js.</summary>
+    private static void FixFonts(JsonObject all)
+    {
+        foreach (var part in new[] { "clock", "date", "search" })
+        {
+            if (all[part] is not JsonObject o) continue;
+            var font = o["font"]?.ToString();
+            var only = Panel["fonts"]!.AsArray().FirstOrDefault(f => f![0]!.ToString() == font)?.AsArray() is { Count: > 2 } own ? own[2]!.ToString() : null;
+            if (font == "Special Sans" || only != null && only != part + ".font") o["font"] = Panel["defaults"]![part]!["font"]!.DeepClone();
+        }
     }
 
     /// <summary>Как deepMerge в tablo.js.</summary>

@@ -213,6 +213,9 @@ function loadSettings() {
   for (const key of ["clock.font", "date.font", "search.font"]) {
     const v = getPath(S, key);
     if (typeof v === "string" && v.startsWith("Yandex Sans ")) setPath(S, key, v.replace(/^Yandex Sans /, "Tablo Sans "));
+    // Special Sans заменён на Special Sans Digits, а тот годится только для часов (то же — TabloPage.FixFonts)
+    const only = PANEL.fonts.find(f => f[0] === v)?.[2];
+    if (v === "Special Sans" || only && only !== key) setPath(S, key, getPath(DEFAULTS, key));
   }
 }
 let saveTimer;
@@ -256,8 +259,8 @@ const FONTS = [
   ].map(([kind, style, w]) => ({
     name: `Tablo Sans ${kind} ${style}`, w, bundled: true,
   })),
-  // Special Sans — вариативный встроенный шрифт из папки fonts (толщина 100–900)
-  { name: "Special Sans", bundled: true },
+  // Special Sans Digits — встроенный шрифт часов: только цифры и двоеточие, начертание одно
+  { name: "Special Sans Digits", w: 400, bundled: true },
 ];
 const loadedFonts = new Set();
 const missingFonts = new Set(); // выбраны, но в системе не установлены
@@ -1464,7 +1467,7 @@ function cFont(label, path) {
   const hint = el("div", "font-hint", "Шрифт не установлен на этом компьютере. Установите его файлы .ttf и обновите страницу.");
   hint.dataset.path = path;
   hint.style.display = missingFonts.has(getPath(S, path)) ? "" : "none";
-  const r = cSelect(label, path, PANEL.fonts);
+  const r = cSelect(label, path, PANEL.fonts.filter(f => !f[2] || f[2] === path));
   r.addEventListener("input", updateFontHints);
   const wrap = el("div");
   wrap.append(r, hint);

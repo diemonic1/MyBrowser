@@ -191,7 +191,7 @@ public sealed partial class SettingsPage
     /// <summary>Шрифтов под сорок — не плашками, а меню.</summary>
     private void FontRow(string title, string hint, string path, string current)
     {
-        var fonts = Options(TabloPage.Panel["fonts"]);
+        var fonts = Options(TabloPage.FontsFor(path));
         string Caption() => current + "  ▾";
         FrameworkElement button = null!;
         button = Button(Caption(), () => Look.Menu(fonts.Select(f => new Look.MenuItem(f.Item2, f.Item1 == current, () =>

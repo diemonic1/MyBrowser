@@ -2,10 +2,11 @@
 // браузера (SettingsPage.Start.cs). Новую настройку добавлять сюда — появится в обоих местах.
 // Внутри PANEL — строгий JSON без комментариев: программа читает его от первой «{» после «=» до последней «}».
 // label — подпись в панели; title и hint — название и пояснение в настройках браузера (нет — берётся label).
+// fonts — шрифт и подпись; третьим — единственная настройка, где его можно выбрать (в шрифте только цифры).
 // custom — то, что каждая сторона рисует сама; when — показывать, только если у другой настройки такое значение.
 const PANEL = {
 "defaults": {
-  "clock": {"show": true, "font": "Special Sans", "weight": 100, "size": 90, "height": 100, "color": "#ffffff", "spacing": 0, "seconds": false, "shadowColor": "#000000", "shadowOpacity": 0.5, "shadowX": 4, "shadowY": 5, "shadowBlur": 4},
+  "clock": {"show": true, "font": "Special Sans Digits", "weight": 400, "size": 90, "height": 100, "color": "#ffffff", "spacing": 0, "seconds": false, "shadowColor": "#000000", "shadowOpacity": 0.5, "shadowX": 4, "shadowY": 5, "shadowBlur": 4},
   "date": {"show": true, "font": "Roboto", "weight": 300, "size": 20, "color": "#ffffff", "opacity": 0.85, "shadowColor": "#000000", "shadowOpacity": 0.6, "shadowX": 3, "shadowY": 2, "shadowBlur": 2, "position": "below", "gap": -9, "format": "long"},
   "weather": {"show": false, "city": null, "unit": "c", "icon": "color", "scale": 100, "site": "yandex", "siteUrl": ""},
   "layout": {"anchor": "flow", "align": "center", "top": 200, "offsetX": 0, "offsetY": -79},
@@ -60,7 +61,7 @@ const PANEL = {
   ["Tablo Sans Display Regular", "Tablo Sans Display Regular"],
   ["Tablo Sans Display Regular Italic", "Tablo Sans Display Regular Italic"],
   ["Tablo Sans Display Bold", "Tablo Sans Display Bold"],
-  ["Special Sans", "Special Sans"]
+  ["Special Sans Digits", "Special Sans Digits", "clock.font"]
 ],
 "weights": [["100", "100 — тонкий"], ["200", "200"], ["300", "300 — светлый"], ["400", "400 — обычный"], ["500", "500"], ["600", "600"], ["700", "700 — жирный"], ["800", "800"], ["900", "900"]],
 "tabs": [
