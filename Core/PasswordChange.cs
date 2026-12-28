@@ -62,7 +62,7 @@ public static class PasswordChange
         SetAside(p.Id);
         var dir = ProfileStore.ProfileDir(p.Id);
         var web = ProfileStore.PlainWebDir(p);
-        if (!DataTransfer.WaitForBrowserExit(Path.Combine(web, "EBWebView", "lockfile"), engineWait ?? TimeSpan.FromSeconds(15)))
+        if (!EngineFolders.WaitReleased(web, engineWait ?? TimeSpan.FromSeconds(15)))
             throw new IOException(L.T("password.change.engine_busy"));
         var publicKey = Convert.FromBase64String(crypto.PublicKey);
         var mark = new Mark { Sets = true, PublicKey = crypto.PublicKey, HasData = HasData(dir), HasWeb = Directory.Exists(web) };

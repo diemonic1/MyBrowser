@@ -305,7 +305,8 @@ internal sealed class OtherProfile
         catch (Exception ex) { Journal.Log(ex); }
         // Приостановленное докачивается: вкладок больше нет, продолжить его было бы негде, а отменять молча нельзя.
         if (!_closed && _tabs.IsEmpty)
-            foreach (var d in _downloads.Items.Where(d => d.State == DownloadState.Paused && d.Operation is { CanResume: true }).ToList()) Downloads.Resume(d);
+            foreach (var d in _downloads.Items.Where(d => d.State == DownloadState.Paused && d.Operation is { CanResume: true }).ToList())
+                Steps.Each(() => Downloads.Resume(d));
         EndIfUnused();
     }
 
@@ -317,7 +318,7 @@ internal sealed class OtherProfile
         if (_engine is { } engine)
         {
             engine.Died -= OnDied;
-            engine.Release(); // работают его фоновые приложения — движок остаётся
+            Steps.Each(engine.Release); // работают его фоновые приложения — движок остаётся. Ошибка здесь не оставит профиль расшифрованным
         }
         if (TakeVault() is { } vault)
         {

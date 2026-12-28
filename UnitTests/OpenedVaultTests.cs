@@ -170,6 +170,53 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
         Assert.False(ProfileSealing.SealFailed(_a.Id));
     }
 
+    [Fact]
+    public async Task Страница_подключалась_дольше_ожидания_папка_запечатывается_сама_когда_это_кончится()
+    {
+        var a = await Open(_a);
+        var before = File.ReadAllBytes(ProfileStore.WebVaultPath(_a.Id));
+        using (EngineFolders.Open(a.Work.Path))
+        {
+            ProfileSealing.Start(a, Task.CompletedTask); // процесса движка нет — ждать будто бы нечего
+            Assert.False(await ProfileSealing.WaitAsync(_a.Id));
+            Assert.Equal(before, File.ReadAllBytes(ProfileStore.WebVaultPath(_a.Id)));
+            await Assert.ThrowsAsync<PreviousSessionException>(() => // и открыть старую копию нельзя
+                WorkFolder.Open(_a, _keys.Private, ProfileSealing.WaitAsync(_a.Id), protect: _ => { }).Unpacked);
+            TestData.WriteText(a.Work.Path, New, "вход");
+        }
+        for (var i = 0; i < 100 && ProfileSealing.SealFailed(_a.Id); i++) await Task.Delay(50);
+        Assert.True(await ProfileSealing.EnsureAsync(_a));
+        Assert.DoesNotContain(a.Work.Path, Folders());
+        Assert.Contains(New, Archive(_a).Keys);
+    }
+
+    /// <summary>Так закрывается вкладка: сломался любой шаг — последняя вкладка всё равно уходит, и профиль запечатывается.</summary>
+    [Fact]
+    public async Task Ошибка_при_закрытии_вкладки_не_оставляет_профиль_расшифрованным()
+    {
+        var a = await Open(_a);
+        TestData.WriteText(a.Work.Path, New, "вход");
+        var (users, tab, closed) = (new SessionUsers(), new object(), false);
+        users.Enter(tab);
+        Steps.Each(
+            () => throw new InvalidOperationException("полоса вкладок"),
+            () => closed = true,
+            () => throw new ArgumentException("страница"),
+            () => { if (users.Leave(tab)) ProfileSealing.Start(a, Task.CompletedTask); });
+        Assert.True(closed);
+        Assert.False(OpenedVault.IsOpen(_a.Id));
+        Assert.True(await ProfileSealing.WaitAsync(_a.Id));
+        Assert.Contains(New, Archive(_a).Keys);
+    }
+
+    [Fact]
+    public async Task Зависшая_работа_не_держит_дольше_предела_а_её_ошибка_не_мешает()
+    {
+        Assert.False(await Steps.WithinAsync(new TaskCompletionSource().Task, TimeSpan.FromMilliseconds(50)));
+        Assert.True(await Steps.WithinAsync(Task.CompletedTask, TimeSpan.FromSeconds(5)));
+        Assert.True(await Steps.WithinAsync(Task.FromException(new IOException()), TimeSpan.FromSeconds(5)));
+    }
+
     /// <summary>Где оборвался сеанс (выключили питание): распаковка, работа, запись нового архива, удаление запечатанной папки.</summary>
     public enum Cut { Unpacking, Working, WritingArchive, Deleting }
 

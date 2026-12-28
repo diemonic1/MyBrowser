@@ -112,8 +112,13 @@ public static class BackgroundProfiles
         private EngineHost? _engine;
         private volatile bool _stopped;
         private Task _start = Task.CompletedTask;
+        private readonly TaskCompletionSource _stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task StartAsync() => _start = StartCoreAsync();
+        /// <summary>Дольше запускающуюся страницу не ждём. Обычно она создаётся за секунду, первый запуск движка бывает и 5 с.</summary>
+        private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(10);
+
+        /// <summary>Кончается, когда всё запущено или профиль остановили: зависший запуск не держит остальные профили.</summary>
+        public Task StartAsync() => Task.WhenAny(_start = StartCoreAsync(), _stopping.Task);
 
         private async Task StartCoreAsync()
         {
@@ -196,7 +201,9 @@ public static class BackgroundProfiles
             _stopped = true;
             ClosedNotifications.Flush(Profile.Id); // профиль сейчас откроют — его история должна быть уже на диске
             if (_engine is { Env.IsCompleted: false }) ReleaseEngine(); // ещё ждёт прежний движок своей папки — смену профиля этим не держать
-            try { await _start; } catch { /* ошибка запуска уже в журнале */ }
+            // Страница так и не создалась — её закроет сам запуск, когда она появится; папку до тех пор никто не запечатает и не удалит (EngineFolders).
+            if (!await Steps.WithinAsync(_start, StopLimit))
+                Journal.Log(new TimeoutException($"Фоновая страница профиля не создалась за {StopLimit.TotalSeconds:0} с.: профиль закрывается без неё"));
             Close();
         }
 
@@ -210,6 +217,7 @@ public static class BackgroundProfiles
         public void Close()
         {
             _stopped = true;
+            _stopping.TrySetResult();
             ClosedNotifications.Flush(Profile.Id);
             foreach (var c in _pages)
                 try { c.Close(); } catch (Exception ex) { Journal.Log(ex); }

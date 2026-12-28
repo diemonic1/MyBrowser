@@ -23,7 +23,7 @@ public static class EngineSettings
         var fresh = file + ".mybrowser";
         try
         {
-            if (!DataTransfer.WaitForBrowserExit(Path.Combine(dir, "lockfile"), TimeSpan.Zero)) return false;
+            if (!EngineFolders.WaitReleased(folder, TimeSpan.Zero)) return false;
             JsonObject state;
             if (File.Exists(file))
             {

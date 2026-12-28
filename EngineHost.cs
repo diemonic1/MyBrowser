@@ -161,19 +161,56 @@ public sealed class EngineHost
         try { beforeStart?.Invoke(); }
         catch (Exception ex) { Journal.Log(ex); }
         EngineSettings.StayOutOfBackground(Folder);
-        CoreWebView2Environment env;
-        _attaching++; // закрытие профиля дождётся: папку нельзя запечатывать, пока её открывает WebView2
-        try
+        var creating = CreateEnvironmentAsync();
+        if (!await Steps.WithinAsync(creating, StartLimit))
         {
-            // Параметры у всех движков одни (меняются только аргументы — настройкой): от них зависит, пустит ли WebView2 в занятую папку.
-            env = await CoreWebView2Environment.CreateWithOptionsAsync("", Folder,
-                new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = _args, AreBrowserExtensionsEnabled = true });
+            _ = creating.ContinueWith(t => _ = t.Exception, TaskScheduler.Default); // ответа уже никто не ждёт
+            OpenTrace.Step("движок: окружение так и не создалось");
+            throw new TimeoutException(L.T("engine.start_timeout", ("seconds", (int)StartLimit.TotalSeconds)));
         }
-        finally { _attaching--; }
+        var env = await creating;
         OpenTrace.Step("движок: окружение создано");
         env.BrowserProcessExited += (_, e) => { var (kind, pid) = (e.BrowserProcessExitKind, (int)e.BrowserProcessId); UiThread.Post(() => ProcessExited(kind, pid)); };
         ControllerCatch.Watch(env);
         return env;
+    }
+
+    /// <summary>Дольше окружение не создаётся — WebView2 завис. Обычно это доли секунды; распаковка папки и ожидание прежнего движка сюда не входят.</summary>
+    private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(30);
+
+    /// <summary>Не дождались (<see cref="StartLimit"/>) — папка всё равно считается открываемой, пока WebView2 не ответит.</summary>
+    private async Task<CoreWebView2Environment> CreateEnvironmentAsync()
+    {
+        using var opening = Opening(); // закрытие профиля дождётся: папку нельзя запечатывать, пока её открывает WebView2
+        // Параметры у всех движков одни (меняются только аргументы — настройкой): от них зависит, пустит ли WebView2 в занятую папку.
+        return await CoreWebView2Environment.CreateWithOptionsAsync("", Folder,
+            new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = _args, AreBrowserExtensionsEnabled = true });
+    }
+
+    /// <summary>WebView2 открывает папку: и сам движок, и все, кто её запечатывает или удаляет (<see cref="EngineFolders"/>), ждут конца.</summary>
+    private IDisposable Opening()
+    {
+        _attaching++;
+        return new Attaching(this, EngineFolders.Open(Folder));
+    }
+
+    private sealed class Attaching(EngineHost host, IDisposable folder) : IDisposable
+    {
+        public void Dispose()
+        {
+            host._attaching--;
+            folder.Dispose();
+        }
+    }
+
+    private bool _toldNotStarted;
+
+    /// <summary>Человек ждёт страницу, а движок не запустился: сказать один раз, а не по разу на каждую страницу.</summary>
+    private void SayNotStarted(string text)
+    {
+        if (_toldNotStarted || IsClosed || App.IsExiting) return;
+        _toldNotStarted = true;
+        _ = Notice.Info(L.T("app.engine_dead_title"), text);
     }
 
     /// <summary>Пока ждали движок, его закрыли: запускать его в этой папке уже нельзя.</summary>
@@ -200,15 +237,11 @@ public sealed class EngineHost
     internal async Task<CoreWebView2> TrackAsync(Func<Task<CoreWebView2>> attach)
     {
         ThrowIfClosed();
-        _attaching++;
-        try
-        {
-            var cw = await attach();
-            // Мост бывает единственной страницей движка: без номера процесса закрытие решило бы, что движка нет, и не стало бы его ждать.
-            if (BrowserPid == 0) BrowserPid = (int)cw.BrowserProcessId;
-            return cw;
-        }
-        finally { _attaching--; }
+        using var opening = Opening();
+        var cw = await attach();
+        // Мост бывает единственной страницей движка: без номера процесса закрытие решило бы, что движка нет, и не стало бы его ждать.
+        if (BrowserPid == 0) BrowserPid = (int)cw.BrowserProcessId;
+        return cw;
     }
 
     private CoreWebView2ControllerOptions MainProfile(CoreWebView2Environment env)
@@ -237,13 +270,11 @@ public sealed class EngineHost
         var env = await Env;
         ThrowIfClosed();
         CoreWebView2Controller page;
-        _attaching++;
-        try
+        using (Opening())
         {
             page = await env.CreateCoreWebView2ControllerAsync(CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)parent), MainProfile(env));
             PageCreated(page.CoreWebView2);
         }
-        finally { _attaching--; }
         if (!IsClosed) return page;
         page.Close();
         throw new OperationCanceledException(L.T("engine.profile_closed"));
@@ -261,14 +292,17 @@ public sealed class EngineHost
         if (IsClosed) throw new OperationCanceledException(L.T("engine.profile_closed_page"));
         // Уже подключена (OpenBlankAsync отдаёт готовую страницу вкладке или окну): повторное подключение WebView2 считает ошибкой —
         // параметры каждый раз новый объект, и он говорит «already initialized with different options».
+        // Подключилась позже, чем её ждали, — тоже: всё нужное сделал SetUp.
         if (view.CoreWebView2 != null) return;
-        await Env;
+        try { await Env; }
+        catch (TimeoutException ex)
+        {
+            SayNotStarted(ex.Message);
+            throw;
+        }
         await InWindowAsync(view);
         ThrowIfClosed();
         ThrowIfGone(view);
-        // Чьё окно движка какое — сразу, пока страница ни с кем не делила фокус (PageHost).
-        var window = PageHost.WindowOf(view);
-        var hosts = PageHost.HostsIn(window);
         try { await ConnectAsync(view); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -276,6 +310,15 @@ public sealed class EngineHost
             throw;
         }
         if (view.CoreWebView2 == null) throw new OperationCanceledException(L.T("engine.page_closed_attaching"));
+    }
+
+    /// <summary>
+    /// Всё, что нужно каждой странице, — сразу, как она подключилась, даже если ждать её уже перестали (<see cref="ConnectAsync"/>): повторный
+    /// <see cref="AttachAsync"/> увидит готовую страницу и выйдет.
+    /// </summary>
+    /// <param name="window">Окно страницы и окна движка в нём (<paramref name="hosts"/>) до подключения.</param>
+    private void SetUp(PageView view, nint window, HashSet<nint> hosts)
+    {
         OpenTrace.Once("движок: первая страница подключена");
         if (window != 0) PageHost.Claim(view, window, hosts);
         view.TraceAfterAttach();
@@ -337,7 +380,8 @@ public sealed class EngineHost
             if (IsClosed) throw new OperationCanceledException(L.T("engine.profile_closed"));
             var problem = connecting.IsCompleted ? connecting.Exception?.GetBaseException() ?? new OperationCanceledException()
                 : new TimeoutException(L.T("engine.attach_timeout", ("seconds", (int)AttachLimit.TotalSeconds)));
-            if (last || problem is OperationCanceledException) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(problem);
+            // Страница есть, а настроить её не вышло: подключать второй раз WebView2 не даст.
+            if (last || problem is OperationCanceledException || view.CoreWebView2 != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(problem);
             Journal.Log(problem);
             OpenTrace.Step("движок: страница не подключилась, ещё одна попытка");
             if (connecting.IsCompleted) connecting = null; // ещё подключается — второй раз не начать, только подождать ещё
@@ -347,15 +391,19 @@ public sealed class EngineHost
     /// <summary>Считается подключающейся, пока не кончит на самом деле: папку, которую открывает WebView2, запечатывать нельзя.</summary>
     private async Task CreateCoreAsync(PageView view, CoreWebView2Environment env)
     {
-        _attaching++;
+        using var opening = Opening();
         try
         {
+            // Чьё окно движка какое — сразу, пока страница ни с кем не делила фокус (PageHost).
+            var window = PageHost.WindowOf(view);
+            var hosts = PageHost.HostsIn(window);
             await view.EnsureCoreWebView2Async(env, MainProfile(env));
-            if (view.CoreWebView2 is { } created) PageCreated(created);
+            if (view.CoreWebView2 is not { } created) return;
+            PageCreated(created);
+            if (!view.Gone.IsCompleted) SetUp(view, window, hosts);
         }
         // Ответа уже никто не ждёт — ошибка не должна остаться незамеченной и всплыть потом как чужая.
         catch (Exception) when (view.Gone.IsCompleted || IsClosed) { }
-        finally { _attaching--; }
     }
 
     // ───────────────────────────── завершение ─────────────────────────────
@@ -405,6 +453,11 @@ public sealed class EngineHost
     private async Task FindProcessAsync()
     {
         for (var i = 0; i < 300 && _attaching > 0; i++) await Task.Delay(100);
+        await TakeProcessAsync();
+    }
+
+    private async Task TakeProcessAsync()
+    {
         if (_process != null) return;
         if (BrowserPid == 0) BrowserPid = await FindBrowserAsync();
         _process = ProcessOf(BrowserPid);
@@ -415,6 +468,12 @@ public sealed class EngineHost
         try
         {
             await _settled!;
+            if (_attaching > 0)
+            {
+                // Дольше полуминуты: запустится ли движок, ещё не известно — считать его завершившимся рано.
+                while (_attaching > 0) await Task.Delay(500);
+                await TakeProcessAsync();
+            }
             if (_process is { } process)
                 using (process) await process.WaitForExitAsync();
             _process = null;

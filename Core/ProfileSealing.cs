@@ -60,6 +60,7 @@ public static class ProfileSealing
             {
                 PrivateJournal.LogGeneral("Профиль с паролем не запечатался", ex);
                 lock (Failed) Failed[p.Id] = work;
+                if (EngineFolders.IsOpening(work.Path)) _ = SealLaterAsync(p.Id, work);
                 throw;
             }
         });
@@ -67,18 +68,31 @@ public static class ProfileSealing
         Sealing[p.Id] = new(saved, done);
     }
 
+    /// <summary>
+    /// Страница подключалась дольше, чем ждало запечатывание: запустится ли движок, было не известно. Выяснилось — папка запечатывается сама, а не
+    /// лежит расшифрованной до следующего открытия. Программа закроется раньше — запечатает сторож.
+    /// </summary>
+    private static async Task SealLaterAsync(string id, WorkFolder work)
+    {
+        try
+        {
+            await EngineFolders.OpenedAsync(work.Path).ConfigureAwait(false);
+            await work.SealAsync(EngineWait).ConfigureAwait(false);
+            lock (Failed) if (Failed.GetValueOrDefault(id) == work) Failed.Remove(id);
+        }
+        catch (Exception ex) { PrivateJournal.LogGeneral("Профиль с паролем не запечатался и после ожидания страницы", ex); }
+    }
+
     /// <summary>Ждёт запечатывания профиля; false — не запечаталось (рабочая папка осталась).</summary>
     public static async Task<bool> WaitAsync(string id)
     {
-        var ok = true;
         if (Sealing.TryGetValue(id, out var leaving))
         {
-            try { await leaving.Sealed; } catch { ok = false; /* ошибка уже в журнале */ }
+            try { await leaving.Sealed; } catch { /* ошибка уже в журнале, папка — в Failed */ }
             // Пока ждали, профиль могли открыть и закрыть ещё раз — ту запись не трогаем.
             if (Sealing.TryGetValue(id, out var now) && now == leaving) Sealing.Remove(id);
         }
-        lock (Failed) if (ok && Failed.ContainsKey(id)) ok = false;
-        return ok;
+        return !SealFailed(id); // не вышло сразу, но с тех пор запечаталась (SealLaterAsync) — всё в порядке
     }
 
     /// <summary>Ждёт запечатывания; если прошлое не удалось — пробует ещё раз. false — открывать или переделывать профиль сейчас нельзя.</summary>
@@ -87,7 +101,7 @@ public static class ProfileSealing
         if (await WaitAsync(p.Id)) return true;
         WorkFolder? work;
         lock (Failed) Failed.TryGetValue(p.Id, out work);
-        if (work == null) return false;
+        if (work == null) return true; // запечаталась только что
         // Файл обычно держит ещё не закрывшийся процесс движка — несколько попыток с паузой.
         for (var attempt = 1; attempt <= 3; attempt++)
         {

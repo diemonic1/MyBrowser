@@ -57,6 +57,8 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     {
         /// <summary>Сколько внутри вкладок или просьб — для журнала.</summary>
         public int Items { get; init; }
+        /// <summary>То же, что уже лежит в облаке, только под ключом профиля (<see cref="SealOwnAsync"/>): в журнале это не новость.</summary>
+        public bool Resealed { get; init; }
         /// <summary>Версия — по исходным данным: под ключом профиля шифр каждый раз другой.</summary>
         public string Rev => SyncCrypto.Hash([.. Data, .. System.Text.Encoding.UTF8.GetBytes(PublicKey ?? "")]);
     }
@@ -68,6 +70,11 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         public Dictionary<string, string> Files { get; set; } = new();
         /// <summary>Раздел (c или профиль) → отпечаток → место в пачке.</summary>
         public Dictionary<string, Dictionary<string, BlobPlace>> Blobs { get; set; } = new();
+        /// <summary>
+        /// Файлы профилей с паролем, про которые известно, что в облаке они закрыты ключом профиля: имя → <see cref="SealMark"/>. Чего здесь нет
+        /// (прежняя версия не записывала), то проверяется один раз.
+        /// </summary>
+        public Dictionary<string, string> Sealed { get; set; } = new();
         /// <summary>Когда последний раз отправляли данные расширений профиля.</summary>
         public Dictionary<string, DateTime> ExtensionData { get; set; } = new();
     }
@@ -154,8 +161,10 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             {
                 ct.ThrowIfCancellationRequested();
                 await SyncProfileAsync(p, output, ct);
+                await SealOwnAsync(p.Id, output, ct);
             }
             await PublishAsync(output, force || calls.Count > 0, ct); // зовут — вкладки и история уходят сразу
+            WriteLocal("published.json", _published!); // что оказалось уже закрытым; отправка к этому месту закончена
             foreach (var (remote, call) in calls) remote.Answered = call; // только теперь: оборвалось — ответим в следующий раз
             await CleanPacksAsync(ct);
         }
@@ -455,6 +464,54 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         finally { if (privateKey != null) Array.Clear(privateKey); }
     }
 
+    /// <summary>
+    /// У профиля в общих данных есть пароль — в своей папке облака не должно остаться его файлов, закрытых только паролем синхронизации. Пароль могли
+    /// задать на другом устройстве, а здесь его ещё не ввели, или профиль закрыт: прочитать его данные нельзя, но для этого и не нужно. Прежние
+    /// файлы берутся из своей папки и закрываются открытым ключом профиля. Содержание то же, поэтому ни у кого ничего не пропадает и не меняется;
+    /// данные на этом устройстве не трогаются. Как на Android (SyncEngine.reseal).
+    /// </summary>
+    private async Task SealOwnAsync(string id, Dictionary<string, Outgoing> output, CancellationToken ct)
+    {
+        if (dry || CommonValue("pcrypto/" + id) is not { } value || JsonSerializer.Deserialize<ProfileCrypto>(value, SyncProfile.Json)?.PublicKey is not { Length: > 0 } publicKey) return;
+        var published = _published!;
+        var mark = SealMark(publicKey);
+        foreach (var name in new[] { "p-", "h-", "t-", "q-" }.Select(kind => kind + id))
+        {
+            if (!published.Files.TryGetValue(name, out var rev) || published.Sealed.GetValueOrDefault(name) == mark) continue;
+            if (output.TryGetValue(name, out var fresh))
+            {
+                // Ключ профиля входит в версию: совпала — в облаке уже закрытый этим ключом. Нет — уходит сейчас, пяти минут не ждёт.
+                if (fresh.Rev == rev) published.Sealed[name] = mark;
+                else output[name] = fresh with { Quiet = false };
+            }
+            else if (await OwnOpenAsync(name, ct) is { } data) output[name] = new(data, publicKey) { Resealed = true };
+            else published.Sealed[name] = mark;
+        }
+        // Картинки. Где они лежат, известно и здесь, а отметка SealMark(null) говорит, что пачки открытые. Указатель уходит последним: оборвалось раньше —
+        // в следующий раз всё повторится с прежних пачек, они удаляются только после manifest.
+        if (output.ContainsKey("b-" + id) || !published.Files.ContainsKey("b-" + id) || !published.Blobs.TryGetValue(id, out var known) || !known.ContainsKey(SealMark(null))) return;
+        var index = new Dictionary<string, BlobPlace> { [mark] = new("", 0, 0) };
+        var old = known.Where(b => b.Value.Pack.StartsWith("k-", StringComparison.Ordinal)).GroupBy(b => b.Value.Pack).ToList();
+        foreach (var places in old)
+        {
+            if (await OwnOpenAsync(places.Key, ct) is not { } data) continue; // пачки нет — картинки уйдут заново, когда профиль откроют
+            var name = "k-" + Guid.NewGuid().ToString("N");
+            output[name] = new(data, publicKey) { Resealed = true };
+            foreach (var (hash, place) in places) index[hash] = new BlobPlace(name, place.Offset, place.Length);
+        }
+        output["b-" + id] = new(Bytes(index), publicKey) { Resealed = true };
+        _newBlobs[id] = index;
+        _ownPacks = [.. _ownPacks.Union(old.Select(g => g.Key))];
+    }
+
+    /// <summary>Содержимое своего файла в облаке, если ключом профиля он не закрыт; null — закрыт или его нет.</summary>
+    private async Task<byte[]?> OwnOpenAsync(string name, CancellationToken ct)
+    {
+        var path = Path(device, name);
+        if ((await store.GetAsync(path, null, ct)).Data is not { } data) return null;
+        return SyncCrypto.Open(key, path, data) is { Length: > 0 } content && content[0] == 0 ? content[1..] : null;
+    }
+
     /// <summary>Сверяет часть профиля (данные или историю). false — ждём решения пользователя.</summary>
     private async Task<bool> SyncPartAsync(ProfileInfo p, SyncProfile data, SyncState state, string name, bool isHistory,
         Dictionary<string, Func<byte[]?>> blobs, byte[]? privateKey, CancellationToken ct)
@@ -682,7 +739,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         foreach (var (name, file) in output)
         {
             var rev = file.Rev;
-            if (name.StartsWith("k-", StringComparison.Ordinal) || published.Files.GetValueOrDefault(name) != rev) changed.Add((name, file, rev));
+            if (file.Resealed || name.StartsWith("k-", StringComparison.Ordinal) || published.Files.GetValueOrDefault(name) != rev) changed.Add((name, file, rev));
         }
         var profiles = (await host.Ui(host.Profiles)).Select(p => p.Id).ToHashSet();
         var stale = published.Files.Keys.Where(n => n.Length > 2 && n[0] is 'p' or 'h' or 't' or 'q' or 'b' or 'x' && n[1] == '-' && n != "b-c"
@@ -704,11 +761,19 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             var sealedData = SyncCrypto.Seal(key, path, Wrap(file.Data, file.PublicKey));
             await store.PutAsync(path, sealedData, ct);
             _sentBytes += sealedData.Length;
-            if (!name.StartsWith("k-", StringComparison.Ordinal)) published.Files[name] = rev;
+            if (!name.StartsWith("k-", StringComparison.Ordinal))
+            {
+                published.Files[name] = rev;
+                if (file.PublicKey != null) published.Sealed[name] = SealMark(file.PublicKey); else published.Sealed.Remove(name);
+            }
             // Указатель картинок отправлен — их пачки уже в облаке, после обрыва второй раз не уйдут.
             if (name.StartsWith("b-", StringComparison.Ordinal) && _newBlobs.TryGetValue(name[2..], out var index)) published.Blobs[name[2..]] = index;
         }
-        foreach (var n in stale) published.Files.Remove(n);
+        foreach (var n in stale)
+        {
+            published.Files.Remove(n);
+            published.Sealed.Remove(n);
+        }
         _newBlobs.Clear();
 
         var manifest = new SyncManifest { Name = deviceName, Utc = DateTime.UtcNow, Files = new(published.Files), Requests = requests?.Own(), Call = call };
@@ -718,8 +783,9 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         _unfinished = false;
         _sentCall = call;
         if (!Waiting) _quietSince = null;
-        foreach (var (name, _, _) in changed)
+        foreach (var (name, file, _) in changed)
         {
+            if (file.Resealed) continue;
             if (_unsent.Remove(name, out var counts)) foreach (var (kind, n) in counts) SyncReport.Count(Report.Sent, kind, n);
             if (name.StartsWith("t-", StringComparison.Ordinal)) SyncReport.Count(Report.Sent, "tabs", output[name].Items);
             if (name.StartsWith("q-", StringComparison.Ordinal) && output[name].Items > 0) SyncReport.Count(Report.Sent, "close_requests", output[name].Items);

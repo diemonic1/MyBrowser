@@ -109,7 +109,14 @@ public static class ProfileRecovery
                 else Journal.Log(new InvalidOperationException("Рабочая папка профиля оставлена как есть (не ясно, чья): " + work));
                 return;
             }
-            if (guard && Leftovers(profile.Id).FirstOrDefault() is { } newest && !SamePath(newest, work)) return;
+            if (guard)
+            {
+                // Список папок — один раз и до ожидания: потом в нём оказалась бы рабочая папка только что запущенной программы. Более старые
+                // сеансы берутся вместе со своей папкой: оставить их одних — в другой раз они легли бы поверх неё.
+                var left = Leftovers(profile.Id);
+                if (left.Count > 0 && SamePath(left[0], work)) SealThese(left, profile.Id, Convert.FromBase64String(profile.Crypto!.PublicKey), profile.CreatedUtc, engineWait);
+                return;
+            }
             if (held.Contains(profile.Id)) return;
             if (!SealLeftovers(profile.Id, Convert.FromBase64String(profile.Crypto!.PublicKey), profile.CreatedUtc, engineWait)) held.Add(profile.Id);
         }
@@ -155,11 +162,18 @@ public static class ProfileRecovery
     /// <returns>false — движок так и держит самую свежую папку: ничего не тронуто, профиль открывать нельзя. Не прочиталась — исключение.</returns>
     public static bool SealLeftovers(string id, byte[] publicKey, DateTime stamp, TimeSpan engineWait)
     {
-        var left = Leftovers(id);
-        if (left.Count == 0) return true;
+        while (Leftovers(id) is { Count: > 0 } left)
+            if (SealThese(left, id, publicKey, stamp, engineWait) is { } done) return done;
+        return true;
+    }
+
+    /// <summary>То же для уже известных папок, от свежей к старой: других не ищет и не трогает.</summary>
+    /// <returns>null — пока ждали, самую свежую запечатал другой (сторож или запуск): ничего не сделано.</returns>
+    internal static bool? SealThese(List<string> left, string id, byte[] publicKey, DateTime stamp, TimeSpan engineWait)
+    {
         var newest = left[0];
         using var lk = Lock(newest);
-        if (!IsWhole(newest)) return SealLeftovers(id, publicKey, stamp, engineWait); // пока ждали, её запечатал другой (сторож)
+        if (!IsWhole(newest)) return null;
         if (!Released(newest)) return false;
         // Самая свежая уходит последней: прервали на любом шаге — в следующий раз всё повторится с начала, и старая не ляжет поверх неё.
         foreach (var dir in left.Skip(1).Where(d => !IsClearlyOlder(d, newest)))
@@ -184,7 +198,7 @@ public static class ProfileRecovery
 
         bool Released(string dir)
         {
-            if (DataTransfer.WaitForBrowserExit(Path.Combine(dir, "EBWebView", "lockfile"), engineWait)) return true;
+            if (EngineFolders.WaitReleased(dir, engineWait)) return true;
             Journal.LogGeneral("Рабочая папка профиля с паролем не запечатана: движок её не отпустил. Папка оставлена до следующего раза");
             return false;
         }

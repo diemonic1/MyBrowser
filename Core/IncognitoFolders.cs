@@ -57,7 +57,7 @@ public static class IncognitoFolders
         if (!Directory.Exists(folder)) return true;
         // Ссылка на другое место вместо папки: удалили бы чужое.
         if (new DirectoryInfo(folder).Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
-        if (!DataTransfer.WaitForBrowserExit(Path.Combine(folder, "EBWebView", "lockfile"), wait)) return false;
+        if (!EngineFolders.WaitReleased(folder, wait)) return false;
         ProfileVault.DeleteFolder(folder);
         return !Directory.Exists(folder);
     }

@@ -1486,20 +1486,19 @@ public sealed partial class MainWindow : Window
         if (!showHome && _active != null) Activate(_active);
     }
 
-    private void RemoveTab(BrowserTab tab)
-    {
-        IncognitoSession.CancelDownloadsWithout([tab]);
-        UnregisterExtTab(tab);
-        PageWindow.ClosePictureOf(tab.View);
-        _strip.Remove(tab);
-        _pages.Children.Remove(tab.View);
-        if (tab.AutoReloadSeconds > 0) { tab.AutoReloadSeconds = 0; UpdateAutoReloadLabel(); }
-        try { MediaControls.Detach(tab.View.CoreWebView2); } catch { /* страницы ещё нет */ }
-        if (tab.IsSettings) SettingsTabRemoved(tab);
-        try { tab.View.Close(); } catch (Exception ex) { Journal.Log(ex); }
-        IncognitoSession.Leave(tab); // вкладка инкогнито в обычном окне; последняя — сессия кончается
-        tab.Context.Other?.Leave(tab);
-    }
+    /// <remarks>Ошибка на одном шаге не отменяет остальных: незакрытая страница держала бы движок, а профиль с паролем остался бы расшифрованным.</remarks>
+    private void RemoveTab(BrowserTab tab) => Steps.Each(
+        () => IncognitoSession.CancelDownloadsWithout([tab]),
+        () => UnregisterExtTab(tab),
+        () => PageWindow.ClosePictureOf(tab.View),
+        () => _strip.Remove(tab),
+        () => _pages.Children.Remove(tab.View),
+        () => { if (tab.AutoReloadSeconds > 0) { tab.AutoReloadSeconds = 0; UpdateAutoReloadLabel(); } },
+        () => { try { MediaControls.Detach(tab.View.CoreWebView2); } catch { /* страницы ещё нет */ } },
+        () => { if (tab.IsSettings) SettingsTabRemoved(tab); },
+        () => tab.View.Close(),
+        () => IncognitoSession.Leave(tab), // вкладка инкогнито в обычном окне; последняя — сессия кончается
+        () => tab.Context.Other?.Leave(tab));
 
     private void CycleTab(int direction)
     {

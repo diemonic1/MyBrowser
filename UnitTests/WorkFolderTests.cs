@@ -260,6 +260,25 @@ public class WorkFolderTests : IClassFixture<VaultTests.Keys>
     }
 
     [Fact]
+    public async Task Страница_ещё_подключается_а_движка_и_lockfile_нет_папка_не_запечатывается()
+    {
+        var files = MakeVault(5);
+        var work = Open();
+        await work.Unpacked;
+        using (EngineFolders.Open(work.Path + "\\")) // то же место, записанное иначе
+        {
+            Assert.False(File.Exists(Path.Combine(work.Path, "EBWebView", "lockfile")));
+            await Assert.ThrowsAsync<IOException>(() => work.SealAsync(Soon));
+            Same(files, ProfileVault.ReadFiles(_vault, _keys.Private));
+            Assert.True(Directory.Exists(work.Path));
+            TestData.WriteText(work.Path, "EBWebView/новое", "вход"); // движок всё-таки запустился и записал
+        }
+        await work.SealAsync(Soon);
+        Assert.Contains("EBWebView/новое", ProfileVault.ReadFiles(_vault, _keys.Private).Keys);
+        Assert.Empty(Folders());
+    }
+
+    [Fact]
     public async Task Падение_посреди_распаковки_папка_удаляется_архив_цел()
     {
         Store.SaveChecked(new AppConfig { Profiles = { _p } });
@@ -329,6 +348,53 @@ public class WorkFolderTests : IClassFixture<VaultTests.Keys>
         Assert.Equal(new[] { foreign, work.Path }.Order(), Folders().Order());
         await work.SealAsync(Soon);
         Assert.Equal("свежее", Data(_vault));
+    }
+
+    /// <summary>Сторож ждал, а тем временем программу запустили снова: его сеанс уже запечатан, а в новой рабочей папке идёт работа.</summary>
+    [Fact]
+    public async Task Сторож_не_берёт_папку_только_что_запущенной_программы()
+    {
+        Store.SaveChecked(new AppConfig { Profiles = { _p } });
+        MakeVault(5);
+        var mine = Leftover("w-mine", "прошлый сеанс");
+        var known = ProfileRecovery.Leftovers(_p.Id);
+        var (locked, go) = (new ManualResetEventSlim(), new ManualResetEventSlim());
+        string? fresh = null;
+        var program = new Thread(() =>
+        {
+            using (ProfileRecovery.Lock(mine))
+            {
+                locked.Set();
+                go.Wait();
+                Directory.Delete(mine, true); // запечатала сама
+                fresh = Leftover("w-fresh", "идёт сеанс");
+            }
+        });
+        program.Start();
+        locked.Wait();
+        var guard = Task.Run(() => ProfileRecovery.SealThese(known, _p.Id, _keys.Public, Stamp, Soon));
+        await Task.Delay(100);
+        go.Set();
+        Assert.Null(await guard);
+        program.Join();
+        Assert.Equal([fresh!], Folders());
+        Assert.False(File.Exists(ProfileStore.RecoveryVaultPath(_p.Id)));
+
+        ProfileRecovery.RunGuard(int.MaxValue, mine); // и целиком: его папки нет — делать нечего
+        var late = Leftover("w-late", "прошлый сеанс", new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        ProfileRecovery.RunGuard(int.MaxValue, late); // есть папка свежее — не его дело
+        Assert.Equal(new[] { fresh!, late }.Order(), Folders().Order());
+    }
+
+    [Fact]
+    public void Сторож_запечатывает_свою_папку_а_старую_рядом_не_оставляет_поверх_неё()
+    {
+        Store.SaveChecked(new AppConfig { Profiles = { _p } });
+        var time = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        Leftover("w-old", "старое", time);
+        ProfileRecovery.RunGuard(int.MaxValue, Leftover("w-mine", "свежее", time.AddHours(1)));
+        Assert.Empty(Folders());
+        Assert.Equal("свежее", Data(ProfileStore.RecoveryVaultPath(_p.Id)));
     }
 
     [Fact]

@@ -96,7 +96,7 @@ internal static class IncognitoTemplates
             await engine.ExitedAsync(30);
             // Пока ставили, расширение обновили — копии другие: следующая сверка поправит. Не загрузилось — сессия попробует сама и скажет в журнале.
             var contents = new IncognitoTemplate.Contents(wanted.ToDictionary(x => x.Key, x => states[x.Key].Folder ?? x.Value), version);
-            published = await Task.Run(() => DataTransfer.WaitForBrowserExit(Path.Combine(folder, "EBWebView", "lockfile"), TimeSpan.FromSeconds(10))
+            published = await Task.Run(() => EngineFolders.WaitReleased(folder, TimeSpan.FromSeconds(10))
                 && IncognitoTemplate.Publish(folder, p.Id, contents, () => Allowed(p)));
         }
         finally { if (!published) await RemoveAsync(folder); }

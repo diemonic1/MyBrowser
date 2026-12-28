@@ -122,7 +122,7 @@ public sealed class WorkFolder
     private void Seal(TimeSpan engineWait)
     {
         if (!_complete) return;
-        if (!DataTransfer.WaitForBrowserExit(System.IO.Path.Combine(Path, "EBWebView", "lockfile"), engineWait))
+        if (!EngineFolders.WaitReleased(Path, engineWait))
             throw new IOException(L.T("profiles.engine_holds_folder"));
         using var lk = ProfileRecovery.Lock(Path);
         if (Directory.Exists(Path)) ProfileVault.SealFolder(Path, ProfileStore.WebVaultPath(_id), _publicKey, _stamp);

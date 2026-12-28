@@ -56,6 +56,19 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
         PasswordChange.Finish(_p);
     }
 
+    [Fact]
+    public void Фоновая_страница_зависла_при_запуске_пароль_не_задаётся_и_данные_не_тронуты()
+    {
+        // Профиль перестали ждать, но WebView2 ещё может запустить в его папке движок: открытые входы появились бы там после шифрования.
+        using (EngineFolders.Open(Web))
+            Assert.Throws<IOException>(() => PasswordChange.Seal(_p, _keys.Crypto, _keys.Private, TimeSpan.Zero));
+        Assert.True(File.Exists(Path.Combine(Web, "EBWebView", "Default", "Cookies")));
+        Assert.True(File.Exists(Path.Combine(Dir, "profile.json")));
+        Assert.False(File.Exists(DataVault));
+        Set();
+        AssertSealed();
+    }
+
     /// <summary>Программа упала на шаге <paramref name="step"/> (считая с нуля); false — столько шагов нет.</summary>
     private static bool CrashAt(int step, Action change)
     {

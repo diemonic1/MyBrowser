@@ -826,6 +826,7 @@
   "engine.profile_closed_page": "Профиль закрыт — страницу открывать негде.",
   "engine.page_closed_attaching": "Страницу закрыли, пока она подключалась.",
   "engine.page_closed_early": "Страницу закрыли раньше, чем она подключилась.",
+  "engine.start_timeout": "Браузерный движок не запустился за {seconds} с. Выйдите из MyBrowser через трей и запустите снова.",
   "engine.attach_timeout": "Страница не подключилась к движку за {seconds} с.",
   "error_page.back_button": "Вернуться назад",
   "error_page.retry_button": "Попробовать ещё раз",
