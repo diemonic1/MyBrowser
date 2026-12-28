@@ -42,7 +42,7 @@ public static class DataTransfer
     {
         "lockfile", "BrowserMetrics-spare.pma",
         OpenTrace.FileName, // замеры этого компьютера
-        "debug-input.log", // временный журнал мыши (DebugLog)
+        "debug-input.log", // журнал мыши прежних версий: больше не пишется, но файл мог остаться
     };
 
     private sealed class Manifest

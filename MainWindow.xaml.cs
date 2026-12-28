@@ -1352,7 +1352,6 @@ public sealed partial class MainWindow : Window
     private void Activate(BrowserTab? tab, bool focusAddress = false)
     {
         var old = _active;
-        DebugLog.Write($"ACTIVATE tab={tab != null} (was {old != null}) by {DebugLog.Stack(5)}");
         // Уходят со вкладки — снимок для карточки при наведении: движок спрячет страницу только через 200 мс.
         if (old != null && old != tab && !_closingTab) _ = TabPreview.CaptureAsync(old);
         // Видео во весь экран осталось на прежней странице: иначе новая висела бы без панелей, а Esc доставался бы ей, а не видео.
@@ -1741,7 +1740,6 @@ public sealed partial class MainWindow : Window
             if (_pageFullScreen) caption.Clear(); // шапки нет: верх видео — не заголовок окна
             var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
             source.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption, caption.ToArray());
-            DebugLog.Write($"CAPTION busy(dip)={string.Join(",", busy.Select(b => $"[{b.L:0}-{b.R:0}]"))} caption(px)={string.Join(",", caption.Select(c => $"[{c.X}+{c.Width}]"))} scale={k}");
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
@@ -1760,13 +1758,11 @@ public sealed partial class MainWindow : Window
             source.PointerPressed += (_, e) =>
             {
                 rightDown = Native.RightButtonDown();
-                DebugLog.Write($"NONCLIENT pressed region={e.RegionKind} at(px)={e.Point} inRegion={e.IsPointInRegion}");
                 // Щелчок по шапке (пустое место, кнопки окна) закрывает открытую папку закладок, как щелчок в любом месте окна.
                 if (_drag == null) DispatcherQueue.TryEnqueue(CloseBookmarkPanels);
             };
             source.PointerReleased += (_, e) =>
             {
-                DebugLog.Write($"NONCLIENT released region={e.RegionKind} at(px)={e.Point}");
                 if (!rightDown) return;
                 rightDown = false;
                 var scale = Root.XamlRoot?.RasterizationScale ?? 1;

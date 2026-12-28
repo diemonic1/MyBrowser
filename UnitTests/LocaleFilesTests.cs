@@ -73,7 +73,7 @@ public class LocaleFilesTests
 
     /// <summary>Записи для разработчика: журнал ошибок, хронология запуска, имена потоков — интерфейс их не показывает.</summary>
     private static readonly Regex ForDeveloper = new(
-        @"\b(OpenTrace\.\w+|PrivateJournal\.\w+|DebugLog\.\w+|Trace\w*|LogOnce|Doubt)\(|Journal\.\w+\(|Checkpoint\?\.Invoke\(|new Thread\(", RegexOptions.Compiled);
+        @"\b(OpenTrace\.\w+|PrivateJournal\.\w+|Trace\w*|LogOnce|Doubt)\(|Journal\.\w+\(|Checkpoint\?\.Invoke\(|new Thread\(", RegexOptions.Compiled);
 
     /// <summary>Что в коде остаётся по-русски: файл, часть строки («» — любая в этом файле), почему.</summary>
     private static readonly (string File, string Part, string Why)[] Allowed =

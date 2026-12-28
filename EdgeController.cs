@@ -153,7 +153,6 @@ public sealed class EdgeController : IDisposable
             var every = TimeSpan.FromMilliseconds(_far ? 100 : 30);
             if (_timer.Interval != every) _timer.Interval = every;
         };
-        DragTrace.Start();
         _timer.Start();
 
         // Окна сквозные для мыши везде, кроме самой панели и попапа: тень и прозрачные поля не мешают щёлкать по тому, что под ними.
@@ -374,9 +373,7 @@ public sealed class EdgeController : IDisposable
         _dragActive = dragging;
         if (dragging)
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
             DragTick(now, Native.Cursor());
-            DragTrace.Tick(sw.ElapsedMilliseconds);
         }
         else if (_dragTarget != null) EndDrag();
         FlyoutTick(now, Native.Cursor(), dragging);

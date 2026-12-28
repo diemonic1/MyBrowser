@@ -101,7 +101,6 @@ public sealed partial class MainWindow
     private void CloseFoldersOnPress(object sender, PointerRoutedEventArgs e)
     {
         if (_panels.Count == 0 || _drag != null || _dialogs is { IsOpen: true }) return;
-        DebugLog.Write($"FOLDERS press src={e.OriginalSource?.GetType().Name}");
         if (e.GetCurrentPoint(Root).Properties.IsMiddleButtonPressed) return;
         if (e.OriginalSource is not DependencyObject src) return;
         if (_panels.Any(p => IsInside(src, p.Host))) return;
@@ -136,19 +135,16 @@ public sealed partial class MainWindow
         // Ушли в другую программу или сдвинули окно — папки закрываются.
         Activated += (_, e) =>
         {
-            DebugLog.Write($"WINDOW activated={e.WindowActivationState} panels={_panels.Count} fg={Native.GetForegroundWindow():X} me={_hwnd:X}");
             if (e.WindowActivationState == WindowActivationState.Deactivated && _drag == null) CloseBookmarkPanels();
         };
         Root.SizeChanged += (_, e) =>
         {
-            DebugLog.Write($"ROOT size {e.PreviousSize} -> {e.NewSize} panels={_panels.Count}");
             if (_drag == null) CloseBookmarkPanels();
         };
         AppWindow.Changed += (_, e) =>
         {
             if (e.DidPositionChange)
             {
-                DebugLog.Write($"WINDOW moved panels={_panels.Count}");
                 DispatcherQueue.TryEnqueue(() => { if (_drag == null) CloseBookmarkPanels(); });
             }
         };
@@ -255,7 +251,6 @@ public sealed partial class MainWindow
         }
         x = Math.Max(0, Math.Min(x, layerW - size.Width));
         y = Math.Max(0, Math.Min(y, Math.Max(0, layerH - size.Height)));
-        DebugLog.Write($"PANEL place level={panel.Level} anchor={a} inBar={_bookmarkItems.Children.Contains(panel.Anchor)} -> ({x:0},{y:0})");
         Canvas.SetLeft(panel.Host, x);
         Canvas.SetTop(panel.Host, y);
     }
@@ -263,7 +258,6 @@ public sealed partial class MainWindow
     /// <summary>Закрывает окна папок с этого уровня и глубже.</summary>
     private void ClosePanelsFrom(int level)
     {
-        if (_panels.Count > level) DebugLog.Write($"PANELS close from level {level} (open {_panels.Count}) by {DebugLog.Stack()}");
         for (var i = _panels.Count - 1; i >= level && i >= 0; i--)
         {
             var p = _panels[i];
@@ -305,7 +299,6 @@ public sealed partial class MainWindow
     private void CloseBookmarkPanels()
     {
         if (_hoverTimer == null) return;
-        if (_panels.Count > 0) DebugLog.Write($"PANELS CloseBookmarkPanels by {DebugLog.Stack()}");
         _hoverTimer.Stop();
         _hoverAction = null;
         if (_panels.Count > 0) ClosePanelsFrom(0);
@@ -319,7 +312,6 @@ public sealed partial class MainWindow
         {
             var p = _panels[i];
             var anchorGone = i == 0 && p.Anchor != _bookmarksMore && !_bookmarkItems.Children.Contains(p.Anchor);
-            DebugLog.Write($"PANELS refresh level={i} force={force} anchorGone={anchorGone} folderGone={p.Folder != null && !all.Contains(p.Folder)}");
             if (p.Folder != null && !all.Contains(p.Folder) || anchorGone)
             {
                 ClosePanelsFrom(i);
@@ -517,7 +509,6 @@ public sealed partial class MainWindow
         el.PointerReleased += (_, e) =>
         {
             var kind = e.GetCurrentPoint(el).Properties.PointerUpdateKind;
-            DebugLog.Write($"BOOKMARK released kind={kind} inPanel={panel != null} panels={_panels.Count}");
             if (kind == PointerUpdateKind.MiddleButtonReleased)
             {
                 e.Handled = true;
@@ -535,7 +526,6 @@ public sealed partial class MainWindow
         {
             if (_drag != null && !_dropping)
             {
-                DebugLog.Write($"BOOKMARK drag lost capture panels={_panels.Count}");
                 CancelDrag();
             }
             else if (_press != null && ReferenceEquals(_press.Element, el)) _press = null;

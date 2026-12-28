@@ -20,7 +20,8 @@ namespace MyBrowser.Next;
 public partial class PageView : WebView2
 {
     private const int OverEveryMs = 50;
-    private long _lastOver, _started;
+    private long _lastOver;
+    private bool _overPassed; // событие «над страницей» отдано движку — его ответ запоминается
     private DataPackageOperation _lastOp;
 
     private readonly FileDrop _drop;
@@ -52,7 +53,7 @@ public partial class PageView : WebView2
         AllowDrop = true;
         GettingFocus += OnGettingFocus;
         PageHost.Attach(this);
-        DragEnter += (_, e) => { if (!RefuseOwn(e) && !_drop.Enter(e)) _started = Environment.TickCount64; };
+        DragEnter += (_, e) => { if (!RefuseOwn(e)) _drop.Enter(e); };
         DragOver += (_, e) =>
         {
             if (RefuseOwn(e) || _drop.Over(e)) return;
@@ -64,10 +65,10 @@ public partial class PageView : WebView2
                 return;
             }
             _lastOver = now;
-            _started = now;
+            _overPassed = true;
         };
-        DragLeave += (_, e) => { if (!RefuseOwn(e) && !_drop.Leave(e)) _started = Environment.TickCount64; };
-        Drop += (_, e) => { if (!RefuseOwn(e) && !_drop.Drop(e)) _started = Environment.TickCount64; };
+        DragLeave += (_, e) => { if (!RefuseOwn(e)) _drop.Leave(e); };
+        Drop += (_, e) => { if (!RefuseOwn(e)) _drop.Drop(e); };
     }
 
     /// <summary>Страница, из которой сейчас тянут картинку (<see cref="ImageDrag"/>): на саму себя она её не принимает, иначе открыла бы файл вместо сайта.</summary>
@@ -108,24 +109,18 @@ public partial class PageView : WebView2
         finally { _focusLater = false; }
     }
 
-    /// <summary>Движок подключён (его обработчики уже подписаны): замер, сколько WebView2 передаёт событие движку.</summary>
-    public void TraceAfterAttach()
+    /// <summary>Движок подключён, его обработчики уже подписаны — наши, которым нужен его ответ, встают после них.</summary>
+    public void AfterAttach()
     {
         _drop.Attach(CoreWebView2);
         _wheel.Attach(CoreWebView2);
         AttachZoom(CoreWebView2);
-        AddHandler(DragEnterEvent, new DragEventHandler((_, e) => Done("enter", e)), true);
-        AddHandler(DragOverEvent, new DragEventHandler((_, e) => { if (Environment.TickCount64 - _lastOver < 1000 && _started == _lastOver) Done("over", e); }), true);
-        AddHandler(DragLeaveEvent, new DragEventHandler((_, e) => Done("leave", e)), true);
-        AddHandler(DropEvent, new DragEventHandler((_, e) => Done("drop", e)), true);
-    }
-
-    private void Done(string kind, DragEventArgs e)
-    {
-        if (kind is "enter" or "over") _lastOp = e.AcceptedOperation;
-        if (_started < 0) return;
-        var ms = Environment.TickCount64 - _started;
-        _started = -1;
-        DragTrace.Forward(kind, ms);
+        AddHandler(DragEnterEvent, new DragEventHandler((_, e) => _lastOp = e.AcceptedOperation), true);
+        AddHandler(DragOverEvent, new DragEventHandler((_, e) =>
+        {
+            if (!_overPassed) return;
+            _overPassed = false;
+            _lastOp = e.AcceptedOperation;
+        }), true);
     }
 }

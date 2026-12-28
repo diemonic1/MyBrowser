@@ -321,7 +321,7 @@ public sealed class EngineHost
     {
         OpenTrace.Once("движок: первая страница подключена");
         if (window != 0) PageHost.Claim(view, window, hosts);
-        view.TraceAfterAttach();
+        view.AfterAttach();
         if (window != 0 && PageHost.WindowOf(view) is not 0 and var now && now != window) PageHost.MoveTo(view, now); // перенесли, пока подключалась
         if (!IsClosed)
         {

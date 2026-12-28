@@ -30,7 +30,6 @@ public sealed partial class MainWindow
     {
         if (VideoWindow.TryOpen(e, context, opener, near, back)) return true; // видео выносят в отдельное окно
         var picture = hint?.Take(e);
-        DebugLog.Write($"NEWWINDOW user={e.IsUserInitiated} toolbar={e.WindowFeatures.ShouldDisplayToolbar} picture={picture}");
         if (picture == null && opener != null && !WantsWindow(e) && IsBlankTab(e))
         {
             _ = OpenBlankAsync(e, context, opener, near, back);
@@ -76,7 +75,6 @@ public sealed partial class MainWindow
         try
         {
             var picture = given && await HasPictureAsync(opener);
-            DebugLog.Write($"BLANK window: picture={picture} given={given}");
             if (_closed || !given || context.IsClosed) { DropView(view); return; }
             if (picture)
             {

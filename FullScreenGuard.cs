@@ -80,7 +80,7 @@ internal sealed class FullScreenGuard
         SetStyle(_hwnd, GWL_STYLE, (nint)(style & ~Frame));
         Place(monitor.Bounds);
         MarkFullscreen(true);
-        Verify("on");
+        Verify();
         _ = VerifyLaterAsync(session);
     }
 
@@ -90,16 +90,16 @@ internal sealed class FullScreenGuard
         {
             await Task.Delay(wait);
             if (!_on || session != _session) return;
-            Verify("+" + wait);
+            Verify();
         }
     }
 
     /// <summary>Окно точно на весь монитор? Нет — обычное восстановление из развёрнутого сразу в эти размеры, затем — место без права его поправить.</summary>
-    private void Verify(string when)
+    private void Verify()
     {
         try
         {
-            if (IsIconic(_hwnd) || Covers(when)) return;
+            if (IsIconic(_hwnd) || Covers()) return;
             if (Native.IsMaximized(_hwnd))
             {
                 var p = _placement;
@@ -107,18 +107,16 @@ internal sealed class FullScreenGuard
                 SetWindowPlacement(_hwnd, ref p);
             }
             Place((_current ?? _monitor!).Bounds, SWP_NOSENDCHANGING);
-            Covers(when + " fixed");
         }
         catch (Exception ex) { Journal.Log(ex); } // окно закрывается
     }
 
-    private bool Covers(string when)
+    private bool Covers()
     {
         if (!Native.GetWindowRect(_hwnd, out var r)) return true;
         // Перенесли на другой монитор — сверяемся с ним.
         if (Native.MonitorOf(_hwnd) is { } now) _current = now;
         var b = (_current ?? _monitor!).Bounds;
-        DebugLog.Write($"FULLSCREEN {when} {r.Left},{r.Top} {r.Width}x{r.Height} monitor {b.Left},{b.Top} {b.Width}x{b.Height} style {(long)GetStyle(_hwnd, GWL_STYLE):X}");
         return r.Left == b.Left && r.Top == b.Top && r.Width == b.Width && r.Height == b.Height;
     }
 
@@ -148,7 +146,6 @@ internal sealed class FullScreenGuard
         Place(r);
         // Размер, в который окно свернётся из развёрнутого, — прежний, а не «на весь монитор».
         if (Native.IsMaximized(_hwnd)) SetWindowPlacement(_hwnd, ref p);
-        if (Native.GetWindowRect(_hwnd, out var end)) DebugLog.Write($"FULLSCREEN off {end.Left},{end.Top} {end.Width}x{end.Height}");
     }
 
     private static Native.RECT Shift(Native.RECT r, int dx, int dy) =>

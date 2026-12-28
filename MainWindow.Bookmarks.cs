@@ -161,7 +161,6 @@ public sealed partial class MainWindow
     /// <summary>У сайта появился значок открытой страницы — закладки этого сайта рисуются заново.</summary>
     private void OnIconChanged(string host)
     {
-        DebugLog.Write($"ICON changed panels={_panels.Count}");
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_drag != null || _bookmarksBar == null) return;
@@ -179,7 +178,6 @@ public sealed partial class MainWindow
     {
         if (IsOther) return; // закладки — открытого профиля
         var bar = Session.Bookmarks.Bar;
-        DebugLog.Write($"BAR render force={force} panels={_panels.Count} by {DebugLog.Stack(5)}");
         _bookmarksBar.Height = BookmarkItemHeight + 4;
         var style = $"{_ui.BookmarkTextSize}|{_ui.BookmarkIconPx}";
         if (force || style != _barStyle)
@@ -464,7 +462,6 @@ public sealed partial class MainWindow
     {
         if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false, WindowContext); return; } // настройки — не страница, в фон их не отправить
         if (!IsBookmarkable(url)) return;
-        DebugLog.Write($"OPEN background panels={_panels.Count}");
         var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } ? _backgroundTail : _active;
         // Страница расширения — обычной вкладкой (её адрес понимает только движок); сайт — грузится сразу, видео и звук ждут показа.
         var tab = IsWebUrl(url) ? OpenBackgroundTab(url, title, WindowContext, after) : OpenTab(url, WindowContext, activate: false, after: after);
