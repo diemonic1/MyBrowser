@@ -976,7 +976,7 @@ public sealed partial class MainWindow : Window
     /// страницы — ошибка: однажды стартовая инкогнито так оставалась чёрной, и в журнале не было ничего.
     /// </summary>
     private bool LeftAlone(PageView page) =>
-        _closed || App.IsExiting || page.Gone.IsCompleted || page.Context.IsClosed || !page.Context.Engine.Env.IsCompletedSuccessfully || page.Context.Engine.IsClosed;
+        _closed || page.LeftAlone;
 
     /// <summary>Пока страница подключалась к движку, фокус ей было не отдать. Подключилась — отдать, если его никуда больше не перевели.</summary>
     private void FocusAttachedPage(WebView2 view)
@@ -1143,19 +1143,13 @@ public sealed partial class MainWindow : Window
         tab.Context.Store.RecordVisit(tab.Url, tab.Title, null);
     }
 
-    /// <summary>
-    /// Страницу перестали ждать, и на её месте ошибка, а она всё-таки подключилась: загрузить, как будто ошибки не было. Звать, только пока на
-    /// страницу ничего не подписано, — иначе всё подписалось бы дважды.
-    /// </summary>
-    private async void LoadWhenLate(PageView view, Func<bool> stillNeeded, Action load)
+    /// <summary><see cref="PageView.LoadWhenLate"/>, и надпись об ошибке в этом окне убирается.</summary>
+    private void LoadWhenLate(PageView view, Func<bool> stillNeeded, Action load) => view.LoadWhenLate(stillNeeded, () =>
     {
-        await Task.WhenAny(view.Connected, view.Gone);
-        if (!view.Connected.IsCompleted || !stillNeeded()) return;
-        Journal.Log(new Exception("Страница подключилась к движку позже, чем её ждали: загружаю"));
         if (_failed == view) _failed = null;
         UpdateLoading();
         load();
-    }
+    });
 
     /// <summary>Вкладка с ошибкой ожила: открывается адрес, который на ней просили последним.</summary>
     private void LoadLate(BrowserTab tab, string? url)

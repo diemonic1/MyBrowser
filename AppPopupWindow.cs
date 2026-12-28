@@ -512,7 +512,7 @@ public sealed class AppPopupWindow : Window
     /// <summary>Перед выходом: страницы закрываются штатно, движок дописывает данные.</summary>
     public void Shutdown()
     {
-        foreach (var v in _host.Children.OfType<WebView2>().ToList())
+        foreach (var v in _host.Children.OfType<PageView>().ToList()) // именно PageView: у него свой Close
         {
             try { v.Close(); } catch (Exception ex) { Journal.Log(ex); }
         }

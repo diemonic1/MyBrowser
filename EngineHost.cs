@@ -401,7 +401,9 @@ public sealed class EngineHost
             await view.EnsureCoreWebView2Async(env, MainProfile(env));
             if (view.CoreWebView2 is not { } created) return;
             PageCreated(created);
-            if (!view.Gone.IsCompleted) SetUp(view, window, hosts);
+            // Закрыли раньше, чем подключилась: прежнее закрытие её не коснулось, и она держала бы движок и его папку. Закрыть ещё раз.
+            if (view.Gone.IsCompleted) view.Close();
+            else SetUp(view, window, hosts);
         }
         // Ответа уже никто не ждёт — ошибка не должна остаться незамеченной и всплыть потом как чужая.
         catch (Exception) when (view.Gone.IsCompleted || IsClosed) { }

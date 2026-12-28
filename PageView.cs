@@ -44,6 +44,24 @@ public partial class PageView : WebView2
     internal Task Connected => _connected.Task;
     internal void SetConnected() => _connected.TrySetResult();
 
+    /// <summary>Открывать на странице уже нечего и незачем: её, её профиль или всю программу закрыли либо данные профиля не распаковались.</summary>
+    internal bool LeftAlone => App.IsExiting || Gone.IsCompleted || Context.IsClosed || !Context.Engine.Env.IsCompletedSuccessfully || Context.Engine.IsClosed;
+
+    /// <summary>
+    /// Страницу перестали ждать, а она всё-таки подключилась: загрузить, как будто ошибки не было. Звать, только пока на страницу ничего не
+    /// подписано, — иначе всё подписалось бы дважды.
+    /// </summary>
+    internal async void LoadWhenLate(Func<bool> stillNeeded, Action load)
+    {
+        try
+        {
+            if (!await LatePage.ArrivedAsync(Connected, Gone, () => !LeftAlone && stillNeeded())) return;
+            Journal.Log(new Exception("Страница подключилась к движку позже, чем её ждали: загружаю"));
+            load();
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
     /// <summary>Сам WebView2 не говорит, что его закрыли, поэтому страницы закрываются только отсюда.</summary>
     public new void Close()
     {

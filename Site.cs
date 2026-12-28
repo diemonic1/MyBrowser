@@ -207,9 +207,11 @@ public sealed class Site
 
     private async Task LoadAsync(PageView view)
     {
+        var attached = false;
         try
         {
             await Context.Engine.AttachAsync(view);
+            attached = true;
             if (View != view) return;
             var cw = view.CoreWebView2;
             PageReady?.Invoke(this, cw);
@@ -259,7 +261,12 @@ public sealed class Site
             view.CoreWebView2.Navigate(StartUrl);
         }
         catch (OperationCanceledException) { /* профиль закрыли раньше, чем подготовился движок */ }
-        catch (Exception ex) { Journal.Log(ex); }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            // Где бы страница к тому времени ни была — в попапе, в окне, спрятанная «в памяти», — откроется в ней. Выгруженную не трогаем.
+            if (!attached && ex is TimeoutException) view.LoadWhenLate(() => View == view, () => _ = LoadAsync(view));
+        }
     }
 
     /// <summary>
