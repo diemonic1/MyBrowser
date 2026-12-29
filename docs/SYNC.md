@@ -175,6 +175,7 @@ Field names start with a capital letter, exactly so. Fields with a null value ar
 | Key | Value |
 |---|---|
 | `ui/<Setting>` | value of a `UiSettings` property (`src/Core/Models.cs`) |
+| `ui/WeatherOn`, `ui/WeatherCity`, `ui/WeatherFahrenheit`, `ui/WeatherColored`, `ui/WeatherSize`, `ui/WeatherSite`, `ui/WeatherSiteUrl` | weather on the phones' home screen (Android since 1.0.155). Windows has no such settings: it keeps and passes them on (6.6) |
 | `profile/<id>` | `{"n":"name","b":background notifications,"c":"created"}`. The main profile is id `default`, always exists, has no password |
 | `pname/default` | a word the user typed themselves as the main profile's name although it matched the default name. Usually there is no record |
 | `pcrypto/<id>` | `{"Salt","Iterations","WrappedPrivateKey","PublicKey"}`: the profile has a password |
@@ -254,6 +255,13 @@ Profile password:
   - The file version changes and other devices read it once more; this is harmless. The format and protocol are the same, old versions need nothing.
   - Another device's folder cannot be sealed (section 1): the files of a switched-off device stay as before until it comes online.
   - PC since 2.0.178 (`SyncEngine.SealOwnAsync`). Android (`SyncEngine.reseal`) since 1.0.135; since 1.0.126 only for a closed profile.
+
+**Weather of the phones' home screen.** `On`, `Fahrenheit`, `Colored`: `true`/`false`; `Size`: a whole number 50–150, percent; `Site`: `"Yandex"`, `"Gismeteo"`, `"WeatherCom"`, `"Other"`; `SiteUrl`: a string as typed; `City`: `{"Name","Region","Latitude","Longitude"}`, no record means no city is chosen.
+
+- These names MUST NOT be used in `UiSettings` with another meaning. The weather of the PC start page is separate (`f/tablo/…`), do not connect the two.
+- A value that is broken, unknown or out of range changes nothing on the device; the record stays as is.
+- Weather nobody has set up (all seven at their first values) is not sent: in diff such keys without `items[k]` are skipped. The first change sends the whole set; from then on these are ordinary records.
+- The first meeting: if `items` has none of these keys, then before diff merge these keys from the other devices' files. They become `hl, p` without `l`, diff puts the local value into `l`, and the cloud's is applied. Otherwise with equal `s = 0` the larger device id would win, and in the first pass after an update the local values would (`s = now`).
 
 ### 5.2. Profile: the files `p-<profile>` and `h-<profile>`
 
@@ -446,13 +454,13 @@ Before closing, encrypting or deleting a profile, wait for the pass to finish: o
 
 | | |
 |---|---|
-| Yes | profiles, their names (except the untouched main profile name) and colors, apps, bookmarks, history, settings, icons, avatars, start page (tablo), extension list, home screen buttons of phones, open tabs (each device has its own; from others they can be opened here and closed there), extension names and icons |
+| Yes | profiles, their names (except the untouched main profile name) and colors, apps, bookmarks, history, settings, icons, avatars, start page (tablo), extension list, home screen buttons of phones and their weather settings, open tabs (each device has its own; from others they can be opened here and closed there), extension names and icons |
 | Once | extension data, at the first installation |
 | No | sign-ins and cookies, window positions and sizes, downloads, notifications, "do not disturb", extension on/off (they arrive switched off) and the "in incognito mode" permission |
 | Never | incognito: no tabs, no history, no addresses or icons, no downloads, no site sound chosen there; tabs of other profiles (another's tab goes into its own profile's files, and even then only history) |
 | No, `ui/` | the properties in `SyncHost.OwnSettings` in `SyncHub.cs` (monitor, downloads folder, hardware acceleration, auto-import…) |
 
-`ui/` settings: a client applies those it has and that mean the same (for example `SearchEngine`, `AccentColor`, `StartUrl`, `MutedSites`), the rest follow section 6.6. `SpecialTabs` (`"Outline"` / `"Bar"`, how special tabs are marked on PC) is not needed by a phone: pass it on as is. Do not write a setting needed only by the phone under an existing name; decide with the user whether to sync it at all.
+`ui/` settings: a client applies those it has and that mean the same (for example `SearchEngine`, `AccentColor`, `StartUrl`, `MutedSites`), the rest follow section 6.6. `SpecialTabs` (`"Outline"` / `"Bar"`, how special tabs are marked on PC) is not needed by a phone: pass it on as is. Do not write a setting needed only by the phone under an existing name; decide with the user whether to sync it at all. Decided so for the weather, 29.12.2026.
 
 ## 9. Connecting a device
 
