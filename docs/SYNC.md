@@ -265,6 +265,8 @@ Profile password:
 | `exh/<extension id>` | `true`: the extension is removed from this profile |
 | `bm/<id>` | bookmark: `{"t":"title","u":"address"?,"f":"where imported from"?,"p":"folder id"}`. No `u` means a folder. `p` = `""` is the bookmarks bar |
 | `bmo/<folder id>` | order inside a folder: array of ids; `bmo/` (empty id) is the bar |
+| `hb/<id>` | site button of the phone's home screen: `{"u":"address","n":"caption"}` (`n` may be empty). Windows has none: it keeps and passes them on (6.6) |
+| `hbo` | order of these buttons: array of ids; those not in it go to the end, by id |
 | `f/<path>` | file: `"b:<fingerprint>"`, group `<profile>` |
 | `h/<id>` | file `h-*`: `{"u":"address","t":"title","d":time in ms,"s":"app id"?}` |
 
@@ -444,7 +446,7 @@ Before closing, encrypting or deleting a profile, wait for the pass to finish: o
 
 | | |
 |---|---|
-| Yes | profiles, their names (except the untouched main profile name) and colors, apps, bookmarks, history, settings, icons, avatars, start page (tablo), extension list, open tabs (each device has its own; from others they can be opened here and closed there), extension names and icons |
+| Yes | profiles, their names (except the untouched main profile name) and colors, apps, bookmarks, history, settings, icons, avatars, start page (tablo), extension list, home screen buttons of phones, open tabs (each device has its own; from others they can be opened here and closed there), extension names and icons |
 | Once | extension data, at the first installation |
 | No | sign-ins and cookies, window positions and sizes, downloads, notifications, "do not disturb", extension on/off (they arrive switched off) and the "in incognito mode" permission |
 | Never | incognito: no tabs, no history, no addresses or icons, no downloads, no site sound chosen there; tabs of other profiles (another's tab goes into its own profile's files, and even then only history) |
