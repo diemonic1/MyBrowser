@@ -265,6 +265,7 @@ public sealed class AppPopupWindow : Window
 
         var view = site.MoveTo(_host);
         // The new page goes on top, the old one hides once the new one has faded in.
+        PageGlass.Leave(view);
         _host.Children.Remove(view);
         _host.Children.Add(view);
         PageHost.MoveTo(view, _hwnd);
@@ -344,6 +345,7 @@ public sealed class AppPopupWindow : Window
     public void Release(Site site)
     {
         if (site.View is not { } view || view.Parent != _host) return;
+        PageGlass.Leave(view);
         _host.Children.Remove(view);
     }
 

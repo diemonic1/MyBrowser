@@ -809,6 +809,7 @@ public sealed partial class MainWindow
         _retryTabs.Remove(tab);
         if (_backgroundTail == tab) _backgroundTail = null;
         _strip.Detach(tab);
+        PageGlass.Leave(tab.View);
         _pages.Children.Remove(tab.View);
         tab.IsActive = false;
         UpdateAutoReloadLabel();

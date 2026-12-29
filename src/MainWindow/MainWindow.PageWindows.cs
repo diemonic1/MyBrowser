@@ -82,6 +82,7 @@ public sealed partial class MainWindow
             if (_closed || !given || context.IsClosed) { DropView(view); return; }
             if (picture)
             {
+                PageGlass.Leave(view);
                 _pages.Children.Remove(view);
                 window = new PageWindow(view, true, 0, 0, near, opener, SiteOf(opener), ++_extWindowSeq, back);
                 if (await window.StartAsync()) AttachPageWindow(window, view.CoreWebView2);

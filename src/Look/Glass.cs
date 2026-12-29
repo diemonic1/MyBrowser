@@ -86,8 +86,14 @@ internal static class Glass
     /// <summary>The setting changed: open and waiting cards take the new look.</summary>
     public static void Refresh()
     {
-        PageGlass.WireAll();
+        PageGlass.Retry();
         foreach (var c in Cards.ToList()) c.Reset();
+    }
+
+    /// <summary>A page became ready for glass: cards already open over it take it.</summary>
+    internal static void PageReady()
+    {
+        foreach (var c in Cards.ToList()) c.Watch();
     }
 
     /// <summary>A card shown earlier lies under this one: its text would be visible through the glass unblurred.</summary>
@@ -255,11 +261,11 @@ internal sealed class GlassCard(FrameworkElement host, Border card, double radiu
             }
             var glass = !Glass.CoversAnother(this) && pages.All(p => PageGlass.IsReady(p.View));
             var key = string.Join(';', pages.Select(p => $"{RuntimeHelpers.GetHashCode(p.View)}:{p.Bounds}"));
-            if (_laid is { } was && was.Bounds == Bounds && was.Pages == key && was.Glass == glass) return;
+            if (_laid is { } was && was.Bounds == Bounds && was.Pages == key && was.Glass == glass && _panes.Values.All(p => p.Alive)) return;
             _laid = (Bounds, key, glass);
             if (!glass) { Drop(); Solid(); return; }
 
-            foreach (var gone in _panes.Keys.Where(v => pages.All(p => p.View != v)).ToList()) { _panes[gone].Remove(); _panes.Remove(gone); }
+            foreach (var gone in _panes.Keys.Where(v => !_panes[v].Alive || pages.All(p => p.View != v)).ToList()) { _panes[gone].Remove(); _panes.Remove(gone); }
             foreach (var (view, at) in pages)
             {
                 if (!_panes.TryGetValue(view, out var pane))

@@ -279,6 +279,7 @@ public sealed class Site
         if (view.Parent != host)
         {
             var from = view.Parent as Panel;
+            PageGlass.Leave(view);
             from?.Children.Remove(view);
             try { host.Children.Add(view); }
             catch
