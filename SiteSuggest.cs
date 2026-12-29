@@ -24,7 +24,7 @@ public static partial class SiteSuggest
     private static readonly Dictionary<string, byte[]?> IconCache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Набран поисковый запрос, а не адрес: только такое уходит поисковикам.</summary>
-    public static bool IsQuery(string q) => q.Length >= 2 && !UrlUtil.IsSettings(q) && !UrlUtil.IsFile(q) && UrlUtil.TryNormalizeSite(q) == null;
+    public static bool IsQuery(string q) => q.Length >= 2 && !UrlUtil.IsSettings(q) && !UrlUtil.IsFile(q) && UrlUtil.FilePathUrl(q) == null && UrlUtil.TryNormalizeSite(q) == null;
 
     /// <summary>Сервисы по запросу. Вызывать в потоке интерфейса; ошибок не бросает, кроме отмены.</summary>
     public static async Task<List<Service>> FindAsync(string q, CancellationToken ct = default)

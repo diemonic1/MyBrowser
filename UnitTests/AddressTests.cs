@@ -26,6 +26,11 @@ public class AddressTests
     [InlineData("chrome://settings/", "mybrowser://settings")]
     [InlineData("edge://settings/content/cookies", "mybrowser://settings/siteData")]
     [InlineData(" file:///C:/a.html ", "file:///C:/a.html")]
+    [InlineData("S:/My Dir/dev materials/a-b.html", "file:///S:/My%20Dir/dev%20materials/a-b.html")]
+    [InlineData(@" ""C:\a b\c#1.html"" ", "file:///C:/a%20b/c%231.html")]
+    [InlineData("\u202AC:\\a.html", "file:///C:/a.html")]
+    [InlineData(@"\\server\share\a.html", "file://server/share/a.html")]
+    [InlineData("c: что это", "https://www.google.com/search?q=c%3A%20%D1%87%D1%82%D0%BE%20%D1%8D%D1%82%D0%BE")]
     [InlineData("chrome-extension://abc/page.html", "chrome-extension://abc/page.html")]
     public void Введённое_в_строку_адреса(string typed, string expected) => Assert.Equal(expected, UrlUtil.NormalizeAddress(typed));
 

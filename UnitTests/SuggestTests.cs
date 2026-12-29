@@ -26,6 +26,7 @@ public class SuggestTests
     [InlineData("example.com", false)]
     [InlineData("chrome://settings", false)]
     [InlineData("file:///C:/секрет.txt", false)]
+    [InlineData(@"C:\секрет.txt", false)]
     public void Поисковикам_уходит_только_запрос(string q, bool expected) => Assert.Equal(expected, SiteSuggest.IsQuery(q));
 
     [Theory]

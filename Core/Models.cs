@@ -876,6 +876,19 @@ public static class UrlUtil
     /// <summary>Адрес файла на диске (file:///C:/…).</summary>
     public static bool IsFile(string? url) => url != null && url.TrimStart().StartsWith("file:", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Полный путь Windows (C:\…, C:/…, \\сервер\папка), в том числе в кавычках — как его копирует Проводник, — адресом file://; null — это не путь.
+    /// Есть ли такой файл, не проверяем: об опечатке скажет сама страница, а путь не должен уходить поисковику.
+    /// </summary>
+    public static string? FilePathUrl(string text)
+    {
+        // U+202A — невидимый знак, который попадает в путь, скопированный из окна свойств файла.
+        text = text.Trim().Trim('\u202A').Trim('"').Trim();
+        var disk = text.Length >= 3 && char.IsAsciiLetter(text[0]) && text[1] == ':' && (text[2] is '\\' or '/');
+        var share = text.Length > 2 && text.StartsWith(@"\\", StringComparison.Ordinal) && char.IsLetterOrDigit(text[2]);
+        return (disk || share) && Uri.TryCreate(text, UriKind.Absolute, out var u) && u.IsFile ? u.AbsoluteUri : null;
+    }
+
     /// <summary>Адрес вкладки настроек: его можно открыть из строки адреса и добавить в закладки.</summary>
     public const string SettingsUrl = "mybrowser://settings";
 
@@ -912,7 +925,7 @@ public static class UrlUtil
         IsSiteData(text) ? SiteDataUrl : IsSettings(text) ? SettingsUrl
         : text.Trim().StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) ? text.Trim() // страницы расширений
         : IsFile(text) ? text.Trim() // страница с диска
-        : TryNormalizeSite(text) ?? SearchUrl(engine, text);
+        : FilePathUrl(text) ?? TryNormalizeSite(text) ?? SearchUrl(engine, text);
 
     /// <summary>Адрес поиска текста выбранной поисковой системой.</summary>
     public static string SearchUrl(SearchEngine engine, string text) =>
