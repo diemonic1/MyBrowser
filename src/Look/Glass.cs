@@ -42,15 +42,8 @@ internal static class Glass
     /// <summary>A highlight or a field on a card: a light veil on glass, the usual opaque color otherwise.</summary>
     public static Color Veil(Color solid, byte alpha = 0x24) => On ? Color.FromArgb(alpha, 255, 255, 255) : solid;
 
-    /// <summary>The edge of glass: light falls from above.</summary>
-    public static Brush Rim(Color solid)
-    {
-        if (!On) return Look.Brush(solid);
-        var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0x66, 255, 255, 255), Offset = 0 });
-        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0x1C, 255, 255, 255), Offset = 1 });
-        return brush;
-    }
+    /// <summary>The border of a popup: glass has none. Its place must be filled by the background, or a light line of bare blur stays there.</summary>
+    public static Brush Edge(Brush border) => On ? Look.Brush(Microsoft.UI.Colors.Transparent) : border;
 
     /// <summary>Blur, livelier colors, and light toned down so that light text stays readable over a white page.</summary>
     public static ColorMatrixEffect Effect(Windows.Graphics.Effects.IGraphicsEffectSource source, float blur)
@@ -127,13 +120,14 @@ internal static class Glass
     public static void Dress(Flyout flyout, Style style, Color solid, Color border, double radius, Thickness padding)
     {
         var inside = On && flyout.ShouldConstrainToRootBounds;
+        var wide = new Thickness(padding.Left + 1, padding.Top + 1, padding.Right + 1, padding.Bottom + 1); // the place of the border glass does not have
         if (inside && flyout.Content is FrameworkElement content)
         {
             var host = new Border { IsHitTestVisible = false };
             var shade = PanelShadow.Attach(host, radius, solid);
-            var card = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(radius), IsHitTestVisible = false };
+            var card = new Border { CornerRadius = new CornerRadius(radius), IsHitTestVisible = false };
             flyout.Content = null;
-            var room = new Grid { Padding = new Thickness(padding.Left + 1, padding.Top + 1, padding.Right + 1, padding.Bottom + 1) };
+            var room = new Grid { Padding = wide };
             room.Children.Add(content);
             var stack = new Grid();
             stack.Children.Add(host);
@@ -144,10 +138,10 @@ internal static class Glass
         }
         else if (On) flyout.SystemBackdrop = new GlassBackdrop();
         style.Setters.Add(new Setter(Control.BackgroundProperty, Look.Brush(inside ? Microsoft.UI.Colors.Transparent : Fill(solid))));
-        style.Setters.Add(new Setter(Control.BorderBrushProperty, Rim(border)));
-        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(inside ? 0 : 1)));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, Look.Brush(border)));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(On ? 0 : 1)));
         style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(radius)));
-        style.Setters.Add(new Setter(Control.PaddingProperty, inside ? new Thickness(0) : padding));
+        style.Setters.Add(new Setter(Control.PaddingProperty, inside ? new Thickness(0) : On ? wide : padding));
         flyout.FlyoutPresenterStyle = style;
     }
 }
@@ -280,7 +274,7 @@ internal sealed class GlassCard(FrameworkElement host, Border card, double radiu
             }
             LayOwn(pages.Select(p => p.Bounds).ToList());
             card.Background = Look.Brush(Glass.Fill(solid));
-            card.BorderBrush = Glass.Rim(solid);
+            Unframe();
             shade.SetHollow(true);
         }
         catch (Exception ex)
@@ -329,8 +323,15 @@ internal sealed class GlassCard(FrameworkElement host, Border card, double radiu
     private void Solid()
     {
         card.Background = Look.Brush(solid);
-        card.BorderBrush = _border;
+        Unframe();
         shade.SetHollow(false);
+    }
+
+    /// <summary>No border while the setting is on, also for a card that is solid because it lies over another one.</summary>
+    private void Unframe()
+    {
+        card.BorderBrush = Glass.Edge(_border);
+        card.BackgroundSizing = Glass.On ? BackgroundSizing.OuterBorderEdge : BackgroundSizing.InnerBorderEdge;
     }
 
     /// <summary>Removes the blur, the look of the card stays: it may still be fading out.</summary>

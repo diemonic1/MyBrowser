@@ -110,7 +110,8 @@ public sealed class ToastWindow : Window
         PanelShadow.Attach(shadow, 10, CardBg, 16, 0.45f, 2).SetHollow(_glass != null);
         _card = new Border
         {
-            Background = new SolidColorBrush(Glass.Fill(CardBg)), BorderBrush = Glass.Rim(Color.FromArgb(255, 0x3A, 0x3A, 0x3A)), BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(Glass.Fill(CardBg)), BorderBrush = Glass.Edge(new SolidColorBrush(Color.FromArgb(255, 0x3A, 0x3A, 0x3A))), BorderThickness = new Thickness(1),
+            BackgroundSizing = Glass.On ? BackgroundSizing.OuterBorderEdge : BackgroundSizing.InnerBorderEdge,
             CornerRadius = new CornerRadius(10), Child = inner,
         };
         _root = new Grid { Width = CardWidth + Margin * 2, Padding = new Thickness(Margin), Background = new SolidColorBrush(Colors.Transparent) };

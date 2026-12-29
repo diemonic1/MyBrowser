@@ -210,7 +210,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Pages/PageMenu.cs`, `src/Pages/QrHighlight.cs`, `src/Core/QrReader.cs` | Right-click menu on a page (drawn by the program), looking for QR codes on the visible part of the page, a frame around the code |
 | `src/MainWindow/MainWindow.History.cs`, `src/MainWindow/HistoryPanel.cs` | History button and panel over the page (search, calendar, trash, clearing), loading in portions. Fast deletion: WinUI reports the cursor over a row only when the mouse moves, so after a deletion `KeepUnderCursor` itself puts the next row in the place of the deleted one (scroll plus temporary empty space below, `_tail`) and shows its trash can (`SetHot`) |
 | `src/Dialogs/DialogHost.History.cs` | "Clear history" dialog: period and number of records; the last choice is `AppConfig.ClearHistoryPeriod`, not synced |
-| `src/Look/Glass.cs` | Glass popups (Appearance, off by default): fill, blur and rim of cards, menus and see-through windows (item 82) |
+| `src/Look/Glass.cs` | Glass popups ("Liquid Glass" in Appearance, off by default): fill and blur of cards, menus and see-through windows (item 82) |
 | `src/Pages/PageGlass.cs` | Blur of a web page under a card: panes in the page's own composition tree (item 82) |
 | `src/Look/PanelShadow.cs` | Shadow of panels inside the window, done the same way as for the edge panel (sprite with a mask) |
 | `src/Icons/TabIcons.cs` (`Icons`) | Site icons in the profile's files (`tab-icons/<host>.png`); `Icons` is the cache for lists (suggestions, history) |
@@ -970,6 +970,7 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - **Our see-through windows** (`WindowGlass`: notifications): a WinUIEx backdrop with a mask of the card's shape.
     - **Opacity on a group** with a backdrop sprite breaks the blur: opacity goes on the sprite, only the offset on the group. So cards are animated through `Motion`, which passes both on (`FollowOpacity`, `FollowShift`).
     - **The shadow must be hollow**, otherwise it darkens the glass. The clip with a hole sits on a container around the shadow sprite: on the sprite itself it removes the shadow altogether.
+    - **No border** while the setting is on (`Glass.Edge`): the background must fill its place (`BackgroundSizing.OuterBorderEdge` or zero thickness), or a light line of bare blur stays.
     - **A card over another card** becomes solid, or the text of the lower one shows through. Tooltips, the edge panel (own transparency) and popups that are web pages are not glass.
     - A new popup over the interface: `Glass.Attach` for a card, `Glass.Dress` for a flyout, colors through `Glass.Veil` and `Look.PopupMuted`. Tablo gets `glass` from `TabloPage` and uses `backdrop-filter`.
     - Checked at 100 % scale only: the panes take physical pixels, multiplied by `RasterizationScale`.

@@ -50,7 +50,7 @@ public static class SelectionPopup
             + 'border-radius:7px;cursor:pointer;color:#e8e8e8}'
             + 'button:hover{background:#34343a}'
             + 'svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}'
-            + (glass ? '.bar{background:rgba(30,30,36,' + glass.fill + ');backdrop-filter:' + glass.filter + ';border-color:rgba(255,255,255,.2)}'
+            + (glass ? '.bar{background:rgba(30,30,36,' + glass.fill + ');backdrop-filter:' + glass.filter + ';border-color:transparent}'
               + 'button:hover{background:rgba(255,255,255,.16)}' : '');
 
           function build() {

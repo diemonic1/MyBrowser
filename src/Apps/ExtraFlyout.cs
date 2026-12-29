@@ -108,8 +108,6 @@ public sealed class ExtraFlyout : Window
         // Color and transparency of the edge panel, without shadow, as in the WPF version (a solid list's shadow shows through a translucent panel).
         // Under glass the color is the same, the transparency is that of the glass.
         _card.Background = new SolidColorBrush(Glass.Fill(look.FlyoutColor));
-        _card.BorderThickness = new Thickness(Glass.On ? 1 : 0);
-        _card.BorderBrush = Glass.On ? Glass.Rim(look.FlyoutColor) : null;
         if (Glass.On) SystemBackdrop = _glass = new WindowGlass(); // anew every time: the strength may have changed
         else if (_glass != null) { _glass = null; SystemBackdrop = new TransparentTintBackdrop(); }
         _shadowHost.Width = cardW;

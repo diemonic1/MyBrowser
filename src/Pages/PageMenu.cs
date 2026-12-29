@@ -365,7 +365,8 @@ public static class PageMenu
     {
         var style = new Style(typeof(MenuFlyoutPresenter));
         style.Setters.Add(new Setter(Control.BackgroundProperty, Look.Brush(Glass.Fill(Look.MenuBg))));
-        style.Setters.Add(new Setter(Control.BorderBrushProperty, Glass.Rim(Look.MenuBorder)));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, Look.Brush(Look.MenuBorder)));
+        if (Glass.On) style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
         style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(10)));
         style.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, 620d)); // a link from a QR code is visible whole or nearly so
         return style;
