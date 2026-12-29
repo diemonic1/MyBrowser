@@ -125,13 +125,13 @@ public static class ExtensionsHub
     public static List<(string? Title, List<ExtensionEntry> Items)> Sections(string? filter = null)
     {
         var list = Visible.Where(e => string.IsNullOrWhiteSpace(filter)
-            || DisplayName(e).Contains(filter.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToList();
+            || SearchText.Contains(DisplayName(e), filter.Trim())).ToList();
         var result = new List<(string?, List<ExtensionEntry>)>();
         foreach (var g in Ui().ExtGroups ?? new())
         {
             var words = Keywords(g.Keywords);
             if (words.Count == 0) continue;
-            var matched = list.Where(e => words.Any(w => DisplayName(e).Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
+            var matched = list.Where(e => words.Any(w => SearchText.Contains(DisplayName(e), w))).ToList();
             if (matched.Count == 0) continue;
             result.Add((string.Join(", ", words), Sorted(matched).ToList()));
             list.RemoveAll(matched.Contains);

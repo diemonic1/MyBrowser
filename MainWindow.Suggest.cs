@@ -353,7 +353,7 @@ public sealed partial class MainWindow
             FontSize = 14, Foreground = new SolidColorBrush(Look.Text), TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        if (text.StartsWith(typed, StringComparison.CurrentCultureIgnoreCase) && text.Length > typed.Length)
+        if (SearchText.StartsWith(text, typed) && text.Length > typed.Length)
         {
             tb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = text[..typed.Length] });
             tb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = text[typed.Length..], FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });

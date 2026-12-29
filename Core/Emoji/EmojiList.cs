@@ -33,7 +33,7 @@ public static class EmojiList
                 sections.Add(new Section(line[2..], items));
             }
             else if (line.IndexOf('\t') is > 0 and var tab)
-                items.Add(new Entry(line[..tab], line[(tab + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+                items.Add(new Entry(line[..tab], SearchText.Fold(line[(tab + 1)..]).Split(' ', StringSplitOptions.RemoveEmptyEntries)));
         }
         return sections;
     }
@@ -64,7 +64,7 @@ public static class EmojiList
     private static List<string> Find(string query)
     {
         var text = query.Trim();
-        var words = text.ToLowerInvariant().Replace('ё', 'е').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var words = SearchText.Words(text);
         if (words.Length == 0) return [];
         return Sections.SelectMany(s => s.Items)
             .Where(e => e.Text == text || words.All(w => e.Words.Any(x => x.StartsWith(w, StringComparison.Ordinal))))

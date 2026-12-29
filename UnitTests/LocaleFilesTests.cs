@@ -81,7 +81,6 @@ public class LocaleFilesTests
         ("ServiceList.cs", "", "how people type the names of services: words for the search"),
         ("Core/KeyboardLayout.cs", "", "letters of the Russian keyboard layout"),
         ("Core/SearchText.cs", "ё", "the search does not tell these two letters apart"),
-        ("Core/Emoji/EmojiList.cs", "ё", "the same"),
         ("Assets/tablo/tablo.js", "a-zа-яё", "pattern of a site address"),
         ("Assets/tablo/tablo.js", "М.ВИДЕО", "the logo of a shop"),
         ("Core/Bookmarks.cs", "Яндекс Браузер", "source label in saved bookmarks"),

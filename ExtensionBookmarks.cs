@@ -221,7 +221,7 @@ public sealed class ExtensionBookmarks
         {
             if (url != null && (n.IsFolder || !string.Equals(n.Url, url, StringComparison.Ordinal))) continue;
             if (title != null && n.Title != title) continue;
-            if (words.Length > 0 && !words.All(w => n.Title.Contains(w, StringComparison.CurrentCultureIgnoreCase)
+            if (words.Length > 0 && !words.All(w => SearchText.Contains(n.Title, w)
                                                   || (n.Url?.Contains(w, StringComparison.OrdinalIgnoreCase) ?? false))) continue;
             result.Add(Json(n, ParentId(n), IndexOf(n), false));
         }

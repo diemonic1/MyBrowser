@@ -245,7 +245,7 @@ public sealed class HistoryPanel : Grid
     private static bool Matches(HistoryEntry entry, string[] words)
     {
         foreach (var word in words)
-            if (!entry.Title.Contains(word, StringComparison.CurrentCultureIgnoreCase)
+            if (!SearchText.Contains(entry.Title, word)
                 && !entry.Url.Contains(word, StringComparison.OrdinalIgnoreCase))
                 return false;
         return true;

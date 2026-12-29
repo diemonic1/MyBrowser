@@ -258,6 +258,25 @@ public sealed class LocalizationTests : IDisposable
     [InlineData("doesn't", "Sync doesn’t make these requests."), InlineData("doesn’t", "It doesn't"), InlineData("ещЕ", "Еще раз"), InlineData("make  SYNC", "Sync doesn’t make these requests.")]
     public void Search_does_not_distinguish_apostrophes_and_yo(string query, string text) => Assert.True(SearchText.Matches(text, SearchText.Words(query)));
 
+    [Theory]
+    [InlineData("instagram", "Instagram")]
+    [InlineData("INSTAGRAM", "instagram")]
+    [InlineData("istanbul", "\u0130stanbul")]
+    [InlineData("YILDIZ", "y\u0131ld\u0131z")]
+    public void Search_does_not_depend_on_the_Turkish_letters_i(string query, string text)
+    {
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+            Assert.True(SearchText.Matches(text, SearchText.Words(query)));
+            Assert.True(SearchText.Contains("My " + text, query));
+            Assert.True(SearchText.StartsWith(text + " page", query));
+            Assert.Equal(text.Length, SearchText.Fold(text).Length);
+        }
+        finally { CultureInfo.CurrentCulture = before; }
+    }
+
     [Fact]
     public void Search_requires_all_words() => Assert.False(SearchText.Matches("Sync doesn’t make", SearchText.Words("sync don't")));
 }
