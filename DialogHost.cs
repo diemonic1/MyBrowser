@@ -113,7 +113,7 @@ public sealed partial class DialogHost : Grid
     }
 
     /// <summary>Dialog button (DialogButton / PrimaryButton of the WPF version): card #202020, the primary one in accent color.</summary>
-    internal static FrameworkElement ButtonOf(string text, bool primary, Action click)
+    internal static FrameworkElement ButtonOf(string text, bool primary, Action click, FrameworkElement? icon = null)
     {
         var label = new TextBlock
         {
@@ -130,7 +130,16 @@ public sealed partial class DialogHost : Grid
         // The highlight lies under the text: otherwise the opaque CardHover hides the caption on hover.
         var inner = new Grid();
         inner.Children.Add(hover);
-        inner.Children.Add(label);
+        if (icon == null) inner.Children.Add(label);
+        else
+        {
+            label.Margin = new Thickness(0);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(14, 0, 18, 0) };
+            line.Children.Add(icon);
+            line.Children.Add(label);
+            inner.Children.Add(line);
+        }
         var face = new Border { CornerRadius = new CornerRadius(9), Background = new SolidColorBrush(primary ? Look.Accent : Color.FromArgb(255, 0x20, 0x20, 0x20)), Child = inner };
         var b = new HandGrid { Height = 34, MinWidth = 90 };
         b.Children.Add(face);

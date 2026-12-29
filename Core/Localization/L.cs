@@ -331,4 +331,8 @@ public static partial class L
         var state = _state.Value;
         return new[] { state.Code, Languages.Default, Languages.Source }.Select(c => Path.Combine(state.Folder, folder, c + extension)).FirstOrDefault(File.Exists);
     }
+
+    /// <summary>The flag picture of a language, <c>Locales/flags/&lt;code&gt;.png</c>. null: there is none, another language's flag is not shown instead.</summary>
+    public static string? Flag(string code) =>
+        Path.Combine(_state.Value.Folder, "flags", code + ".png") is var file && File.Exists(file) ? file : null;
 }

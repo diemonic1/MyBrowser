@@ -618,8 +618,8 @@ public sealed partial class SettingsPage : Grid
         Padding = padding ?? new Thickness(18, 14, 18, 14), Margin = new Thickness(0, 0, 0, 6), Child = child,
     };
 
-    /// <summary>Row: name and description on the left, control on the right.</summary>
-    private void Row(string title, string hint, FrameworkElement control, string extraSearch = "")
+    /// <summary>Row: name and description on the left, control on the right. <paramref name="glyph"/>: an icon before the name, for a row that must be found without reading.</summary>
+    private void Row(string title, string hint, FrameworkElement control, string extraSearch = "", string? glyph = null)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 220 });
@@ -627,6 +627,15 @@ public sealed partial class SettingsPage : Grid
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 24, 0) };
         text.Children.Add(RowTitle(title));
         if (hint.Length > 0) text.Children.Add(RowHint(hint));
+        if (glyph != null)
+        {
+            text.Margin = new Thickness(38, 0, 24, 0);
+            grid.Children.Add(new FontIcon
+            {
+                Glyph = glyph, FontFamily = Look.IconFont, FontSize = 22, Foreground = Look.Brush(Look.Text),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            });
+        }
         grid.Children.Add(text);
         control.VerticalAlignment = VerticalAlignment.Center;
         SetColumn(control, 1);

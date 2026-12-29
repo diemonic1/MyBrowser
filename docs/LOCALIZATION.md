@@ -41,6 +41,8 @@ The system's code is in `Core/Localization`: `L` (texts, language choice, dates)
 - Explanations of keys are in `Locales/notes.json`; a key with `*` applies to the whole group.
 - Check: `python tools/locales.py`: what is missing, what is extra, where substitutions and forms do not match.
 - Emoji: search words and section names are in `Locales/emoji/<code>.txt`, modeled on `ru.txt`. If there is no file, English is used, then Russian.
+- Flag for the language list in settings: `Locales/flags/<code>.png`, 64×64, from `https://flagsapi.com/<COUNTRY>/flat/64.png` (`TR` → `tr.png`). It ships with the program and is not
+  downloaded at run time. If there is no file, the translation icon is shown.
 
 ## Choosing the language
 

@@ -53,16 +53,20 @@ public sealed partial class SettingsPage
         ButtonRow(L.T("settings.data.reload_apps"), L.T("settings.data.reload_apps_hint"), L.T("settings.data.reload_apps_button"), () => Host?.ReloadAllApps());
     }
 
-    /// <summary>"Language": "System default" and all languages that have a file in the Locales folder. Changes after the program restarts.</summary>
+    /// <summary>"Language": "System default" and all languages that have a file in the Locales folder. Changes after the program restarts.
+    /// The translation icon and the flag are for those who cannot read the current language, for example after switching to it by accident.</summary>
     private void LanguageRow()
     {
+        const string translation = "\uF2B7"; // the same as on the page translation button
+        static FrameworkElement? Flag(string code) => L.Flag(L.Resolve(code)) is { } file
+            ? new Image { Source = new BitmapImage(new Uri(file)), Width = 22, Height = 22 } : null;
         var languages = L.All().ToList();
         var options = languages.Prepend((Code: L.Auto, Name: L.T("settings.general.language_auto"))).ToList();
         // The chosen language's file is gone: "system default" applies, and the choice waits until the file returns.
         string Current() => options.FirstOrDefault(o => o.Code.Equals(L.Setting, StringComparison.OrdinalIgnoreCase)).Code ?? L.Auto;
         string Caption() => options.First(o => o.Code == Current()).Name + "  ▾";
         FrameworkElement button = null!;
-        button = Button(Caption(), () => Look.Menu(options.Select(o => new Look.MenuItem(o.Name, o.Code == Current(), async () =>
+        button = DialogHost.ButtonOf(Caption(), false, () => Look.Menu(options.Select(o => new Look.MenuItem(o.Name, o.Code == Current(), async () =>
         {
             if (o.Code == Current()) return;
             try { L.Setting = o.Code; }
@@ -71,9 +75,13 @@ public sealed partial class SettingsPage
             if (L.Resolve(o.Code) == L.Code || Host == null) return;
             if (await Host.Dialogs.Ask(L.T("settings.general.language_restart_title"), L.T("settings.general.language_restart_text"), 440,
                     L.T("settings.general.language_restart_button"), L.T("settings.general.language_later_button")) == 0) Program.Restart();
-        }))).ShowAt(button, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight }));
+        })
+        {
+            Glyph = translation, // when there is no flag, and for "System default"
+            Icon = o.Code == L.Auto ? null : Flag(o.Code),
+        })).ShowAt(button, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight }), Flag(Current()));
         Row(L.T("settings.general.language"), L.Resolve(L.Setting) == L.Code ? L.T("settings.general.language_hint") : L.T("settings.general.language_pending_hint"),
-            button, L.T("settings.search_words.language") + " " + string.Join(" ", languages.Select(l => l.Name)));
+            button, L.T("settings.search_words.language") + " " + string.Join(" ", languages.Select(l => l.Name)), translation);
     }
 
     // ───────────────────────────── App links ─────────────────────────────

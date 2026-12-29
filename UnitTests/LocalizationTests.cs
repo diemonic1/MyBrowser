@@ -183,6 +183,17 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
+    public void Flag_is_only_the_language_s_own()
+    {
+        Language("ru", "{}");
+        Language("de", "{}");
+        TestData.WriteText(_folder, "flags/ru.png", "x");
+        L.Use("de", _folder);
+        Assert.EndsWith("ru.png", L.Flag("ru"));
+        Assert.Null(L.Flag("de"));
+    }
+
+    [Fact]
     public void Dates_follow_the_interface_language()
     {
         var day = new DateTime(2026, 9, 3, 14, 5, 6);
