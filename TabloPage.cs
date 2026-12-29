@@ -85,7 +85,7 @@ public static class TabloPage
     /// <summary>Страницы, в которых табло может быть открыто: им рассылаются изменения из другого окна и с других устройств.</summary>
     private static readonly List<WeakReference<CoreWebView2>> Pages = new();
 
-    /// <summary>Подключает табло к вкладке или стартовой странице. <paramref name="open"/> — открыть адрес закладки (адрес, в новой вкладке).</summary>
+    /// <summary>Подключает табло к вкладке или стартовой странице. <paramref name="open"/> — открыть адрес закладки или файл с диска (адрес, в новой вкладке).</summary>
     /// <param name="keeps">Правки на самой странице (плитки, обои) сохраняются в открытый профиль; у инкогнито и другого профиля живут до её закрытия.
     /// У другого профиля на той же странице лежат его прежние плитки (localStorage), и она перенесла бы их в чужой профиль.</param>
     /// <param name="bookmarks">Искать ли в закладках открытого профиля.</param>
@@ -438,6 +438,9 @@ public static class TabloPage
             case "open" when bookmarks && m["url"]?.ToString() is { } url:
                 // Только адреса закладок: остальное страница открывает обычным переходом.
                 if (Session.Bookmarks.AllLinks().Any(n => n.Url == url)) open(url, m["newTab"]?.GetValue<bool>() == true);
+                break;
+            case "file" when UrlUtil.DiskFileUrl(m["path"]?.ToString()) is { } file: // в поиске набран путь: сама страница https на file:// перейти не может
+                open(file, m["newTab"]?.GetValue<bool>() == true);
                 break;
         }
     }

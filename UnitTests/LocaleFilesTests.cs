@@ -116,6 +116,11 @@ public class LocaleFilesTests
         ("Core/Extensions/Bridge/bridge.js", "", "то же"),
         ("NotifyScripts.cs", "[KkКк]", "шаблон: «1,2К» непрочитанных на странице"),
         ("Core/Extensions/Bridge/shim.js", "", "то же"),
+        ("Assets/video-window.js", "report('", "журнал ошибок"),
+        ("Assets/video-window.js", "var t = 'видео ", "журнал ошибок: состояние видео и окна"),
+        ("Assets/video-window.js", "' элементов '", "то же"),
+        ("Assets/video-window.js", "'недоступно: '", "то же"),
+        ("Assets/video-window.js", "why = 'window.open вернул null'", "журнал ошибок: почему видео не вынесено"),
     ];
 
     [Fact]

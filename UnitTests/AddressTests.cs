@@ -34,6 +34,17 @@ public class AddressTests
     [InlineData("chrome-extension://abc/page.html", "chrome-extension://abc/page.html")]
     public void Введённое_в_строку_адреса(string typed, string expected) => Assert.Equal(expected, UrlUtil.NormalizeAddress(typed));
 
+    [Theory]
+    [InlineData("S:/a b.html", "file:///S:/a%20b.html")]
+    [InlineData(@"""C:\a.html""", "file:///C:/a.html")]
+    [InlineData("file:///C:/a.html", "file:///C:/a.html")]
+    [InlineData(@"\\server\share\a.html", null)]
+    [InlineData("file://server/share/a.html", null)]
+    [InlineData("https://example.com/", null)]
+    [InlineData("погода", null)]
+    [InlineData(null, null)]
+    public void Табло_открывает_файлы_только_с_диска(string? typed, string? expected) => Assert.Equal(expected, UrlUtil.DiskFileUrl(typed));
+
     [Fact]
     public void Поиск_идёт_в_выбранную_систему() =>
         Assert.Equal("https://yandex.ru/search/?text=a%20b", UrlUtil.NormalizeAddress(" a b ", SearchEngine.Yandex));

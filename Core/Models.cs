@@ -889,6 +889,13 @@ public static class UrlUtil
         return (disk || share) && Uri.TryCreate(text, UriKind.Absolute, out var u) && u.IsFile ? u.AbsoluteUri : null;
     }
 
+    /// <summary>
+    /// Путь или адрес file:// — но только на диске этого компьютера; null — не он. Для просьб страницы: сетевой адрес (file://сервер/…)
+    /// отдал бы чужому серверу данные для входа в Windows.
+    /// </summary>
+    public static string? DiskFileUrl(string? text) =>
+        text != null && Uri.TryCreate(IsFile(text) ? text.Trim() : FilePathUrl(text), UriKind.Absolute, out var u) && u.IsFile && !u.IsUnc ? u.AbsoluteUri : null;
+
     /// <summary>Адрес вкладки настроек: его можно открыть из строки адреса и добавить в закладки.</summary>
     public const string SettingsUrl = "mybrowser://settings";
 

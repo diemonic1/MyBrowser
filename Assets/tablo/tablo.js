@@ -1744,9 +1744,17 @@ function clearSearch() {
 // при возврате кнопкой «Назад» браузер может восстановить старый текст
 window.addEventListener("pageshow", clearSearch);
 
+// путь к файлу на диске (C:\…, S:/…, в кавычках, file:///C:/…) открывает программа: странице https это нельзя
+function openFile(q, newTab) {
+  if (!host || !/^["\u202A\s]*[a-z]:[\\/]|^file:\/+[a-z]:/i.test(q)) return false;
+  clearSearch();
+  tell({ op: "file", path: q, newTab: !!newTab });
+  return true;
+}
+
 function go(q) {
   q = q.trim();
-  if (!q) return;
+  if (!q || openFile(q)) return;
   const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(q) || /^(localhost(:\d+)?|[\w-]+(\.[\w-]+)*\.[a-zа-яё]{2,}(:\d+)?)(\/\S*)?$/i.test(q)
     ? normUrl(q)
     : searchUrl(q);
@@ -1780,7 +1788,7 @@ function runButton(b, newTab) {
   const q = input.value.trim();
   if (b.builtin) {
     if (!q) { input.focus(); return; }
-    if (newTab) { window.open(searchUrl(q), "_blank"); clearSearch(); }
+    if (newTab) { if (openFile(q, true)) return; window.open(searchUrl(q), "_blank"); clearSearch(); }
     else go(q);
     return;
   }
