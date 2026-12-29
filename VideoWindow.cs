@@ -33,7 +33,7 @@ public sealed class VideoWindow : Window
     [DllImport("comctl32.dll")] private static extern nint DefSubclassProc(nint hwnd, uint msg, nint wParam, nint lParam);
 
     private readonly PageView _view;
-    private readonly Grid _root = new() { Background = Look.Brush(Microsoft.UI.Colors.Black) };
+    private readonly Grid _root = new() { Background = Look.Brush(Look.ContentBg) };
     private readonly WebView2 _opener;
     private readonly Action? _back;
     private readonly nint _hwnd;
@@ -109,7 +109,7 @@ public sealed class VideoWindow : Window
     private VideoWindow(TabContext context, WebView2 opener, Action? back, nint near, double width, double height)
     {
         _open = this;
-        _view = new PageView(context) { AllowDrop = false };
+        _view = new PageView(context) { AllowDrop = false, AlwaysDark = true };
         _opener = opener;
         _back = back;
         _ratio = width / height;

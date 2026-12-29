@@ -178,7 +178,7 @@
   function fill(v, w, again) {
     try {
       cur = session(v, w, function () {
-        report('Страницу в окне с видео подменили (' + again + '); ' + state(v, w));
+        if (again) report('Страницу в окне с видео подменили снова (' + again + '); ' + state(v, w));
         if (again < 3) fill(v, w, again + 1);
       });
     } catch (e) {
@@ -520,7 +520,6 @@
     }, 300);
     on(window, 'pagehide', function () { close(); });
     w.addEventListener('pagehide', function () {
-      if (!linked) report('Страница в окне с видео ушла до связи с программой; ' + state(v, w));
       setTimeout(function () { if (!swapped()) finish(); }, 0);
     });
     function swapped() {

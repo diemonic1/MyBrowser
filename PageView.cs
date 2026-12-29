@@ -33,6 +33,9 @@ public partial class PageView : WebView2
     /// <summary>Чья это страница: какой движок её открывает и куда она пишет. Один на всю её жизнь.</summary>
     public TabContext Context { get; }
 
+    /// <summary>Фон под страницей всегда тёмный, а не белый, как у сайтов (<see cref="EngineHost"/>): окно с видео рисует наш скрипт.</summary>
+    internal bool AlwaysDark { get; init; }
+
     private readonly TaskCompletionSource _gone = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Страницу закрыли: подключать её к движку уже не надо.</summary>

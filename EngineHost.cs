@@ -340,7 +340,7 @@ public sealed class EngineHost
         // Тёмные сайты белым не вспыхивают (docs/ARCHITECTURE.md, «Фон под страницей»).
         view.CoreWebView2.ContentLoading += (_, e) =>
         {
-            var color = e.IsErrorPage ? Look.ContentBg : Microsoft.UI.Colors.White;
+            var color = e.IsErrorPage || view.AlwaysDark ? Look.ContentBg : Microsoft.UI.Colors.White;
             if (view.DefaultBackgroundColor != color) view.DefaultBackgroundColor = color;
         };
         view.SetConnected();
