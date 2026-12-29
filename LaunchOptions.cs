@@ -22,6 +22,7 @@ namespace MyBrowser.Next;
 //                          URL is opened and nothing after it is read, so a foreign link cannot slip its own arguments to the program.
 //   --exit                 Close the running program properly (pages get to save their data). See Program.cs.
 //   --restart              Wait for the running copy to close, then start (how the program restarts itself). See Program.cs.
+//   --apply-update exe     Replace the installed program with this newly downloaded one, then start it (Updater). See Program.cs.
 //   --export path          Save all data to an archive. --import path loads it from an archive. See DataTransfer.cs.
 //
 // The user-facing description with examples is docs/LAUNCH.md: add new arguments there too.

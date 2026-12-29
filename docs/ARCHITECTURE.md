@@ -531,7 +531,7 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
       standard tiles are described once, `Assets/tablo/panel.js` (strict JSON inside, the program reads it too: `TabloPage.Panel`). Add a new setting there; what cannot be described by a line is `custom`, each
       side draws it itself (`CUSTOM` in `tablo.js`, `BuildTabloCustom`). Change from the program only via `TabloPage.Edit`: it writes and notifies open pages. The "Tile appearance" window exists only on the tablo, settings open it (`TabloPage.Show`).
     - **The default clock font is Special Sans Digits** (`Assets/tablo/fonts`): it has only digits and the colon, a single style, so it can be chosen only for the clock: the third element
-      of the line in `fonts` in `panel.js`. The former Special Sans is removed; where it is saved in settings, the standard font is substituted (`loadSettings` in `tablo.js`, `TabloPage.FixFonts`).
+      of the line in `fonts` in `panel.js`. The former Special Sans and Tablo Sans (it was Yandex Sans, a commercial font that must not be published) are removed; where they are saved in settings, the standard font is substituted (`loadSettings` in `tablo.js`, `TabloPage.FixFonts`).
     - **The tablo has no scrollbars** (`scrollbar-width:none` on `<html>`): when it appeared, it shifted the page. Tiles that do not fit the window are scrolled with the wheel. The suggestion list does not go
       beyond the bottom edge of the window and scrolls inside itself (`fitSuggestions`). This does not concern custom start pages given by address.
 45. **Application links (`videoplayer://…`).** `window.open` with such a link arrives in `NewWindowRequested`: no tab may be created, it would stay empty. Other navigations
@@ -926,6 +926,10 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - **Profile name and notifications** are merged separately: `ProfileRecords.Before` / `Edits` / `MergeFields`, `MainName.Retype`; rules: `docs/SYNC.md`, 5.1.
     - **Ctrl+C in incognito with extensions (`TempFolder`) is not marked, and this is left so.** The `copy` event on a page can be intercepted, but then we would have to write the clipboard ourselves: formatting and pictures would be lost, and for sites with their own
       format (Google Docs, Figma) their data; `navigator.clipboard` gives no event at all. Adding the mark to what is already copied is a race with the Windows history, which learns of new content by the same message.
+
+81. **Self-update** (2.0.197): `Core/AppUpdates.cs` (finding, downloading, replacing), `Updater.cs` (when and with which windows), `DialogHost.Update.cs`; rules: `docs/RELEASE.md`.
+    - The replacing is done by the new exe, started from its own unpacked folder: the running program cannot replace itself, and a separate updater would be a second exe.
+    - A loaded library cannot be deleted but can be renamed on the same disk, so old files are moved into the working folder next to the exe.
 
 ## What remains different from the WPF version
 

@@ -224,13 +224,11 @@ function loadSettings() {
   // the tablo used to have its own search engine and buttons
   delete S.search.engine;
   delete S.search.buttons;
-  // old saved font names are mapped to the built-in Tablo Sans
+  // a saved font that is no longer there or is out of place goes to the standard one (same as TabloPage.FixFonts)
   for (const key of ["clock.font", "date.font", "search.font"]) {
     const v = getPath(S, key);
-    if (typeof v === "string" && v.startsWith("Yandex Sans ")) setPath(S, key, v.replace(/^Yandex Sans /, "Tablo Sans "));
-    // Special Sans was replaced by Special Sans Digits, which fits only the clock (same as TabloPage.FixFonts)
     const only = PANEL.fonts.find(f => f[0] === v)?.[2];
-    if (v === "Special Sans" || only && only !== key) setPath(S, key, getPath(DEFAULTS, key));
+    if (/^(Special Sans$|Tablo Sans |Yandex Sans )/.test(v) || only && only !== key) setPath(S, key, getPath(DEFAULTS, key));
   }
 }
 let saveTimer;
@@ -267,13 +265,6 @@ const FONTS = [
   { name: "Unbounded", g: "wght@200..900" }, { name: "Playfair Display", g: "wght@400..900" },
   { name: "JetBrains Mono", g: "wght@100..800" }, { name: "Orbitron", g: "wght@400..900" },
   { name: "Lobster", g: "" }, { name: "Russo One", g: "" }, { name: "Press Start 2P", g: "" },
-  // Tablo Sans: built-in fonts from the fonts folder, all Text and Display weights
-  ...[["Text", "Thin", 100], ["Text", "Light", 300], ["Text", "Regular", 400], ["Text", "Regular Italic", 400],
-    ["Text", "Medium", 500], ["Text", "Bold", 700], ["Display", "Thin", 100], ["Display", "Light", 300],
-    ["Display", "Regular", 400], ["Display", "Regular Italic", 400], ["Display", "Bold", 700],
-  ].map(([kind, style, w]) => ({
-    name: `Tablo Sans ${kind} ${style}`, w, bundled: true,
-  })),
   // Special Sans Digits: built-in clock font, only digits and colon, a single weight
   { name: "Special Sans Digits", w: 400, bundled: true },
 ];

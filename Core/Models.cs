@@ -134,6 +134,9 @@ public sealed class AppConfig
     /// <summary>Send anonymous error reports (<see cref="ErrorReports"/>): null: not asked yet. Not synced: consent is per device.</summary>
     public bool? ErrorReports { get; set; }
 
+    /// <summary>Look for a new version at every start (<see cref="AppUpdates"/>). Not synced: each device has its own version.</summary>
+    public bool CheckUpdates { get; set; } = true;
+
     public UiSettings Ui { get; set; } = new();
 
     /// <summary>The latest emoji chosen for tabs, newest first (<see cref="EmojiList"/>). Not synced.</summary>

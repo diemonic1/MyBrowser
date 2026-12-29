@@ -275,7 +275,7 @@ public static class TabloPage
     public static JsonArray FontsFor(string path) =>
         new(Panel["fonts"]!.AsArray().Where(f => f!.AsArray().Count < 3 || f[2]!.ToString() == path).Select(f => f!.DeepClone()).ToArray());
 
-    /// <summary>The removed Special Sans font and a font out of place go to the standard one. The same is in loadSettings in tablo.js.</summary>
+    /// <summary>A removed font (Special Sans, Tablo Sans, which was also called Yandex Sans) and a font out of place go to the standard one. The same is in loadSettings in tablo.js.</summary>
     private static void FixFonts(JsonObject all)
     {
         foreach (var part in new[] { "clock", "date", "search" })
@@ -283,7 +283,7 @@ public static class TabloPage
             if (all[part] is not JsonObject o) continue;
             var font = o["font"]?.ToString();
             var only = Panel["fonts"]!.AsArray().FirstOrDefault(f => f![0]!.ToString() == font)?.AsArray() is { Count: > 2 } own ? own[2]!.ToString() : null;
-            if (font == "Special Sans" || only != null && only != part + ".font") o["font"] = Panel["defaults"]![part]!["font"]!.DeepClone();
+            if (font == "Special Sans" || font?.StartsWith("Tablo Sans ") == true || font?.StartsWith("Yandex Sans ") == true || only != null && only != part + ".font") o["font"] = Panel["defaults"]![part]!["font"]!.DeepClone();
         }
     }
 

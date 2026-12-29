@@ -44,6 +44,12 @@ public static class Program
             return 0;
         }
 
+        if (args.Length >= 2 && args[0] == ApplyUpdateArgument)
+        {
+            ApplyUpdate(args[1]);
+            return 0;
+        }
+
         var relaunched = Mutex.TryOpenExisting(RelaunchName, out var mark);
         mark?.Dispose();
         using var single = new Mutex(true, MutexName, out var first);
@@ -108,6 +114,43 @@ public static class Program
         catch (AbandonedMutexException) { /* closed without releasing: the mutex is ours now */ }
         DataTransfer.WaitForBrowserExit(TimeSpan.FromSeconds(30));
         return true;
+    }
+
+    /// <summary>"--apply-update exe": how the program starts the downloaded new version (<see cref="Updater"/>).</summary>
+    public const string ApplyUpdateArgument = "--apply-update";
+
+    /// <summary>
+    /// This is the new version, unpacked next to the installed one: waits until that one closes, puts itself in its place and starts it. While the mutex is
+    /// held, nobody can start the program with half of its files replaced. Failed: the previous version starts and shows why.
+    /// </summary>
+    private static void ApplyUpdate(string exe)
+    {
+        using (var single = new Mutex(false, MutexName))
+        {
+            // Closing with a password-protected profile open may take minutes: it is being encrypted.
+            try { if (!single.WaitOne(TimeSpan.FromMinutes(12))) return; }
+            catch (AbandonedMutexException) { /* closed without releasing: the mutex is ours now */ }
+            try
+            {
+                DataTransfer.WaitForBrowserExit(TimeSpan.FromSeconds(30));
+                AppUpdates.Replace(Environment.ProcessPath!, exe);
+            }
+            catch (Exception ex)
+            {
+                Journal.Log(ex);
+                try { File.WriteAllText(TransferResultFile, L.T("updates.replace_failed_title") + "\n" + L.T("updates.replace_failed_text", ("error", ex.Message))); }
+                catch (Exception e) { Journal.Log(e); }
+            }
+            finally { single.ReleaseMutex(); }
+        }
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe)
+            {
+                UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)!, ArgumentList = { RestartArgument },
+            });
+        }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     private static void RelaunchOutside(string[] args)

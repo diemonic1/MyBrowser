@@ -178,6 +178,7 @@ public partial class App : Application
             // Notifications of other profiles a bit later, so as not to slow the start of the open one.
             BackgroundProfiles.ParentWindow = () => MainWindow.Primary?.WindowHandle ?? 0;
             RefreshBackgroundLater(TimeSpan.FromSeconds(5));
+            Updater.Start();
             // The "New window" item on the taskbar icon (also set after the engine starts, which sets its own list).
             AppIdentity.SetJumpList();
             _ = Task.Run(DefaultBrowser.Refresh);

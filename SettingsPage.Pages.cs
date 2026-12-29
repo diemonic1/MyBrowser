@@ -45,6 +45,15 @@ public sealed partial class SettingsPage
             s.EdgeLinks, v => s.EdgeLinks = v,
             (LinkTarget.Internal, L.T("settings.links.in_this_browser")), (LinkTarget.External, L.T("settings.links.in_external_browser")));
 
+        Group(L.T("settings.updates.group"));
+        Switch(L.T("settings.updates.check_at_start"), L.T("settings.updates.check_at_start_hint"), Session.Config.CheckUpdates, v =>
+        {
+            Session.Config.CheckUpdates = v;
+            Session.SaveSoon();
+        });
+        ButtonRow(L.T("app.version", ("version", ErrorConsent.Version)), L.T("settings.updates.check_now_hint"), L.T("settings.updates.check_now_button"),
+            () => { if (Host != null) _ = Updater.CheckNowAsync(Host.Dialogs); });
+
         Group(L.T("settings.data.group"));
         Row(L.T("settings.data.all_in_one_file"),
             L.T("settings.data.all_in_one_file_hint"),
