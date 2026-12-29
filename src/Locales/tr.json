@@ -690,7 +690,7 @@
   "profiles.menu.saving": "{name} — kaydediliyor…",
   "profiles.menu.open_now": "Şu anda açık",
   "profiles.menu.has_password": "Parola korumalı",
-  "profiles.menu.open_in_window": "Başka bir pencerede aç",
+  "profiles.menu.open_in_window": "Profili başka bir pencerede aç",
   "password.wrong": "Yanlış parola.",
   "password.new": "Yeni parola",
   "password.password": "Parola",

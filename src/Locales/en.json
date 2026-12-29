@@ -690,7 +690,7 @@
   "profiles.menu.saving": "{name} — saving…",
   "profiles.menu.open_now": "Open now",
   "profiles.menu.has_password": "Password-protected",
-  "profiles.menu.open_in_window": "Open in another window",
+  "profiles.menu.open_in_window": "Open profile in another window",
   "password.wrong": "Wrong password.",
   "password.new": "New password",
   "password.password": "Password",

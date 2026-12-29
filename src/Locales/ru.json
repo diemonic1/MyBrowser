@@ -690,7 +690,7 @@
   "profiles.menu.saving": "{name} — сохраняется…",
   "profiles.menu.open_now": "Открыт сейчас",
   "profiles.menu.has_password": "С паролем",
-  "profiles.menu.open_in_window": "Открыть в другом окне",
+  "profiles.menu.open_in_window": "Открыть профиль в другом окне",
   "password.wrong": "Неверный пароль.",
   "password.new": "Новый пароль",
   "password.password": "Пароль",

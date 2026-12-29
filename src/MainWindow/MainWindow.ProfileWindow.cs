@@ -22,7 +22,7 @@ public sealed partial class MainWindow
 
     // ───────────────────────────── open ─────────────────────────────
 
-    /// <summary>"Open in another window" of a profile in the menu: one more window of that profile. Of the open one — a regular one, with a password — password first.</summary>
+    /// <summary>"Open profile in another window" in the profile's own menu: one more window of that profile. Of the open one — a regular one, with a password — password first.</summary>
     private void OpenProfileWindow(ProfileInfo p)
     {
         if (App.IsExiting || App.IsSwitching || Session.Profile == null) return;
@@ -47,20 +47,9 @@ public sealed partial class MainWindow
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Right-click menu on a profile. The previous menu has closed by then: WinUI does not show two at once.</summary>
-    private void ShowProfileItemMenu(ProfileInfo p)
-    {
-        var (cursor, corner) = (Native.Cursor(), Native.ElementRect(Root, _hwnd));
-        var k = Root.XamlRoot?.RasterizationScale ?? 1;
-        var at = new Windows.Foundation.Point((cursor.X - corner.Left) / k, (cursor.Y - corner.Top) / k);
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-        {
-            if (_closed || Root.XamlRoot == null) return;
-            Hint.HideNow();
-            Look.Menu([new(L.T("profiles.menu.open_in_window"), false, () => OpenProfileWindow(p)) { Glyph = "\uE737" }])
-                .ShowAt(Root, new FlyoutShowOptions { Position = at, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
-        });
-    }
+    /// <summary>A profile's own menu in the profile menu.</summary>
+    private IReadOnlyList<Look.MenuItem> ProfileItemMenu(ProfileInfo p) =>
+        [new(L.T("profiles.menu.open_in_window"), false, () => OpenProfileWindow(p)) { Glyph = "\uE737" }];
 
     // ───────────────────────────── appearance ─────────────────────────────
 

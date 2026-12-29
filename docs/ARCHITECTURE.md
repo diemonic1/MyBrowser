@@ -920,7 +920,8 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - `CloseTabsOf` closes the owner's windows first, then tabs. `CloseWindows` first shows the main window hidden by the cross: otherwise the program would close along with the last visible one.
     - Tablo edits are saved only by a page of the open profile (`TabloPage.Attach(keeps:)`): another profile's engine has its former tiles in `localStorage`, and the page would carry them into a foreign profile.
     - History is `OtherProfile.History`; until it is read the panel waits (`ShowHistoryWhenReadAsync`). Closed tabs of a password-protected profile are remembered only by its window, in memory.
-    - The right-button menu on an item is `Look.MenuItem.RightClick`: the first menu closes, the second is shown on the next pass (`ShowProfileItemMenu`).
+    - A profile's own menu is `Look.MenuItem.Context` (`WireContext`): by a right click or when the mouse stays on the item for a second, pressed or not. The profile menu stays open: the second one is
+      shown like a submenu (`ShowNext`: `Transient`, the parent let through its click layer), otherwise WinUI closes the first. The release after a long press does not choose the item.
 
 78. **Search for incognito traces** (stage 16; numbers and conditions are in the deleted journal, see the start of the file).
     - The probe is a windowless program with its own data folder: a WebView2 page with parent `HWND_MESSAGE`; folders, template and cleanup are real (`IncognitoFolders`, `IncognitoTemplate`, `ZoneMark` from `Core`; an assembly named

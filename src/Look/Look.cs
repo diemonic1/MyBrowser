@@ -186,8 +186,8 @@ public static class Look
         /// <summary>Gray icon on the right (the lock of a password-protected profile).</summary>
         public string? Mark { get; init; }
         public bool Enabled { get; init; } = true;
-        /// <summary>Right click on the item: the menu closes; show your own menu once it has closed.</summary>
-        public Action? RightClick { get; init; }
+        /// <summary>The item's own menu: opens by a right click or when the mouse stays on the item for a second, pressed or not. This menu stays open.</summary>
+        public IReadOnlyList<MenuItem>? Context { get; init; }
         /// <summary>Explanation on hover (tooltip at the cursor).</summary>
         public string? Tip { get; init; }
         /// <summary>Nested items: an arrow on the right, the submenu opens on hover or click.</summary>
@@ -203,7 +203,7 @@ public static class Look
         Sub = m.Sub?.Select(s => WithClose(s, close)).ToList(),
     };
 
-    /// <summary>The open submenu of this menu: it closes when another item is hovered.</summary>
+    /// <summary>The open submenu or item's own menu of this menu: it closes when another item is hovered.</summary>
     private sealed class SubState { public Flyout? Open; }
 
     /// <summary>Submenu of an item: hover and click open it to the right of the row, the parent menu stays.</summary>
@@ -212,21 +212,83 @@ public static class Look
         void Open()
         {
             if (item.Sub == null || state.Open is { IsOpen: true } o && o.Target == cell) return;
-            state.Open?.Hide();
-            var menu = Menu(item.Sub.Select(s => WithClose(s, flyout.Hide)));
-            // The submenu does not take focus and does not cover the parent menu with a "click outside to close" layer:
-            // otherwise the parent items stop highlighting under the cursor until you click.
-            if (flyout.Content is UIElement parent) menu.OverlayInputPassThroughElement = parent;
-            state.Open = menu;
-            menu.ShowAt(cell, new FlyoutShowOptions { ShowMode = FlyoutShowMode.Transient, Placement = FlyoutPlacementMode.RightEdgeAlignedTop });
+            ShowNext(cell, item, item.Sub, flyout, state, null);
         }
         cell.PointerEntered += (_, _) =>
         {
             if (item.Sub != null) Open();
+            else if (item.Context != null && state.Open?.Target == cell) return; // the mouse came back from the item's own menu
             else { state.Open?.Hide(); state.Open = null; }
         };
         flyout.Closed += (_, _) => { state.Open?.Hide(); state.Open = null; };
         if (item.Sub != null) cell.Tapped += (_, e) => { e.Handled = true; Open(); };
+    }
+
+    /// <summary>One more menu next to an open one, which stays: to the right of the item or at the point <paramref name="at"/> of it.</summary>
+    private static void ShowNext(FrameworkElement cell, MenuItem item, IReadOnlyList<MenuItem> items, Flyout flyout, SubState state, Windows.Foundation.Point? at)
+    {
+        state.Open?.Hide();
+        // The item's own menu is where its parent is: inside the window the cursor over it is a hand.
+        var menu = Menu(items.Select(s => WithClose(s, flyout.Hide)), inside: items == item.Context && flyout.ShouldConstrainToRootBounds);
+        // The second menu does not take focus and does not cover the parent menu with a "click outside to close" layer:
+        // otherwise the parent items stop highlighting under the cursor until you click.
+        if (flyout.Content is UIElement parent) menu.OverlayInputPassThroughElement = parent;
+        state.Open = menu;
+        var options = new FlyoutShowOptions { ShowMode = FlyoutShowMode.Transient, Placement = FlyoutPlacementMode.RightEdgeAlignedTop };
+        if (at is { } point) (options.Position, options.Placement) = (point, FlyoutPlacementMode.BottomEdgeAlignedLeft);
+        menu.ShowAt(cell, options);
+    }
+
+    /// <summary>
+    /// The item's own menu (<see cref="MenuItem.Context"/>). Call before subscribing to the item's <c>Tapped</c>: a release after a long press is
+    /// not a click, it comes there as handled.
+    /// </summary>
+    private static void WireContext(FrameworkElement cell, MenuItem item, Flyout flyout, SubState state)
+    {
+        if (item.Context is not { } items) return;
+        var (isDown, isHeld, at) = (false, false, default(Windows.Foundation.Point));
+        var timer = cell.DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromSeconds(1);
+        timer.IsRepeating = false;
+        void Open(bool asked) // merely hovered: to the right, so as not to cover the next items
+        {
+            timer.Stop();
+            if (!flyout.IsOpen || cell.XamlRoot == null) return;
+            Hint.HideNow();
+            ShowNext(cell, item, items, flyout, state, asked ? at : null);
+        }
+        void Wait(PointerRoutedEventArgs e)
+        {
+            at = e.GetCurrentPoint(cell).Position;
+            timer.Stop();
+            if (state.Open is not { IsOpen: true } o || o.Target != cell) timer.Start();
+        }
+        timer.Tick += (_, _) => { isHeld = isDown; Open(asked: isDown); };
+        cell.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, e) => Wait(e)), true);
+        cell.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) => at = e.GetCurrentPoint(cell).Position), true);
+        cell.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
+        {
+            isHeld = false;
+            isDown = e.GetCurrentPoint(cell).Properties.IsLeftButtonPressed;
+            if (isDown) Wait(e); else timer.Stop();
+        }), true);
+        cell.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => { isDown = false; timer.Stop(); }), true);
+        PointerEventHandler leave = (_, _) => { isDown = false; timer.Stop(); };
+        cell.AddHandler(UIElement.PointerExitedEvent, leave, true);
+        cell.AddHandler(UIElement.PointerCanceledEvent, leave, true);
+        cell.AddHandler(UIElement.PointerCaptureLostEvent, leave, true);
+        flyout.Closed += (_, _) => timer.Stop();
+        cell.RightTapped += (_, e) =>
+        {
+            e.Handled = true;
+            at = e.GetPosition(cell);
+            Open(asked: true);
+        };
+        cell.Tapped += (_, e) =>
+        {
+            if (isHeld) e.Handled = true;
+            isHeld = false;
+        };
     }
 
     /// <summary>
@@ -300,13 +362,13 @@ public static class Look
             if (item.Sub == null) Motion.AttachPress(row);
             if (item.Tip != null) Hint.AttachAtCursor(cell, item.Tip);
             WireSub(cell, item, flyout, subs);
+            WireContext(cell, item, flyout, subs);
             cell.Tapped += (_, e) =>
             {
-                if (item.Sub != null) return; // opens the submenu (WireSub)
+                if (item.Sub != null || e.Handled) return; // opens the submenu (WireSub)
                 flyout.Hide();
                 item.Click();
             };
-            WireRightClick(cell, item, flyout);
             list.Children.Add(cell);
         }
         flyout.Content = list;
@@ -369,25 +431,14 @@ public static class Look
         if (item.Enabled && item.Sub == null) Motion.AttachPress(row);
         if (item.Tip != null) Hint.AttachAtCursor(cell, item.Tip);
         WireSub(cell, item, flyout, subs);
-        cell.Tapped += (_, _) =>
+        WireContext(cell, item, flyout, subs);
+        cell.Tapped += (_, e) =>
         {
-            if (item.Sub != null) return; // opens the submenu (WireSub)
+            if (item.Sub != null || e.Handled) return; // opens the submenu (WireSub)
             flyout.Hide();
             item.Click();
         };
-        WireRightClick(cell, item, flyout);
         return cell;
-    }
-
-    private static void WireRightClick(FrameworkElement cell, MenuItem item, Flyout flyout)
-    {
-        if (item.RightClick is not { } click) return;
-        cell.RightTapped += (_, e) =>
-        {
-            e.Handled = true;
-            flyout.Hide();
-            click();
-        };
     }
 }
 

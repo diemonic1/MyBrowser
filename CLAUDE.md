@@ -44,7 +44,6 @@ The user and the code use the same words; the full vocabulary is in the comment 
 ## Work
 
 - **After any change run `release.ps1` at once**: it closes the program the regular way, builds a release into `publish` and launches it on the user's real data. Details are in `AGENTS.md` (must read).
-- **When the user has checked and everything is fine, ask whether the version may be copied to their work folder** `S:\Programs\14_Browsers\MyBrowser`; copy only after consent (the procedure is in `AGENTS.md`).
 - Do not drive the live app with the cursor and screenshots; in the reply, list what to check.
 - All apps and tabs of one profile use one WebView2 profile (`main`) in its folder, so that sign-in works everywhere. Each browser profile has its own engine folder (`ProfileStore.PlainWebDir`).
 - Keep all user data only in `Store.Dir` (%APPDATA%\MyBrowser: shared settings; profile data is in `profiles\<id>`) or `Store.WebDataDir` (%LOCALAPPDATA%\MyBrowser: the WebView2 profile). Then it gets into export/import by itself (`DataTransfer`). Caches go into the exclusion list `DataTransfer.SkipDirs`.

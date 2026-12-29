@@ -35,22 +35,6 @@ After changes in `Core` everything rebuilds by itself (the project references th
 - if experiments revealed something non-obvious, or you added a notable part or file, add it there and commit it together with the change;
 - write so that a new session can continue without the conversation history.
 
-## Copying to the work folder: only with permission
-
-The user's work folder of the program is `S:\Programs\14_Browsers\MyBrowser`. `release.ps1` does not touch it: it launches the version for checking from `publish`.
-
-1. When the user has checked the new version and said everything is fine, **ask whether it may be copied to the work folder**, naming the version number.
-   "Everything works" is not yet permission to copy: an answer to exactly this question is needed, anew for each version.
-2. Once they agree, copy `MyBrowser.exe` and the `app` folder from `publish`, replacing the old ones:
-
-```powershell
-Copy-Item publish\MyBrowser.exe, publish\app -Destination S:\Programs\14_Browsers\MyBrowser -Recurse -Force -ErrorAction Stop
-```
-
-3. Everything else in the work folder (`MyBrowser.lnk`, `desktop.ini`, `folder.ico`) belongs to the user: do not delete or change it.
-4. Verify that the version of `MyBrowser.exe` in the work folder matches `publish`, and tell the user. If the files are in use (the program is running from the work
-   folder), do not close it forcibly; say so instead.
-
 ## Commit and push regularly
 
 Save changes to git constantly, do not let them pile up: after every finished change (it builds, `release.ps1` passed),

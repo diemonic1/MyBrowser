@@ -370,7 +370,7 @@ public sealed partial class MainWindow
                 if (!IsOther || p != WindowContext.Profile) _ = ChooseProfileAsync(p, showRegular: !IsRegular); // this window is its already
             })
         {
-            RightClick = () => ShowProfileItemMenu(p),
+            Context = ProfileItemMenu(p),
             Icon = ProfileBadge.Create(p, 16),
             // Like icon tooltips in the WPF version: what the check mark and lock mean
             Tip = string.Join(", ", new[] { p == Session.Profile ? L.T("profiles.menu.open_now") : null, p.HasPassword ? L.T("profiles.menu.has_password") : null }.Where(t => t != null)) is { Length: > 0 } tip ? tip : null,
