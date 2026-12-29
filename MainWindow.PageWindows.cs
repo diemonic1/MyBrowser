@@ -28,7 +28,7 @@ public sealed partial class MainWindow
     /// <param name="back">Показать открывшую страницу (кнопка «картинки в картинке»).</param>
     private bool TryOpenPageWindow(CoreWebView2NewWindowRequestedEventArgs e, PictureHint? hint, TabContext context, WebView2? opener, nint near, Action? back)
     {
-        if (VideoWindow.TryOpen(e, context, opener, near, back)) return true; // видео выносят в отдельное окно
+        if (VideoWindow.TryOpen(e, context, opener, near, back, ex => SayNotOpened(ex, context))) return true; // видео выносят в отдельное окно
         var picture = hint?.Take(e);
         if (picture == null && opener != null && !WantsWindow(e) && IsBlankTab(e))
         {
@@ -65,7 +65,11 @@ public sealed partial class MainWindow
             e.NewWindow = view.CoreWebView2;
             given = true;
         }
-        catch (Exception ex) { Journal.Log(ex); }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            SayNotOpened(ex, context);
+        }
         finally
         {
             e.Handled = true;
@@ -133,6 +137,7 @@ public sealed partial class MainWindow
     {
         var deferral = e.GetDeferral();
         PageWindow? window = null;
+        var url = e.Uri;
         try
         {
             var (width, height) = picture ?? (0, 0);
@@ -151,9 +156,37 @@ public sealed partial class MainWindow
         {
             Journal.Log(ex);
             e.Handled = true;
-            try { window?.Close(); } catch { /* уже закрыто */ }
+            if (ex is TimeoutException && picture == null && IsWebUrl(url) && window is { IsClosed: false } late && !late.View.LeftAlone) OpenWhenLate(late, url);
+            else
+            {
+                try { window?.Close(); } catch { /* уже закрыто */ }
+                SayNotOpened(ex, context);
+            }
         }
         finally { deferral.Complete(); }
+    }
+
+    /// <summary>
+    /// Движок не ответил вовремя, и открывшей странице уже сказано, что окна не будет. Адрес известен — окно остаётся и откроет его само, как только
+    /// подключится, но уже без связи с открывшей: вход, который возвращается на сайт, придётся начать заново, о чём окно и говорит.
+    /// </summary>
+    private void OpenWhenLate(PageWindow window, string url)
+    {
+        window.ShowWaiting(L.T("page_window.waiting"));
+        window.View.LoadWhenLate(() => !window.IsClosed, () =>
+        {
+            if (TryCore(window.View) is not { } cw) return;
+            window.ShowWaiting(null);
+            AttachPageWindow(window, cw);
+            cw.Navigate(url);
+        });
+    }
+
+    /// <summary>Окно, которое просил сайт, не открылось, и само уже не откроется: заполняет его открывшая страница, а ей ответили, что окна нет.</summary>
+    private void SayNotOpened(Exception ex, TabContext context)
+    {
+        if (ex is OperationCanceledException || context.IsClosed) return; // закрыли сами
+        if ((HostFor(context) ?? this) is { _closed: false } w && w.AppWindow.IsVisible) _ = w._dialogs.ForPage().Info(L.T("page_window.not_opened_title"), L.T("page_window.not_opened_text"));
     }
 
     private void AttachPageWindow(PageWindow window, CoreWebView2 cw)

@@ -188,6 +188,24 @@ public sealed class PageWindow : Window
         return !IsClosed;
     }
 
+    private TextBlock? _waiting;
+
+    /// <summary>Страница пока не подключилась, но ещё может: окно остаётся и говорит об этом. null — дождались.</summary>
+    public void ShowWaiting(string? text)
+    {
+        if (_waiting != null) Host.Children.Remove(_waiting);
+        _waiting = null;
+        if (text == null) return;
+        _waiting = Label(Look.Muted);
+        _waiting.Text = text;
+        _waiting.TextWrapping = TextWrapping.Wrap;
+        _waiting.TextAlignment = TextAlignment.Center;
+        _waiting.HorizontalAlignment = HorizontalAlignment.Center;
+        _waiting.MaxWidth = 420;
+        _waiting.Margin = new Thickness(24);
+        Host.Children.Add(_waiting);
+    }
+
     // ───────────────────────────── место ─────────────────────────────
 
     /// <summary>

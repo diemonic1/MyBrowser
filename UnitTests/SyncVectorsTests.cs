@@ -129,6 +129,23 @@ public class SyncVectorsTests
         }
     }
 
+    [Fact]
+    public void Поля_профиля_сливаются_по_отдельности()
+    {
+        foreach (var x in Vectors["profileFields"]!["cases"]!.AsArray())
+        {
+            var (state, now, me) = (new SyncState { Items = Items(x!["state"]) }, x["now"]!.GetValue<long>(), S(x["device"]));
+            var before = ProfileRecords.Before(state);
+            state.Diff(x["local"]!.AsObject().ToDictionary(l => l.Key, l => l.Value!.ToJsonString(SyncProfile.Json)), now, me, join: false);
+            var edits = ProfileRecords.Edits(state, before);
+            MainName.Retype(state, edits, me);
+            var documents = x["documents"]!.AsArray().Select(Items).ToList();
+            foreach (var d in documents) state.Merge(d, now);
+            ProfileRecords.MergeFields(state, edits, documents, now, me);
+            Same(x["result"], state);
+        }
+    }
+
     public static TheoryData<string> Names(string part)
     {
         var data = new TheoryData<string>();
@@ -166,5 +183,5 @@ public class SyncVectorsTests
 
     [Fact]
     public void Все_примеры_проверяются() =>
-        Assert.Equal(new[] { "about", "deriveKey", "diff", "hash", "legacyHistoryId", "mainName", "merge", "passwordProfile", "profileColor", "s3Requests", "sealedFiles" }, Vectors.Select(v => v.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "about", "deriveKey", "diff", "hash", "legacyHistoryId", "mainName", "merge", "passwordProfile", "profileColor", "profileFields", "s3Requests", "sealedFiles" }, Vectors.Select(v => v.Key).Order(StringComparer.Ordinal));
 }

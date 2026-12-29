@@ -344,8 +344,12 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         {
             var gone = ProfileRecords.DeletedWithProfile(state);
             var join = state.IsNew && documents.Count > 0;
+            var profiles = ProfileRecords.Before(state);
             Diff(state, "c", local, join);
+            var edits = ProfileRecords.Edits(state, profiles);
+            MainName.Retype(state, edits, device);
             MergeAll(state, documents);
+            ProfileRecords.MergeFields(state, edits, documents.Select(d => d.Items).ToList(), Now, device);
             if (join) MainName.KeepTyped(state, local, Now, device);
             ProfileRecords.RestoreRevived(state, gone, documents.Select(d => d.Items), Now, device);
             pending = state.Items.Where(i => i.Value.P).ToDictionary(i => i.Key, i => i.Value.Shared);

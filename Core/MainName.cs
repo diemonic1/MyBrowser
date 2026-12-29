@@ -72,6 +72,16 @@ public static class MainName
         key == Profile && NameOf(local.GetValueOrDefault(Profile)) is { } name && IsUntouched(name, local.GetValueOrDefault(Record) is { } typed ? Read(typed) : null);
 
     /// <summary>
+    /// Слово по умолчанию набрали снова, а отметка о нём уже есть: она пишется ещё раз, вместе с именем. Иначе отметка с другого устройства, где без связи
+    /// набрали другое слово, оказалась бы новее, а имя — старее, и его сочли бы нетронутым. Вызывать до слияния с чужими записями.
+    /// </summary>
+    public static void Retype(SyncState state, IEnumerable<ProfileRecords.Edit> edits, string device)
+    {
+        if (edits.FirstOrDefault(e => e.Key == Profile) is not { } edit || !edit.Changed("n") || NameOf(edit.Mine.ToJsonString()) is not { } name || !Words.Contains(name)) return;
+        if (state.Items.TryGetValue(Record, out var it) && it.Shared is { } value && !it.HasL && Read(value) == name && it.S < edit.Time) SyncState.Change(it, value, edit.Time, device);
+    }
+
+    /// <summary>
     /// Первая синхронизация с заполненным облаком, после слияния: здесь имя набрали, а в облаке оно нетронуто — побеждает набранное.
     /// Во всём остальном главнее облако.
     /// </summary>

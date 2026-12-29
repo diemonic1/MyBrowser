@@ -1,4 +1,6 @@
 using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace MyBrowser;
 
@@ -55,6 +57,64 @@ public static class ProfileRecords
                 if (profile.X && key.StartsWith(Profile, StringComparison.Ordinal))
                     foreach (var kind in Belongings)
                         if (items.TryGetValue(kind + key[Profile.Length..], out var own) && own.X && own.S == profile.S && own.D == profile.D) Return(kind + key[Profile.Length..], own.S);
+    }
+
+    // ───────────────────────────── поля одной записи ─────────────────────────────
+
+    /// <summary>Поля <c>profile/&lt;id&gt;</c>, которые меняет пользователь, — каждое само по себе.</summary>
+    private static readonly string[] Fields = ["n", "b"];
+
+    /// <summary>Запись профиля, которую поменяли здесь: какой она была на устройстве, какой стала (и когда) и что было в общих данных.</summary>
+    public sealed record Edit(string Key, JsonObject Base, JsonObject Mine, long Time, SyncItem Shared)
+    {
+        public bool Changed(string field) => !JsonNode.DeepEquals(Base[field], Mine[field]);
+    }
+
+    /// <summary>Живые записи профилей до сверки: здешний вид и общий.</summary>
+    public static Dictionary<string, (string Here, SyncItem Shared)> Before(SyncState state) =>
+        state.Items.Where(i => i.Key.StartsWith(Profile, StringComparison.Ordinal) && !i.Value.X && i.Value.Expected != null)
+            .ToDictionary(i => i.Key, i => (i.Value.Expected!, i.Value.Public()));
+
+    /// <summary>Что из <paramref name="before"/> поменяли здесь. Вызывать после сверки со своими данными, до слияния с чужими.</summary>
+    public static List<Edit> Edits(SyncState state, IReadOnlyDictionary<string, (string Here, SyncItem Shared)> before)
+    {
+        var edits = new List<Edit>();
+        foreach (var (key, (here, shared)) in before)
+            if (state.Items.TryGetValue(key, out var it) && !it.X && it.S != shared.S && Object(here) is { } was && Object(it.V) is { } mine)
+                edits.Add(new(key, was, mine, it.S, shared));
+        return edits;
+    }
+
+    /// <summary>
+    /// После слияния: запись одна на имя и уведомления, и устройство, ещё не видевшее чужого переименования, записало её целиком. Поменянное только
+    /// с одной стороны берётся оттуда, где поменяли; поменяли с обеих — побеждает поздняя, как у всех записей.
+    /// </summary>
+    public static void MergeFields(SyncState state, IEnumerable<Edit> edits, IReadOnlyCollection<IReadOnlyDictionary<string, SyncItem>> documents, long now, string device)
+    {
+        foreach (var e in edits)
+        {
+            if (!state.Items.TryGetValue(e.Key, out var it) || it.X) continue;
+            var theirs = e.Shared;
+            foreach (var items in documents)
+                if (items.TryGetValue(e.Key, out var r) && !r.X && IsLater(r, theirs.S, theirs.D)) theirs = r;
+            if (Object(theirs.V) is not { } result) continue;
+            var theyWin = IsLater(theirs, e.Time, device);
+            foreach (var field in Fields)
+                if (e.Changed(field) && (!theyWin || JsonNode.DeepEquals(e.Base[field], result[field]))) result[field] = e.Mine[field]?.DeepClone();
+            if (JsonNode.DeepEquals(result, Object(it.V))) continue;
+            var here = it.Expected;
+            SyncState.Change(it, result.ToJsonString(SyncProfile.Json), now, device);
+            it.SetLocal(here);
+            it.P = it.HasL;
+        }
+    }
+
+    private static bool IsLater(SyncItem it, long time, string device) => it.S > time || it.S == time && string.CompareOrdinal(it.D, device) > 0;
+
+    private static JsonObject? Object(string? json)
+    {
+        try { return json == null ? null : JsonNode.Parse(json) as JsonObject; }
+        catch (JsonException) { return null; }
     }
 
     /// <summary>

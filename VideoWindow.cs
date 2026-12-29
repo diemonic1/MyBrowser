@@ -64,15 +64,16 @@ public sealed class VideoWindow : Window
     /// <summary>Это окно открывает наш скрипт — забрать его себе. false — обычное окно сайта.</summary>
     /// <param name="near">Окно, на мониторе которого показать видео.</param>
     /// <param name="back">Показать страницу с видео (окно, вкладка); null — некуда.</param>
-    public static bool TryOpen(CoreWebView2NewWindowRequestedEventArgs e, TabContext context, WebView2? opener, nint near, Action? back)
+    /// <param name="failed">Окно не открылось: сказать об этом.</param>
+    public static bool TryOpen(CoreWebView2NewWindowRequestedEventArgs e, TabContext context, WebView2? opener, nint near, Action? back, Action<Exception> failed)
     {
         if (opener == null || e.Name?.StartsWith(Prefix, StringComparison.Ordinal) != true) return false;
         e.Handled = true;
-        _ = OpenAsync(e, context, opener, near, back);
+        _ = OpenAsync(e, context, opener, near, back, failed);
         return true;
     }
 
-    private static async Task OpenAsync(CoreWebView2NewWindowRequestedEventArgs e, TabContext context, WebView2 opener, nint near, Action? back)
+    private static async Task OpenAsync(CoreWebView2NewWindowRequestedEventArgs e, TabContext context, WebView2 opener, nint near, Action? back, Action<Exception> failed)
     {
         var deferral = e.GetDeferral();
         VideoWindow? window = null;
@@ -88,9 +89,10 @@ public sealed class VideoWindow : Window
         {
             Journal.Log(ex);
             window?.Close();
+            failed(ex);
         }
         finally { deferral.Complete(); }
-        if (window == null) return;
+        if (window == null || window._closed) return;
         // Сайт запретил своим окнам связь со страницей — скрипт в окно не попал, оно осталось бы чёрным.
         await Task.Delay(6000);
         if (!window._ready) window.Close();

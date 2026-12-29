@@ -227,6 +227,44 @@ public class MainNameTests
         Assert.Equal((second, second), (a.Shown, b.Shown));
     }
 
+    /// <summary>Одно устройство без связи переименовало, другое переключило уведомления: остаётся и то и другое, кто бы ни вышел на связь первым.</summary>
+    [Theory, InlineData("default", true), InlineData("default", false), InlineData("p1", true), InlineData("p1", false)]
+    public async Task Переименование_и_уведомления_без_связи(string id, bool renamedFirst)
+    {
+        var (a, b) = (New("a", "ru"), New("b", "en"));
+        a.Items.Add(new ProfileInfo { Id = "p1", Name = "Работа", CreatedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) });
+        await Quiet(a, b);
+        MainName.Rename(a.Items.Single(p => p.Id == id), "Дом");
+        var other = b.Items.Single(p => p.Id == id);
+        other.NotifyInBackground = !other.NotifyInBackground;
+        var expected = other.NotifyInBackground;
+        if (renamedFirst) { await a.Sync(); await b.Sync(); } else { await b.Sync(); await a.Sync(); }
+        await Quiet(a, b);
+        Assert.All(new[] { a, b }, d => Assert.Equal(("Дом", expected), (d.Items.Single(p => p.Id == id).StoredName, d.Items.Single(p => p.Id == id).NotifyInBackground)));
+    }
+
+    /// <summary>Слово, которое уже набирали раньше, набрали снова, а на другом устройстве без связи — другое: отметка и имя достаются одному.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Разные_слова_по_умолчанию_без_связи(bool restart)
+    {
+        var (a, b) = (New("a", "ru"), New("b", "en"));
+        a.Rename("Main");
+        await Rounds(a, b);
+        a.Rename("Дом");
+        await Quiet(a, b);
+        var saved = _cloud.Files.ToDictionary();
+        b.Rename("Основной");
+        await b.Sync();
+        var sent = _cloud.Files.Where(f => f.Key.Contains("/b/")).ToList();
+        foreach (var f in sent) _cloud.Files[f.Key] = saved[f.Key];
+        a.Rename("Main"); // отметка Main здесь уже есть
+        if (restart) a.Restart();
+        await a.Sync();
+        foreach (var f in sent) _cloud.Files[f.Key] = f.Value;
+        await Quiet(a, b);
+        Assert.Equal(("Main", "Main"), (a.Shown, b.Shown));
+    }
+
     /// <summary>Имя набрали до подключения, а в облаке основной профиль никто не называл — или наоборот.</summary>
     [Theory]
     [InlineData("Дом", null, "Дом")]

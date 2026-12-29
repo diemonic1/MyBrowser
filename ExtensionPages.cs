@@ -163,9 +163,11 @@ public sealed class ExtensionPage : Grid
 
     public async Task StartAsync(string url)
     {
+        var attached = false;
         try
         {
             await _view.Context.Engine.AttachAsync(_view);
+            attached = true;
             if (_closed) return;
             _view.DefaultBackgroundColor = _kind == ExtensionPageKind.Popup ? Colors.White : Color.FromArgb(255, 0x2A, 0x2A, 0x2A);
             var cw = _view.CoreWebView2;
@@ -218,7 +220,9 @@ public sealed class ExtensionPage : Grid
         catch (Exception ex)
         {
             Journal.Log(ex);
-            Close();
+            // Окну и боковой панели хватает адреса: дождутся движка и откроются сами. Попап невидим, пока не загрузился, — его проще открыть ещё раз.
+            if (!attached && ex is TimeoutException && !_closed && _kind != ExtensionPageKind.Popup && !_view.LeftAlone) _view.LoadWhenLate(() => !_closed, () => _ = StartAsync(url));
+            else Close();
         }
     }
 
