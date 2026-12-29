@@ -8,13 +8,13 @@ using Microsoft.UI.Xaml.Shapes;
 
 namespace MyBrowser.Next;
 
-/// <summary>Круглая аватарка профиля: картинка из его папки или буква на кружке цвета профиля (<see cref="ProfileColor"/>).</summary>
+/// <summary>Round profile avatar: the picture from its folder or a letter on a circle of the profile color (<see cref="ProfileColor"/>).</summary>
 public static class ProfileBadge
 {
-    /// <summary>Масштаб монитора последнего показанного значка: следующий сразу грузится в нужном размере.</summary>
+    /// <summary>Monitor scale of the last shown icon: the next one is loaded in the needed size at once.</summary>
     private static double _lastScale = 1;
 
-    /// <param name="visible">Правую часть закрывает иконка сайта (особая вкладка), видно только столько слева: буква — посередине видимого.</param>
+    /// <param name="visible">The right part is covered by the site icon (special tab), only this much on the left is visible: the letter is centered in the visible part.</param>
     public static FrameworkElement Create(ProfileInfo p, double size, double? visible = null)
     {
         var path = ProfileStore.AvatarPath(p.Id);
@@ -23,8 +23,8 @@ public static class ProfileBadge
             var brush = new ImageBrush { Stretch = Stretch.UniformToFill };
             var circle = new Ellipse { Width = size, Height = size, Fill = brush };
             var pixels = 0;
-            // Картинка (128×128) раскодируется сразу в тот размер в пикселях, в каком видна: если отдать её целиком,
-            // видеокарта уменьшает в несколько раз без сглаживания, и мелкий значок выходит рваным.
+            // The picture (128×128) is decoded right at the pixel size it is seen at: given whole,
+            // the video card shrinks it several times without smoothing, and a small icon comes out ragged.
             void Load(double scale)
             {
                 var want = (int)Math.Ceiling(size * scale);
@@ -38,7 +38,7 @@ public static class ProfileBadge
                 };
             }
             Load(_lastScale);
-            // Масштаб монитора известен, когда значок попал в окно; окно могут перенести на другой монитор.
+            // The monitor scale is known once the icon is in a window; the window may be moved to another monitor.
             XamlRoot? root = null;
             void ScaleChanged(XamlRoot r, XamlRootChangedEventArgs e) => Load(_lastScale = r.RasterizationScale);
             circle.Loaded += (_, _) =>
@@ -51,7 +51,7 @@ public static class ProfileBadge
             };
             circle.Unloaded += (_, _) =>
             {
-                if (circle.IsLoaded || root == null) return; // переставили в другое место окна
+                if (circle.IsLoaded || root == null) return; // moved to another place in the window
                 root.Changed -= ScaleChanged;
                 root = null;
             };
@@ -68,7 +68,7 @@ public static class ProfileBadge
                 Text = name.Length > 0 ? name[..1].ToUpperInvariant() : "?", Foreground = new SolidColorBrush(ProfileColor.NeedsDarkLetter(color) ? ColorHelper.FromArgb(255, 0x1A, 0x1A, 0x1A) : Colors.White),
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = Math.Max(8, size * 0.5),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                // Видимая часть круга слева скруглена, поэтому середина чуть правее.
+                // The visible part of the circle is rounded on the left, so the middle is a bit to the right.
                 Margin = new Thickness(0, 0, visible is { } v ? Math.Max(0, size - v - 1) : 0, 0),
             },
         };

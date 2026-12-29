@@ -11,13 +11,13 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Масштаб страницы — полупрозрачная плашка справа вверху над ней: проценты, слайдер и «Сбросить». Видна, пока масштаб не 100 %.
-/// Масштаб держит движок: плашка показывает его (<see cref="PageView.Zoom"/>), а слайдер и кнопка ставят (<see cref="PageView.SetZoom"/>;
-/// docs/ARCHITECTURE.md, п. 59).
+/// Page zoom: a translucent label at the top right above the page with percent, a slider and "Reset". Visible while zoom is not 100%.
+/// The engine holds the zoom: the label shows it (<see cref="PageView.Zoom"/>), the slider and button set it (<see cref="PageView.SetZoom"/>;
+/// docs/ARCHITECTURE.md, item 59).
 /// </summary>
 internal sealed class ZoomPopup
 {
-    /// <summary>Ступени масштаба движка, в процентах.</summary>
+    /// <summary>Engine zoom steps, in percent.</summary>
     private static readonly int[] Steps = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 
     private static readonly ConditionalWeakTable<Panel, ZoomPopup> Hosts = new();
@@ -28,11 +28,11 @@ internal sealed class ZoomPopup
     private readonly Slider _slider;
     private bool _shown, _dragging, _syncing;
 
-    /// <param name="pages">Где стоят страницы.</param>
-    /// <param name="over">Куда поставить плашку: сам контейнер страниц или то, что над ним.</param>
+    /// <param name="pages">Where the pages are.</param>
+    /// <param name="over">Where to put the label: the page container itself or what is above it.</param>
     public static void Attach(Panel pages, Panel over) => Hosts.Add(pages, new ZoomPopup(pages, over));
 
-    /// <summary>Плашка окна, в котором сейчас страница.</summary>
+    /// <summary>The label of the window the page is in now.</summary>
     public static ZoomPopup? Of(PageView view) => view.Parent is Panel p && Hosts.TryGetValue(p, out var popup) ? popup : null;
 
     private ZoomPopup(Panel pages, Panel over)
@@ -47,7 +47,7 @@ internal sealed class ZoomPopup
         {
             Width = 150, Minimum = 0, Maximum = Steps.Length - 1, StepFrequency = 1, SnapsTo = SliderSnapsTo.StepValues, Value = NearestStep(100),
             IsThumbToolTipEnabled = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0),
-            IsTabStop = false, AllowFocusOnInteraction = false, // клавиатура остаётся у страницы
+            IsTabStop = false, AllowFocusOnInteraction = false, // the keyboard stays with the page
         };
         foreach (var state in (string[])["", "PointerOver", "Pressed"])
         {
@@ -71,10 +71,10 @@ internal sealed class ZoomPopup
             Background = Look.Brush(Color.FromArgb(0xC8, 0x1E, 0x1E, 0x1E)), BorderThickness = new Thickness(1),
             BorderBrush = Look.Brush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 12, 24, 0), // правее — полоса прокрутки страницы
+            Margin = new Thickness(0, 12, 24, 0), // to the right is the page scrollbar
             Visibility = Visibility.Collapsed,
         };
-        Canvas.SetZIndex(_card, 1001); // страницы переставляются наверх — плашка всё равно над ними
+        Canvas.SetZIndex(_card, 1001); // pages are moved to the top, the label still stays above them
         over.Children.Add(_card);
 
         _slider.ValueChanged += (_, e) => { if (!_syncing) Current?.SetZoom(Steps[(int)Math.Round(e.NewValue)]); };
@@ -83,7 +83,7 @@ internal sealed class ZoomPopup
         _slider.AddHandler(UIElement.PointerReleasedEvent, released, true);
         _slider.AddHandler(UIElement.PointerCaptureLostEvent, released, true);
         _slider.AddHandler(UIElement.PointerCanceledEvent, released, true);
-        // Ctrl и колесо над самой плашкой — как над страницей.
+        // Ctrl and wheel over the label itself work as over the page.
         _card.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
         {
             e.Handled = true;
@@ -93,7 +93,7 @@ internal sealed class ZoomPopup
         }), true);
     }
 
-    /// <summary>Страница на экране; null — открыто что-то другое (настройки).</summary>
+    /// <summary>The page on screen; null: something else is open (settings).</summary>
     private PageView? Current => _pages.Children.OfType<PageView>().LastOrDefault(v => v.Visibility == Visibility.Visible);
 
     private static int NearestStep(int percent)
@@ -104,11 +104,11 @@ internal sealed class ZoomPopup
         return best;
     }
 
-    /// <summary>Показывает масштаб открытой страницы или прячет плашку.</summary>
+    /// <summary>Shows the zoom of the open page or hides the label.</summary>
     public void Sync()
     {
         var view = Current;
-        // Пока тянут слайдер, плашка не уходит из-под курсора и на 100 %.
+        // While the slider is dragged the label does not leave from under the cursor even at 100%.
         var show = view is { FullScreenElement: false } && (view.Zoom != 100 || _dragging);
         if (show)
         {

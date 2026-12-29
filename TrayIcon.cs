@@ -3,8 +3,8 @@ using System.Runtime.InteropServices;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Значок в области уведомлений (как TrayIcon WPF-версии): щелчок — открыть браузер, правая кнопка — меню «Открыть /
-/// Выход»; красная точка на значке — есть непрочитанные. Без WinForms: Shell_NotifyIcon и невидимое окно для сообщений.
+/// Notification area icon (like TrayIcon of the WPF version): click opens the browser, right click shows the "Open /
+/// Exit" menu; a red dot on the icon means there is unread. No WinForms: Shell_NotifyIcon and an invisible message window.
 /// </summary>
 public sealed class TrayIcon : IDisposable
 {
@@ -68,14 +68,14 @@ public sealed class TrayIcon : IDisposable
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint obj);
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint hdc);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandle(string? name);
-    // Тёмное меню, как у остальных окон Windows 11 (по порядковым номерам uxtheme — документированного вызова нет).
+    // Dark menu, as for other Windows 11 windows (by uxtheme ordinals, there is no documented call).
     [DllImport("uxtheme.dll", EntryPoint = "#135")] private static extern int SetPreferredAppMode(int mode);
     [DllImport("uxtheme.dll", EntryPoint = "#136")] private static extern void FlushMenuThemes();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string name);
     private static readonly uint TaskbarCreated = RegisterWindowMessage("TaskbarCreated");
 
-    private static readonly WndProc Proc = WindowProc; // держим делегат живым, пока работает окно
+    private static readonly WndProc Proc = WindowProc; // keep the delegate alive while the window works
     private static TrayIcon? _instance;
     private readonly nint _window;
     private readonly nint _plain, _unread;
@@ -91,8 +91,8 @@ public sealed class TrayIcon : IDisposable
         _instance = this;
         var cls = new WNDCLASS { lpfnWndProc = Proc, hInstance = GetModuleHandle(null), lpszClassName = "MyBrowserTray" };
         RegisterClass(ref cls);
-        // Невидимое окно верхнего уровня, а не «только для сообщений»: сообщение TaskbarCreated (Проводник перезапустился)
-        // рассылается только окнам верхнего уровня — по нему значок ставится заново (WinForms NotifyIcon WPF-версии делал это сам).
+        // An invisible top-level window, not message-only: the TaskbarCreated message (Explorer restarted)
+        // is sent only to top-level windows, and on it the icon is added again (WinForms NotifyIcon of the WPF version did that itself).
         _window = CreateWindowEx(0x80 /* WS_EX_TOOLWINDOW */, "MyBrowserTray", L.T("tray.window_title"), 0, 0, 0, 0, 0, 0, 0, cls.hInstance, 0);
         var size = Math.Max(16, GetSystemMetrics(49 /* SM_CXSMICON */));
         _plain = Draw(size, false);
@@ -124,7 +124,7 @@ public sealed class TrayIcon : IDisposable
         szTip = _total > 0 ? L.T("tray.unread", ("count", _total)) : "MyBrowser",
     };
 
-    /// <summary>Показывает или прячет значок; программа при этом продолжает работать.</summary>
+    /// <summary>Shows or hides the icon; the program keeps running.</summary>
     public void SetVisible(bool visible)
     {
         if (_disposed || _visible == visible) return;
@@ -144,14 +144,14 @@ public sealed class TrayIcon : IDisposable
 
     private void ShowMenu()
     {
-        try { SetPreferredAppMode(2 /* ForceDark */); FlushMenuThemes(); } catch { /* старая Windows — обычное меню */ }
+        try { SetPreferredAppMode(2 /* ForceDark */); FlushMenuThemes(); } catch { /* old Windows: ordinary menu */ }
         var menu = CreatePopupMenu();
         AppendMenu(menu, MF_STRING, 1, L.T("tray.open"));
         AppendMenu(menu, MF_STRING, 3, L.T("tray.settings"));
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         AppendMenu(menu, MF_STRING, 2, L.T("tray.exit"));
         GetCursorPos(out var p);
-        SetForegroundWindow(_window); // иначе меню не закроется щелчком мимо
+        SetForegroundWindow(_window); // otherwise the menu does not close on an outside click
         var cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, p.X, p.Y, 0, _window, 0);
         DestroyMenu(menu);
         if (cmd == 1) OpenRequested?.Invoke();
@@ -159,7 +159,7 @@ public sealed class TrayIcon : IDisposable
         else if (cmd == 2) ExitRequested?.Invoke();
     }
 
-    /// <summary>Значок программы (Assets/app.ico) нужного размера; для непрочитанных — красная точка справа сверху.</summary>
+    /// <summary>Program icon (Assets/app.ico) of the needed size; for unread, a red dot at the top right.</summary>
     private static nint Draw(int size, bool unread)
     {
         var path = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
@@ -178,8 +178,8 @@ public sealed class TrayIcon : IDisposable
             {
                 var d = MathF.Sqrt((x + 0.5f - cx) * (x + 0.5f - cx) + (y + 0.5f - cy) * (y + 0.5f - cy));
                 var i = (y * size + x) * 4;
-                if (d <= 7 * k) { pixels[i] = 0x1F; pixels[i + 1] = 0x1B; pixels[i + 2] = 0x1B; pixels[i + 3] = 255; }   // BGRA: рамка #1B1B1F
-                if (d <= 5 * k) { pixels[i] = 0x4D; pixels[i + 1] = 0x48; pixels[i + 2] = 0xE5; pixels[i + 3] = 255; }   // красный #E5484D
+                if (d <= 7 * k) { pixels[i] = 0x1F; pixels[i + 1] = 0x1B; pixels[i + 2] = 0x1B; pixels[i + 3] = 255; }   // BGRA: border #1B1B1F
+                if (d <= 5 * k) { pixels[i] = 0x4D; pixels[i + 1] = 0x48; pixels[i + 2] = 0xE5; pixels[i + 3] = 255; }   // red #E5484D
             }
         Marshal.Copy(pixels, 0, bits, pixels.Length);
         SelectObject(dc, old);

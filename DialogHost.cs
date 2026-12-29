@@ -8,14 +8,14 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-/// <summary>Что ввели в окне закладки.</summary>
-/// <param name="Icon">Выбранная иконка — закрепить за адресом; null — не меняли (или выбрали «Авто»).</param>
-/// <param name="IconAuto">Выбрали «Авто»: иконка снова берётся со страниц сайта.</param>
+/// <summary>What was entered in the bookmark dialog.</summary>
+/// <param name="Icon">The chosen icon to pin to the address; null means not changed (or "Auto" was chosen).</param>
+/// <param name="IconAuto">"Auto" was chosen: the icon is taken from the site's pages again.</param>
 public sealed record BookmarkInput(bool Saved, bool Delete, string Title, string? Url, byte[]? Icon = null, bool IconAuto = false);
 
 /// <summary>
-/// Свои окна-вопросы (никаких MessageBox): затемнение поверх окна браузера и карточка в оформлении программы —
-/// #1E1E1E, рамка #333333, скругление 12 (как BookmarkDialog и Dialogs WPF-версии). Показывается по одному.
+/// Our own question dialogs (no MessageBox): a dimming over the browser window and a card in the program's style:
+/// #1E1E1E, border #333333, corner radius 12 (like BookmarkDialog and Dialogs of the WPF version). Shown one at a time.
 /// </summary>
 public sealed partial class DialogHost : Grid
 {
@@ -29,12 +29,12 @@ public sealed partial class DialogHost : Grid
 
     public bool IsOpen => Visibility == Visibility.Visible;
 
-    /// <summary>Карточка изменила размер (отдельное окно-вопрос подгоняется под неё).</summary>
+    /// <summary>The card changed size (a standalone question window adjusts to it).</summary>
     public event Action<Windows.Foundation.Size>? CardResized;
 
     /// <summary>
-    /// Карточка — всё окно (<see cref="DialogWindow"/>): без затемнения, тени, рамки и скругления (их даёт само окно).
-    /// Щелчок мимо в таком окне не закрывает его.
+    /// The card is the whole window (<see cref="DialogWindow"/>): no dimming, shadow, border or rounding (the window itself gives them).
+    /// A click outside does not close such a window.
     /// </summary>
     public bool Plain
     {
@@ -72,8 +72,8 @@ public sealed partial class DialogHost : Grid
             e.Handled = true;
             _cancel();
         };
-        // Нажатия мимо карточки ничего не должны доставать из-под окна.
-        // Щелчок на затемнённый фон позади сообщения — то же, что «Понятно»; вопросы, ввод и пароль так не закрываются (набранное не теряется).
+        // Clicks past the card must not reach anything under the dialog.
+        // A click on the dimmed backdrop behind a message is the same as "OK"; questions, input and password do not close this way (typed text is not lost).
         PointerPressed += (_, e) =>
         {
             e.Handled = true;
@@ -95,7 +95,7 @@ public sealed partial class DialogHost : Grid
         Foreground = new SolidColorBrush(Look.Text), FontFamily = Look.UiFont, TextWrapping = TextWrapping.Wrap,
     };
 
-    /// <summary>Надпись кнопки <see cref="ButtonOf"/> (чтобы поменять текст): ищется внутри кнопки, а не по её устройству.</summary>
+    /// <summary>The caption of a <see cref="ButtonOf"/> button (to change the text): searched inside the button, not by its structure.</summary>
     public static TextBlock LabelOf(FrameworkElement button)
     {
         var stack = new Stack<DependencyObject>();
@@ -109,10 +109,10 @@ public sealed partial class DialogHost : Grid
                 case Border { Child: { } c }: stack.Push(c); break;
             }
         }
-        throw new InvalidOperationException("У кнопки нет надписи");
+        throw new InvalidOperationException("The button has no caption");
     }
 
-    /// <summary>Кнопка окна (DialogButton / PrimaryButton WPF-версии): карточка #202020, главная — цвета акцента.</summary>
+    /// <summary>Dialog button (DialogButton / PrimaryButton of the WPF version): card #202020, the primary one in accent color.</summary>
     internal static FrameworkElement ButtonOf(string text, bool primary, Action click)
     {
         var label = new TextBlock
@@ -127,7 +127,7 @@ public sealed partial class DialogHost : Grid
             CornerRadius = new CornerRadius(9), IsHitTestVisible = false,
             Background = new SolidColorBrush(primary ? Color.FromArgb(0x30, 0, 0, 0) : Look.CardHover),
         };
-        // Подсветка лежит под текстом: иначе непрозрачный CardHover прячет надпись при наведении.
+        // The highlight lies under the text: otherwise the opaque CardHover hides the caption on hover.
         var inner = new Grid();
         inner.Children.Add(hover);
         inner.Children.Add(label);
@@ -140,7 +140,7 @@ public sealed partial class DialogHost : Grid
         return b;
     }
 
-    /// <summary>Открытое окно-вопрос. Окна лежат стопкой: новое встаёт поверх, закрылось — снова видно прежнее, с тем, что в нём набрано.</summary>
+    /// <summary>An open question dialog. Dialogs are stacked: a new one goes on top, when closed the previous one is visible again, with what was typed in it.</summary>
     private sealed class Frame
     {
         public required TaskCompletionSource<object?> Tcs;
@@ -151,7 +151,7 @@ public sealed partial class DialogHost : Grid
         public double Width;
         public bool DismissOnClick;
         public bool OfPage;
-        /// <summary>Можно ли сейчас закрыть Esc / «Отмена» (окно пароля — нельзя, пока идёт проверка).</summary>
+        /// <summary>Whether it can be closed by Esc / "Cancel" now (the password dialog cannot while the check is running).</summary>
         public Func<bool>? CanCancel;
     }
 
@@ -159,9 +159,9 @@ public sealed partial class DialogHost : Grid
     private Frame? Top => _frames.Count > 0 ? _frames[^1] : null;
 
     /// <summary>
-    /// Показывает окно поверх открытых (раньше новое молча закрывало открытое: alert страницы стирал набранный пароль, вытесненный
-    /// вопрос синхронизации становился отказом). <paramref name="dismissOnClick"/> — щелчок по затемнению закрывает (только сообщения;
-    /// вопросы, ввод и пароль — кнопкой или Esc, как в WPF-версии).
+    /// Shows a dialog over the open ones (before, a new one silently closed the open one: a page alert erased a typed password, a displaced
+    /// sync question turned into a refusal). <paramref name="dismissOnClick"/>: a click on the dimming closes it (messages only;
+    /// questions, input and password need a button or Esc, as in the WPF version).
     /// </summary>
     private Task<T> Run<T>(UIElement content, Action<TaskCompletionSource<object?>> start, Func<T> onCancel, UIElement? focus = null, bool select = false,
         bool dismissOnClick = false, Func<bool>? canCancel = null)
@@ -185,7 +185,7 @@ public sealed partial class DialogHost : Grid
     {
         _card.Child = frame.Content;
         _card.Width = frame.Width;
-        // В узком попапе приложения карточка не шире него.
+        // In a narrow app popup the card is no wider than it.
         var room = Parent is FrameworkElement { ActualWidth: > 0 } parent ? parent.ActualWidth : 0;
         _cardHost.MaxWidth = room > 0 && !_plain ? Math.Max(240, room - 24) : double.PositiveInfinity;
         _card.MaxWidth = _cardHost.MaxWidth;
@@ -200,8 +200,8 @@ public sealed partial class DialogHost : Grid
     }
 
     /// <summary>
-    /// Закрывает окно с ответом <paramref name="result"/>: верхнее или то, чьё содержимое <paramref name="content"/> (окно пароля
-    /// закрывается после проверки в фоне — поверх него за это время мог встать alert страницы).
+    /// Closes a dialog with answer <paramref name="result"/>: the top one, or the one whose content is <paramref name="content"/> (the password
+    /// dialog closes after a background check, and a page alert may have appeared on top of it meanwhile).
     /// </summary>
     private void Finish(object? result, UIElement? content = null)
     {
@@ -217,9 +217,9 @@ public sealed partial class DialogHost : Grid
                 _cancel = null;
                 Motion.Fade(this, 0, Motion.Hide, () => { if (_frames.Count == 0) { Visibility = Visibility.Collapsed; _card.Child = null; } });
             }
-            try { frame.FocusBack?.Focus(FocusState.Programmatic); } catch { /* элемента уже нет */ }
+            try { frame.FocusBack?.Focus(FocusState.Programmatic); } catch { /* the element is gone */ }
         }
-        // Окно под верхним закрылось само: то, что вернуло бы ему фокус, передаётся окну над ним.
+        // A dialog under the top one closed by itself: what would have got its focus back is passed to the dialog above it.
         else if (_frames.FirstOrDefault(f => f.FocusBack != null && IsInside(f.FocusBack, frame.Content)) is { } above) above.FocusBack = frame.FocusBack;
         frame.Tcs.TrySetResult(result);
     }
@@ -230,13 +230,13 @@ public sealed partial class DialogHost : Grid
         return false;
     }
 
-    /// <summary>Сообщение с одной кнопкой «Понятно».</summary>
+    /// <summary>A message with one "OK" button.</summary>
     public Task Info(string heading, string text) => ChooseCore(true, heading, text, L.T("common.got_it"));
 
-    /// <summary>Вопрос с кнопками; возвращает номер нажатой (-1 — закрыли без выбора). Первая кнопка — главная.</summary>
+    /// <summary>A question with buttons; returns the index of the clicked one (-1: closed without a choice). The first button is primary.</summary>
     public Task<int> Choose(string heading, string text, params string[] buttons) => ChooseCore(false, heading, text, buttons);
 
-    /// <summary>Вопрос только со своими кнопками, без «Отмена» (-1 — закрыли Esc). <paramref name="width"/> — ширина карточки.</summary>
+    /// <summary>A question with its own buttons only, without "Cancel" (-1: closed by Esc). <paramref name="width"/> is the card width.</summary>
     public Task<int> Ask(string heading, string text, double width, params string[] buttons)
     {
         _nextWidth = width;
@@ -268,8 +268,8 @@ public sealed partial class DialogHost : Grid
     }
 
     /// <summary>
-    /// Окно «Закладка» / «Папка»: название и адрес. Удалить — кнопкой слева (если можно).
-    /// <paramref name="icons"/> — выбор иконки (у закладки на сайт, в окне «Изменить»).
+    /// "Bookmark" / "Folder" dialog: name and address. Delete is the button on the left (if allowed).
+    /// <paramref name="icons"/>: icon choice (for a site bookmark, in the "Edit" dialog).
     /// </summary>
     public Task<BookmarkInput> Bookmark(string heading, string title, string? url, bool isFolder, bool canDelete, IconPicker? icons = null)
     {
@@ -308,7 +308,7 @@ public sealed partial class DialogHost : Grid
             .ContinueWith(t => (BookmarkInput)t.Result!);
     }
 
-    /// <summary>Своё содержимое с кнопкой «Закрыть» (импорт и экспорт закладок).</summary>
+    /// <summary>Own content with a "Close" button (bookmark import and export).</summary>
     public Task Custom(string heading, FrameworkElement body, string? closeText = null)
     {
         var stack = new StackPanel();
@@ -321,7 +321,7 @@ public sealed partial class DialogHost : Grid
         return Run(stack, _ => { }, () => (object?)null, dismissOnClick: true).ContinueWith(_ => { });
     }
 
-    /// <summary>Окно хода работы без кнопок (экспорт и импорт данных): текст меняет вызывающий, закрывает — <c>close</c>.</summary>
+    /// <summary>A progress window without buttons (data export and import): the caller changes the text, <c>close</c> closes it.</summary>
     public (TextBlock Status, Action Close) Progress(string heading, string text)
     {
         var stack = new StackPanel();
@@ -337,21 +337,21 @@ public sealed partial class DialogHost : Grid
         return (status, () => Finish(null, stack));
     }
 
-    /// <summary>Следующий вопрос — о странице, а не о профиле: <see cref="Dismiss"/> с keepPages его не закрывает.</summary>
+    /// <summary>The next question is about a page, not the profile: <see cref="Dismiss"/> with keepPages does not close it.</summary>
     public DialogHost ForPage()
     {
         _nextOfPage = true;
         return this;
     }
 
-    /// <summary>Закрыть всё, что открыто (например, закрывается профиль): каждое окно — как «Отмена».</summary>
-    /// <param name="keepPages">Вопросы страниц (<see cref="ForPage"/>) остаются: в окне инкогнито страницы смену профиля переживают.</param>
+    /// <summary>Close everything open (for example, a profile is closing): each dialog as "Cancel".</summary>
+    /// <param name="keepPages">Page questions (<see cref="ForPage"/>) stay: in an incognito window pages survive a profile switch.</param>
     public void Dismiss(bool keepPages = false)
     {
         while (_frames.LastOrDefault(f => !keepPages || !f.OfPage) is { } frame) Finish(frame.OnCancel(), frame.Content);
     }
 
-    /// <summary>Неверное значение в поле — красная рамка (как в WPF-версии); правят текст — рамка обычная.</summary>
+    /// <summary>A wrong value in a field gets a red border (as in the WPF version); on editing the text the border is normal.</summary>
     private static void MarkInvalid(TextBox box, bool bad)
     {
         foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })

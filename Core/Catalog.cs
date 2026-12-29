@@ -1,12 +1,12 @@
 namespace MyBrowser;
 
-/// <summary>Популярный сервис для быстрого добавления на боковую панель.</summary>
+/// <summary>A popular service for quickly adding to the sidebar.</summary>
 public sealed record CatalogEntry(string Name, string Url, string Color, string Initials, string? IconUrl = null);
 
 public static class Catalog
 {
-    // Адреса и «ручные» источники иконок взяты из каталога Nexus (MIT): для продуктов Google
-    // автоматический поиск находит одну и ту же общую иконку «G», настоящие лежат на gstatic.
+    // Addresses and "manual" icon sources come from the Nexus catalog (MIT): for Google products
+    // automatic lookup finds the same generic "G" icon, the real ones live on gstatic.
     public static readonly CatalogEntry[] All =
     {
         new("Telegram", "https://web.telegram.org/a/", "#2AABEE", "TG"),

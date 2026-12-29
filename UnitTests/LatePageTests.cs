@@ -1,6 +1,6 @@
 namespace MyBrowser.UnitTests;
 
-/// <summary>Страница, ответившая позже, чем её ждали: открывать её или уже не надо (<see cref="LatePage"/>).</summary>
+/// <summary>A page that answered later than it was expected: whether to open it or not any more (<see cref="LatePage"/>).</summary>
 public class LatePageTests
 {
     private readonly TaskCompletionSource _connected = new(), _gone = new();
@@ -10,35 +10,35 @@ public class LatePageTests
     private Task<bool> Wait() => LatePage.ArrivedAsync(_connected.Task, _gone.Task, () => { _asked++; return _needed; });
 
     [Fact]
-    public async Task Ответила_и_нужна_открывается_один_раз()
+    public async Task Answered_and_needed_one_is_opened_once()
     {
         var wait = Wait();
         Assert.False(wait.IsCompleted);
         _connected.SetResult();
         Assert.True(await wait);
-        _gone.SetResult(); // закрыли уже потом
+        _gone.SetResult(); // closed only afterwards
         Assert.Equal(1, _asked);
     }
 
     [Fact]
-    public async Task Успела_ответить_до_того_как_её_начали_ждать()
+    public async Task Answered_before_anyone_started_waiting_for_it()
     {
         _connected.SetResult();
         Assert.True(await Wait());
     }
 
     [Fact]
-    public async Task Закрытую_не_ждут_и_о_ней_не_спрашивают()
+    public async Task Closed_one_is_not_waited_for_and_not_asked_about()
     {
         var wait = Wait();
         _gone.SetResult();
         Assert.False(await wait);
-        _connected.SetResult(); // движок ответил закрытой странице
+        _connected.SetResult(); // the engine answered a closed page
         Assert.Equal(0, _asked);
     }
 
     [Fact]
-    public async Task Закрыли_в_тот_же_миг_когда_ответила()
+    public async Task Closed_at_the_very_moment_it_answered()
     {
         _gone.SetResult();
         _connected.SetResult();
@@ -47,7 +47,7 @@ public class LatePageTests
     }
 
     [Fact]
-    public async Task Пока_ждали_стала_не_нужна()
+    public async Task Became_unneeded_while_waiting()
     {
         var wait = Wait();
         _needed = false;

@@ -1,19 +1,19 @@
 namespace MyBrowser;
 
 /// <summary>
-/// Профили с паролем: пока профиль открыт (<see cref="OpenedVault"/>), его движок работает в рабочей папке <c>Profiles\w-*</c> (<see cref="WorkFolder"/>); из профиля
-/// ушли — папка запечатывается в зашифрованный файл, вошли — распаковывается. И то и другое идёт в фоне, интерфейс не ждёт.
-/// Падение программы закрывает сторож (<see cref="ProfileRecovery"/>). Зовётся из потока интерфейса.
+/// Password-protected profiles: while a profile is open (<see cref="OpenedVault"/>), its engine works in the work folder <c>Profiles\w-*</c> (<see cref="WorkFolder"/>); when the profile
+/// is left, the folder is sealed into an encrypted file, when entered, unpacked. Both happen in the background, the UI does not wait.
+/// A program crash is covered by the guard (<see cref="ProfileRecovery"/>). Called from the UI thread.
 /// </summary>
 public static class ProfileSealing
 {
-    /// <summary>Закрывающийся профиль: его данные записаны; его движок завершился и папка запечатана.</summary>
+    /// <summary>A closing profile: its data is written; its engine has exited and the folder is sealed.</summary>
     private sealed record Leaving(Task Saved, Task Sealed);
 
-    /// <summary>Профили, из которых ушли (id → что ещё делается).</summary>
+    /// <summary>Profiles that were left (id → what is still being done).</summary>
     private static readonly Dictionary<string, Leaving> Sealing = new();
 
-    /// <summary>Папки, которые не удалось запечатать (id → папка): в них свежие данные, перед новым открытием запечатывание повторяется.</summary>
+    /// <summary>Folders that could not be sealed (id → folder): they hold fresh data, sealing is repeated before the next opening.</summary>
     private static readonly Dictionary<string, WorkFolder> Failed = new();
 
     public static bool IsBusy(ProfileInfo p) => Sealing.TryGetValue(p.Id, out var t) && !t.Sealed.IsCompleted;
@@ -25,14 +25,14 @@ public static class ProfileSealing
 
     public static IEnumerable<string> PendingIds => Sealing.Keys.ToList();
 
-    /// <summary>За этот запуск уже закрывали профиль с паролем: выход ждёт запечатывания и дописывает то, что не записалось.</summary>
+    /// <summary>A password-protected profile has already been closed in this run: exit waits for sealing and writes what was not written.</summary>
     public static bool Used { get; private set; }
 
     /// <summary>
-    /// Из профиля ушли, страницы закрыты: в фоне дождаться движка, записать хранилище и запечатать рабочую папку (открытым ключом — пароль
-    /// не нужен). Папка ещё распаковывалась — распаковка бросается, архив остаётся прежним.
+    /// The profile was left and its pages closed: in the background wait for the engine, write the vault and seal the work folder (with the public key, no
+    /// password needed). If the folder was still being unpacked, unpacking is abandoned and the archive stays as before.
     /// </summary>
-    /// <param name="engineGone">Движок завершился (или так и не запускался).</param>
+    /// <param name="engineGone">The engine has exited (or never started).</param>
     public static void Start(OpenedVault vault, Task engineGone)
     {
         if (!vault.End()) return;
@@ -42,11 +42,11 @@ public static class ProfileSealing
         work.Leave();
         var saved = Task.Run(async () =>
         {
-            files.Flush(); // вкладки и закладки — на диск сразу, не дожидаясь движка
-            try { await engineGone; } catch (Exception ex) { PrivateJournal.LogGeneral("Ожидание движка закрытого профиля", ex); }
-            OpenTrace.Step("прежний профиль: движок завершился (в фоне)");
+            files.Flush(); // tabs and bookmarks go to disk at once, without waiting for the engine
+            try { await engineGone; } catch (Exception ex) { PrivateJournal.LogGeneral("Waiting for the engine of a closed profile", ex); }
+            OpenTrace.Step("previous profile: engine exited (in background)");
             PrivateJournal.Closed(files);
-            files.Close(); // не записалось — данные не теряются: VaultFiles держит их и повторяет запись
+            files.Close(); // if not written, the data is not lost: VaultFiles keeps it and retries the write
         });
         var done = Task.Run(async () =>
         {
@@ -54,23 +54,23 @@ public static class ProfileSealing
             {
                 await saved;
                 await work.SealAsync(EngineWait);
-                OpenTrace.Step("прежний профиль запечатан (в фоне)");
+                OpenTrace.Step("previous profile sealed (in background)");
             }
             catch (Exception ex)
             {
-                PrivateJournal.LogGeneral("Профиль с паролем не запечатался", ex);
+                PrivateJournal.LogGeneral("A password-protected profile was not sealed", ex);
                 lock (Failed) Failed[p.Id] = work;
                 if (EngineFolders.IsOpening(work.Path)) _ = SealLaterAsync(p.Id, work);
                 throw;
             }
         });
-        _ = done.ContinueWith(t => _ = t.Exception, TaskScheduler.Default); // ошибка уже в журнале
+        _ = done.ContinueWith(t => _ = t.Exception, TaskScheduler.Default); // the error is already in the log
         Sealing[p.Id] = new(saved, done);
     }
 
     /// <summary>
-    /// Страница подключалась дольше, чем ждало запечатывание: запустится ли движок, было не известно. Выяснилось — папка запечатывается сама, а не
-    /// лежит расшифрованной до следующего открытия. Программа закроется раньше — запечатает сторож.
+    /// The page took longer to connect than sealing waited: whether the engine would start was unknown. Once it is known, the folder is sealed by itself and does not
+    /// lie decrypted until the next opening. If the program closes earlier, the guard seals it.
     /// </summary>
     private static async Task SealLaterAsync(string id, WorkFolder work)
     {
@@ -80,29 +80,29 @@ public static class ProfileSealing
             await work.SealAsync(EngineWait).ConfigureAwait(false);
             lock (Failed) if (Failed.GetValueOrDefault(id) == work) Failed.Remove(id);
         }
-        catch (Exception ex) { PrivateJournal.LogGeneral("Профиль с паролем не запечатался и после ожидания страницы", ex); }
+        catch (Exception ex) { PrivateJournal.LogGeneral("A password-protected profile was not sealed even after waiting for the page", ex); }
     }
 
-    /// <summary>Ждёт запечатывания профиля; false — не запечаталось (рабочая папка осталась).</summary>
+    /// <summary>Waits for the profile to be sealed; false: not sealed (the work folder remains).</summary>
     public static async Task<bool> WaitAsync(string id)
     {
         if (Sealing.TryGetValue(id, out var leaving))
         {
-            try { await leaving.Sealed; } catch { /* ошибка уже в журнале, папка — в Failed */ }
-            // Пока ждали, профиль могли открыть и закрыть ещё раз — ту запись не трогаем.
+            try { await leaving.Sealed; } catch { /* the error is already in the log, the folder is in Failed */ }
+            // While we waited, the profile might have been opened and closed once more, that record is left alone.
             if (Sealing.TryGetValue(id, out var now) && now == leaving) Sealing.Remove(id);
         }
-        return !SealFailed(id); // не вышло сразу, но с тех пор запечаталась (SealLaterAsync) — всё в порядке
+        return !SealFailed(id); // failed at once but sealed since then (SealLaterAsync), all is well
     }
 
-    /// <summary>Ждёт запечатывания; если прошлое не удалось — пробует ещё раз. false — открывать или переделывать профиль сейчас нельзя.</summary>
+    /// <summary>Waits for sealing; if the previous one failed, tries again. false: the profile must not be opened or modified now.</summary>
     public static async Task<bool> EnsureAsync(ProfileInfo p)
     {
         if (await WaitAsync(p.Id)) return true;
         WorkFolder? work;
         lock (Failed) Failed.TryGetValue(p.Id, out work);
-        if (work == null) return true; // запечаталась только что
-        // Файл обычно держит ещё не закрывшийся процесс движка — несколько попыток с паузой.
+        if (work == null) return true; // sealed just now
+        // A file is usually held by an engine process that has not closed yet: several attempts with a pause.
         for (var attempt = 1; attempt <= 3; attempt++)
         {
             try
@@ -113,7 +113,7 @@ public static class ProfileSealing
             }
             catch (Exception ex)
             {
-                if (attempt == 3) { PrivateJournal.LogGeneral("Профиль с паролем не запечатался повторно", ex); return false; }
+                if (attempt == 3) { PrivateJournal.LogGeneral("A password-protected profile was not sealed on retry", ex); return false; }
                 await Task.Delay(2000 * attempt);
             }
         }
@@ -121,30 +121,30 @@ public static class ProfileSealing
     }
 
     /// <summary>
-    /// Открывает зашифрованные файлы профиля (настройки, закладки, вкладки, история); null — не получилось. Из профиля только что ушли —
-    /// ждёт записи его данных, но не движка и не запечатывания.
+    /// Opens the encrypted files of the profile (settings, bookmarks, tabs, history); null: failed. If the profile was just left,
+    /// waits for its data to be written, but not for the engine or for sealing.
     /// </summary>
     public static async Task<VaultFiles?> OpenFilesAsync(ProfileInfo p, byte[] key)
     {
         try
         {
-            // Он ещё расшифрован: вторые файлы того же профиля писались бы наперегонки с первыми.
+            // It is still decrypted: a second set of files of the same profile would be written in a race with the first.
             if (OpenedVault.IsOpen(p.Id)) throw new InvalidOperationException(L.T("profiles.already_open"));
             if (Sealing.TryGetValue(p.Id, out var leaving))
-                try { await leaving.Saved; } catch { /* незаписанное осталось в памяти, VaultFiles.Open возьмёт его */ }
+                try { await leaving.Saved; } catch { /* what was not written stayed in memory, VaultFiles.Open will take it */ }
             return await Task.Run(() => VaultFiles.Open(p, key));
         }
         catch (Exception ex)
         {
-            PrivateJournal.LogGeneral("Данные профиля с паролем не открылись", ex);
+            PrivateJournal.LogGeneral("Data of a password-protected profile could not be opened", ex);
             return null;
         }
     }
 
-    /// <summary>Начинает распаковку движка профиля в новую рабочую папку — после запечатывания прошлого сеанса.</summary>
+    /// <summary>Starts unpacking the profile engine into a new work folder, after the previous session is sealed.</summary>
     internal static WorkFolder Unpack(ProfileInfo p, byte[] key) => WorkFolder.Open(p, key, EnsureAsync(p), StartGuard, Protect);
 
-    /// <summary>В тестах — без сторожа, без EFS и с коротким ожиданием движка.</summary>
+    /// <summary>In tests: without the guard, without EFS and with a short wait for the engine.</summary>
     internal static Action<string>? StartGuard { get; set; } = ProfileRecovery.StartGuard;
     internal static Action<string>? Protect { get; set; }
     internal static TimeSpan EngineWait { get; set; } = TimeSpan.FromSeconds(30);

@@ -4,8 +4,8 @@ using System.Security.Cryptography;
 namespace MyBrowser.UnitTests;
 
 /// <summary>
-/// Общие с Android примеры (docs/sync-vectors.json): обе программы обязаны считать одинаково, иначе устройства не поймут друг друга.
-/// Проверка упала после правки синхронизации — значит, изменился сам протокол (docs/SYNC.md), а не «устарел пример».
+/// Examples shared with Android (docs/sync-vectors.json): both programs must compute the same, otherwise devices will not understand each other.
+/// A check failing after a sync change means the protocol itself changed (docs/SYNC.md), not that "the example is outdated".
 /// </summary>
 public class SyncVectorsTests
 {
@@ -21,18 +21,18 @@ public class SyncVectorsTests
     private static string S(JsonNode? n) => n!.GetValue<string>();
 
     [Fact]
-    public void Ключ_из_пароля()
+    public void Key_from_password()
     {
         var v = Vectors["deriveKey"]!;
         Assert.Equal(Key, SyncCrypto.DeriveKey(S(v["password"]), S(v["bucket"]), S(v["folder"])));
-        Assert.Equal(Key, SyncCrypto.DeriveKey(S(v["password"]).Replace("Ⅳ", "IV"), S(v["bucket"]), S(v["folder"]))); // один и тот же пароль по NFKC
+        Assert.Equal(Key, SyncCrypto.DeriveKey(S(v["password"]).Replace("Ⅳ", "IV"), S(v["bucket"]), S(v["folder"]))); // one and the same password by NFKC
     }
 
     [Fact]
-    public void Отпечаток() => Assert.Equal(S(Vectors["hash"]!["value"]), SyncCrypto.Hash(TestData.Bytes(S(Vectors["hash"]!["utf8"]))));
+    public void Hash() => Assert.Equal(S(Vectors["hash"]!["value"]), SyncCrypto.Hash(TestData.Bytes(S(Vectors["hash"]!["utf8"]))));
 
     [Fact]
-    public void Файлы_в_облаке()
+    public void Files_in_the_cloud()
     {
         var all = Vectors["sealedFiles"]!.AsArray();
         Assert.Equal(2, all.Count);
@@ -40,7 +40,7 @@ public class SyncVectorsTests
         {
             var (name, plain, file) = (S(v!["name"]), S(v["plainUtf8"]), Convert.FromBase64String(S(v["base64"])));
             Assert.Equal(plain, Encoding.UTF8.GetString(SyncCrypto.Open(Key, name, file)));
-            Assert.Throws<SyncPasswordException>(() => SyncCrypto.Open(Key, name + "2", file)); // подменить один файл другим нельзя
+            Assert.Throws<SyncPasswordException>(() => SyncCrypto.Open(Key, name + "2", file)); // one file cannot be substituted with another
             Assert.Throws<SyncPasswordException>(() => SyncCrypto.Open(new byte[32], name, file));
             var spoiled = (byte[])file.Clone();
             spoiled[40]++;
@@ -48,12 +48,12 @@ public class SyncVectorsTests
             Assert.Throws<InvalidDataException>(() => SyncCrypto.Open(Key, name, file[..20]));
             var ours = SyncCrypto.Seal(Key, name, TestData.Bytes(plain));
             Assert.Equal(plain, Encoding.UTF8.GetString(SyncCrypto.Open(Key, name, ours)));
-            Assert.NotEqual(ours, SyncCrypto.Seal(Key, name, TestData.Bytes(plain))); // шифр каждый раз другой
+            Assert.NotEqual(ours, SyncCrypto.Seal(Key, name, TestData.Bytes(plain))); // the cipher is different every time
         }
     }
 
     [Fact]
-    public void Профиль_с_паролем()
+    public void Password_protected_profile()
     {
         var v = Vectors["passwordProfile"]!;
         var crypto = v["crypto"].Deserialize<ProfileCrypto>()!;
@@ -65,7 +65,7 @@ public class SyncVectorsTests
     }
 
     [Fact]
-    public void Подпись_запросов_S3()
+    public void S3_request_signature()
     {
         var v = Vectors["s3Requests"]!;
         using var client = new S3Client(S(v["endpoint"]), S(v["region"]), "test-bucket", S(v["accessKey"]), S(v["secretKey"]));
@@ -83,7 +83,7 @@ public class SyncVectorsTests
     }
 
     [Fact]
-    public void Id_старых_записей_истории()
+    public void Ids_of_old_history_entries()
     {
         var v = Vectors["legacyHistoryId"]!;
         var time = DateTime.Parse(S(v["utc"]), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal);
@@ -92,7 +92,7 @@ public class SyncVectorsTests
     }
 
     [Fact]
-    public void Цвет_профиля()
+    public void Profile_color()
     {
         var v = Vectors["profileColor"]!;
         Assert.Equal(v["palette"]!.AsArray().Select(S), ProfileColor.Palette);
@@ -101,7 +101,7 @@ public class SyncVectorsTests
     }
 
     [Fact]
-    public void Имя_основного_профиля()
+    public void Main_profile_name()
     {
         var v = Vectors["mainName"]!;
         Assert.Equal(MainName.Record, S(v["key"]));
@@ -130,7 +130,7 @@ public class SyncVectorsTests
     }
 
     [Fact]
-    public void Поля_профиля_сливаются_по_отдельности()
+    public void Profile_fields_are_merged_separately()
     {
         foreach (var x in Vectors["profileFields"]!["cases"]!.AsArray())
         {
@@ -156,15 +156,15 @@ public class SyncVectorsTests
     private static JsonNode Case(string part, string name) => Vectors[part]!.AsArray().Single(v => S(v!["name"]) == name)!;
     private static Dictionary<string, SyncItem> Items(JsonNode? n) => n.Deserialize<Dictionary<string, SyncItem>>(SyncProfile.Json)!;
 
-    /// <summary>Сравнивается всё, включая местные отметки: лишняя — тоже ошибка.</summary>
+    /// <summary>Everything is compared, local marks included: an extra one is an error too.</summary>
     private static void Same(JsonNode? expected, SyncState state)
     {
         var got = JsonSerializer.SerializeToNode(state.Items, SyncProfile.Json);
-        Assert.True(JsonNode.DeepEquals(expected, got), $"Ожидалось: {expected!.ToJsonString()}\nПолучилось: {got!.ToJsonString()}");
+        Assert.True(JsonNode.DeepEquals(expected, got), $"Expected: {expected!.ToJsonString()}\nGot: {got!.ToJsonString()}");
     }
 
     [Theory, MemberData(nameof(Names), "diff")]
-    public void Что_изменилось_на_устройстве(string name)
+    public void What_changed_on_the_device(string name)
     {
         var v = Case("diff", name);
         var state = new SyncState { Items = Items(v["state"]) };
@@ -173,7 +173,7 @@ public class SyncVectorsTests
     }
 
     [Theory, MemberData(nameof(Names), "merge")]
-    public void Объединение_с_другим_устройством(string name)
+    public void Merging_with_another_device(string name)
     {
         var v = Case("merge", name);
         var state = new SyncState { Items = Items(v["state"]) };
@@ -182,6 +182,6 @@ public class SyncVectorsTests
     }
 
     [Fact]
-    public void Все_примеры_проверяются() =>
+    public void All_examples_are_checked() =>
         Assert.Equal(new[] { "about", "deriveKey", "diff", "hash", "legacyHistoryId", "mainName", "merge", "passwordProfile", "profileColor", "profileFields", "s3Requests", "sealedFiles" }, Vectors.Select(v => v.Key).Order(StringComparer.Ordinal));
 }

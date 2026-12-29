@@ -3,8 +3,8 @@
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Скрытое окно верхнего уровня (не «только для сообщений»): оно нужно медиапанели Windows (SystemMediaTransportControls
-/// привязывается к окну) и получает широковещательные сообщения Windows — например, «компьютер проснулся».
+/// A hidden top-level window (not message-only): the Windows media panel needs it (SystemMediaTransportControls
+/// binds to a window) and it receives Windows broadcast messages, e.g. "the computer woke up".
 /// </summary>
 public static class SystemWindow
 {
@@ -29,19 +29,19 @@ public static class SystemWindow
     private const int SPI_SETWORKAREA = 0x002F;
     private const int PBT_APMRESUMEAUTOMATIC = 0x12, PBT_APMRESUMESUSPEND = 0x07;
 
-    private static readonly WndProc Proc = WindowProc; // делегат живёт, пока работает окно
+    private static readonly WndProc Proc = WindowProc; // the delegate lives while the window works
     private static nint _handle;
 
     /// <summary>
-    /// Мониторы изменились: подключили, отключили, сменили разрешение или масштаб, передвинули панель задач
-    /// (поток интерфейса; как DisplaySettingsChanged в WPF-версии).
+    /// Monitors changed: connected, disconnected, resolution or scale changed, the taskbar moved
+    /// (UI thread; like DisplaySettingsChanged in the WPF version).
     /// </summary>
     public static event Action? DisplayChanged;
 
-    /// <summary>Компьютер проснулся (поток интерфейса).</summary>
+    /// <summary>The computer woke up (UI thread).</summary>
     public static event Action? Resumed;
 
-    /// <summary>Окно (создаётся при первом обращении, в потоке интерфейса).</summary>
+    /// <summary>The window (created on first access, on the UI thread).</summary>
     public static nint Handle
     {
         get
@@ -49,10 +49,10 @@ public static class SystemWindow
             if (_handle != 0) return _handle;
             var cls = new WNDCLASS { lpfnWndProc = Proc, hInstance = GetModuleHandle(null), lpszClassName = "MyBrowserSystem" };
             RegisterClass(ref cls);
-            // Обычное окно верхнего уровня нулевого размера, не показывается: нужен только дескриптор
-            // (как скрытый HwndSource у WPF-версии; медиапанель Windows не берёт окна со стилем WS_POPUP).
+            // An ordinary zero-size top-level window that is never shown: only the handle is needed
+            // (like the hidden HwndSource of the WPF version; the Windows media panel does not accept WS_POPUP windows).
             _handle = CreateWindowEx(0, "MyBrowserSystem", "MyBrowser", 0, 0, 0, 0, 0, 0, 0, cls.hInstance, 0);
-            if (_handle == 0) Journal.Log(new Exception("Скрытое системное окно не создано, код " + Marshal.GetLastWin32Error()));
+            if (_handle == 0) Journal.Log(new Exception("Hidden system window was not created, code " + Marshal.GetLastWin32Error()));
             return _handle;
         }
     }

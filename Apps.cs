@@ -5,15 +5,15 @@ using System.Runtime.InteropServices.WindowsRuntime;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Приложения открытого профиля: список (основные и дополнительные «⋯»), добавить, удалить, перенести за «⋯», значок.
-/// Список — один на обе панели; их перестраивает <see cref="Changed"/>. Порядок — как в <c>profile.json</c> (Sites).
+/// Apps of the open profile: the list (main and extra "⋯"), add, remove, move behind "⋯", icon.
+/// One list for both panels; <see cref="Changed"/> rebuilds them. The order is as in <c>profile.json</c> (Sites).
 /// </summary>
 public static class Apps
 {
-    /// <summary>Приложения открытого профиля (при смене профиля подставляется новый список).</summary>
+    /// <summary>Apps of the open profile (a new list is substituted on profile switch).</summary>
     public static List<Site> All { get; private set; } = new();
 
-    /// <summary>Приложения добавили, убрали, перенесли за «⋯» или у них появился значок — панели перерисовываются.</summary>
+    /// <summary>Apps were added, removed, moved behind "⋯" or got an icon: the panels are redrawn.</summary>
     public static event Action? Changed;
 
     public static EdgeController? Edge { get; set; }
@@ -47,8 +47,8 @@ public static class Apps
     }
 
     /// <summary>
-    /// Список приложений после синхронизации. Оставшиеся приложения — те же объекты (их страницы не перезагружаются),
-    /// у кого сменились название или адрес — перерисуются; удалённые на другом устройстве закрываются.
+    /// The app list after sync. Remaining apps are the same objects (their pages are not reloaded),
+    /// those whose name or address changed are redrawn; ones removed on another device are closed.
     /// </summary>
     public static void ApplySynced(List<SiteConfig> configs)
     {
@@ -73,7 +73,7 @@ public static class Apps
         foreach (var site in added.Where(s => s.Preload)) Edge?.Preload(site);
     }
 
-    /// <summary>Файл значка приложения заменён (синхронизация).</summary>
+    /// <summary>The app icon file was replaced (sync).</summary>
     public static async Task ReloadIconAsync(Site site)
     {
         try
@@ -87,7 +87,7 @@ public static class Apps
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Переносит приложение за «⋯» (или обратно): оно встаёт в конец своего списка.</summary>
+    /// <summary>Moves an app behind "⋯" (or back): it goes to the end of its list.</summary>
     public static void SetExtra(Site site, bool extra)
     {
         if (site.IsExtra == extra) return;
@@ -100,7 +100,7 @@ public static class Apps
         Changed?.Invoke();
     }
 
-    /// <summary>Сдвигает приложение на одно место вверх или вниз среди приложений своего списка (основных или «⋯»).</summary>
+    /// <summary>Moves an app one place up or down among the apps of its list (main or "⋯").</summary>
     public static void Move(Site site, int delta)
     {
         var group = All.Where(s => s.IsExtra == site.IsExtra).ToList();
@@ -118,7 +118,7 @@ public static class Apps
     }
 
     /// <summary>
-    /// Новый порядок основных приложений (перетащили на боковой панели). Дополнительные («⋯») остаются в своём порядке после них.
+    /// New order of the main apps (dragged on the sidebar). Extra ones ("⋯") stay in their order after them.
     /// </summary>
     public static void Reorder(IReadOnlyList<Site> main)
     {
@@ -127,7 +127,7 @@ public static class Apps
         if (order.SequenceEqual(All)) return;
         All = order;
         var configs = order.Select(s => s.Config).ToList();
-        var others = Session.Data.Sites.Where(c => !configs.Contains(c)).ToList(); // без адреса (не загружены) — в конце, как были
+        var others = Session.Data.Sites.Where(c => !configs.Contains(c)).ToList(); // without an address (not loaded): at the end, as before
         Session.Data.Sites.Clear();
         Session.Data.Sites.AddRange(configs.Concat(others));
         Session.SaveSoon();
@@ -135,9 +135,9 @@ public static class Apps
     }
 
     /// <summary>
-    /// Уточняет значок приложения по его открытой странице (RefreshSiteIconAsync WPF-версии): значок, который показала страница, и иконки,
-    /// которые она объявляет (&lt;link rel=icon&gt;, apple-touch-icon); берётся самая крупная, если она крупнее нынешней.
-    /// Адрес самой страницы программа не запрашивает — только картинки, названные открытой страницей. До 3 попыток за сеанс, пока меньше 128 px.
+    /// Refines the app icon from its open page (RefreshSiteIconAsync of the WPF version): the icon the page showed and the icons
+    /// it declares (&lt;link rel=icon&gt;, apple-touch-icon); the largest is taken if larger than the current one.
+    /// The program does not request the page address itself, only pictures named by the open page. Up to 3 attempts per session while below 128 px.
     /// </summary>
     public static async Task RefreshIconFromPageAsync(Site site, Microsoft.Web.WebView2.Core.CoreWebView2 cw)
     {
@@ -145,11 +145,11 @@ public static class Apps
         site.IconAttempts++;
         try
         {
-            await Task.Delay(1500); // страница успевает подставить свои <link> (одностраничные сайты дописывают их скриптом)
+            await Task.Delay(1500); // the page has time to insert its <link>s (single-page sites add them with a script)
             if (site.View?.CoreWebView2 != cw) return;
             IconFetch.Result? best = null;
 
-            // Значок, который показала сама страница, — без сети.
+            // The icon shown by the page itself, without network.
             using (var stream = await cw.GetFaviconAsync(Microsoft.Web.WebView2.Core.CoreWebView2FaviconImageFormat.Png))
             {
                 if (stream != null && stream.Size > 0)
@@ -184,7 +184,7 @@ public static class Apps
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Ищет логотип приложения у самого сайта; нашёл крупнее текущего — сохраняет и обновляет панели.</summary>
+    /// <summary>Looks for the app logo on the site itself; if larger than the current one is found, saves it and updates the panels.</summary>
     public static async Task FetchIconAsync(Site site)
     {
         try

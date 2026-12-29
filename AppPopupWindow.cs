@@ -15,12 +15,12 @@ using WinUIEx;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Попап приложения (вид — как ServicePopup в WPF-версии): шапка #111111 со значком, названием и кнопками,
-/// под ней страница приложения; углы скруглены, вокруг — мягкая тень.
+/// App popup (looks like ServicePopup in the WPF version): a #111111 header with icon, name and buttons,
+/// the app page below it; rounded corners, soft shadow around.
 ///
-/// Всё это — одно окно: тень рисуется в нём же, на прозрачных полях вокруг попапа (поля сквозные для мыши,
-/// кроме узкой полосы у края попапа — за неё меняют размер). Страницы всех открывавшихся приложений живут в окне
-/// и только прячутся: переключение между приложениями мгновенное, без перезагрузки и без мигания.
+/// All of this is one window: the shadow is drawn in it too, on transparent margins around the popup (the margins let the mouse through,
+/// except for a narrow strip at the popup edge used for resizing). Pages of all apps ever opened live in the window
+/// and are only hidden: switching between apps is instant, without reload or flicker.
 /// </summary>
 public sealed class AppPopupWindow : Window
 {
@@ -50,32 +50,32 @@ public sealed class AppPopupWindow : Window
     private readonly Compositor _c;
     private readonly CompositionRoundedRectangleGeometry _shadowShape;
     private readonly ShapeVisual _shadowShapes;
-    private readonly SpriteVisual _shadowLayer; // тень по маске формы — не LayerVisual (тот пропадал при частичной перерисовке)
+    private readonly SpriteVisual _shadowLayer; // shadow by the shape mask, not LayerVisual (that one disappeared on partial redraw)
     private readonly CompositionVisualSurface _shapeSurface;
     private readonly DropShadow _shadow;
 
     private double _pad = 42;
     private double _scale = 1;
     private bool _menuOpen;
-    /// <summary>Куда попап поставила программа и когда: смена масштаба сразу после этого — от переезда, окно возвращается на место.</summary>
+    /// <summary>Where the program put the popup and when: a scale change right after this comes from the move, the window returns to its place.</summary>
     private Native.RECT _placed;
     private DateTime _placedAt;
 
-    /// <summary>Приложение, которое сейчас показано (null — попап закрыт).</summary>
+    /// <summary>The app shown now (null: popup closed).</summary>
     public Site? Site { get; private set; }
 
     public bool IsOpen => Site != null;
     public bool MenuOpen => _menuOpen;
     public PopupLayout CurrentLayout { get; set; }
 
-    /// <summary>Попап передвинули или изменили размер мышью — место запоминается.</summary>
+    /// <summary>The popup was moved or resized with the mouse: the place is remembered.</summary>
     public event Action? PlaceChangedByUser;
     public event Action<PopupLayout>? LayoutChosen;
     public event Action? ReloadClicked;
     public event Action? ExpandClicked;
     public event Action? CloseClicked;
 
-    /// <summary>Выезд и уход анимацией (настройка «Анимация выезда»); выключено — сразу.</summary>
+    /// <summary>Animated slide in and out (the "Slide animation" setting); off means instant.</summary>
     public bool Animated { get; set; }
 
     public nint Hwnd => _hwnd;
@@ -85,7 +85,7 @@ public sealed class AppPopupWindow : Window
         Title = L.T("app_popup.window_title");
         SystemBackdrop = new TransparentTintBackdrop();
 
-        // Шапка: за неё попап перетаскивают.
+        // Header: the popup is dragged by it.
         var header = new Grid { Height = HeaderHeight, Background = Look.Brush(Look.Bar) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -115,10 +115,10 @@ public sealed class AppPopupWindow : Window
         Grid.SetRow(_host, 1);
         _frame.Children.Add(_host);
         ZoomPopup.Attach(_host, _host);
-        // Окна-вопросы страницы приложения (alert, confirm) — над ней, в самом попапе (ScriptDialogs.HostFor).
+        // Dialogs of the app page (alert, confirm) go above it, inside the popup (ScriptDialogs.HostFor).
         Grid.SetRow(Dialogs, 1);
         _frame.Children.Add(Dialogs);
-        // Скругление и тонкая рамка — как у скруглённого окна Windows в WPF-версии; страница обрезается по углам.
+        // Rounding and a thin border like a rounded Windows window in the WPF version; the page is clipped at the corners.
         var frameBorder = new Border
         {
             CornerRadius = new CornerRadius(Radius),
@@ -133,7 +133,7 @@ public sealed class AppPopupWindow : Window
         _root.Children.Add(frameBorder);
         AddGrips();
         Content = _root;
-        MainWindow.AttachProfileHotkey(_root); // Alt+S, когда клавиатура у рамки окна, а не у страницы
+        MainWindow.AttachProfileHotkey(_root); // Alt+S when the keyboard is on the window frame, not the page
 
         _hwnd = WindowNative.GetWindowHandle(this);
         AppWindow.IsShownInSwitchers = false;
@@ -145,17 +145,17 @@ public sealed class AppPopupWindow : Window
             op.IsMinimizable = false;
             op.IsAlwaysOnTop = true;
         }
-        // После настроек WinUI: они возвращают окну рамку, а от неё — белые полосы по краям.
+        // After the WinUI settings: they give the window back its frame, and with it white stripes at the edges.
         Native.MakeOverlay(_hwnd, noActivate: false);
-        // Попап поставили на монитор с другим масштабом — обратно на посчитанное место. Перетащили мышью на другой
-        // монитор — размер подбирает Windows (попап остаётся того же размера в единицах), пересчитываются поля под тень.
+        // The popup was placed on a monitor with a different scale: back to the computed place. If dragged with the mouse to another
+        // monitor, Windows picks the size (the popup stays the same size in units), and the shadow margins are recalculated.
         DpiGuard.Attach(_hwnd, () => DateTime.UtcNow - _placedAt < TimeSpan.FromSeconds(1.5) ? _placed : null, scale =>
         {
             _scale = scale;
             UpdateHitRect();
         });
 
-        // Тень: скруглённый прямоугольник под попапом в слое с тенью.
+        // Shadow: a rounded rectangle under the popup in a layer with a shadow.
         _c = Motion.VisualOf(_shadowHost).Compositor;
         _shadowShape = _c.CreateRoundedRectangleGeometry();
         _shadowShape.CornerRadius = new Vector2((float)Radius);
@@ -202,9 +202,9 @@ public sealed class AppPopupWindow : Window
         _shadowShapes.Size = _shadowLayer.Size = _shapeSurface.SourceSize = new Vector2((float)_root.ActualWidth, (float)_root.ActualHeight);
     }
 
-    // ───────────────────────────── место попапа ─────────────────────────────
+    // ───────────────────────────── popup position ─────────────────────────────
 
-    /// <summary>Прямоугольник самого попапа на экране (без полей под тень), в пикселях.</summary>
+    /// <summary>The rectangle of the popup itself on screen (without shadow margins), in pixels.</summary>
     public Native.RECT PopupRect
     {
         get
@@ -215,7 +215,7 @@ public sealed class AppPopupWindow : Window
         }
     }
 
-    /// <summary>Курсор над попапом или над полосой у его края (за неё меняют размер). Вызывается и из потока хука.</summary>
+    /// <summary>The cursor is over the popup or the strip at its edge (used for resizing). Also called from the hook thread.</summary>
     public bool HitTest(Native.POINT p) => IsOpen && _hitRect.Contains(p);
 
     private Native.RECT _hitRect;
@@ -227,7 +227,7 @@ public sealed class AppPopupWindow : Window
 
     public void SetInteractive(bool on) => Native.SetClickThrough(_hwnd, !on);
 
-    /// <summary>Ставит попап: прямоугольник самого попапа в пикселях экрана.</summary>
+    /// <summary>Places the popup: the rectangle of the popup itself in screen pixels.</summary>
     public void Place(Native.RECT popup, double scale)
     {
         _scale = scale;
@@ -236,15 +236,15 @@ public sealed class AppPopupWindow : Window
         _placedAt = DateTime.UtcNow;
         AppWindow.MoveAndResize(new RectInt32(_placed.Left, _placed.Top, _placed.Width, _placed.Height));
         DpiGuard.Recheck(_hwnd, _placed);
-        _scale = scale; // переезд мог сменить его в обработчике масштаба — попап посчитан под этот монитор
+        _scale = scale; // the move could have changed it in the scale handler: the popup is computed for this monitor
         UpdateHitRect();
     }
 
-    // ───────────────────────────── показ, смена приложения, скрытие ─────────────────────────────
+    // ───────────────────────────── show, app switch, hide ─────────────────────────────
 
     /// <summary>
-    /// Показывает приложение. Если попап уже открыт с другим — новая страница проявляется поверх старой
-    /// (без закрытия и открытия окна). <paramref name="slideFrom"/> — откуда выезжает при открытии (в единицах интерфейса).
+    /// Shows an app. If the popup is already open with another one, the new page fades in over the old one
+    /// (without closing and opening the window). <paramref name="slideFrom"/> is where it slides from on opening (in interface units).
     /// </summary>
     public void Show(Site site, Vector3 slideFrom)
     {
@@ -254,9 +254,9 @@ public sealed class AppPopupWindow : Window
         if (previous != null) previous.Changed -= UpdateHeader;
         Site = site;
         site.IsInPopup = true;
-        site.Changed += UpdateHeader; // переименовали, догрузился значок — шапка меняется сразу
+        site.Changed += UpdateHeader; // renamed or icon loaded: the header changes at once
         UpdateHeader();
-        // Окно, у которого была клавиатура до открытия попапа: после закрытия она вернётся ему.
+        // The window that had the keyboard before the popup opened: it gets it back after closing.
         if (!wasOpen)
         {
             var fg = Native.GetForegroundWindow();
@@ -264,7 +264,7 @@ public sealed class AppPopupWindow : Window
         }
 
         var view = site.MoveTo(_host);
-        // Новая страница — наверх, старая прячется, когда новая проявилась.
+        // The new page goes on top, the old one hides once the new one has faded in.
         _host.Children.Remove(view);
         _host.Children.Add(view);
         PageHost.MoveTo(view, _hwnd);
@@ -291,14 +291,14 @@ public sealed class AppPopupWindow : Window
             Native.RaiseTopmost(_hwnd);
             if (!Animated)
             {
-                // Настройка «Анимация выезда» выключена — появляется сразу.
+                // The "Slide animation" setting is off: appears at once.
                 Motion.SetOpacity(_root, 1);
                 Motion.SetTranslation(_root, Vector3.Zero);
                 Motion.SetScale(_root, 1);
             }
             else
             {
-            // Появление: короткое проявление и сдвиг со стороны панели.
+            // Appearance: a short fade-in and shift from the panel side.
             Motion.SetOpacity(_root, 0);
             Motion.SetTranslation(_root, slideFrom);
             Motion.SetScale(_root, 0.98f);
@@ -315,7 +315,7 @@ public sealed class AppPopupWindow : Window
 
     private nint _returnFocusTo;
 
-    /// <summary>Имя и значок приложения в шапке.</summary>
+    /// <summary>App name and icon in the header.</summary>
     private void UpdateHeader()
     {
         if (Site is not { } site) return;
@@ -327,27 +327,27 @@ public sealed class AppPopupWindow : Window
         _letterText.Text = site.Letter;
     }
 
-    /// <summary>Загружает страницу приложения заранее, не показывая попап.</summary>
+    /// <summary>Preloads the app page without showing the popup.</summary>
     public void Preload(Site site) => site.MoveTo(_host);
 
-    /// <summary>Страница приложения остаётся жить в попапе (спрятанной) — окно приложения закрыли, а оно «держится в памяти».</summary>
+    /// <summary>The app page stays alive in the popup (hidden): the app window was closed, but the app "stays in memory".</summary>
     public void Keep(Site site)
     {
         var view = site.MoveTo(_host);
         if (Site != site) view.Visibility = Visibility.Collapsed;
     }
 
-    /// <summary>Страница приложения лежит в этом попапе.</summary>
+    /// <summary>The app page is in this popup.</summary>
     public bool Holds(Site site) => site.View != null && site.View.Parent == _host;
 
-    /// <summary>Отдаёт страницу приложения (она уходит в отдельное окно); если попап показывает её — прячет.</summary>
+    /// <summary>Gives away the app page (it goes to a separate window); if the popup is showing it, hides.</summary>
     public void Release(Site site)
     {
         if (site.View is not { } view || view.Parent != _host) return;
         _host.Children.Remove(view);
     }
 
-    /// <summary>Прячет попап (страницы остаются в памяти).</summary>
+    /// <summary>Hides the popup (pages stay in memory).</summary>
     public void HidePopup(Vector3 slideTo)
     {
         if (Site is not { } site) return;
@@ -356,14 +356,14 @@ public sealed class AppPopupWindow : Window
         site.IsInPopup = false;
         Site = null;
         SetInteractive(false);
-        // Клавиатура — окну, которое было активным до попапа (если попап всё ещё её держит), а не «в никуда».
+        // Keyboard goes to the window that was active before the popup (if the popup still holds it), not "nowhere".
         if (_returnFocusTo != 0 && Native.GetForegroundWindow() == _hwnd && Native.IsWindowVisible(_returnFocusTo))
             Native.SetForegroundWindow(_returnFocusTo);
         _returnFocusTo = 0;
         void Finish()
         {
             if (IsOpen) return;
-            // Открыт системный диалог попапа («Сохранить как»): Windows спрятала бы его вместе с окном-владельцем. Попап уже прозрачный — ждём ответа.
+            // A system dialog of the popup is open ("Save as"): Windows would hide it together with the owner window. The popup is already transparent, wait for the answer.
             if (!Native.IsWindowEnabled(_hwnd)) { _ = Task.Delay(200).ContinueWith(_ => UiThread.Post(Finish)); return; }
             Native.Cloak(_hwnd, true);
             foreach (var v in _host.Children.OfType<WebView2>()) ImageDrag.WhenFree(v, () => { if (!IsOpen) v.Visibility = Visibility.Collapsed; });
@@ -373,16 +373,16 @@ public sealed class AppPopupWindow : Window
         Motion.Fade(_root, 0, Motion.Hide, Finish);
     }
 
-    // ───────────────────────────── перетаскивание и размер ─────────────────────────────
+    // ───────────────────────────── dragging and resizing ─────────────────────────────
 
     private void OnHeaderPressed(object sender, PointerRoutedEventArgs e)
     {
         if (!e.GetCurrentPoint(_root).Properties.IsLeftButtonPressed) return;
-        // Нажали на кнопку в шапке — это не перетаскивание.
+        // A header button was pressed: this is not a drag.
         if (e.OriginalSource is DependencyObject d && IsInside(d, _layoutButton.Parent as UIElement)) return;
         var before = PopupRect;
-        _placedAt = DateTime.MinValue; // дальше место выбирает пользователь
-        Native.DragMove(_hwnd); // возвращается, когда кнопку отпустили
+        _placedAt = DateTime.MinValue; // from now on the user chooses the place
+        Native.DragMove(_hwnd); // returns when the button is released
         var after = PopupRect;
         UpdateHitRect();
         if (before.Left != after.Left || before.Top != after.Top) PlaceChangedByUser?.Invoke();
@@ -395,7 +395,7 @@ public sealed class AppPopupWindow : Window
         return false;
     }
 
-    /// <summary>Невидимые полосы по краям попапа и углы: за них меняют размер.</summary>
+    /// <summary>Invisible strips along the popup edges and corners, used for resizing.</summary>
     private void AddGrips()
     {
         (HorizontalAlignment H, VerticalAlignment V, Native.SizeEdge Edge, InputSystemCursorShape Cursor)[] grips =
@@ -435,7 +435,7 @@ public sealed class AppPopupWindow : Window
 
     private readonly List<(FrameworkElement Grip, HorizontalAlignment H, VerticalAlignment V)> _grips = new();
 
-    /// <summary>Полосы лежат на краю попапа: половина — на попапе, половина — на поле под тень.</summary>
+    /// <summary>The strips lie on the popup edge: half on the popup, half on the shadow margin.</summary>
     private void PlaceGrips()
     {
         var inset = Math.Max(0, _pad - Grip);
@@ -451,7 +451,7 @@ public sealed class AppPopupWindow : Window
         }
     }
 
-    /// <summary>Меняет размер, пока кнопка мыши зажата: окно следует за курсором, не меньше 320×360.</summary>
+    /// <summary>Resizes while the mouse button is held: the window follows the cursor, at least 320×360.</summary>
     private void StartResize(Native.SizeEdge edge)
     {
         var start = Native.Cursor();
@@ -485,13 +485,13 @@ public sealed class AppPopupWindow : Window
         timer.Start();
     }
 
-    /// <summary>Невидимая полоса с курсором «изменить размер».</summary>
+    /// <summary>An invisible strip with a resize cursor.</summary>
     private sealed partial class GripArea : Grid
     {
         public GripArea(InputSystemCursorShape cursor) => ProtectedCursor = InputSystemCursor.Create(cursor);
     }
 
-    // ───────────────────────────── меню расположения ─────────────────────────────
+    // ───────────────────────────── position menu ─────────────────────────────
 
     private void ShowLayoutMenu()
     {
@@ -509,10 +509,10 @@ public sealed class AppPopupWindow : Window
         menu.ShowAt(_layoutButton);
     }
 
-    /// <summary>Перед выходом: страницы закрываются штатно, движок дописывает данные.</summary>
+    /// <summary>Before exit: pages are closed properly, the engine finishes writing data.</summary>
     public void Shutdown()
     {
-        foreach (var v in _host.Children.OfType<PageView>().ToList()) // именно PageView: у него свой Close
+        foreach (var v in _host.Children.OfType<PageView>().ToList()) // specifically PageView: it has its own Close
         {
             try { v.Close(); } catch (Exception ex) { Journal.Log(ex); }
         }

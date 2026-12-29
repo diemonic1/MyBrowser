@@ -1,18 +1,18 @@
-// Видео в отдельном окне (VideoWindow.cs). Скрипт стоит в каждом документе, в том числе во вложенных кадрах: при наведении на видео
-// показывает кнопку в его правом верхнем углу. По нажатию открывает пустое окно (программа узнаёт его по имени) и рисует в нём
-// живую картинку видео и элементы управления. Само видео остаётся в плеере сайта, на его месте — заглушка с кнопкой возврата.
-// Почему не перенос самого <video> — docs/ARCHITECTURE.md, п. 57.
-// texts — тексты video_window.* из Locales/<язык>.json, их передаёт VideoWindow.cs.
+// Video in a separate window (VideoWindow.cs). The script is in every document, nested frames included: on hovering a video
+// it shows a button in its top right corner. On press it opens an empty window (the program recognizes it by name) and draws
+// the live video picture and controls in it. The video itself stays in the site's player, with a placeholder and a return button in its place.
+// Why the <video> itself is not moved: docs/ARCHITECTURE.md, item 57.
+// texts are the video_window.* texts from Locales/<language>.json, passed by VideoWindow.cs.
 (function (token, texts) {
   if (window.__mbVideo) return;
   window.__mbVideo = 1;
   function T(key) { return texts[key] || key; }
   var openWindow = window.open;
   var MIN_W = 200, MIN_H = 110;
-  var cur = null;          // видео, вынесенное из этого документа
+  var cur = null;          // the video taken out of this document
   var btnHost = null, btn = null, target = null, hideTimer = 0, lastMove = 0;
 
-  // ───────────── мелочи ─────────────
+  // ───────────── helpers ─────────────
 
   function make(doc, tag, cls, parent) {
     var e = doc.createElement(tag);
@@ -40,7 +40,7 @@
   var POP = ['M4 5h16v6', 'M4 5v14h7', 'M14 14h7v5h-7z'];
   var SVG = 'svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}svg.fill{fill:currentColor}';
 
-  // ───────────── кнопка над видео ─────────────
+  // ───────────── button over the video ─────────────
 
   function under(x, y) {
     var root = document, all = [];
@@ -58,7 +58,7 @@
     var r = v.getBoundingClientRect();
     return r.width >= MIN_W && r.height >= MIN_H;
   }
-  /** Видео под курсором. Сверху обычно лежат кнопки плеера, а само видео бывает «прозрачным» для мыши — тогда узнаём по общей обёртке. */
+  /** The video under the cursor. Player buttons usually lie on top, and the video itself may be "transparent" to the mouse, then it is found by the common wrapper. */
   function find(x, y) {
     var all = under(x, y);
     var direct = all.find(function (e) { return e.localName === 'video' && fits(e); });
@@ -116,8 +116,8 @@
   document.addEventListener('mouseleave', hideButton);
   window.addEventListener('scroll', function () { if (target) hideButton(); }, { capture: true, passive: true });
 
-  // Нажатия на наши кнопки до страницы не доходят: иначе плеер ставил бы видео на паузу. Кнопку заглушки узнаём и по месту:
-  // поверх неё может лежать прозрачный слой плеера.
+  // Presses on our buttons do not reach the page: otherwise the player would pause the video. The placeholder button is also recognized by place:
+  // a transparent player layer may lie over it.
   function hit(e) {
     var path = e.composedPath();
     if (btnHost && path.indexOf(btnHost) >= 0) return 'out';
@@ -137,9 +137,9 @@
     }, true);
   });
 
-  // ───────────── вынос ─────────────
+  // ───────────── taking out ─────────────
 
-  /** Своё окно не вышло (защита от копирования, запрет окон у кадра) — окошко самого движка. */
+  /** Our own window failed (copy protection, frame forbids windows): use the engine's own window. */
   function enginePicture(v) {
     try {
       v.disablePictureInPicture = false;
@@ -147,26 +147,26 @@
     } catch (e) {}
   }
 
-  /** Что пошло не так — в журнал программы (VideoWindow.Attach): снаружи видно только пустое окно. Адресов в журнале быть не должно (инкогнито). */
+  /** What went wrong goes to the program log (VideoWindow.Attach): from outside only an empty window is visible. No addresses in the log (incognito). */
   function report(what, e) {
     try { window.chrome.webview.postMessage('mbvideo-log|' + (what + (e ? ': ' + (e.stack || e) : '')).replace(/https?:[^\s"')]+/g, '…')); } catch (x) {}
   }
   function state(v, w) {
-    var t = 'видео ' + v.videoWidth + 'x' + v.videoHeight + ' готово ' + v.readyState + (v.paused ? ' пауза' : '') + ', окно ';
-    try { return t + (!w ? 'нет' : w.closed ? 'закрыто' : w.location.href + ' ' + w.document.readyState + ' элементов ' + (w.document.body ? w.document.body.children.length : 'нет body')); }
-    catch (e) { return t + 'недоступно: ' + e; }
+    var t = 'video ' + v.videoWidth + 'x' + v.videoHeight + ' ready ' + v.readyState + (v.paused ? ' paused' : '') + ', window ';
+    try { return t + (!w ? 'none' : w.closed ? 'closed' : w.location.href + ' ' + w.document.readyState + ' elements ' + (w.document.body ? w.document.body.children.length : 'no body')); }
+    catch (e) { return t + 'unavailable: ' + e; }
   }
 
   function popOut(v) {
     if (cur) cur.close();
-    if (v.mediaKeys) { enginePicture(v); return; } // защищённое видео на canvas рисуется чёрным
+    if (v.mediaKeys) { enginePicture(v); return; } // protected video draws black on a canvas
     var ratio = v.videoWidth / v.videoHeight, area = 480 * 270;
     var width = Math.round(Math.sqrt(area * ratio)), height = Math.round(width / ratio), w = null;
     try { w = openWindow.call(window, 'about:blank', 'mbvideo-' + token + '-' + Date.now(), 'popup,width=' + width + ',height=' + height); } catch (e) {}
     var why = null;
-    try { if (!w) why = 'window.open вернул null'; else if (!w.document.body) why = 'в окне нет body'; } catch (e) { why = 'нет доступа к окну: ' + e; }
+    try { if (!w) why = 'window.open returned null'; else if (!w.document.body) why = 'the window has no body'; } catch (e) { why = 'no access to the window: ' + e; }
     if (why) {
-      report('Видео не вынесено, ' + why + '; ' + state(v, w));
+      report('Video was not taken out, ' + why + '; ' + state(v, w));
       try { if (w) w.close(); } catch (e) {}
       enginePicture(v);
       return;
@@ -174,15 +174,15 @@
     fill(v, w, 0);
   }
 
-  /** Рисует окно. Страницу в нём успели подменить (документ другой) — ещё раз, уже в новой. */
+  /** Draws the window. If the page in it was replaced meanwhile (the document is different), once more in the new one. */
   function fill(v, w, again) {
     try {
       cur = session(v, w, function () {
-        if (again) report('Страницу в окне с видео подменили снова (' + again + '); ' + state(v, w));
+        if (again) report('The page in the video window was replaced again (' + again + '); ' + state(v, w));
         if (again < 3) fill(v, w, again + 1);
       });
     } catch (e) {
-      report('Видео не вынесено; ' + state(v, w), e);
+      report('Video was not taken out; ' + state(v, w), e);
       if (cur) cur.close();
       cur = null;
       try { w.close(); } catch (x) {}
@@ -190,7 +190,7 @@
   }
 
   function session(v, w, replaced) {
-    var s = cur = { video: v, cover: null, coverButton: null, close: close }; // сразу: сорвётся на полпути — будет что закрыть
+    var s = cur = { video: v, cover: null, coverButton: null, close: close }; // at once: if it breaks halfway, there is something to close
     var d = w.document, done = false, off = [];
     function on(t, types, f, o) {
       types.split(' ').forEach(function (type) {
@@ -198,7 +198,7 @@
         off.push(function () { t.removeEventListener(type, f, o); });
       });
     }
-    // Связь с программой появляется в новом окне не сразу: сообщения до этого ждут в очереди.
+    // The connection with the program does not appear in the new window at once: messages before that wait in a queue.
     var queue = [], linked = false;
     function post(m) {
       queue.push(m);
@@ -212,7 +212,7 @@
       post('ready');
     }
 
-    // ── разметка окна ──
+    // ── window markup ──
     d.title = document.title;
     style(d, w, 'html,body{margin:0;height:100%;background:#000;overflow:hidden;user-select:none;font:13px "Segoe UI",sans-serif;color:#fff}'
       + 'canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:contain}'
@@ -278,7 +278,7 @@
     var loop = make(d, 'button', 'loop', menu);
     loop.textContent = T('video_window.loop');
     loop.addEventListener('click', function () { v.loop = !v.loop; paint(); });
-    // Края окна: за них тянут размер (соотношение сторон держит программа).
+    // Window edges: the size is dragged by them (the program keeps the aspect ratio).
     [['top', 'left:0;right:0;top:0;height:4px;cursor:ns-resize'], ['bottom', 'left:0;right:0;bottom:0;height:4px;cursor:ns-resize'],
      ['left', 'left:0;top:0;bottom:0;width:5px;cursor:ew-resize'], ['right', 'right:0;top:0;bottom:0;width:5px;cursor:ew-resize'],
      ['topleft', 'left:0;top:0;width:12px;height:12px;cursor:nwse-resize'], ['topright', 'right:0;top:0;width:7px;height:7px;cursor:nesw-resize'],
@@ -289,22 +289,22 @@
         e.addEventListener('pointerdown', function (ev) { if (ev.button === 0) { ev.preventDefault(); post('size|' + z[0]); } });
       });
 
-    // ── картинка ──
-    // Кадры рисуем сами на каждое обновление экрана. Не пропускать «лишние» по счётчику кадров: пока вкладка спрятана, движок
-    // меняет кадр только тогда, когда его берут (docs/ARCHITECTURE.md, п. 57).
-    var fresh = 0; // на паузе рисуем только после событий, но не один раз: новый кадр бывает готов чуть позже события
+    // ── picture ──
+    // Frames are drawn by us on every screen update. Do not skip "extra" ones by frame counter: while the tab is hidden, the engine
+    // changes the frame only when it is taken (docs/ARCHITECTURE.md, item 57).
+    var fresh = 0; // on pause draw only after events, but more than once: a new frame may be ready slightly after the event
     function refresh() { fresh = 30; }
     var drawn = 0;
     function draw(now) {
       if (done) return;
       w.requestAnimationFrame(draw);
-      // Кадр спрятанной вкладки движок меняет не чаще 60 раз в секунду: на мониторе 60 Гц взять чуть раньше срока — пропустить его.
+      // The engine changes the frame of a hidden tab at most 60 times a second: on a 60 Hz monitor, taking it slightly early means skipping it.
       if (document.hidden && now - drawn > 10) w.setTimeout(frame, 8);
       drawn = now;
       frame();
     }
     function frame() {
-      if (done || v.readyState < 2 || !v.videoWidth || !w.innerWidth) return; // между роликами остаётся прежний кадр
+      if (done || v.readyState < 2 || !v.videoWidth || !w.innerWidth) return; // between videos the previous frame stays
       if (v.paused && fresh-- <= 0) return;
       var k = Math.min(1, w.devicePixelRatio * Math.min(w.innerWidth / v.videoWidth, w.innerHeight / v.videoHeight));
       var a = Math.max(1, Math.round(v.videoWidth * k)), b = Math.max(1, Math.round(v.videoHeight * k));
@@ -322,7 +322,7 @@
     }
     on(v, 'resize loadedmetadata', sendRatio);
 
-    // ── управление ──
+    // ── controls ──
     function toggle() { if (v.paused) v.play().catch(function () {}); else v.pause(); }
     function fullScreen() { if (d.fullscreenElement) d.exitFullscreen(); else d.documentElement.requestFullscreen().catch(function () {}); }
     function clock(t) {
@@ -383,7 +383,7 @@
     d.documentElement.addEventListener('mouseleave', function () { over = false; w.clearTimeout(idle); idle = w.setTimeout(sleep, 250); });
     wake();
 
-    /** Полоса, по которой водят мышью: доля от 0 до 1. */
+    /** The bar the mouse is dragged along: a fraction from 0 to 1. */
     function slide(el, inset, move, end) {
       function part(e) { var r = el.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left - inset) / (r.width - inset * 2))); }
       var held = false;
@@ -418,7 +418,7 @@
     });
     slide(vol, 4, function (p) { v.volume = p; v.muted = p === 0; });
 
-    // Свободное место: щелчок — пауза, двойной — весь экран, потянули — окно едет за мышью (двигает программа).
+    // Empty space: click pauses, double click goes full screen, drag moves the window after the mouse (the program moves it).
     var press = null, dragged = false;
     ui.addEventListener('pointerdown', function (e) {
       dragged = false;
@@ -451,14 +451,14 @@
       wake();
     });
 
-    // Название страницы — от программы.
+    // Page title comes from the program.
     title.textContent = document.title;
     function receive(e) {
       var t = String(e.data), i = t.indexOf('|'), k = t.slice(0, i), x = t.slice(i + 1);
       if (k === 'title') title.textContent = x;
     }
 
-    // ── заглушка на месте видео ──
+    // ── placeholder in place of the video ──
     var cover = s.cover = document.createElement('mybrowser-video');
     var root = cover.attachShadow({ mode: 'closed' });
     style(root, window, ':host{display:block!important}.box{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;'
@@ -483,7 +483,7 @@
         c = cover.getBoundingClientRect();
         if (!c.width) return;
       }
-      // Плеер бывает сдвинут или увеличен через transform — правим по тому, что вышло на экране.
+      // The player may be shifted or scaled by transform: adjust by what actually appeared on screen.
       var kx = c.width / cover.offsetWidth, ky = c.height / cover.offsetHeight;
       var dx = (a.left - c.left) / kx, dy = (a.top - c.top) / ky, dw = (a.width - c.width) / kx, dh = (a.height - c.height) / ky;
       if (Math.abs(dx) + Math.abs(dy) + Math.abs(dw) + Math.abs(dh) > 1) {
@@ -491,7 +491,7 @@
         apply();
       }
       if (raised) return;
-      // Заглушку закрывает что-то из самого плеера (обложка) — поднять.
+      // The placeholder is covered by something from the player itself (a cover): raise it.
       var z = w.getComputedStyle ? getComputedStyle(v).zIndex : 'auto';
       if (z !== 'auto') cover.style.zIndex = z;
       var r = s.coverButton.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -505,14 +505,14 @@
     var size = new ResizeObserver(place);
     size.observe(v);
 
-    // ── конец ──
+    // ── end ──
     var lost = 0;
     var watch = setInterval(function () {
       if (w.closed) { finish(); return; }
       if (swapped()) return;
       place();
-      // Сайт убрал видео со страницы (перешли к другому разделу) — показывать больше нечего. Пустой плеер ждём дольше:
-      // YouTube между рекламой и роликом остаётся без источника на несколько секунд.
+      // The site removed the video from the page (went to another section): nothing more to show. An empty player is waited for longer:
+      // between an ad and a video YouTube stays without a source for several seconds.
       if (!v.isConnected) lost += 8;
       else if (!v.srcObject && (v.networkState === 0 || v.networkState === 3)) lost++;
       else lost = 0;
@@ -528,7 +528,7 @@
       if (other) { finish(); replaced(); }
       return other;
     }
-    setTimeout(function () { if (!done && !linked) report('Окно с видео не связалось с программой; ' + state(v, w)); }, 3000);
+    setTimeout(function () { if (!done && !linked) report('The video window did not connect to the program; ' + state(v, w)); }, 3000);
 
     function finish() {
       if (done) return;

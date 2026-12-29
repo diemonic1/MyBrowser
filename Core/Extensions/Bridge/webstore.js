@@ -1,8 +1,8 @@
-// Родная кнопка «Установить» в Chrome Web Store.
-// Магазин ставит расширения через закрытый API браузера chrome.webstorePrivate. В WebView2 этот API на странице магазина есть,
-// но установка за ним не работает. Здесь его методы установки (и chrome.management, по которому магазин узнаёт, что стоит)
-// заменяются своими: запрос уходит программе (MainWindow.WebStore.cs), она спрашивает пользователя и ставит расширение.
-// Сообщения: программе «extstore|{n, op, …}», обратно «extstore|{n, result}» и «extstore|{event, …}».
+// The native "Add to Chrome" button in the Chrome Web Store.
+// The store installs extensions through the closed browser API chrome.webstorePrivate. In WebView2 this API exists on the store page,
+// but installation does not work behind it. Here its installation methods (and chrome.management, by which the store learns what is installed)
+// are replaced with our own: the request goes to the program (MainWindow.WebStore.cs), which asks the user and installs the extension.
+// Messages: to the program "extstore|{n, op, …}", back "extstore|{n, result}" and "extstore|{event, …}".
 (() => {
   if (location.hostname !== 'chromewebstore.google.com' || window.top !== window || !window.chrome || !chrome.webview) return;
   const view = chrome.webview;
@@ -28,7 +28,7 @@
     if (resolve) resolve(m.result);
   });
 
-  // Методы chrome.* принимают функцию последним аргументом, а без неё возвращают Promise.
+  // chrome.* methods take a function as the last argument, and return a Promise without it.
   const method = (run) => (...args) => {
     const callback = typeof args[args.length - 1] === 'function' ? args.pop() : null;
     const promise = Promise.resolve(run(...args));
@@ -41,7 +41,7 @@
     hasListener: (f) => listeners[kind].has(f),
     hasListeners: () => listeners[kind].size > 0,
   });
-  // Остальное (перечисления, вход в аккаунт, WebGL…) остаётся от движка.
+  // The rest (enumerations, account sign-in, WebGL…) is left to the engine.
   const replace = (name, own) => {
     const value = Object.assign({}, chrome[name], own);
     try { Object.defineProperty(chrome, name, { value, writable: true, enumerable: true, configurable: true }); }

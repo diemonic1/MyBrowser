@@ -3,21 +3,21 @@ using System.Text.Json;
 namespace MyBrowser;
 
 /// <summary>
-/// Заготовка папки движка инкогнито: разрешённые расширения в ней уже установлены, а сайтов в ней не открывали никогда. Сессия берёт её
-/// копию (<see cref="Take"/>) и потом удаляется целиком — обратно в заготовку не попадает ничего, поэтому и вычищать из неё нечего.
-/// Без заготовки расширения ставились бы каждую сессию заново: с блокировщиком рекламы это 15 секунд и приветственные страницы.
+/// Template of an incognito engine folder: the allowed extensions are already installed in it, and no site has ever been opened in it. A session takes a
+/// copy of it (<see cref="Take"/>) and is then deleted entirely: nothing goes back into the template, so there is nothing to scrub out of it.
+/// Without a template the extensions would be installed anew every session: with an ad blocker that is 15 seconds and welcome pages.
 /// <para>
-/// Своя у каждого профиля без пароля; профиль с паролем её не имеет: по ней видно, какие у него расширения. Рядом лежит запасная копия — её
-/// сессия забирает сразу, без копирования. Обе готовятся в обычной папке инкогнито (<c>i-…</c>) и встают на место целиком: недоделанных не
-/// бывает. Методы — не из потока интерфейса.
+/// Each profile without a password has its own; a password-protected profile has none: it would reveal which extensions it has. A spare copy lies next to it, a
+/// session takes it at once, without copying. Both are prepared in an ordinary incognito folder (<c>i-…</c>) and put in place as a whole: there are no
+/// half-made ones. The methods are not for the UI thread.
 /// </para>
 /// </summary>
 public static class IncognitoTemplate
 {
-    /// <summary>Что в заготовке: расширения (id → загруженная копия, <see cref="ExtensionProfileState.Folder"/>) и версия движка, который её сделал.</summary>
+    /// <summary>What is in the template: extensions (id → loaded copy, <see cref="ExtensionProfileState.Folder"/>) and the version of the engine that made it.</summary>
     public sealed record Contents(Dictionary<string, string> Extensions, string Engine)
     {
-        /// <summary>Сделана этим движком и ровно с этими расширениями: обновлять нечего.</summary>
+        /// <summary>Made by this engine and with exactly these extensions: nothing to update.</summary>
         public bool Matches(IReadOnlyDictionary<string, string> extensions, string engine) =>
             Engine == engine && Extensions.Count == extensions.Count && Extensions.All(x => extensions.TryGetValue(x.Key, out var folder) && folder == x.Value);
     }
@@ -25,16 +25,16 @@ public static class IncognitoTemplate
     private const string Prefix = "t-", SparePrefix = "s-";
     private const string ContentsFile = "template.json", EngineDir = "EBWebView";
 
-    /// <summary>Заготовку не заменяют и не удаляют, пока с неё снимают копию.</summary>
+    /// <summary>The template is not replaced or deleted while a copy is being taken from it.</summary>
     private static readonly object Gate = new();
 
-    /// <summary>Кэши движок заводит сам, а каждый лишний файл в папке EFS — это время открытия. В ScriptCache — сами сервис-воркеры расширений, он нужен.</summary>
+    /// <summary>The engine creates caches by itself, and every extra file in an EFS folder costs opening time. ScriptCache holds the extensions' service workers themselves, it is needed.</summary>
     private static readonly HashSet<string> Caches = new(DataTransfer.SkipDirs.Where(d => d != "ScriptCache"), StringComparer.OrdinalIgnoreCase);
 
     internal static string PathOf(string profileId) => Path.Combine(IncognitoFolders.Root, Prefix + profileId);
     internal static string SparePathOf(string profileId) => Path.Combine(IncognitoFolders.Root, SparePrefix + profileId);
 
-    /// <summary>Что в заготовке профиля; null — её нет.</summary>
+    /// <summary>What is in the profile's template; null: there is none.</summary>
     public static Contents? Read(string profileId) => ReadFrom(PathOf(profileId));
 
     private static Contents? ReadFrom(string folder)
@@ -49,12 +49,12 @@ public static class IncognitoTemplate
     }
 
     /// <summary>
-    /// Кладёт копию заготовки в новую папку сессии (<see cref="IncognitoFolders.Create"/>, движок в ней ещё не запускали). Не вышло — папка
-    /// остаётся как новая: сессия поставит расширения сама.
+    /// Puts a copy of the template into a new session folder (<see cref="IncognitoFolders.Create"/>, the engine has not been started in it yet). On failure the folder
+    /// stays like new: the session installs the extensions itself.
     /// </summary>
-    /// <param name="allowed">Разрешённые расширения (id). Есть в заготовке другое — она не берётся: иначе оно успело бы поработать.</param>
-    /// <param name="useSpare">Забрать запасную копию, если она есть; false — она останется.</param>
-    /// <returns>Что в папке теперь есть; null — подходящей заготовки нет.</returns>
+    /// <param name="allowed">Allowed extensions (ids). If the template has another one, it is not taken: otherwise that one would get to run.</param>
+    /// <param name="useSpare">Take the spare copy if there is one; false: it stays.</param>
+    /// <returns>What is in the folder now; null: there is no suitable template.</returns>
     public static Contents? Take(string profileId, string folder, IReadOnlyCollection<string>? allowed, bool useSpare = true)
     {
         if (!IncognitoFolders.IsOurs(folder)) return null;
@@ -68,7 +68,7 @@ public static class IncognitoTemplate
                 var spare = SparePathOf(profileId);
                 if (useSpare && ReadFrom(spare) != null)
                 {
-                    Directory.Move(Path.Combine(spare, EngineDir), target); // с этого мига запасной нет: двум сессиям одна не достанется
+                    Directory.Move(Path.Combine(spare, EngineDir), target); // from this moment there is no spare: two sessions will not get the same one
                     ProfileVault.DeleteFolder(spare);
                 }
                 else Copy(Path.Combine(PathOf(profileId), EngineDir), target);
@@ -88,7 +88,7 @@ public static class IncognitoTemplate
     {
         Directory.CreateDirectory(to);
         foreach (var dir in Directory.GetDirectories(from, "*", SearchOption.AllDirectories)) Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, dir)));
-        // В папке EFS дорого создание файла, а не запись, поэтому потоков много (docs/ARCHITECTURE.md, п. 60). File.Copy такие файлы копирует ещё вдвое дольше.
+        // In an EFS folder creating a file is expensive, not writing it, hence many threads (docs/ARCHITECTURE.md, item 60). File.Copy copies such files twice as slowly again.
         Parallel.ForEach(Directory.GetFiles(from, "*", SearchOption.AllDirectories), new ParallelOptions { MaxDegreeOfParallelism = 16 }, file =>
         {
             using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1);
@@ -98,11 +98,11 @@ public static class IncognitoTemplate
     }
 
     /// <summary>
-    /// Папка <paramref name="folder"/>, где поставили расширения и не открывали ни одного сайта, становится заготовкой профиля; прежняя
-    /// удаляется вместе с запасной копией. Движок папку уже отпустил.
+    /// The folder <paramref name="folder"/>, where extensions were installed and no site was opened, becomes the profile's template; the previous one
+    /// is deleted together with the spare copy. The engine has already released the folder.
     /// </summary>
-    /// <param name="allowed">Профиль всё ещё есть и без пароля. Спрашивается под замком: удаление (<see cref="Remove"/>) мимо не проскочит.</param>
-    /// <returns>Встала на место. Нет — папку надо удалить.</returns>
+    /// <param name="allowed">The profile still exists and has no password. Asked under the lock: a removal (<see cref="Remove"/>) cannot slip past.</param>
+    /// <returns>It was put in place. If not, the folder must be deleted.</returns>
     public static bool Publish(string folder, string profileId, Contents contents, Func<bool> allowed)
     {
         if (!IncognitoFolders.IsOurs(folder)) return false;
@@ -118,14 +118,14 @@ public static class IncognitoTemplate
         }
     }
 
-    /// <summary>Готовит запасную копию через папку <paramref name="folder"/>. Уже есть или копировать не с чего — ничего не делает.</summary>
-    /// <returns>Папка встала на место. Нет — её надо удалить.</returns>
+    /// <summary>Prepares the spare copy through the folder <paramref name="folder"/>. If there already is one or there is nothing to copy from, does nothing.</summary>
+    /// <returns>The folder was put in place. If not, it must be deleted.</returns>
     public static bool Refill(string profileId, string folder, Func<bool> allowed)
     {
         lock (Gate)
         {
             if (!allowed() || Read(profileId) == null || ReadFrom(SparePathOf(profileId)) != null) return false;
-            ProfileVault.DeleteFolder(SparePathOf(profileId)); // остаток, если был
+            ProfileVault.DeleteFolder(SparePathOf(profileId)); // a leftover, if any
             IncognitoFolders.Create(folder, IncognitoStorage.TempFolder);
             return Take(profileId, folder, allowed: null, useSpare: false) is { } contents && Place(folder, SparePathOf(profileId), contents);
         }
@@ -133,7 +133,7 @@ public static class IncognitoTemplate
 
     private static bool Place(string folder, string target, Contents contents)
     {
-        if (Directory.Exists(target)) return false; // прежняя не удалилась
+        if (Directory.Exists(target)) return false; // the previous one was not deleted
         using (var stream = File.Create(Path.Combine(folder, ContentsFile)))
         {
             JsonSerializer.Serialize(stream, contents);
@@ -143,21 +143,21 @@ public static class IncognitoTemplate
         return true;
     }
 
-    /// <summary>Профиль удаляют, задают ему пароль, или в инкогнито больше не разрешено ни одно расширение.</summary>
+    /// <summary>The profile is being deleted, is given a password, or no extension is allowed in incognito any more.</summary>
     public static void Remove(string profileId)
     {
         lock (Gate)
             foreach (var folder in new[] { PathOf(profileId), SparePathOf(profileId) })
             {
                 if (!Directory.Exists(folder)) continue;
-                // Удалится не всё — остаток заготовкой уже не сочтут.
+                // Not everything may get deleted: the leftover will no longer be considered a template.
                 try { File.Delete(Path.Combine(folder, ContentsFile)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Journal.Log(ex); }
                 ProfileVault.DeleteFolder(folder);
             }
     }
 
-    /// <summary>При запуске: убрать заготовки профилей, которых больше нет или у которых теперь пароль.</summary>
-    /// <param name="keep">Id профилей без пароля.</param>
+    /// <summary>At startup: remove templates of profiles that no longer exist or now have a password.</summary>
+    /// <param name="keep">Ids of profiles without a password.</param>
     public static void CleanUp(IReadOnlyCollection<string> keep)
     {
         try
@@ -167,7 +167,7 @@ public static class IncognitoTemplate
             {
                 var name = Path.GetFileName(folder);
                 if (!name.StartsWith(Prefix, StringComparison.Ordinal) && !name.StartsWith(SparePrefix, StringComparison.Ordinal)) continue;
-                if (new DirectoryInfo(folder).Attributes.HasFlag(FileAttributes.ReparsePoint)) continue; // ссылка на чужое место
+                if (new DirectoryInfo(folder).Attributes.HasFlag(FileAttributes.ReparsePoint)) continue; // a link to someone else's place
                 if (!keep.Contains(name[Prefix.Length..])) Remove(name[Prefix.Length..]);
             }
         }

@@ -1,8 +1,8 @@
 namespace MyBrowser;
 
 /// <summary>
-/// Какая форма слова нужна при числе (категории CLDR: zero, one, two, few, many, other) — только для целых чисел.
-/// Языка нет в таблице — правило как у английского: 1 — one, остальное — other.
+/// Which word form is needed with a number (CLDR categories: zero, one, two, few, many, other), for integers only.
+/// If the language is not in the table, the rule is as in English: 1 is one, the rest other.
 /// </summary>
 public static class PluralRules
 {

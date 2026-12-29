@@ -3,20 +3,20 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace MyBrowser.Next;
 
-// Раздел «Синхронизация»: подключение к S3-хранилищу, проверка связи, размер до первой отправки, включение и состояние.
+// The "Sync" section: connecting to S3 storage, connection check, size before the first upload, enabling and state.
 public sealed partial class SettingsPage
 {
     private Action? _syncWatch;
     private bool _syncBusy;
-    /// <summary>Итог последней проверки или подсчёта — остаётся на странице, пока её не перестроят заново с другим.</summary>
+    /// <summary>Result of the last check or count; stays on the page until it is rebuilt with another.</summary>
     private string? _syncResult;
 
     private void BuildSync()
     {
         if (_syncWatch == null)
         {
-            // Состояние меняется само — открытая страница показывает это сразу. Пока синхронизация выключена, ничего не приходит,
-            // поэтому поля ввода под руками не перестраиваются.
+            // The state changes by itself and the open page shows it at once. While sync is off nothing arrives,
+            // so input fields are not rebuilt under your hands.
             _syncWatch = () => DispatcherQueue.TryEnqueue(() =>
             {
                 if (Visibility == Visibility.Visible && !Searching && _pages[_page].Build == BuildSync) Rebuild();
@@ -61,7 +61,7 @@ public sealed partial class SettingsPage
 
     private bool _statsOpen;
 
-    /// <summary>Свёрнутая «Статистика»: сколько запросов к хранилищу сделали за месяц все устройства.</summary>
+    /// <summary>Collapsed "Statistics": how many storage requests all devices made this month.</summary>
     private void BuildRequestStats(SyncSettings s)
     {
         static string Number(long n) => n.ToString("#,0", L.Culture);
@@ -161,7 +161,7 @@ public sealed partial class SettingsPage
     {
         if (Host == null) return;
         var (text, hasOthers) = await SyncHub.TestAsync();
-        // Первое устройство: сверить пароль не с чем, опечатка закрыла бы облачную копию навсегда.
+        // First device: there is nothing to check the password against, a typo would lock the cloud copy forever.
         if (!hasOthers && await Host.Dialogs.AskPassword(L.T("settings.sync.repeat_password_title"), L.T("settings.sync.repeat_password_text"),
                 pw => pw == SyncHub.Settings.Password ? null : L.T("settings.sync.repeat_password_mismatch")) == null)
             return;

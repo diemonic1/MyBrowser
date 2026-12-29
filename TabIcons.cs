@@ -4,14 +4,14 @@ using Microsoft.UI.Xaml.Media.Imaging;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Значки сайтов для списков (подсказки строки адреса, история): сохранённый значок открывавшейся страницы того же сайта.
-/// Прочитанное помнится — файлы не перечитываются при каждой строке; у кого значка нет, тоже помнится (до новой записи значка).
+/// Site icons for lists (address bar suggestions, history): the saved icon of an opened page of the same site.
+/// What was read is remembered so files are not re-read for every row; having no icon is remembered too (until a new icon is written).
 /// </summary>
 public static class Icons
 {
     private static readonly Dictionary<string, BitmapImage?> Cache = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Значок сайта этого адреса (null — не сохранён).</summary>
+    /// <summary>Site icon for this URL (null: not saved).</summary>
     public static async Task<BitmapImage?> ForUrlAsync(string url)
     {
         var host = UrlUtil.HostOf(url);
@@ -25,9 +25,9 @@ public static class Icons
     private static readonly Dictionary<string, BitmapImage?> BookmarkCache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Значок закладки: выбранный для неё вручную (закреплён за адресом — страницы сайта его не меняют), иначе значок самой
-    /// этой страницы (bookmark-icons/: у страниц одного сайта бывают разные значки, например на github.io), и только если его нет —
-    /// значок сайта. Недостающие значки сайтов приносит <see cref="BookmarkIconFetch"/>.
+    /// A bookmark's icon: the one chosen for it manually (pinned to the URL, site pages do not change it), otherwise the icon of
+    /// that very page (bookmark-icons/: pages of one site may have different icons, e.g. on github.io), and only without it
+    /// the site icon. Missing site icons are fetched by <see cref="BookmarkIconFetch"/>.
     /// </summary>
     public static async Task<BitmapImage?> ForBookmarkAsync(string url)
     {
@@ -39,7 +39,7 @@ public static class Icons
         return icon;
     }
 
-    /// <summary>У сайта появился новый значок (уже записан в файл) — прочитать заново.</summary>
+    /// <summary>The site got a new icon (already written to the file): read it again.</summary>
     public static void Forget(string url)
     {
         var host = UrlUtil.HostOf(url);
@@ -48,10 +48,10 @@ public static class Icons
         Changed?.Invoke(host);
     }
 
-    /// <summary>У сайта (аргумент — его адрес-хост) появился новый значок: панель закладок и списки рисуют его заново.</summary>
+    /// <summary>A site (the argument is its host) got a new icon: the bookmarks bar and lists redraw it.</summary>
     public static event Action<string>? Changed;
 
-    /// <summary>Профиль сменился — значки другие.</summary>
+    /// <summary>The profile changed, the icons are different.</summary>
     public static void Reset()
     {
         Cache.Clear();
@@ -61,9 +61,9 @@ public static class Icons
 }
 
 /// <summary>
-/// Значки сайтов открытых вкладок, сохранённые в файлах профиля (tab-icons/&lt;сайт&gt;.png): восстановленная вкладка
-/// сразу показывает свой значок, хотя её страница ещё не загружена. Значок отдаёт открытая страница, а сайтам закладок,
-/// у которых его ещё нет, — <see cref="BookmarkIconFetch"/>.
+/// Site icons of open tabs saved in the profile files (tab-icons/&lt;site&gt;.png): a restored tab
+/// shows its icon at once although its page is not loaded yet. The open page provides the icon, and for bookmark sites
+/// that lack it, <see cref="BookmarkIconFetch"/>.
 /// </summary>
 public static class TabIcons
 {
@@ -74,7 +74,7 @@ public static class TabIcons
             : "tab-icons/" + string.Concat(host.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' ? c : '_')) + ".png";
     }
 
-    /// <summary>Записывает значок сайта; списки и закладки перечитывают его, когда файл уже записан (раньше — до записи, и запоминалось «значка нет»).</summary>
+    /// <summary>Writes the site icon; lists and bookmarks re-read it once the file is written (earlier they did before writing, and "no icon" got remembered).</summary>
     public static void Save(ProfileFiles? files, string url, byte[] png)
     {
         if (files == null || PathFor(url) is not { } path) return;
@@ -88,7 +88,7 @@ public static class TabIcons
         }
     }
 
-    /// <summary>Файл значка сайта этого адреса (null — не сохранён). Читать не в потоке интерфейса.</summary>
+    /// <summary>Site icon file for this URL (null: not saved). Read off the UI thread.</summary>
     public static byte[]? ReadBytes(ProfileFiles? files, string url) =>
         files != null && PathFor(url) is { } path ? files.Read(path) : null;
 
@@ -111,7 +111,7 @@ public static class TabIcons
         return image;
     }
 
-    /// <summary>Убирает значки сайтов, которых больше нет среди вкладок, истории и закладок.</summary>
+    /// <summary>Removes icons of sites no longer among tabs, history and bookmarks.</summary>
     public static void Cleanup(ProfileFiles? files, IEnumerable<string> urls)
     {
         if (files == null) return;
@@ -129,16 +129,16 @@ public static class TabIcons
 }
 
 /// <summary>
-/// Иконки, выбранные для закладок вручную (окно «Закладка» → «Иконка»): закреплены за адресом страницы — ни страницы сайта,
-/// ни повторный импорт их не меняют. Хранятся как в WPF-версии: bookmark-icons/p_&lt;sha1 ключа&gt;.png и список bookmark-icons/pinned.txt,
-/// ключ — <see cref="BookmarkStore.Key"/>. Поэтому видны и иконки, выбранные и накопленные старой версией.
+/// Icons chosen manually for bookmarks (the "Bookmark" window → "Icon"): pinned to the page URL, neither site pages
+/// nor re-import change them. Stored as in the WPF version: bookmark-icons/p_&lt;sha1 of key&gt;.png and the list bookmark-icons/pinned.txt,
+/// the key is <see cref="BookmarkStore.Key"/>. So icons chosen and accumulated by the old version are visible too.
 /// </summary>
 public static class BookmarkIcons
 {
     private const string Dir = "bookmark-icons/";
     private const string PinnedFile = Dir + "pinned.txt";
 
-    /// <summary>Прочитанное и ещё пишущееся — отдельно у каждых файлов: одна и та же страница бывает открыта из разных профилей.</summary>
+    /// <summary>Read and still being written, separately per files: the same page can be open from different profiles.</summary>
     private sealed class State
     {
         public HashSet<string>? Pinned;
@@ -167,12 +167,12 @@ public static class BookmarkIcons
         return pinned;
     }
 
-    /// <summary>Закреплена ли иконка закладки открытого профиля.</summary>
+    /// <summary>Whether the bookmark icon of the open profile is pinned.</summary>
     public static bool IsPinned(string url) => Session.Files is { } files && IsPinned(files, url);
 
     private static bool IsPinned(ProfileFiles files, string url) => Pinned(files).Contains(BookmarkStore.Key(url));
 
-    /// <summary>Иконка закладки сейчас: закреплённая или значок самой страницы, иначе значок сайта. Читать не в потоке интерфейса.</summary>
+    /// <summary>The bookmark icon now: the pinned one or the page's own, otherwise the site icon. Read off the UI thread.</summary>
     public static byte[]? CurrentBytes(ProfileFiles? files, string url, bool pinned)
     {
         if (files == null) return null;
@@ -180,14 +180,14 @@ public static class BookmarkIcons
     }
 
     /// <summary>
-    /// Значок, который отдала открытая страница-закладка, — за её адресом (тот же файл, что у выбранной вручную; выбранную не трогает).
-    /// Так у закладок на разные страницы одного сайта остаются свои значки.
+    /// An icon given by an open bookmarked page goes to its URL (the same file as a manually chosen one; a chosen one is not touched).
+    /// So bookmarks to different pages of one site keep their own icons.
     /// </summary>
     public static void SavePage(ProfileFiles? files, string url, byte[] png)
     {
         if (files == null || BookmarkStore.Key(url).Length == 0 || IsPinned(files, url)) return;
         var path = FileOf(url);
-        // Сайт может сменить значок дважды подряд (Notion: сначала общий, потом значок страницы) — остаться должен последний.
+        // A site may change the icon twice in a row (Notion: first the general one, then the page's): the last must stay.
         var latest = States.GetOrCreateValue(files).Latest;
         lock (latest) latest[path] = png;
         _ = SaveAsync();
@@ -212,7 +212,7 @@ public static class BookmarkIcons
         }
     }
 
-    /// <summary>Закрепляет иконку за адресом закладки; закладки перерисовываются, когда файл записан.</summary>
+    /// <summary>Pins the icon to the bookmark URL; bookmarks redraw once the file is written.</summary>
     public static async Task PinAsync(string url, byte[] png)
     {
         if (Session.Files is not { } files) return;
@@ -222,7 +222,7 @@ public static class BookmarkIcons
         Icons.Forget(url);
     }
 
-    /// <summary>«Авто»: иконка снова берётся со страниц сайта.</summary>
+    /// <summary>"Auto": the icon is taken from the site pages again.</summary>
     public static async Task UnpinAsync(string url)
     {
         if (Session.Files is not { } files) return;
@@ -247,7 +247,7 @@ public static class BookmarkIcons
         }
     }
 
-    /// <summary>Профиль сменился — список закреплённых другой.</summary>
+    /// <summary>The profile changed, the pinned list is different.</summary>
     public static void Reset()
     {
         if (Session.Files is { } files) States.GetOrCreateValue(files).Pinned = null;

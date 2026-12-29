@@ -9,12 +9,12 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-/// <summary>Popup — попап значка; SidePanel — боковая панель справа; Window — страница отдельного окна (<see cref="ExtensionWindow"/>).</summary>
+/// <summary>Popup is the icon popup; SidePanel is the side panel on the right; Window is the page of a separate window (<see cref="ExtensionWindow"/>).</summary>
 public enum ExtensionPageKind { Popup, SidePanel, Window }
 
 /// <summary>
-/// Страница расширения над страницей браузера: попап значка (под кнопкой, размер по содержимому, закрывается щелчком мимо
-/// и Esc) или боковая панель (справа, пока её не закроют). В WPF-версии это отдельные окна, здесь — слой в окне браузера.
+/// An extension page over the browser page: the icon popup (under the button, sized to content, closed by clicking outside
+/// and Esc) or the side panel (on the right until closed). In the WPF version these are separate windows, here a layer in the browser window.
 /// </summary>
 public sealed class ExtensionPage : Grid
 {
@@ -44,7 +44,7 @@ public sealed class ExtensionPage : Grid
             try { new MutationObserver(later).observe(document.body, { childList: true, subtree: true }); } catch (e) { }
           });
           window.addEventListener('load', () => { measure(); setTimeout(measure, 150); setTimeout(measure, 600); });
-          // Esc в странице попапа закрывает его, как в Chrome (клавиши страницы до окна не доходят).
+          // Esc in the popup page closes it, as in Chrome (page keys do not reach the window).
           window.addEventListener('keydown', (e) => { if (e.key === 'Escape') chrome.webview.postMessage('mbclose'); }, true);
         })();
         """;
@@ -59,25 +59,25 @@ public sealed class ExtensionPage : Grid
     public string ExtensionId { get; }
     public ExtensionPageKind Kind => _kind;
 
-    /// <summary>Окно движка страницы стало известно (для chrome.tabs: попап — не вкладка).</summary>
+    /// <summary>The engine window of the page became known (for chrome.tabs: a popup is not a tab).</summary>
     public event Action<int>? EngineWindow;
-    /// <summary>Ссылка из страницы, которую нужно открыть во вкладке.</summary>
+    /// <summary>A link from the page that must be opened in a tab.</summary>
     public event Action<string>? OpenInTab;
-    /// <summary>Ссылка на приложение компьютера (ссылка, был ли щелчок).</summary>
+    /// <summary>A link to a computer application (link, whether there was a click).</summary>
     public event Action<string, bool>? OpenApp;
     public event Action? Closed;
-    /// <summary>Страница подключилась к движку и может взять фокус.</summary>
+    /// <summary>The page attached to the engine and can take focus.</summary>
     public event Action? Attached;
-    /// <summary>Размер попапа изменился — слой ставит его на место заново.</summary>
+    /// <summary>The popup size changed: the layer places it again.</summary>
     public event Action? Resized;
-    /// <summary>Заголовок страницы (для окна расширения).</summary>
+    /// <summary>Page title (for the extension window).</summary>
     public event Action<string>? TitleChanged;
-    /// <summary>Боковую панель растянули за левый край и отпустили: новая ширина (запомнить).</summary>
+    /// <summary>The side panel was stretched by its left edge and released: the new width (remember it).</summary>
     public event Action<double>? WidthChosen;
 
     public const double SideMinWidth = 260;
 
-    /// <summary>Чья страница.</summary>
+    /// <summary>Whose page.</summary>
     public TabContext Context => _view.Context;
 
     public ExtensionPage(ExtensionPageKind kind, string extId, TabContext context)
@@ -96,9 +96,9 @@ public sealed class ExtensionPage : Grid
         {
             Width = _w + 2;
             Height = _h + 2;
-            Motion.SetOpacity(this, 0); // не Opacity разметки: Motion.Fade меняет прозрачность композиции, они перемножаются
+            Motion.SetOpacity(this, 0); // not the XAML Opacity: Motion.Fade changes composition opacity, and they multiply
             _frame.Child = _view;
-            // Скругление под рамку: страница в углах не торчит.
+            // Rounding to match the frame: the page does not stick out at the corners.
             var clip = new Microsoft.UI.Xaml.Media.RectangleGeometry();
             SizeChanged += (_, e) => clip.Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height);
             Loaded += (_, _) => Clip = clip;
@@ -112,7 +112,7 @@ public sealed class ExtensionPage : Grid
         else
         {
             Width = 400;
-            // Ширина меняется за левый край; не уже 260 и так, чтобы слева осталось хоть немного страницы.
+            // Width changes by the left edge; not narrower than 260 and leaving at least a bit of the page on the left.
             var grip = new CursorGrid(Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast)
             {
                 Width = 8, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-4, 0, 0, 0),
@@ -172,7 +172,7 @@ public sealed class ExtensionPage : Grid
             _view.DefaultBackgroundColor = _kind == ExtensionPageKind.Popup ? Colors.White : Color.FromArgb(255, 0x2A, 0x2A, 0x2A);
             var cw = _view.CoreWebView2;
             if (Context.IsIncognito) ScriptDialogs.Attach(cw, () => MainWindow.DialogsFor(Context), () => MainWindow.RevealFor(Context));
-            else ScriptDialogs.Attach(cw); // alert/confirm страницы расширения — окном программы, а не Chromium
+            else ScriptDialogs.Attach(cw); // alert/confirm of the extension page: in the program's dialog, not Chromium's
             cw.WindowCloseRequested += (_, _) => Close();
             cw.DocumentTitleChanged += (_, _) =>
             {
@@ -200,27 +200,27 @@ public sealed class ExtensionPage : Grid
                 cw.WebMessageReceived += OnMessage;
                 cw.NavigationCompleted += (_, e) =>
                 {
-                    if (!e.IsSuccess) Journal.Log(new Exception("Попап расширения " + ExtensionId + " не загрузился: " + e.WebErrorStatus));
+                    if (!e.IsSuccess) Journal.Log(new Exception("Popup of extension " + ExtensionId + " did not load: " + e.WebErrorStatus));
                     DispatcherQueue.TryEnqueue(async () =>
                     {
                         await Task.Delay(700);
                         if (!_sized && !_closed)
                         {
-                            Journal.Log(new Exception("Попап расширения " + ExtensionId + ": размер не пришёл, показан как есть"));
-                            Reveal(); // размер не пришёл — показываем как есть
+                            Journal.Log(new Exception("Popup of extension " + ExtensionId + ": size did not arrive, shown as is"));
+                            Reveal(); // the size did not arrive, show as is
                         }
                     });
                 };
-                cw.ProcessFailed += (_, e) => Journal.Log(new Exception("Попап расширения " + ExtensionId + ": сбой процесса " + e.ProcessFailedKind));
+                cw.ProcessFailed += (_, e) => Journal.Log(new Exception("Popup of extension " + ExtensionId + ": process failure " + e.ProcessFailedKind));
             }
             cw.Navigate(url);
             Attached?.Invoke();
-            try { if (await ExtensionRuntime.WindowIdAsync(cw) is { } w) EngineWindow?.Invoke(w); } catch { /* не важно */ }
+            try { if (await ExtensionRuntime.WindowIdAsync(cw) is { } w) EngineWindow?.Invoke(w); } catch { /* not important */ }
         }
         catch (Exception ex)
         {
             Journal.Log(ex);
-            // Окну и боковой панели хватает адреса: дождутся движка и откроются сами. Попап невидим, пока не загрузился, — его проще открыть ещё раз.
+            // For a window and side panel the address is enough: they wait for the engine and open by themselves. A popup is invisible until loaded, it is simpler to open it again.
             if (!attached && ex is TimeoutException && !_closed && _kind != ExtensionPageKind.Popup && !_view.LeftAlone) _view.LoadWhenLate(() => !_closed, () => _ = StartAsync(url));
             else Close();
         }
@@ -235,14 +235,14 @@ public sealed class ExtensionPage : Grid
         var parts = m.Split('|');
         if (parts.Length < 3 || !double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var w)
             || !double.TryParse(parts[2], System.Globalization.CultureInfo.InvariantCulture, out var h)) return;
-        // Разница в пару пикселей — не повод двигать попап.
+        // A difference of a couple of pixels is no reason to move the popup.
         if (_sized && Math.Abs(w - _w) <= 2 && Math.Abs(h - _h) <= 2) return;
         _w = w;
         _h = h;
         if (_sized) { Width = _w + 2; Height = _h + 2; Resized?.Invoke(); }
         else if (!_revealQueued)
         {
-            // Первые размеры приходят пачкой (страница дорисовывается): показываем, когда они улягутся, — без скачков.
+            // The first sizes arrive in a batch (the page is still drawing): show when they settle, without jumps.
             _revealQueued = true;
             DispatcherQueue.TryEnqueue(async () => { await Task.Delay(90); if (!_sized && !_closed) Reveal(); });
         }
@@ -258,7 +258,7 @@ public sealed class ExtensionPage : Grid
         _view.Focus(FocusState.Programmatic);
     }
 
-    /// <summary>Отдаёт клавиатуру странице, если она уже подключена к движку и фокус ещё не у неё.</summary>
+    /// <summary>Gives the keyboard to the page if it is already attached to the engine and does not have focus yet.</summary>
     public void FocusPage()
     {
         if (_closed || _view.CoreWebView2 == null || _view.FocusState != FocusState.Unfocused) return;
@@ -269,7 +269,7 @@ public sealed class ExtensionPage : Grid
     {
         if (_closed) return;
         _closed = true;
-        try { _view.Close(); } catch { /* уже */ }
+        try { _view.Close(); } catch { /* already */ }
         Closed?.Invoke();
     }
 }

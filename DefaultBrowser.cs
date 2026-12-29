@@ -6,9 +6,9 @@ using Microsoft.Win32;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Браузер по умолчанию: ссылки http и https из других программ и файлы .html и .htm. Программа записывает себя в реестр
-/// пользователя как браузер, а назначает её сам пользователь на странице параметров Windows: выбор защищён подписью,
-/// и программам менять его Windows не даёт. Запускает нас Windows командой «--open адрес» (LaunchOptions.cs).
+/// Default browser: http and https links from other programs and .html and .htm files. The program registers itself in the user
+/// registry as a browser, and the user assigns it on the Windows settings page: the choice is protected by a signature,
+/// and Windows does not let programs change it. Windows starts us with "--open address" (LaunchOptions.cs).
 /// </summary>
 public static class DefaultBrowser
 {
@@ -16,26 +16,26 @@ public static class DefaultBrowser
     private const string Classes = @"Software\Classes\";
     private const string FileId = "MyBrowserHTML", UrlId = "MyBrowserURL";
 
-    /// <summary>Всё, что открывает браузер по умолчанию.</summary>
+    /// <summary>Everything the default browser opens.</summary>
     public static IReadOnlyList<string> All { get; } = ["http", "https", ".html", ".htm"];
 
-    /// <summary>Что сейчас открывает другая программа (пусто — MyBrowser браузер по умолчанию).</summary>
+    /// <summary>What another program currently opens (empty: MyBrowser is the default browser).</summary>
     public static IReadOnlyList<string> Missing() =>
         All.Where(what => CurrentId(what) != (what[0] == '.' ? FileId : UrlId)).ToList();
 
-    /// <summary>Записать программу в список браузеров и открыть страницу Windows, где её назначают.</summary>
+    /// <summary>Register the program in the browser list and open the Windows page where it is assigned.</summary>
     public static void Ask()
     {
         try
         {
             Register();
-            // Windows 11 открывает сразу страницу MyBrowser с кнопкой «По умолчанию», Windows 10 — общий список.
+            // Windows 11 opens the MyBrowser page with the "Set default" button at once, Windows 10 the general list.
             Process.Start(new ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=" + AppIdentity.Name) { UseShellExecute = true });
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>При запуске: программа уже записана как браузер — обновить запись (папку программы могли перенести, значок файлов или язык — смениться).</summary>
+    /// <summary>At startup: the program is already registered as a browser, so update the record (the program folder may have moved, the file icon or language changed).</summary>
     public static void Refresh()
     {
         try
@@ -51,7 +51,7 @@ public static class DefaultBrowser
     private static string Exe => Environment.ProcessPath ?? throw new InvalidOperationException(L.T("default_browser.path_unknown"));
     private static string OpenCommand => $"\"{Exe}\" --open \"%1\"";
 
-    /// <summary>Значок файлов .html и .htm в Проводнике — свой, не значок программы.</summary>
+    /// <summary>The icon of .html and .htm files in Explorer is their own, not the program icon.</summary>
     private static string FileIcon => Path.Combine(AppContext.BaseDirectory, "Assets", "html.ico");
 
     private static string? FileIconNow()
@@ -92,7 +92,7 @@ public static class DefaultBrowser
         {
             if (what[0] != '.') { Set(capabilities + @"\URLAssociations", what, UrlId); continue; }
             Set(capabilities + @"\FileAssociations", what, FileId);
-            Set(Classes + what + @"\OpenWithProgids", FileId, ""); // «Открыть с помощью» в Проводнике
+            Set(Classes + what + @"\OpenWithProgids", FileId, ""); // "Open with" in Explorer
         }
         Set(@"Software\RegisteredApplications", AppIdentity.Name, capabilities);
         SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0, 0, 0);
@@ -104,7 +104,7 @@ public static class DefaultBrowser
         key.SetValue(name, value);
     }
 
-    /// <summary>Чем Windows сейчас открывает ссылку («https») или файл («.html»).</summary>
+    /// <summary>What Windows currently opens a link ("https") or file (".html") with.</summary>
     private static string CurrentId(string what)
     {
         var length = 260u;

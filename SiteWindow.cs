@@ -12,12 +12,12 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Отдельное окно приложения — раскладка попапа «Отдельным окном» (как AppWindow в WPF-версии): обычное окно Windows,
-/// есть на панели задач, сворачивается, становится оконным и переносится между мониторами. Запоминает, куда и как его
-/// поставили (<see cref="Site.Window"/>); без сохранённого — открывается развёрнутым на весь экран.
-/// Своя шапка 34: значок и название (за них окно двигают), кнопки «Расположение», «Обновить», «Открыть в браузере»,
-/// свернуть, развернуть, закрыть; правая кнопка по шапке — своё меню окна, в нём же автообновление страницы (отсчёт — рядом
-/// с названием). Страница приложения лежит в окне как обычный элемент (без снимков и подложек).
+/// Separate app window: the "Separate window" popup layout (like AppWindow in the WPF version): an ordinary Windows window,
+/// present on the taskbar, minimizes, can be restored down and moved between monitors. Remembers where and how it was
+/// placed (<see cref="Site.Window"/>); without a saved place it opens maximized.
+/// Own header 34: icon and title (the window is dragged by them), buttons "Layout", "Reload", "Open in browser",
+/// minimize, maximize, close; right click on the header opens the window's own menu, which also has page auto-reload (the countdown is next
+/// to the title). The app page lies in the window as an ordinary element (no snapshots or backings).
 /// </summary>
 public sealed class SiteWindow : Window
 {
@@ -34,17 +34,17 @@ public sealed class SiteWindow : Window
     private readonly FontIcon _maxGlyph;
 
     private bool _placing, _closingQuietly;
-    /// <summary>Куда окно ставится при открытии (пока <see cref="_placing"/>): смена масштаба при переезде не меняет его размер.</summary>
+    /// <summary>Where the window is placed on opening (while <see cref="_placing"/>): a scale change on the move does not change its size.</summary>
     private Native.RECT? _placingRect;
 
     public Site Site { get; }
 
-    /// <summary>С какой панели открыто: от этого зависит, чью запомненную раскладку менять.</summary>
+    /// <summary>Which panel it was opened from: decides whose remembered layout to change.</summary>
     public PopupSource Source { get; set; }
 
     public event Action<SiteWindow, PopupLayout>? LayoutRequested;
     public event Action<SiteWindow>? ExpandRequested;
-    /// <summary>Окно закрыли крестиком (страница ещё в окне — её можно забрать).</summary>
+    /// <summary>The window was closed with the cross (the page is still in it and can be taken).</summary>
     public event Action<SiteWindow>? ClosedByUser;
 
     public nint Hwnd => _hwnd;
@@ -58,14 +58,14 @@ public sealed class SiteWindow : Window
         Title = site.Name;
         _hwnd = WindowNative.GetWindowHandle(this);
 
-        // Своя шапка, как WindowChrome у WPF-версии: заголовка Windows нет, рамка изменения размера есть.
+        // Own header, like WindowChrome of the WPF version: no Windows title bar, the resize border exists.
         _presenter = OverlappedPresenter.Create();
         _presenter.SetBorderAndTitleBar(true, false);
         var scale = Native.GetDpiForWindow(_hwnd) / 96.0;
         _presenter.PreferredMinimumWidth = (int)(420 * scale);
         _presenter.PreferredMinimumHeight = (int)(360 * scale);
         AppWindow.SetPresenter(_presenter);
-        // Наименьший размер — по масштабу монитора, где окно сейчас; при открытии окно встаёт точно на своё место.
+        // Minimum size follows the scale of the monitor the window is on now; on opening it lands exactly in its place.
         DpiGuard.Attach(_hwnd, () => _placing ? _placingRect : null, k => UiThread.Post(() =>
         {
             _presenter.PreferredMinimumWidth = (int)(420 * k);
@@ -82,10 +82,10 @@ public sealed class SiteWindow : Window
         Grid.SetRow(_host, 1);
         _root.Children.Add(_host);
         ZoomPopup.Attach(_host, _host);
-        Grid.SetRow(Dialogs, 1); // окна-вопросы страницы приложения — над ней, в этом окне (ScriptDialogs.HostFor)
+        Grid.SetRow(Dialogs, 1); // question windows of the app page are above it, in this window (ScriptDialogs.HostFor)
         _root.Children.Add(Dialogs);
         Content = _root;
-        MainWindow.AttachProfileHotkey(_root); // Alt+S, когда клавиатура у рамки окна, а не у страницы
+        MainWindow.AttachProfileHotkey(_root); // Alt+S when the keyboard is on the window frame, not the page
 
         BuildCaptionMenu();
 
@@ -94,17 +94,17 @@ public sealed class SiteWindow : Window
         AppWindow.Changed += (_, e) =>
         {
             if (e.DidSizeChange || e.DidPresenterChange) UpdateMaxButton();
-            // «Развернуть» / «оконное» пишется на диск сразу (как в WPF-версии), а не только при закрытии окна.
+            // "Maximize" / "restore down" is written to disk at once (as in the WPF version), not only on window close.
             var state = _presenter.State;
             var stateChanged = state != _lastState;
             _lastState = state;
             if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) Remember(save: e.DidPresenterChange || stateChanged);
         };
-        // Страница не должна погибнуть вместе с окном: хозяин (EdgeController) забирает её до закрытия.
-        // Alt+F4 и «Закрыть окно» на панели задач приходят сюда; свой крестик в шапке — через CloseByUser.
+        // The page must not die with the window: the owner (EdgeController) takes it before closing.
+        // Alt+F4 and "Close window" on the taskbar come here; our own cross in the header goes through CloseByUser.
         AppWindow.Closing += (_, _) => ReportClosedByUser();
-        // Window.Close() (свой крестик) не поднимает AppWindow.Closing — на всякий случай сообщаем и здесь,
-        // иначе хозяин считает окно открытым: плитка «открыто», а следующее нажатие попадает в закрытое окно.
+        // Window.Close() (our own cross) does not raise AppWindow.Closing; report here too just in case,
+        // otherwise the owner thinks the window is open: the tile is "open" and the next press lands in a closed window.
         Closed += (_, _) =>
         {
             IsClosed = true;
@@ -114,7 +114,7 @@ public sealed class SiteWindow : Window
     }
 
     private bool _reported;
-    /// <summary>Окно уже закрыто (его нельзя показать снова — нужно новое).</summary>
+    /// <summary>The window is already closed (it cannot be shown again, a new one is needed).</summary>
     public bool IsClosed { get; private set; }
 
     private void ReportClosedByUser()
@@ -125,7 +125,7 @@ public sealed class SiteWindow : Window
         ClosedByUser?.Invoke(this);
     }
 
-    /// <summary>Крестик в шапке: как закрытие окна пользователем (страница уходит хозяину), потом окно закрывается.</summary>
+    /// <summary>Cross in the header: like the user closing the window (the page goes to the owner), then the window closes.</summary>
     private void CloseByUser()
     {
         ReportClosedByUser();
@@ -134,8 +134,8 @@ public sealed class SiteWindow : Window
     }
 
     /// <summary>
-    /// Кладёт страницу приложения в окно. Пока содержимое окна не загружено (окно только что создано и не показано),
-    /// WebView2 в него не добавляется (0x800F1000) — тогда страница переезжает, как только окно загрузится.
+    /// Puts the app page into the window. Until the window content is loaded (the window is just created and not shown),
+    /// WebView2 cannot be added to it (0x800F1000); then the page moves as soon as the window loads.
     /// </summary>
     public void Adopt()
     {
@@ -153,8 +153,8 @@ public sealed class SiteWindow : Window
         if (IsClosed || _closingQuietly) return;
         try
         {
-            // Страница приходит спрятанной: новая создаётся свёрнутой (EnsureView), а из попапа — свёрнутой после его закрытия
-            // или прозрачной посреди проявления. Попап показывает её сам (Show), окно — здесь.
+            // The page arrives hidden: a new one is created collapsed (EnsureView), one from the popup is collapsed after it closes
+            // or transparent in mid-fade. The popup shows it itself (Show), the window does it here.
             var view = Site.MoveTo(_host);
             PageHost.MoveTo(view, _hwnd);
             view.Visibility = Visibility.Visible;
@@ -174,7 +174,7 @@ public sealed class SiteWindow : Window
     private string? _shownName;
     private nint _taskbarIcon;
 
-    /// <summary>Имя и значок приложения в шапке; значок окна на панели задач и в Alt+Tab — значок приложения.</summary>
+    /// <summary>App name and icon in the header; the window icon on the taskbar and in Alt+Tab is the app icon.</summary>
     private void UpdateTitle()
     {
         if (_shownName == Site.Name && ReferenceEquals(_shownIcon, Site.Icon) && _titleIcon.Children.Count > 0) return;
@@ -219,14 +219,14 @@ public sealed class SiteWindow : Window
         title.Children.Add(_titleIcon);
         title.Children.Add(_titleText);
         title.Children.Add(BuildAutoReloadButton());
-        title.SizeChanged += (_, _) => UpdateCaption(); // отсчёт появился, исчез или сдвинулся вместе с названием
+        title.SizeChanged += (_, _) => UpdateCaption(); // the countdown appeared, vanished or moved with the title
         _header.Children.Add(title);
         UpdateTitle();
-        // Переименовали, догрузился значок — шапка, заголовок и значок на панели задач меняются сразу.
+        // Renamed or an icon arrived: header, title and taskbar icon change at once.
         Site.Changed += UpdateTitle;
         Closed += (_, _) => Site.Changed -= UpdateTitle;
 
-        // Кнопки шапки — серые, как WindowButton WPF-версии; крестик под курсором краснеет.
+        // Header buttons are gray, like WindowButton of the WPF version; the cross turns red under the cursor.
         layoutButton = Look.IconButton("", 34, 28, 12, L.T("app_popup.layout_button"), ShowLayoutMenu, Look.Muted);
         _buttons.Children.Add(layoutButton);
         _buttons.Children.Add(Look.IconButton("", 34, 28, 12, L.T("common.reload"), () => Site.View?.Reload(), Look.Muted));
@@ -239,7 +239,7 @@ public sealed class SiteWindow : Window
         _buttons.Children.Add(max);
         _buttons.Children.Add(Look.IconButton("", 34, 28, 10, L.T("common.close"), CloseByUser, Look.Muted,
             Color.FromArgb(0x4D, 0xFF, 0x57, 0x57), Color.FromArgb(255, 0xFF, 0x8A, 0x8A)));
-        // Крестик нажимается до самого угла окна, а выглядит как остальные кнопки (28 из 34 px высоты, 4 px от края).
+        // The cross is clickable up to the window corner but looks like the other buttons (28 of 34 px height, 4 px from the edge).
         var close = Look.ExtendToCorner((Grid)_buttons.Children[^1], top: (HeaderHeight - 28) / 2, right: 4);
         close.VerticalAlignment = VerticalAlignment.Top;
         foreach (var b in _buttons.Children.OfType<Grid>().Where(x => x != max))
@@ -250,11 +250,11 @@ public sealed class SiteWindow : Window
         _header.Children.Add(_buttons);
     }
 
-    // ───────────────────────────── шапка ─────────────────────────────
+    // ───────────────────────────── header ─────────────────────────────
 
     /// <summary>
-    /// Заголовок окна — вся шапка левее кнопок, кроме отсчёта автообновления (он нажимается): перетаскивание, прилипание
-    /// к краям и двойной щелчок делает сама Windows (так же, как у основного окна), меню — своё (<see cref="ShowCaptionMenu"/>).
+    /// The window title area is the whole header left of the buttons, except the auto-reload countdown (it is clickable): dragging, snapping
+    /// to edges and double click are done by Windows itself (as for the main window), the menu is our own (<see cref="ShowCaptionMenu"/>).
     /// </summary>
     private void UpdateCaption()
     {
@@ -264,7 +264,7 @@ public sealed class SiteWindow : Window
         {
             var left = _buttons.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0)).X;
             var timerWidth = AutoReloadOn ? _autoReloadButton.Width + _autoReloadButton.Margin.Left : 0;
-            // Длинное название обрезается, а не выталкивает отсчёт под кнопки (36 — отступ и значок слева).
+            // A long title is trimmed instead of pushing the countdown under the buttons (36 is the padding and icon on the left).
             _titleText.MaxWidth = Math.Max(0, left - 36 - timerWidth - 8);
             RectInt32 Zone(double from, double to) =>
                 new((int)Math.Round(from * k), 0, Math.Max(0, (int)Math.Round(to * k) - (int)Math.Round(from * k)), (int)Math.Round(HeaderHeight * k));
@@ -294,12 +294,12 @@ public sealed class SiteWindow : Window
 
     private void ShowLayoutMenu() => Look.Menu(LayoutItems()).ShowAt(_layoutButton);
 
-    // ───────────────────────────── меню шапки ─────────────────────────────
+    // ───────────────────────────── header menu ─────────────────────────────
 
     private CaptionMenuHook? _captionHook;
     private DateTime _captionMenuAt;
 
-    /// <summary>Правая кнопка по шапке и Alt+Пробел — своё меню вместо системного (два пути, как в MainWindow.BuildCaptionMenu).</summary>
+    /// <summary>Right click on the header and Alt+Space open our menu instead of the system one (two paths, as in MainWindow.BuildCaptionMenu).</summary>
     private void BuildCaptionMenu()
     {
         void Show(double px, double py) => DispatcherQueue.TryEnqueue(() =>
@@ -324,7 +324,7 @@ public sealed class SiteWindow : Window
             () => DispatcherQueue.TryEnqueue(() => ShowCaptionMenu(6, HeaderHeight)));
     }
 
-    /// <summary>Меню окна в точке шапки (в пикселях разметки). Два пути вызова не должны показать его дважды.</summary>
+    /// <summary>Window menu at a header point (in layout pixels). Two call paths must not show it twice.</summary>
     private void ShowCaptionMenu(double x, double y)
     {
         if (IsClosed || _root.XamlRoot == null || DateTime.UtcNow - _captionMenuAt < TimeSpan.FromMilliseconds(400)) return;
@@ -342,7 +342,7 @@ public sealed class SiteWindow : Window
             new(L.T("common.minimize"), false, () => _presenter.Minimize()) { Glyph = "\uE921" },
             new(maximized ? L.T("common.restore_window") : L.T("common.maximize"), false, ToggleMaximize) { Glyph = maximized ? "\uE923" : "\uE922" },
             Look.MenuItem.Separator,
-            // Окно закрывается после обработки щелчка: меню — часть этого окна.
+            // The window closes after the click is handled: the menu is part of this window.
             new(L.T("common.close"), false, () => DispatcherQueue.TryEnqueue(CloseByUser)) { Glyph = "\uE8BB", Keys = "Alt+F4" },
         };
         Look.Menu(items).ShowAt(_root, new FlyoutShowOptions
@@ -351,7 +351,7 @@ public sealed class SiteWindow : Window
         });
     }
 
-    // ───────────────────────────── автообновление ─────────────────────────────
+    // ───────────────────────────── auto-reload ─────────────────────────────
 
     private int _autoReloadSeconds;
     private DateTime _autoReloadAtUtc;
@@ -361,7 +361,7 @@ public sealed class SiteWindow : Window
 
     private bool AutoReloadOn => _autoReloadSeconds > 0;
 
-    /// <summary>Отсчёт до обновления справа от названия; щелчок выключает автообновление (как у вкладки).</summary>
+    /// <summary>Countdown to reload to the right of the title; a click turns auto-reload off (as for a tab).</summary>
     private Grid BuildAutoReloadButton()
     {
         _autoReloadText = new TextBlock
@@ -383,7 +383,7 @@ public sealed class SiteWindow : Window
         return _autoReloadButton;
     }
 
-    /// <summary>Автообновление страницы, пока окно открыто (0 — выключить). Как у вкладки, между запусками не хранится.</summary>
+    /// <summary>Page auto-reload while the window is open (0: turn off). As for a tab, not kept between launches.</summary>
     private void SetAutoReload(int seconds)
     {
         _autoReloadSeconds = seconds;
@@ -421,11 +421,11 @@ public sealed class SiteWindow : Window
         if (_autoReloadText.Text != text) _autoReloadText.Text = text;
     }
 
-    // ───────────────────────────── место окна ─────────────────────────────
+    // ───────────────────────────── window placement ─────────────────────────────
 
     /// <summary>
-    /// Ставит окно при открытии точно в этот прямоугольник (пиксели). Если окно при этом переехало на монитор с другим
-    /// масштабом, WinUI пересчитал бы размер пропорцией масштабов — запомненный размер окна сбился бы.
+    /// Puts the window on opening exactly into this rectangle (pixels). If it moved to a monitor with another
+    /// scale, WinUI would recompute the size by the scale ratio and the remembered window size would be lost.
     /// </summary>
     private void PlaceAt(RectInt32 r)
     {
@@ -435,7 +435,7 @@ public sealed class SiteWindow : Window
         DpiGuard.Recheck(_hwnd, rect);
     }
 
-    /// <summary>Записывает текущее положение в <see cref="Site.Window"/> (свёрнутое не считается).</summary>
+    /// <summary>Writes the current position into <see cref="Site.Window"/> (minimized does not count).</summary>
     private void Remember(bool save)
     {
         if (_placing || !AppWindow.IsVisible || _presenter.State == OverlappedPresenterState.Minimized) return;
@@ -451,8 +451,8 @@ public sealed class SiteWindow : Window
     }
 
     /// <summary>
-    /// Показывает окно там, куда его поставил пользователь; если положения нет (или тот монитор отключён) —
-    /// разворачивает на весь экран на мониторе <paramref name="monitor"/>. Окно уже открыто — только выводит вперёд.
+    /// Shows the window where the user put it; if there is no position (or that monitor is disconnected),
+    /// maximizes it on monitor <paramref name="monitor"/>. If already open, only brings it forward.
     /// </summary>
     public void ShowOn(Native.Monitor? monitor)
     {
@@ -469,8 +469,8 @@ public sealed class SiteWindow : Window
         var saved = Site.Window;
         Native.Monitor? OnScreen(int x, int y) => monitors.FirstOrDefault(m => m.Work.Contains(new Native.POINT { X = x, Y = y }));
 
-        // Вызвали на другом мониторе: окно встаёт на то же место того монитора и занимает ту же долю экрана
-        // (место пересчитывается под его разрешение); развёрнутое — разворачивается на нём.
+        // Called on another monitor: the window takes the same place there and the same share of the screen
+        // (the place is recomputed for its resolution); a maximized one maximizes there.
         if (saved != null && monitor != null && OnScreen(saved.MonitorX, saved.MonitorY) is { } from && from.Handle != monitor.Handle)
         {
             var copy = new WindowPlace { Maximized = saved.Maximized };
@@ -492,11 +492,11 @@ public sealed class SiteWindow : Window
 
         var normalOk = saved is { Width: > 100, Height: > 100 } && OnScreen(saved.Left + 40, saved.Top + 20) != null;
         var maxMonitor = saved is { Maximized: true } ? OnScreen(saved.MonitorX, saved.MonitorY) : null;
-        if (saved != null && !saved.Maximized && !normalOk) saved = null;   // окно было на отключённом мониторе
+        if (saved != null && !saved.Maximized && !normalOk) saved = null;   // the window was on a disconnected monitor
 
         _placing = true;
-        // Окно ставится и разворачивается ещё до показа и скрытым (DWM cloak): не видно ни прыжка, ни анимации
-        // разворачивания, ни первого пустого кадра. Показываем, когда окно уже нарисовано.
+        // The window is placed and maximized before being shown and while cloaked (DWM cloak): no jump, no maximize
+        // animation, no first empty frame is seen. Shown once the window is drawn.
         Native.Cloak(_hwnd, true);
         try
         {
@@ -504,7 +504,7 @@ public sealed class SiteWindow : Window
                 PlaceAt(new RectInt32(saved.Left, saved.Top, saved.Width, saved.Height));
             else
             {
-                // Развёрнутое: ставим рамку на нужный монитор, а потом разворачиваем — так оно развернётся именно там.
+                // Maximized: put the frame on the right monitor, then maximize, so it maximizes right there.
                 var target = maxMonitor ?? monitor ?? Native.Monitors().FirstOrDefault(m => m.IsPrimary);
                 if (normalOk && OnScreen(saved!.Left + 40, saved.Top + 20)?.Handle == target?.Handle)
                     PlaceAt(new RectInt32(saved.Left, saved.Top, saved.Width, saved.Height));
@@ -523,7 +523,7 @@ public sealed class SiteWindow : Window
         Activate();
         Native.SetForegroundWindow(_hwnd);
         FocusPage();
-        // Кадром позже: первый кадр уже у DWM.
+        // A frame later: the first frame is already with DWM.
         var timer = DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(120);
         timer.IsRepeating = false;
@@ -534,7 +534,7 @@ public sealed class SiteWindow : Window
 
     private void FocusPage() => Site.View?.Focus(FocusState.Programmatic);
 
-    /// <summary>Забирает страницу из окна и закрывает его, не считая это закрытием крестиком.</summary>
+    /// <summary>Takes the page out of the window and closes it, not counting it as closing with the cross.</summary>
     public void ReleaseAndClose()
     {
         if (!IsClosed) Remember(save: true);
@@ -543,11 +543,11 @@ public sealed class SiteWindow : Window
         Close();
     }
 
-    /// <summary>Выход из программы: страница закрывается штатно (движок дописывает данные).</summary>
+    /// <summary>Program exit: the page closes properly (the engine finishes writing data).</summary>
     public void Shutdown()
     {
         _closingQuietly = true;
         try { Site.View?.Close(); } catch (Exception ex) { Journal.Log(ex); }
-        try { Close(); } catch { /* уже закрыто */ }
+        try { Close(); } catch { /* already closed */ }
     }
 }

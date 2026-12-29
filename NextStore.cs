@@ -3,9 +3,9 @@ using System.IO;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Переезд с WPF-версии (этап 17 плана): новая версия работает на тех же данных (<c>%APPDATA%\MyBrowser</c>,
-/// <c>%LOCALAPPDATA%\MyBrowser</c>). Перед первым запуском один раз делается резервная копия рядом —
-/// <c>MyBrowser.backup-wpf</c> в обеих папках (без кэшей движка), чтобы можно было вернуться.
+/// Moving from the WPF version (stage 17 of the plan): the new version works on the same data (<c>%APPDATA%\MyBrowser</c>,
+/// <c>%LOCALAPPDATA%\MyBrowser</c>). Before the first launch a backup is made once next to them:
+/// <c>MyBrowser.backup-wpf</c> in both folders (without engine caches), so that one can go back.
 /// </summary>
 public static class NextStore
 {
@@ -13,10 +13,10 @@ public static class NextStore
 
     private static string BackupOf(string dir) => dir.TrimEnd('\\', '/') + ".backup-wpf";
 
-    /// <summary>Резервная копия уже сделана (или данных ещё нет — делать нечего).</summary>
+    /// <summary>The backup is already made (or there is no data yet, nothing to do).</summary>
     public static bool IsBackedUp => File.Exists(Marker) || !Directory.Exists(Store.Dir);
 
-    /// <summary>Один раз копирует данные в резервные папки. Идёт в фоне; запускается раньше, чем программа что-то прочитает.</summary>
+    /// <summary>Copies the data into the backup folders once. Runs in the background; started before the program reads anything.</summary>
     public static Task EnsureBackupAsync() => IsBackedUp ? Task.CompletedTask : Task.Run(Backup);
 
     private static void Backup()
@@ -25,13 +25,13 @@ public static class NextStore
         CopyTree(Store.Dir, BackupOf(Store.Dir), browser: false, skipped);
         CopyTree(Store.WebDataDir, BackupOf(Store.WebDataDir), browser: true, skipped);
         File.WriteAllText(Marker,
-            $"Резервная копия данных WPF-версии сделана {DateTime.Now:yyyy-MM-dd HH:mm:ss}: {BackupOf(Store.Dir)} и {BackupOf(Store.WebDataDir)}. " +
-            $"Не удалось прочитать файлов: {skipped.Count}.\r\n" +
-            "Удалите этот файл, чтобы при следующем запуске скопировать данные заново (прежняя копия будет перезаписана).\r\n" +
+            $"Backup of the WPF version data made {DateTime.Now:yyyy-MM-dd HH:mm:ss}: {BackupOf(Store.Dir)} and {BackupOf(Store.WebDataDir)}. " +
+            $"Files that could not be read: {skipped.Count}.\r\n" +
+            "Delete this file to copy the data again on the next launch (the previous copy will be overwritten).\r\n" +
             string.Concat(skipped.Select(f => f + "\r\n")));
     }
 
-    /// <summary>Кэши и служебные файлы движка — не копируются (тот же список, что у экспорта DataTransfer).</summary>
+    /// <summary>Engine caches and service files are not copied (the same list as in the DataTransfer export).</summary>
     private static readonly HashSet<string> SkipDirs = new(StringComparer.OrdinalIgnoreCase)
     {
         "Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "GraphiteDawnCache", "DawnCache",
@@ -44,7 +44,7 @@ public static class NextStore
         "lockfile", "BrowserMetrics-spare.pma",
     };
 
-    /// <param name="skipped">Сюда — файлы, которые прочитать не удалось.</param>
+    /// <param name="skipped">Receives the files that could not be read.</param>
     private static void CopyTree(string from, string to, bool browser, List<string> skipped)
     {
         if (!Directory.Exists(from)) return;
@@ -67,7 +67,7 @@ public static class NextStore
                 if (SkipFiles.Contains(name) || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) continue;
                 try
                 {
-                    // Старая версия может быть запущена: её движок держит файлы открытыми, читаем не мешая ему.
+                    // The old version may be running: its engine holds files open, we read without getting in its way.
                     using var input = new FileStream(file, FileMode.Open, FileAccess.Read,
                         FileShare.ReadWrite | FileShare.Delete);
                     using var output = new FileStream(Path.Combine(dst, name), FileMode.Create, FileAccess.Write);

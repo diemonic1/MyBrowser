@@ -6,31 +6,31 @@ using Windows.Storage.Streams;
 
 namespace MyBrowser;
 
-/// <summary>Снимок всей страницы: PNG, размер в точках и время съёмки. <paramref name="Cut"/> — страница длиннее предела, снято только её начало.</summary>
+/// <summary>A shot of the whole page: PNG, size in pixels and time taken. <paramref name="Cut"/>: the page is longer than the limit, only its beginning was taken.</summary>
 public sealed record PageShot(byte[] Png, int Width, int Height, DateTime Taken, bool Cut)
 {
-    /// <summary>Имя файла — по дате съёмки: «25.12.2026 - 23h21m10s.png».</summary>
+    /// <summary>File name from the date of the shot: "25.12.2026 - 23h21m10s.png".</summary>
     public string FileName => Taken.ToString("dd.MM.yyyy' - 'HH'h'mm'm'ss's'", CultureInfo.InvariantCulture) + ".png";
 }
 
 /// <summary>
-/// Скриншот всей страницы: снимает всё, что загружено, от верха до низа, не прокручивая её. Со страницей говорит только командами DevTools (<c>cdp</c>: метод, параметры → ответ),
-/// поэтому от WebView2 не зависит. Как устроено и почему — docs/ARCHITECTURE.md, п. 58.
+/// Full-page screenshot: captures everything loaded, top to bottom, without scrolling it. Talks to the page only through DevTools commands (<c>cdp</c>: method, parameters → answer),
+/// so it does not depend on WebView2. How it works and why: docs/ARCHITECTURE.md, item 58.
 /// </summary>
 public sealed class PageShooter(Func<string, string, Task<string>> cdp)
 {
-    /// <summary>Предел длины страницы (CSS-пиксели): длиннее — снимается только начало.</summary>
+    /// <summary>Page length limit (CSS pixels): if longer, only the beginning is captured.</summary>
     public const double MaxPageHeight = 50_000;
-    /// <summary>Предел точек на снимке (в памяти — по 4 байта на точку): снимок больше делается мельче.</summary>
+    /// <summary>Limit of pixels in a shot (4 bytes per pixel in memory): a larger shot is made smaller.</summary>
     public const double MaxPixels = 100_000_000;
-    /// <summary>Предел высоты снимка в точках: картинки выше многие программы не открывают.</summary>
+    /// <summary>Limit of shot height in pixels: many programs do not open taller images.</summary>
     public const double MaxImageHeight = 65_000;
-    /// <summary>Высота одного куска в точках: больше 16384 видеокарта за раз не рисует, остаток был бы пустым.</summary>
+    /// <summary>Height of one piece in pixels: the video card does not draw more than 16384 at once, the rest would be empty.</summary>
     public const double TilePixels = 8_000;
 
     private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(20);
 
-    // Что прокручивается: сам документ или, если он не длиннее окна, самый крупный прокручиваемый блок (почта, чаты).
+    // What scrolls: the document itself or, if it is not longer than the window, the largest scrollable block (mail, chats).
     private const string Script = """
         (() => {
           const doc = document.scrollingElement || document.documentElement;
@@ -46,8 +46,8 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
           const left = box.scrollLeft, top = box.scrollTop, inner = box !== doc, moved = [];
           globalThis.shot = {
             info: () => ({ inner, full: box.scrollHeight, seen: inner ? box.clientHeight : innerHeight, window: innerHeight }),
-            // Страницу не прокручиваем, поэтому прилипшее и закреплённое оказалось бы посреди снимка: прилипшее ставится на своё место,
-            // закреплённое — к верху или к низу страницы.
+            // The page is not scrolled, so sticky and fixed elements would end up in the middle of the shot: sticky ones are put in their place,
+            // fixed ones at the top or bottom of the page.
             flat: () => {
               const rest = document.documentElement.scrollHeight - scrollY - innerHeight, set = [];
               for (const x of document.querySelectorAll('body *')) {
@@ -87,13 +87,13 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
         try
         {
             await CallAsync("Emulation.setScrollbarsHidden", new { hidden = true });
-            await RunAsync("shot.painted()"); // без полос прокрутки страница стала шире
-            // Снимается то, что уже загружено: высота берётся один раз и дальше не растёт, даже если лента успеет подгрузить ещё.
+            await RunAsync("shot.painted()"); // without scrollbars the page became wider
+            // What is already loaded is captured: the height is taken once and does not grow, even if a feed manages to load more.
             var info = await InfoAsync();
             var size = await SizeAsync();
             if (info.Inner)
             {
-                // Прокручивается блок внутри страницы: окно страницы на время становится таким высоким, что блок помещается целиком.
+                // A block inside the page scrolls: the page window becomes tall enough for a while for the block to fit entirely.
                 stretched = true;
                 var height = Math.Min(MaxPageHeight, info.Window + info.Full - info.Seen);
                 await CallAsync("Emulation.setDeviceMetricsOverride",
@@ -107,7 +107,7 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
         }
         finally
         {
-            // Страницу могли закрыть или увести на другой адрес: каждое возвращение — само по себе.
+            // The page could have been closed or taken to another address: each restoration stands on its own.
             if (stretched) await QuietAsync(() => CallAsync("Emulation.clearDeviceMetricsOverride"));
             await QuietAsync(() => CallAsync("Emulation.setScrollbarsHidden", new { hidden = false }));
             await QuietAsync(() => RunAsync("shot.back()"));
@@ -120,7 +120,7 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
         var tiles = new List<byte[]>();
         foreach (var (y, height) in plan.Tiles)
         {
-            // Место куска — в точках без масштаба экрана, но с масштабом страницы (Ctrl и колесо).
+            // Position of a piece in pixels without the screen scale but with the page scale (Ctrl and wheel).
             using var answer = await CallAsync("Page.captureScreenshot", new
             {
                 format = "png", captureBeyondViewport = true, optimizeForSpeed = plan.Tiles.Count > 1,
@@ -131,7 +131,7 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
         return await Task.Run(() => JoinAsync(tiles, plan.Cut));
     }
 
-    /// <summary>Склеивает куски (сверху вниз) в один PNG.</summary>
+    /// <summary>Glues the pieces (top to bottom) into one PNG.</summary>
     internal static async Task<PageShot> JoinAsync(IReadOnlyList<byte[]> tiles, bool cut)
     {
         int width = 0, height = 0;
@@ -177,7 +177,7 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
         return stream;
     }
 
-    // ───────────────────────────── страница ─────────────────────────────
+    // ───────────────────────────── page ─────────────────────────────
 
     private async Task<(bool Inner, double Full, double Seen, double Window)> InfoAsync()
     {
@@ -185,7 +185,7 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
         return (x.GetProperty("inner").GetBoolean(), x.GetProperty("full").GetDouble(), x.GetProperty("seen").GetDouble(), x.GetProperty("window").GetDouble());
     }
 
-    /// <summary>Размер страницы в CSS-пикселях, её масштаб и сколько точек снимка в одном CSS-пикселе.</summary>
+    /// <summary>Page size in CSS pixels, its scale and how many shot pixels there are in one CSS pixel.</summary>
     private async Task<(double Width, double Height, double Zoom, double Ratio)> SizeAsync()
     {
         using var metrics = await CallAsync("Page.getLayoutMetrics");
@@ -193,8 +193,8 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
         var content = root.GetProperty("cssContentSize");
         var view = root.GetProperty("cssVisualViewport");
         var zoom = view.TryGetProperty("zoom", out var z) && z.GetDouble() > 0 ? z.GetDouble() : 1;
-        // Блок, случайно вылезший далеко вправо, не должен делать снимок огромным.
-        // Место под полосой прокрутки движок не считает, а на снимке страница его занимает.
+        // A block that accidentally sticks far out to the right must not make the shot huge.
+        // The engine does not count the space under the scrollbar, but the page takes it up in the shot.
         var width = Math.Min(Math.Max(content.GetProperty("width").GetDouble(), (await RunAsync("innerWidth")).GetDouble()), view.GetProperty("clientWidth").GetDouble() * 3);
         return (width, content.GetProperty("height").GetDouble(), zoom, (await RunAsync("devicePixelRatio")).GetDouble());
     }
@@ -202,18 +202,18 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
     private async Task<JsonElement> RunAsync(string expression)
     {
         using var answer = await CallAsync("Runtime.evaluate", new { expression, contextId = _world, returnByValue = true, awaitPromise = true });
-        if (answer.RootElement.TryGetProperty("exceptionDetails", out var error)) throw new InvalidOperationException("Скриншот страницы: " + error.GetRawText());
+        if (answer.RootElement.TryGetProperty("exceptionDetails", out var error)) throw new InvalidOperationException("Page screenshot: " + error.GetRawText());
         return answer.RootElement.GetProperty("result").TryGetProperty("value", out var value) ? value.Clone() : default;
     }
 
     private async Task<JsonDocument> CallAsync(string method, object? parameters = null)
     {
         var call = cdp(method, JsonSerializer.Serialize(parameters ?? new { }));
-        // Спрятанная страница не рисуется, и движок не отвечает никогда.
+        // A hidden page is not drawn, and the engine never answers.
         if (await Task.WhenAny(call, Task.Delay(CallTimeout)) != call)
         {
             _ = call.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-            throw new TimeoutException("Страница не ответила: " + method);
+            throw new TimeoutException("The page did not respond: " + method);
         }
         return JsonDocument.Parse(await call);
     }
@@ -221,11 +221,11 @@ public sealed class PageShooter(Func<string, string, Task<string>> cdp)
     private static async Task QuietAsync(Func<Task> run)
     {
         try { await run(); }
-        catch { /* страницы уже нет */ }
+        catch { /* the page is gone already */ }
     }
 }
 
-/// <summary>На какие куски делить страницу (CSS-пиксели) и во сколько раз уменьшать снимок.</summary>
+/// <summary>Into which pieces to split the page (CSS pixels) and by how much to shrink the shot.</summary>
 internal sealed record ShotPlan(double Width, double Scale, bool Cut, IReadOnlyList<(double Y, double Height)> Tiles)
 {
     public static ShotPlan Of(double width, double height, double ratio)
@@ -235,7 +235,7 @@ internal sealed record ShotPlan(double Width, double Scale, bool Cut, IReadOnlyL
         var cut = height > PageShooter.MaxPageHeight;
         if (cut) height = PageShooter.MaxPageHeight;
         var scale = Math.Min(1, Math.Min(PageShooter.MaxImageHeight / (height * ratio), Math.Sqrt(PageShooter.MaxPixels / (width * height * ratio * ratio))));
-        // Граница кусков — на целой точке снимка, иначе на стыке была бы полоска.
+        // A piece boundary falls on a whole shot pixel, otherwise there would be a stripe at the seam.
         var pixels = ratio * scale;
         var step = Math.Floor(PageShooter.TilePixels) / pixels;
         var tiles = new List<(double, double)>();

@@ -18,9 +18,9 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Всплывающая панель — панель-«чёлка» с приложениями у края экрана (вид — как EdgePanel в WPF-версии).
-/// Окно стоит на месте и всегда размером с открытую панель (плюс место под тень); при открытии и закрытии меняется
-/// только контур — его анимирует композиция в своём потоке. Тень — в этом же окне. Вне контура окно сквозное для мыши.
+/// Edge panel: a "notch" panel with apps at the screen edge (looks like EdgePanel in the WPF version).
+/// The window stays put and is always the size of the open panel (plus room for the shadow); on open and close only
+/// the contour changes, animated by composition on its own thread. The shadow is in the same window. Outside the contour the window lets the mouse through.
 /// </summary>
 public sealed class EdgePanelWindow : Window
 {
@@ -40,13 +40,13 @@ public sealed class EdgePanelWindow : Window
 
     private readonly Compositor _c;
     /// <summary>
-    /// Тень — у отдельного спрайта, по маске из формы панели. Не LayerVisual: слой с тенью при частичной перерисовке
-    /// (там, где шла анимация наведения) пропадал целиком — оставались светлые прямоугольники.
+    /// The shadow is on a separate sprite, by a mask of the panel shape. Not LayerVisual: a layer with a shadow on partial redraw
+    /// (where the hover animation ran) disappeared entirely, leaving light rectangles.
     /// </summary>
     private readonly SpriteVisual _layer;
     private readonly CompositionVisualSurface _shapeSurface;
     private readonly ShapeVisual _shapes;
-    /// <summary>Контур: у заливки, обрезки содержимого и света — свои геометрии (меняются в <see cref="SetContour"/>).</summary>
+    /// <summary>Contour: fill, content clip and light each have their own geometry (changed in <see cref="SetContour"/>).</summary>
     private CompositionPathGeometry _fillGeometry, _bodyClipGeometry, _glowClipGeometry;
     private readonly CompositionSpriteShape _fill, _glowShape;
     private readonly CompositionGeometricClip _bodyClip;
@@ -55,47 +55,47 @@ public sealed class EdgePanelWindow : Window
     private readonly CompositionRadialGradientBrush _light;
 
     private UiSettings _s = new();
-    /// <summary>Край, под который собрана раскладка. Настройки общие: край в них меняется раньше, чем панель перестроена.</summary>
+    /// <summary>The edge the layout was built for. Settings are shared: the edge in them changes before the panel is rebuilt.</summary>
     private EdgeSide _builtSide;
-    /// <summary>Панель собрана под другой край — показывать нельзя, сначала <see cref="Configure"/>.</summary>
+    /// <summary>The panel is built for another edge: it must not be shown, call <see cref="Configure"/> first.</summary>
     public bool Stale => _builtSide != _s.EdgeSide;
     private List<Site> _sites = new();
     private double _openLength, _openDepth, _pad;
     private Size _size;
     private double _k = 1, _scale = 1;
     private Native.RECT _windowRect;
-    /// <summary>Левый верхний угол содержимого (панель + место под тень) на экране; окно может быть обрезано границей монитора.</summary>
+    /// <summary>Top left corner of the content (panel + shadow room) on screen; the window may be cut by the monitor border.</summary>
     private Native.POINT _origin;
     private readonly PixelFit _fit;
-    /// <summary>Идёт скрытая перестройка (<see cref="RelayoutHidden"/>): <see cref="Park"/> окно не показывает.</summary>
+    /// <summary>A hidden rebuild is in progress (<see cref="RelayoutHidden"/>): <see cref="Park"/> does not show the window.</summary>
     private bool _holdCloak;
     private int _relayout;
 
-    /// <summary>Открытый контур в пикселях экрана — его читает поток хука мыши.</summary>
+    /// <summary>The open contour in screen pixels, read by the mouse hook thread.</summary>
     private volatile Vector2[]? _hitPolygon;
 
     public event Action<Site>? SiteClicked;
     public event Action? OpenClicked;
-    /// <summary>Иконки сейчас — размеры и цвета (для списка «⋯»).</summary>
+    /// <summary>Current icon sizes and colors (for the "⋯" list).</summary>
     public TileLook TileStyle { get; private set; } = new();
-    /// <summary>Масштаб панели («размер панели»).</summary>
+    /// <summary>Panel scale ("panel size").</summary>
     public double Scale => _k;
-    /// <summary>Скругление списка «⋯»: как у панели, но не больше четверти плитки сверху.</summary>
+    /// <summary>Corner radius of the "⋯" list: like the panel's, but not more than a quarter of a tile at the top.</summary>
     public double FlyoutRadius => Math.Min(_s.PanelRadius, Math.Clamp(_s.TileSize, 24, 96) / 2 + 4);
     public IReadOnlyList<Site> Extras => _extras;
     public bool MenuOpen => AppMenu.IsOpen;
-    /// <summary>Панель взяли за ручку, ведут (курсор в пикселях экрана), отпустили.</summary>
+    /// <summary>The panel was grabbed by the handle, is being moved (cursor in screen pixels), was released.</summary>
     public event Action? MoveStarted, MoveEnded;
     public event Action<Native.POINT>? MoveDragged;
 
-    /// <summary>Панель тащат за ручку.</summary>
+    /// <summary>The panel is being dragged by the handle.</summary>
     public bool Moving { get; private set; }
 
     public bool IsOpen { get; private set; }
     public Native.Monitor? Monitor { get; private set; }
     public bool IsVisible => Monitor != null;
 
-    /// <summary>Прямоугольник открытой панели на экране, в пикселях (без места под тень).</summary>
+    /// <summary>Rectangle of the open panel on screen, in pixels (without shadow room).</summary>
     public Native.RECT ScreenRect { get; private set; }
 
     public EdgePanelWindow()
@@ -106,8 +106,8 @@ public sealed class EdgePanelWindow : Window
         _body.Children.Add(_stack);
         _scaled.Children.Add(_surfaceHost);
         _scaled.Children.Add(_body);
-        // Корень — Canvas: он не обрезает содержимое по своему размеру. Пока WinUI не догнал новый размер окна,
-        // Grid обрезал бы панель по прежнему (так панель «резалась» при переносе к другому краю).
+        // The root is a Canvas: it does not clip content to its size. Until WinUI catches up with the new window size,
+        // a Grid would clip the panel to the old one (that is how the panel got "cut" when moved to another edge).
         var root = new Canvas { Background = new SolidColorBrush(Colors.Transparent) };
         root.Children.Add(_scaled);
         Content = root;
@@ -123,11 +123,11 @@ public sealed class EdgePanelWindow : Window
             op.IsMinimizable = false;
             op.IsAlwaysOnTop = true;
         }
-        // После настроек WinUI: они возвращают окну рамку, а от неё — белые полосы по краям.
+        // After the WinUI settings: they give the window back its frame, and with it white stripes at the edges.
         Native.MakeOverlay(_hwnd, noActivate: true);
         Native.SetClickThrough(_hwnd, true);
-        // Переехала на монитор с другим масштабом: окно — обратно на посчитанное место. Сменили масштаб самого
-        // монитора — панель встаёт заново, уже по новому масштабу.
+        // Moved to a monitor with a different scale: the window goes back to the computed place. The scale of the
+        // monitor itself changed: the panel stands anew for the new scale.
         DpiGuard.Attach(_hwnd, () => IsVisible ? _windowRect : null, scale =>
         {
             if (Monitor is not { } m || Math.Abs(scale - _scale) < 0.001) return;
@@ -138,7 +138,7 @@ public sealed class EdgePanelWindow : Window
             });
         });
 
-        // Композиция: тень и заливка по контуру (слой с тенью), над ними — свет под курсором, обрезанный по контуру.
+        // Composition: shadow and fill by the contour (a layer with a shadow), above them the light under the cursor, clipped by the contour.
         _c = Motion.VisualOf(_surfaceHost).Compositor;
         _fillGeometry = _c.CreatePathGeometry();
         _bodyClipGeometry = _c.CreatePathGeometry();
@@ -156,7 +156,7 @@ public sealed class EdgePanelWindow : Window
         _light = _c.CreateRadialGradientBrush();
         _light.MappingMode = CompositionMappingMode.Absolute;
         _light.EllipseRadius = new Vector2(120, 120);
-        // Свет — заливка той же формы, что и панель: за её контур (на тень) он не выходит.
+        // The light is a fill of the same shape as the panel: it does not go past its contour (onto the shadow).
         _glowShape = _c.CreateSpriteShape(_glowClipGeometry);
         _glowShape.FillBrush = _light;
         _glow = _c.CreateShapeVisual();
@@ -171,7 +171,7 @@ public sealed class EdgePanelWindow : Window
         Motion.VisualOf(_body).Clip = _bodyClip;
         Motion.SetOpacity(_body, 0);
 
-        // Свет под курсором: проявляется при наведении и следует за мышью.
+        // Light under the cursor: fades in on hover and follows the mouse.
         root.PointerMoved += (_, e) =>
         {
             var p = e.GetCurrentPoint(_surfaceHost).Position;
@@ -203,7 +203,7 @@ public sealed class EdgePanelWindow : Window
         Native.Cloak(_hwnd, true);
     }
 
-    // ───────────────────────────── настройка и размеры ─────────────────────────────
+    // ───────────────────────────── setup and sizes ─────────────────────────────
 
     public void Configure(UiSettings s, IEnumerable<Site> sites)
     {
@@ -246,7 +246,7 @@ public sealed class EdgePanelWindow : Window
             ActiveBackdropSize = Math.Round((icon + 8) * Math.Clamp(s.ActiveBackdropSize, 50, 160) / 100),
         };
 
-        // Иконки приложений: те же квадратики, что в WPF-версии.
+        // App icons: the same squares as in the WPF version.
         TileStyle = look;
         foreach (var t in _tiles.Values) t.Detach();
         _tiles.Clear();
@@ -265,11 +265,11 @@ public sealed class EdgePanelWindow : Window
 
         _stack.Children.Clear();
         _stack.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
-        // Ручки на концах панели: за них её перетаскивают к другому краю или вдоль края. Браться можно ещё на GripReach
-        // дальше — в отступе у конца панели; поперёк — короткая чёрточка, видная при наведении.
+        // Handles at the panel ends: it is dragged by them to another edge or along the edge. One can also grab GripReach
+        // further, in the margin at the panel end; across is a short dash visible on hover.
         foreach (var grip in new[] { _gripStart, _gripEnd })
         {
-            var inner = grip == _gripStart; // у начальной ручки значки — дальше по панели
+            var inner = grip == _gripStart; // for the start handle the icons are further along the panel
             grip.Width = vertical ? tile : GripLength + GripReach;
             grip.Height = vertical ? GripLength + GripReach : tile;
             var outward = inner ? -GripReach : 0;
@@ -278,14 +278,14 @@ public sealed class EdgePanelWindow : Window
             var mark = grip.Mark;
             mark.Width = vertical ? 14 : 3;
             mark.Height = vertical ? 3 : 14;
-            // Чёрточка ближе к краю экрана и прижата к соседнему значку (а не посередине ручки).
+            // The dash is closer to the screen edge and pressed to the neighboring icon (not in the middle of the handle).
             mark.HorizontalAlignment = vertical
                 ? (s.EdgeSide == EdgeSide.Left ? HorizontalAlignment.Left : HorizontalAlignment.Right)
                 : (inner ? HorizontalAlignment.Right : HorizontalAlignment.Left);
             mark.VerticalAlignment = vertical
                 ? (inner ? VerticalAlignment.Bottom : VerticalAlignment.Top)
                 : (s.EdgeSide == EdgeSide.Top ? VerticalAlignment.Top : VerticalAlignment.Bottom);
-            const double toEdge = 4, toIcon = -2; // отрицательный — заходит в зазор ячейки значка
+            const double toEdge = 4, toIcon = -2; // negative: reaches into the gap of the icon cell
             mark.Margin = s.EdgeSide switch
             {
                 EdgeSide.Left => inner ? new Thickness(toEdge, 0, 0, toIcon) : new Thickness(toEdge, toIcon, 0, 0),
@@ -298,7 +298,7 @@ public sealed class EdgePanelWindow : Window
         _stack.Children.Add(_sitesPanel);
         if (_extras.Count > 0)
         {
-            // «⋯» — за ней дополнительные приложения; список открывается при наведении.
+            // "⋯": the extra apps are behind it; the list opens on hover.
             _more = new MoreTile(look);
             _more.SetExtras(_extras);
             _sitesPanel.Children.Add(_more.Cell);
@@ -306,7 +306,7 @@ public sealed class EdgePanelWindow : Window
         _stack.Children.Add(_openCell);
         _stack.Children.Add(_gripEnd);
 
-        // Кнопка «Открыть браузер» — в такой же ячейке, расстояние до неё задаётся отдельно.
+        // The "Open browser" button is in the same kind of cell, its distance is set separately.
         var openShift = Math.Clamp(s.OpenButtonGap, 0, 60) - gap;
         _openCell.Width = look.CellWidth;
         _openCell.Height = look.CellHeight;
@@ -314,7 +314,7 @@ public sealed class EdgePanelWindow : Window
         _openTile.Width = _openTile.Height = tile;
         _openGlyph.FontSize = Math.Clamp(s.OpenButtonSize, 8, 36);
 
-        // Содержимое прижато к краю экрана, отступ от края — как у дальнего края.
+        // Content is pressed to the screen edge, the margin from the edge is as at the far edge.
         _stack.HorizontalAlignment = s.EdgeSide switch
         {
             EdgeSide.Left => HorizontalAlignment.Left,
@@ -328,13 +328,13 @@ public sealed class EdgePanelWindow : Window
             _ => VerticalAlignment.Center,
         };
 
-        // Размер открытой панели по числу ячеек.
+        // Size of the open panel by the number of cells.
         var count = _sites.Count + 1 + (_extras.Count > 0 ? 1 : 0);
         _openDepth = tile + 2 * pad;
         var shoulder = s.PanelNotch ? Math.Min(16, _openDepth * 0.36) : 0;
         _openLength = Math.Max(cell, count * cell + openShift) + 2 * GripLength + 2 * pad + 2 * shoulder;
 
-        // Окно больше панели на место под тень со всех сторон, кроме края экрана.
+        // The window is bigger than the panel by the shadow room on all sides except the screen edge.
         _pad = Math.Ceiling(Math.Clamp(s.PanelShadowSize, 0, 150)) + 2;
         _size = s.EdgeSide switch
         {
@@ -358,7 +358,7 @@ public sealed class EdgePanelWindow : Window
         _shadow.BlurRadius = (float)Math.Clamp(s.PanelShadowSize, 0, 150);
         _shadow.Opacity = (float)Math.Clamp(s.PanelShadowOpacity, 0, 1);
         _shapes.Size = _layer.Size = _glow.Size = _shapeSurface.SourceSize = new Vector2((float)_size.Width, (float)_size.Height);
-        // На светлой панели свет — тёмный отблеск, на тёмной — белый.
+        // On a light panel the light is a dark glint, on a dark one white.
         var lightColor = panelColor.R * 0.3 + panelColor.G * 0.59 + panelColor.B * 0.11 > 150 ? Color.FromArgb(255, 60, 70, 90) : Colors.White;
         var a = (byte)Math.Round(60 * Math.Clamp(s.GlowIntensity, 0, 1));
         _light.ColorStops.Clear();
@@ -381,14 +381,14 @@ public sealed class EdgePanelWindow : Window
     private CompositionPath PathFor(double length, double depth) =>
         NotchShape.Path(_s.EdgeSide, length, depth, Center, _size, _s.PanelRadius, _s.PanelNotch);
 
-    // ───────────────────────────── место на экране ─────────────────────────────
+    // ───────────────────────────── place on screen ─────────────────────────────
 
-    /// <summary>Ставит панель (пока закрытую) к краю монитора со сдвигом из настроек.</summary>
+    /// <summary>Places the panel (still closed) at the monitor edge with the offset from settings.</summary>
     public void Park(Native.Monitor m)
     {
         Monitor = m;
         _scale = m.Scale;
-        // Единица интерфейса панели — k × масштаб этого монитора, даже пока WinUI ещё не заметил переезд.
+        // The panel's interface unit is k × this monitor's scale, even while WinUI has not noticed the move yet.
         _fit.Set(_k, m.Scale);
         var f = _k * m.Scale;
         var vertical = _s.EdgeSide is EdgeSide.Left or EdgeSide.Right;
@@ -396,7 +396,7 @@ public sealed class EdgePanelWindow : Window
         int h = (int)Math.Ceiling((vertical ? _openLength : _openDepth) * f);
         int pad = (int)Math.Round(_pad * f);
 
-        // Вдоль края — в пределах рабочей области (не заезжая под панель задач), сдвиг от центра к углам.
+        // Along the edge: within the work area (not under the taskbar), offset from the center to the corners.
         var offset = Math.Clamp(_s.EdgeOffset, -1, 1);
         int Along(int start, int length, int size) => start + (int)Math.Round(Math.Max(0, length - size) * (offset + 1) / 2);
 
@@ -410,7 +410,7 @@ public sealed class EdgePanelWindow : Window
         }
         ScreenRect = new Native.RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
 
-        // Содержимое — панель плюс место под тень (кроме стороны края экрана).
+        // Content is the panel plus shadow room (except the screen edge side).
         var full = _s.EdgeSide switch
         {
             EdgeSide.Left => new Native.RECT { Left = x, Top = y - pad, Right = x + w + pad, Bottom = y + h + pad },
@@ -418,7 +418,7 @@ public sealed class EdgePanelWindow : Window
             EdgeSide.Top => new Native.RECT { Left = x - pad, Top = y, Right = x + w + pad, Bottom = y + h + pad },
             _ => new Native.RECT { Left = x - pad, Top = y - pad, Right = x + w + pad, Bottom = y + h },
         };
-        // Окно — не дальше границ монитора: у угла тень и панель не заходят на соседний монитор.
+        // The window does not go past the monitor borders: at a corner the shadow and panel do not reach the neighboring monitor.
         var win = new Native.RECT
         {
             Left = Math.Max(full.Left, m.Bounds.Left), Top = Math.Max(full.Top, m.Bounds.Top),
@@ -428,20 +428,20 @@ public sealed class EdgePanelWindow : Window
         _fit.Offset(full.Left - win.Left, full.Top - win.Top);
         _windowRect = win;
         Native.PlaceTopmost(_hwnd, win.Left, win.Top, win.Width, win.Height);
-        DpiGuard.Recheck(_hwnd, win); // при переезде на другой монитор Windows могла подправить размер
+        DpiGuard.Recheck(_hwnd, win); // on moving to another monitor Windows could have adjusted the size
         DpiGuard.RecheckSoon(_hwnd, () => IsVisible && Monitor?.Handle == m.Handle ? _windowRect : null);
         if (!_holdCloak) Native.Cloak(_hwnd, false);
 
-        // Открытый контур в пикселях экрана — для проверки «курсор над панелью».
+        // The open contour in screen pixels, for the "cursor over the panel" check.
         var poly = NotchShape.Polygon(_s.EdgeSide, _openLength, _openDepth, Center, _size, _s.PanelRadius, _s.PanelNotch);
         _hitPolygon = poly.Select(p => new Vector2(full.Left + p.X * (float)f, full.Top + p.Y * (float)f)).ToArray();
     }
 
     /// <summary>
-    /// Перестраивает панель под новые настройки (другой край) и ставит на монитор <paramref name="m"/> невидимо, а показывает,
-    /// когда новый вид уже нарисован. Если перестраивать видимое окно, Windows сразу даёт ему новый размер, а WinUI
-    /// перерисовывает содержимое позже — несколько кадров видно прежнюю панель, обрезанную по новому окну.
-    /// Возвращает false, если перестройку отменили (панель спрятали или начали новую).
+    /// Rebuilds the panel for new settings (another edge) and puts it on monitor <paramref name="m"/> invisibly, showing it
+    /// once the new look is drawn. If a visible window is rebuilt, Windows gives it the new size at once while WinUI
+    /// redraws the content later: for a few frames the old panel is visible, clipped by the new window.
+    /// Returns false if the rebuild was cancelled (the panel was hidden or a new one started).
     /// </summary>
     public async Task<bool> RelayoutHidden(UiSettings s, IEnumerable<Site> sites, Native.Monitor m, bool open)
     {
@@ -456,7 +456,7 @@ public sealed class EdgePanelWindow : Window
         try
         {
             Content.UpdateLayout();
-            // Два кадра XAML (раскладка и отрисовка) и отправка кадра композиции — тогда новый вид уже у Windows.
+            // Two XAML frames (layout and render) and submitting a composition frame: then Windows has the new look.
             await NextFrame();
             await NextFrame();
             await _c.RequestCommitAsync();
@@ -469,7 +469,7 @@ public sealed class EdgePanelWindow : Window
         return true;
     }
 
-    /// <summary>Ставит панель на место заново (вдоль того же края): окно только передвигается, вид не меняется.</summary>
+    /// <summary>Puts the panel in place again (along the same edge): the window only moves, the look does not change.</summary>
     public void MoveAlong(Native.Monitor m) => Park(m);
 
     private static Task NextFrame()
@@ -485,31 +485,31 @@ public sealed class EdgePanelWindow : Window
         return done.Task;
     }
 
-    /// <summary>Длина открытой панели вдоль края на мониторе <paramref name="m"/>, в пикселях.</summary>
+    /// <summary>Length of the open panel along the edge on monitor <paramref name="m"/>, in pixels.</summary>
     public int LengthPx(Native.Monitor m) => (int)Math.Ceiling(_openLength * _k * m.Scale);
 
-    /// <summary>Курсор (пиксели экрана) над открытой панелью. Вызывается из потока хука мыши.</summary>
+    /// <summary>The cursor (screen pixels) is over the open panel. Called from the mouse hook thread.</summary>
     public bool HitTest(Native.POINT p) =>
         IsOpen && _hitPolygon is { } poly && NotchShape.Contains(poly, new Vector2(p.X, p.Y));
 
-    /// <summary>Делает окно сквозным для мыши или нет (из потока хука мыши — тоже можно).</summary>
+    /// <summary>Makes the window mouse-transparent or not (also from the mouse hook thread).</summary>
     public void SetInteractive(bool on) => Native.SetClickThrough(_hwnd, !on);
 
-    /// <summary>Поднимает окно поверх остальных (другие «поверх всех» окна могли его перекрыть).</summary>
+    /// <summary>Raises the window above others (other "always on top" windows could cover it).</summary>
     public void BringToTop()
     {
         if (IsVisible) Native.RaiseTopmost(_hwnd);
     }
 
-    /// <summary>Ставит панель сразу под окно другой программы (<see cref="PopupGuests"/>).</summary>
+    /// <summary>Puts the panel right under a window of another program (<see cref="PopupGuests"/>).</summary>
     public void PlaceUnder(nint window)
     {
         if (IsVisible) Native.PlaceUnder(_hwnd, window);
     }
 
     /// <summary>
-    /// Тень панели не ложится на попап приложения: в его прямоугольнике (пиксели экрана) тень вырезана.
-    /// null — тень целиком.
+    /// The panel shadow does not fall on the app popup: the shadow is cut out in its rectangle (screen pixels).
+    /// null: the whole shadow.
     /// </summary>
     public void ExcludeShadow(Native.RECT? popup, double radius)
     {
@@ -529,7 +529,7 @@ public sealed class EdgePanelWindow : Window
         _layer.Clip = _c.CreateGeometricClip(geometry);
     }
 
-    // ───────────────────────────── открытие и закрытие ─────────────────────────────
+    // ───────────────────────────── opening and closing ─────────────────────────────
 
     public void Expand()
     {
@@ -552,7 +552,7 @@ public sealed class EdgePanelWindow : Window
         FadeGlow(0, 120);
     }
 
-    /// <summary>Панель убирается совсем (на мониторе игра или видео во весь экран).</summary>
+    /// <summary>The panel is removed completely (a game or video in full screen on the monitor).</summary>
     public void HideNow()
     {
         _relayout++;
@@ -573,9 +573,9 @@ public sealed class EdgePanelWindow : Window
     }
 
     /// <summary>
-    /// Ставит контур сразу, без анимации, — новой геометрией. Прежнюю посреди анимации не поправить: StopAnimation("Path")
-    /// замораживает промежуточный контур, а присвоенный следом Path не применяется — панель застревала на экране
-    /// полуоткрытой, без иконок (программа для скриншотов накрывала экран, пока панель задвигалась).
+    /// Sets the contour at once, without animation, with new geometry. The old one cannot be fixed mid-animation: StopAnimation("Path")
+    /// freezes the intermediate contour, and a Path assigned right after does not apply: the panel stuck on screen
+    /// half open, without icons (a screenshot program covered the screen while the panel was sliding in).
     /// </summary>
     private void SetContour(CompositionPath path)
     {
@@ -592,7 +592,7 @@ public sealed class EdgePanelWindow : Window
         _ => new Vector3(0, (float)SlideDistance, 0),
     };
 
-    /// <summary>Пружина без перелёта (как SpringMotion в WPF-версии): быстрый старт, мягкая остановка.</summary>
+    /// <summary>A spring without overshoot (like SpringMotion in the WPF version): fast start, soft stop.</summary>
     private CompositionEasingFunction Spring => _c.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.7f), new Vector2(0.2f, 1f));
 
     private void AnimateContour(double length, double depth, double ms)
@@ -608,7 +608,7 @@ public sealed class EdgePanelWindow : Window
         }
     }
 
-    /// <summary>Содержимое проявляется и чуть выезжает из-за края вместе с контуром.</summary>
+    /// <summary>Content fades in and slides out slightly from the edge together with the contour.</summary>
     private void AnimateBody(bool open, double ms)
     {
         var v = Motion.VisualOf(_body);
@@ -642,7 +642,7 @@ public sealed class EdgePanelWindow : Window
         _glow.StartAnimation("Opacity", a);
     }
 
-    /// <summary>Подсказка — со стороны от края экрана, у которого панель.</summary>
+    /// <summary>The tooltip is on the side away from the screen edge the panel is at.</summary>
     private static HintSide HintSideFor(EdgeSide side) => side switch
     {
         EdgeSide.Left => HintSide.Right,
@@ -651,18 +651,18 @@ public sealed class EdgePanelWindow : Window
         _ => HintSide.Above,
     };
 
-    // ───────────────────────────── иконки под курсором ─────────────────────────────
+    // ───────────────────────────── icons under the cursor ─────────────────────────────
 
-    /// <summary>Приложение, над иконкой которого курсор (пиксели экрана); только пока панель открыта.</summary>
+    /// <summary>The app whose icon the cursor (screen pixels) is over; only while the panel is open.</summary>
     public Site? SiteAt(Native.POINT p) =>
         IsOpen ? _tiles.Values.FirstOrDefault(t => t.ScreenRect(_hwnd).Contains(p))?.Site : null;
 
     public bool MoreAt(Native.POINT p) => IsOpen && _more != null && _more.ScreenRect(_hwnd).Contains(p);
 
-    /// <summary>Кнопка «⋯» на экране (для места списка); пуста, если дополнительных приложений нет.</summary>
+    /// <summary>The "⋯" button on screen (for placing the list); empty if there are no extra apps.</summary>
     public Native.RECT? MoreRect => _more is { } m ? m.ScreenRect(_hwnd) : null;
 
-    /// <summary>Подсветка иконки, над которой тащат файлы (null — снять).</summary>
+    /// <summary>Highlight of the icon files are dragged over (null removes it).</summary>
     public void HighlightSite(Site? site)
     {
         foreach (var (s, t) in _tiles) t.Highlight(s == site);
@@ -670,11 +670,11 @@ public sealed class EdgePanelWindow : Window
 
     public void HighlightMore(bool on) => _more?.Highlight(on);
 
-    // ───────────────────────────── перетаскивание за ручку ─────────────────────────────
+    // ───────────────────────────── dragging by the handle ─────────────────────────────
 
     /// <summary>
-    /// Ведёт панель, пока кнопка зажата. Курсор читается из системы (панель под ним переезжает сама, а раскладка
-    /// при смене края перестраивается — события нажатой ручки при этом пропали бы).
+    /// Moves the panel while the button is held. The cursor is read from the system (the panel under it moves itself, and the layout
+    /// is rebuilt on an edge change, so events of the pressed handle would be lost).
     /// </summary>
     private void StartMove(MoveGrip grip)
     {
@@ -701,7 +701,7 @@ public sealed class EdgePanelWindow : Window
 
     private static void GripMark(MoveGrip grip, bool on) => Motion.Fade(grip.Mark, on ? 0.55f : 0f, TimeSpan.FromMilliseconds(160));
 
-    /// <summary>Ручка: невидимая полоса с курсором «двигать»; чёрточка проявляется при наведении.</summary>
+    /// <summary>A handle: an invisible strip with a "move" cursor; the dash fades in on hover.</summary>
     private sealed partial class MoveGrip : Grid
     {
         public Border Mark { get; } = new()
@@ -720,7 +720,7 @@ public sealed class EdgePanelWindow : Window
         }
     }
 
-    // ───────────────────────────── кнопка «Открыть браузер» ─────────────────────────────
+    // ───────────────────────────── the "Open browser" button ─────────────────────────────
 
     private readonly Grid _openTile = new();
     private readonly FontIcon _openGlyph = new()

@@ -7,8 +7,8 @@ using Microsoft.Web.WebView2.Core;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Пункты chrome.contextMenus расширений (их присылает shim.js через служебную страницу, см. ExtensionRuntime):
-/// в меню значка расширения (contexts «action») и в контекстном меню страницы — как в Chrome.
+/// chrome.contextMenus items of extensions (shim.js sends them through a service page, see ExtensionRuntime):
+/// in the extension icon menu (contexts "action") and in the page context menu, as in Chrome.
 /// </summary>
 public static class ExtensionMenus
 {
@@ -25,11 +25,11 @@ public static class ExtensionMenus
             .Where(x => parent == null ? x["parentId"] == null : x["parentId"]?.ToString() == parent["id"]?.ToString())
             .ToList();
 
-    // ───────────────────────────── меню значка ─────────────────────────────
+    // ───────────────────────────── icon menu ─────────────────────────────
 
     /// <summary>
-    /// Пункты расширения для меню его значка (contexts «action»); вложенные — подменю, как в Chrome.
-    /// <paramref name="tabWindow"/> и <paramref name="pageUrl"/> — открытая вкладка.
+    /// Extension items for its icon menu (contexts "action"); nested ones are submenus, as in Chrome.
+    /// <paramref name="tabWindow"/> and <paramref name="pageUrl"/> are the open tab.
     /// </summary>
     public static List<Look.MenuItem> ActionItems(ExtensionRuntime? rt, string ext, int? tabWindow, string? pageUrl)
     {
@@ -60,14 +60,14 @@ public static class ExtensionMenus
             }
             return result;
         }
-        return Fill(null, 6); // как в Chrome: в меню значка не больше 6 пунктов верхнего уровня
+        return Fill(null, 6); // as in Chrome: no more than 6 top-level items in the icon menu
     }
 
-    // ───────────────────────────── меню страницы ─────────────────────────────
+    // ───────────────────────────── page menu ─────────────────────────────
 
     /// <summary>
-    /// Свойство цели меню. Движок бросает InvalidOperationException, если значения нет, даже когда Has…Uri = true
-    /// (картинка без адреса и т. п.), — тогда null, а не падение всего меню.
+    /// Menu target property. The engine throws InvalidOperationException if there is no value, even when Has…Uri = true
+    /// (a picture without an address and the like): then null, not a crash of the whole menu.
     /// </summary>
     internal static string? Safe(Func<string?> get)
     {
@@ -75,7 +75,7 @@ public static class ExtensionMenus
         catch { return null; }
     }
 
-    /// <summary>Пункты всех включённых расширений для контекстного меню страницы (перед «Проверить», если он есть).</summary>
+    /// <summary>Items of all enabled extensions for the page context menu (before "Inspect", if present).</summary>
     public static void AddPageItems(ExtensionRuntime? rt, CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, int? tabWindow)
     {
         if (rt == null) return;
@@ -159,12 +159,12 @@ public static class ExtensionMenus
 
             FrameworkElement Icon() => PageMenu.ExtensionIcon(e2);
 
-            // Значок расширения — у его единственного пункта или у подменю с его именем; внутри подменю значков нет, как в Chrome.
+            // The extension icon is on its single item or on the submenu with its name; inside a submenu there are no icons, as in Chrome.
             var single = Children(all, null).Count(Match) == 1;
             var top = Build(null, icons: single);
             if (top.Count == 0) continue;
             if (top.Count == 1) { blocks.Add(top[0]); continue; }
-            // Несколько пунктов одного расширения — подменю с его именем, как в Chrome.
+            // Several items of one extension: a submenu with its name, as in Chrome.
             var group = PageMenu.Item(cw, ExtensionsHub.DisplayName(e2).Replace("&", "&&"), CoreWebView2ContextMenuItemKind.Submenu, Icon);
             foreach (var x in top) group.Children.Add(x);
             blocks.Add(group);
@@ -175,7 +175,7 @@ public static class ExtensionMenus
         var at = items.Count;
         for (var i = 0; i < items.Count; i++)
             if (items[i].Name == "inspectElement") { at = i; break; }
-        // Разделитель перед пунктами расширений (если перед ними что-то есть и это не разделитель).
+        // A separator before extension items (if there is something before them and it is not a separator).
         if (at > 0 && items[at - 1].Kind != CoreWebView2ContextMenuItemKind.Separator)
             items.Insert(at++, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
         foreach (var b in blocks) items.Insert(at++, b);
@@ -183,9 +183,9 @@ public static class ExtensionMenus
             items.Insert(at, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
     }
 
-    // ───────────────────────────── шаблоны адресов ─────────────────────────────
+    // ───────────────────────────── address patterns ─────────────────────────────
 
-    /// <summary>documentUrlPatterns / targetUrlPatterns: шаблонов нет — подходит любой адрес.</summary>
+    /// <summary>documentUrlPatterns / targetUrlPatterns: without patterns any address fits.</summary>
     private static bool UrlAllowed(JsonNode? patterns, string? url)
     {
         if (patterns is not JsonArray list) return true;
@@ -195,7 +195,7 @@ public static class ExtensionMenus
 
     private static readonly Dictionary<string, Regex?> PatternCache = new();
 
-    /// <summary>Шаблон адреса расширений Chrome: &lt;all_urls&gt; или схема://хост/путь со звёздочками.</summary>
+    /// <summary>Chrome extension address pattern: &lt;all_urls&gt; or scheme://host/path with asterisks.</summary>
     public static bool MatchPattern(string pattern, string url)
     {
         if (!PatternCache.TryGetValue(pattern, out var re))

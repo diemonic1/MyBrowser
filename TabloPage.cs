@@ -9,15 +9,15 @@ using Microsoft.Web.WebView2.Core;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Встроенная стартовая страница «Табло» (Assets/tablo): часы, поиск, плитки, обои. Живёт по прежнему адресу
-/// <see cref="UiSettings.DefaultStartUrl"/>, но сайт не запрашивается: ответы отдаёт программа из памяти — страница
-/// открывается сразу и без сети. Адрес оставлен прежним нарочно: у страницы там уже лежат плитки и обои пользователя
-/// (localStorage), откуда они один раз переезжают в файлы профиля, и StartUrl у других устройств синхронизации значит то же самое.
+/// The built-in "Tablo" start page (Assets/tablo): clock, search, tiles, wallpaper. Lives at the former URL
+/// <see cref="UiSettings.DefaultStartUrl"/>, but the site is not requested: the program serves responses from memory, so the page
+/// opens at once and without a network. The URL is deliberately kept: the user's tiles and wallpaper are already stored there
+/// (localStorage), from where they move once into the profile files, and StartUrl means the same on other sync devices.
 ///
-/// Настройки табло — файлы профиля tablo/settings.json и tablo/wallpaper: так они сами попадают в общий экспорт и в синхронизацию.
-/// В страницу они вписываются прямо в HTML (не отдельным скриптом: скрипт мог бы подключить и прочитать любой сайт).
+/// Tablo settings are profile files tablo/settings.json and tablo/wallpaper, so they get into the common export and sync by themselves.
+/// They are written right into the page HTML (not a separate script: any site could include and read a script).
 ///
-/// Обмен со страницей — строки «mb:tablo|{json}» (Assets/tablo/tablo.js, раздел «Связь с браузером»).
+/// Exchange with the page is strings "mb:tablo|{json}" (Assets/tablo/tablo.js, the browser communication section).
 /// </summary>
 public static class TabloPage
 {
@@ -32,9 +32,9 @@ public static class TabloPage
     private const string TextsMark = "<!--mb-texts-->";
     private const string Prefix = "mb:tablo|";
 
-    // ───────────────────────────── файлы страницы ─────────────────────────────
+    // ───────────────────────────── page files ─────────────────────────────
 
-    /// <summary>Файлы страницы: читаются один раз, в фоне — к первому запросу они уже в памяти.</summary>
+    /// <summary>Page files: read once, in the background; by the first request they are already in memory.</summary>
     private static readonly Task<Dictionary<string, byte[]>> Assets = Task.Run(() =>
     {
         var root = Path.Combine(AppContext.BaseDirectory, "Assets", "tablo");
@@ -42,7 +42,7 @@ public static class TabloPage
             .ToDictionary(f => Path.GetRelativePath(root, f).Replace('\\', '/'), Read, StringComparer.OrdinalIgnoreCase);
     });
 
-    /// <summary>Файл страницы с текстами на языке интерфейса: до перезапуска язык не меняется, поэтому подставляются они один раз.</summary>
+    /// <summary>A page file with texts in the interface language: the language does not change until restart, so they are substituted once.</summary>
     private static byte[] Read(string path)
     {
         var bytes = File.ReadAllBytes(path);
@@ -54,10 +54,10 @@ public static class TabloPage
         };
     }
 
-    /// <summary>Тексты для tablo.js и вид часов. Знаки &lt; &gt; &amp; внутри экранированы.</summary>
+    /// <summary>Texts for tablo.js and the clock format. The characters &lt; &gt; &amp; inside are escaped.</summary>
     private static string TextsHtml() => "<script type=\"application/json\" id=\"mb-texts\" data-clock=\"" + (L.Is24Hour ? "h23" : "h12") + "\">" + L.Page("tablo.") + "</script>";
 
-    /// <summary>Начать читать файлы страницы, пока подключается движок.</summary>
+    /// <summary>Start reading the page files while the engine attaches.</summary>
     public static void Warm() => _ = Assets;
 
     private static string Mime(string path) => Path.GetExtension(path).ToLowerInvariant() switch
@@ -72,23 +72,23 @@ public static class TabloPage
         _ => "application/octet-stream",
     };
 
-    /// <summary>Файл страницы по адресу запроса; null — адрес не наш.</summary>
+    /// <summary>The page file for a request URL; null: the URL is not ours.</summary>
     private static string? FileOf(string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var u) && u.GetLeftPart(UriPartial.Authority).Equals(Origin, StringComparison.OrdinalIgnoreCase)
         && u.AbsolutePath.StartsWith(Folder, StringComparison.OrdinalIgnoreCase) ? u.AbsolutePath[Folder.Length..] : null;
 
-    /// <summary>Адрес — встроенная стартовая страница.</summary>
+    /// <summary>The URL is the built-in start page.</summary>
     internal static bool IsPage(string? url) => string.Equals(FileOf(url), Page, StringComparison.OrdinalIgnoreCase);
 
-    // ───────────────────────────── подключение к странице ─────────────────────────────
+    // ───────────────────────────── attaching to a page ─────────────────────────────
 
-    /// <summary>Страницы, в которых табло может быть открыто: им рассылаются изменения из другого окна и с других устройств.</summary>
+    /// <summary>Pages where the tablo may be open: changes from another window and other devices are sent to them.</summary>
     private static readonly List<WeakReference<CoreWebView2>> Pages = new();
 
-    /// <summary>Подключает табло к вкладке или стартовой странице. <paramref name="open"/> — открыть адрес закладки или файл с диска (адрес, в новой вкладке).</summary>
-    /// <param name="keeps">Правки на самой странице (плитки, обои) сохраняются в открытый профиль; у инкогнито и другого профиля живут до её закрытия.
-    /// У другого профиля на той же странице лежат его прежние плитки (localStorage), и она перенесла бы их в чужой профиль.</param>
-    /// <param name="bookmarks">Искать ли в закладках открытого профиля.</param>
+    /// <summary>Attaches the tablo to a tab or start page. <paramref name="open"/>: open a bookmark URL or a file from disk (URL, in a new tab).</summary>
+    /// <param name="keeps">Edits on the page itself (tiles, wallpaper) are saved into the open profile; in incognito and another profile they live until it is closed.
+    /// Another profile has its former tiles on the same page (localStorage), and it would move them into the wrong profile.</param>
+    /// <param name="bookmarks">Whether to search the open profile's bookmarks.</param>
     public static void Attach(CoreWebView2 cw, bool keeps, bool bookmarks, Action<string, bool> open)
     {
         Pages.RemoveAll(p => !p.TryGetTarget(out _));
@@ -109,18 +109,18 @@ public static class TabloPage
         cw.WebMessageReceived += (_, e) =>
         {
             string? message;
-            try { message = e.TryGetWebMessageAsString(); } catch { return; /* не строка */ }
+            try { message = e.TryGetWebMessageAsString(); } catch { return; /* not a string */ }
             if (message == null || !message.StartsWith(Prefix, StringComparison.Ordinal) || !IsPage(e.Source)) return;
             try { OnMessage(cw, message[Prefix.Length..], keeps, bookmarks, open, asked); }
             catch (Exception ex) { Journal.Log(ex); }
         };
     }
 
-    /// <summary>Обои табло загрузились (или сменились) — рамке окна пора взять цвет с готовой страницы.</summary>
+    /// <summary>The tablo wallpaper has loaded (or changed): the window frame should take its color from the ready page.</summary>
     public static void OnWallpaper(CoreWebView2 cw, Action shown) => cw.WebMessageReceived += (_, e) =>
     {
         try { if (IsPage(e.Source) && e.TryGetWebMessageAsString() == Prefix + "{\"op\":\"shown\"}") shown(); }
-        catch { /* не строка */ }
+        catch { /* not a string */ }
     };
 
     private static (byte[] Bytes, string Mime)? Content(string file)
@@ -145,16 +145,16 @@ public static class TabloPage
         _ => "application/octet-stream",
     };
 
-    // ───────────────────────────── настройки табло ─────────────────────────────
+    // ───────────────────────────── tablo settings ─────────────────────────────
 
     private sealed class Stored
     {
         public required ProfileFiles Files;
         public JsonObject? Settings;
-        /// <summary>Умолчания, пока настройки не меняли: id плиток должны оставаться теми же.</summary>
+        /// <summary>Defaults while the settings were never changed: tile ids must stay the same.</summary>
         public JsonObject? Defaults;
         public byte[]? Wallpaper;
-        /// <summary>Меняется вместе с картинкой: по нему страница узнаёт, что обои новые.</summary>
+        /// <summary>Changes together with the picture: the page learns by it that the wallpaper is new.</summary>
         public string? Version;
 
         public void SetWallpaper(byte[]? image)
@@ -166,7 +166,7 @@ public static class TabloPage
 
     private static Stored? _data;
 
-    /// <summary>Настройки табло открытого профиля (null — профиль закрыт). Только в потоке интерфейса.</summary>
+    /// <summary>Tablo settings of the open profile (null: the profile is closed). UI thread only.</summary>
     private static Stored? Data()
     {
         if (Session.Files is not { } files) return _data = null;
@@ -183,7 +183,7 @@ public static class TabloPage
         ["search"] = SearchJson(),
     };
 
-    /// <summary>Поисковик и кнопки поиска — из настроек браузера, своих у табло нет: те же, что в строке адреса.</summary>
+    /// <summary>Search engine and search buttons come from the browser settings, the tablo has none of its own: the same as in the address bar.</summary>
     private static JsonObject SearchJson() => new()
     {
         ["url"] = UrlUtil.SearchUrl(Session.Ui.SearchEngine, ""),
@@ -197,12 +197,12 @@ public static class TabloPage
         }).ToArray()),
     };
 
-    /// <summary>В настройках браузера сменили поисковик или кнопки поиска.</summary>
+    /// <summary>The search engine or search buttons were changed in the browser settings.</summary>
     public static void SearchChanged() => Broadcast(null);
 
     /// <summary>
-    /// Данные для страницы. Обои — сразу стилем: они рисуются первым же кадром, не дожидаясь скрипта.
-    /// Знаки &lt; &gt; &amp; в JSON экранирует сам сериализатор — закрыть тег script текст из настроек не может.
+    /// Data for the page. Wallpaper goes at once as a style: it is drawn by the very first frame, without waiting for the script.
+    /// The serializer itself escapes &lt; &gt; &amp; in JSON, so text from the settings cannot close the script tag.
     /// </summary>
     private static string DataHtml()
     {
@@ -224,7 +224,7 @@ public static class TabloPage
             UiThread.Post(SyncHub.Touch);
         }));
 
-    /// <summary>Файлы табло пришли с другого устройства — открытые страницы перерисовываются.</summary>
+    /// <summary>Tablo files came from another device: open pages are redrawn.</summary>
     public static void Synced()
     {
         _data = null;
@@ -232,14 +232,14 @@ public static class TabloPage
         Changed?.Invoke();
     }
 
-    // ───────────────────────────── настройки табло из настроек браузера ─────────────────────────────
+    // ───────────────────────────── tablo settings from the browser settings ─────────────────────────────
 
-    /// <summary>Настройки или обои сменились на самой странице или пришли с другого устройства.</summary>
+    /// <summary>Settings or wallpaper changed on the page itself or came from another device.</summary>
     public static event Action? Changed;
 
     private static JsonObject? _panel;
 
-    /// <summary>Описание настроек табло (Assets/tablo/panel.js): вкладки, строки, шрифты, умолчания — общее со страницей.</summary>
+    /// <summary>Description of the tablo settings (Assets/tablo/panel.js): tabs, rows, fonts, defaults, shared with the page.</summary>
     public static JsonObject Panel
     {
         get
@@ -252,8 +252,8 @@ public static class TabloPage
     }
 
     /// <summary>
-    /// Настройки, какими их видит страница: сохранённые поверх умолчаний (null — профиль закрыт). Менять — только через <see cref="Edit"/>.
-    /// Пока не меняли ни разу, в <see cref="Stored.Settings"/> остаётся null: по нему страница узнаёт, что пора перенести старые настройки.
+    /// Settings as the page sees them: saved over defaults (null: the profile is closed). Change only through <see cref="Edit"/>.
+    /// While never changed, <see cref="Stored.Settings"/> stays null: by it the page learns that old settings should be moved.
     /// </summary>
     public static JsonObject? Settings()
     {
@@ -267,15 +267,15 @@ public static class TabloPage
         var all = (JsonObject)Panel["defaults"]!.DeepClone();
         if (saved != null) Over(all, saved);
         FixFonts(all);
-        if (all["items"] is not JsonArray) all["items"] = TabloDefaults.Items(Panel, "ru"); // свои настройки есть у всех, кому положен другой набор
+        if (all["items"] is not JsonArray) all["items"] = TabloDefaults.Items(Panel, "ru"); // everyone who gets a different set has their own settings
         return all;
     }
 
-    /// <summary>Шрифты, которые можно выбрать для этой настройки: у некоторых есть только цифры — они лишь для часов.</summary>
+    /// <summary>Fonts selectable for this setting: some have only digits, they are for the clock only.</summary>
     public static JsonArray FontsFor(string path) =>
         new(Panel["fonts"]!.AsArray().Where(f => f!.AsArray().Count < 3 || f[2]!.ToString() == path).Select(f => f!.DeepClone()).ToArray());
 
-    /// <summary>Убранный шрифт Special Sans и шрифт не на своём месте — на стандартный. То же — в loadSettings в tablo.js.</summary>
+    /// <summary>The removed Special Sans font and a font out of place go to the standard one. The same is in loadSettings in tablo.js.</summary>
     private static void FixFonts(JsonObject all)
     {
         foreach (var part in new[] { "clock", "date", "search" })
@@ -287,7 +287,7 @@ public static class TabloPage
         }
     }
 
-    /// <summary>Как deepMerge в tablo.js.</summary>
+    /// <summary>Like deepMerge in tablo.js.</summary>
     private static void Over(JsonObject target, JsonObject saved)
     {
         foreach (var (key, value) in saved)
@@ -298,7 +298,7 @@ public static class TabloPage
     public static string NewId() => TabloDefaults.NewId();
 
     /// <summary>
-    /// Профиль только что создан: на языках со своим набором (<see cref="TabloDefaults"/>) записать его сразу. Не вышло — набор будет русским.
+    /// A profile was just created: for languages with their own set (<see cref="TabloDefaults"/>) write it at once. If that fails, the set will be Russian.
     /// </summary>
     public static void Start(ProfileInfo created)
     {
@@ -310,7 +310,7 @@ public static class TabloPage
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Меняет настройки; запись и открытые страницы — чуть позже, одним разом: бегунок отдаёт десятки изменений в секунду.</summary>
+    /// <summary>Changes the settings; writing and open pages later, at once: a slider yields dozens of changes per second.</summary>
     public static void Edit(Action<JsonObject> change)
     {
         if (Settings() is not { } settings || Data() is not { } data) return;
@@ -333,12 +333,12 @@ public static class TabloPage
     {
         var data = _flush;
         _flush = null;
-        if (data?.Settings == null || data != _data || Session.Files != data.Files) return; // профиль сменили или пришли данные с другого устройства
+        if (data?.Settings == null || data != _data || Session.Files != data.Files) return; // the profile changed or data came from another device
         Save(data.Files, SettingsFile, Encoding.UTF8.GetBytes(data.Settings.ToJsonString()));
         Broadcast(null);
     }
 
-    /// <summary>Все настройки и плитки — по умолчанию для нынешнего языка, обои — стандартные.</summary>
+    /// <summary>All settings and tiles to defaults for the current language, wallpaper to the standard one.</summary>
     public static void Reset()
     {
         Edit(s =>
@@ -352,7 +352,7 @@ public static class TabloPage
 
     public static void ResetItems() => Edit(s => s["items"] = TabloDefaults.Items(Panel, L.Code));
 
-    /// <summary>Свои обои; null — вернуть стандартные. false — файл не картинка.</summary>
+    /// <summary>Own wallpaper; null: restore the standard one. false: the file is not a picture.</summary>
     public static bool SetWallpaper(byte[]? image)
     {
         if (Data() is not { } data || image != null && ImageMime(image) == "application/octet-stream") return false;
@@ -363,16 +363,16 @@ public static class TabloPage
         return true;
     }
 
-    /// <summary>Обои, которые сейчас на табло.</summary>
+    /// <summary>The wallpaper on the tablo now.</summary>
     public static byte[] Wallpaper() => Data() is { Wallpaper: { } own } && Settings()?["wallpaper"]?["custom"]?.ToJsonString() == "true"
         ? own : Assets.GetAwaiter().GetResult()["back1.jpg"];
 
     private static JsonObject? _show;
 
-    /// <summary>Просит страницу показать что-то самой: { what: "tile", id } — окно правки плитки, { what: "folder" } — анимацию. null — та, что сейчас откроется.</summary>
+    /// <summary>Asks the page to show something itself: { what: "tile", id } is the tile editor, { what: "folder" } the animation. null: the one about to open.</summary>
     public static void Show(CoreWebView2? page, JsonObject show)
     {
-        Edit(_ => { }); // id стандартных плиток должны быть у страницы те же
+        Edit(_ => { }); // the page must have the same ids of the standard tiles
         Flush();
         if (page != null)
         {
@@ -383,8 +383,8 @@ public static class TabloPage
     }
 
     /// <summary>
-    /// Открыт другой профиль (или никакой): табло в окнах инкогнито пережили смену и показывают ещё прежний. Остальные страницы закрыты вместе
-    /// со своим профилем.
+    /// Another profile (or none) is open: tablos in incognito windows survived the change and still show the previous one. The other pages were closed
+    /// with their profile.
     /// </summary>
     public static void ProfileChanged() => Broadcast(null);
 
@@ -399,10 +399,10 @@ public static class TabloPage
     private static void Post(CoreWebView2 cw, JsonObject message)
     {
         try { if (IsPage(cw.Source)) cw.PostWebMessageAsString(Prefix + message.ToJsonString()); }
-        catch { /* страница закрылась */ }
+        catch { /* the page was closed */ }
     }
 
-    // ───────────────────────────── сообщения страницы ─────────────────────────────
+    // ───────────────────────────── page messages ─────────────────────────────
 
     private static void OnMessage(CoreWebView2 cw, string json, bool keeps, bool bookmarks, Action<string, bool> open, Asked asked)
     {
@@ -420,7 +420,7 @@ public static class TabloPage
             case "wallpaper" when Data() is { } data:
                 data.SetWallpaper(m["image"]?.ToString() is { Length: > 0 } image ? Convert.FromBase64String(image) : null);
                 Save(data.Files, WallpaperFile, data.Wallpaper);
-                Broadcast(null); // и самой странице: ей нужен адрес новой картинки
+                Broadcast(null); // and to the page itself: it needs the new picture's URL
                 Changed?.Invoke();
                 break;
             case "find":
@@ -436,16 +436,16 @@ public static class TabloPage
                 _ = CitiesAsync(cw, m["q"]?.ToString() ?? "");
                 break;
             case "open" when bookmarks && m["url"]?.ToString() is { } url:
-                // Только адреса закладок: остальное страница открывает обычным переходом.
+                // Only bookmark URLs: the page opens the rest by ordinary navigation.
                 if (Session.Bookmarks.AllLinks().Any(n => n.Url == url)) open(url, m["newTab"]?.GetValue<bool>() == true);
                 break;
-            case "file" when UrlUtil.DiskFileUrl(m["path"]?.ToString()) is { } file: // в поиске набран путь: сама страница https на file:// перейти не может
+            case "file" when UrlUtil.DiskFileUrl(m["path"]?.ToString()) is { } file: // a path typed in the search: an https page itself cannot navigate to file://
                 open(file, m["newTab"]?.GetValue<bool>() == true);
                 break;
         }
     }
 
-    /// <summary>Погода в городе, выбранном в настройках табло; нет ответа — null, страница спросит позже.</summary>
+    /// <summary>Weather in the city chosen in the tablo settings; no answer: null, the page asks later.</summary>
     private static async Task WeatherAsync(CoreWebView2 cw, string? key, double latitude, double longitude)
     {
         try { Post(cw, new JsonObject { ["op"] = "weather", ["key"] = key, ["weather"] = await OpenMeteo.WeatherAsync(latitude, longitude) }); }
@@ -458,10 +458,10 @@ public static class TabloPage
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Что в строке поиска страницы набрано последним.</summary>
+    /// <summary>What was typed last in the page search field.</summary>
     private sealed class Asked { public string Query = ""; }
 
-    /// <summary>Популярные сервисы для строки поиска табло. Спрашиваем, когда набор на миг остановился, а не на каждую букву.</summary>
+    /// <summary>Popular services for the tablo search field. Asked when typing pauses for a moment, not on every letter.</summary>
     private static async Task FindServicesAsync(CoreWebView2 cw, string q, Asked asked)
     {
         try
@@ -481,7 +481,7 @@ public static class TabloPage
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Подсказки поисковика, выбранного в настройках браузера, — те же, что под строкой адреса.</summary>
+    /// <summary>Suggestions of the search engine chosen in the browser settings, the same as under the address bar.</summary>
     private static async Task FindWebAsync(CoreWebView2 cw, string q, Asked asked)
     {
         await Task.Delay(120);
@@ -489,7 +489,7 @@ public static class TabloPage
         List<string> found = [];
         if (SiteSuggest.IsQuery(q.Trim()))
             try { found = await SearchSuggest.FetchAsync(Session.Ui.SearchEngine, q.Trim(), CancellationToken.None); }
-            catch { /* нет сети — без подсказок поисковика */ }
+            catch { /* no network: no search engine suggestions */ }
         if (asked.Query != q) return;
         Post(cw, new JsonObject { ["op"] = "web", ["q"] = q, ["list"] = new JsonArray(found.Select(t => (JsonNode)t).ToArray()) });
     }
@@ -502,7 +502,7 @@ public static class TabloPage
         ["icon"] = icon != null ? "data:image/png;base64," + Convert.ToBase64String(icon) : null,
     };
 
-    /// <summary>Закладки для строки поиска табло — те же, что под строкой адреса, вместе с иконками.</summary>
+    /// <summary>Bookmarks for the tablo search field, the same as under the address bar, with icons.</summary>
     private static async Task FindAsync(CoreWebView2 cw, string q, bool bookmarks)
     {
         try
@@ -510,7 +510,7 @@ public static class TabloPage
             var files = Session.Files;
             var found = !bookmarks || q.Trim().Length == 0 ? [] : MainWindow.MatchBookmarks(q.Trim()).Select(n => (n.Title, Url: n.Url!)).ToList();
             var icons = await Task.Run(() => found.Select(n => BookmarkIcons.CurrentBytes(files, n.Url, false)).ToList());
-            if (Session.Files != files) return; // профиль сменили
+            if (Session.Files != files) return; // the profile changed
             Post(cw, new JsonObject
             {
                 ["op"] = "found",

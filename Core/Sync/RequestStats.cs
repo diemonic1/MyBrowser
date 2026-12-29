@@ -3,10 +3,10 @@ using System.Text.Json;
 
 namespace MyBrowser;
 
-/// <summary>Сколько запросов к хранилищу сделано за месяц: метод (GET, PUT…) → число.</summary>
+/// <summary>How many requests to the storage were made in a month: method (GET, PUT…) → number.</summary>
 public class RequestCounts
 {
-    /// <summary>«2026-12» по часам устройства.</summary>
+    /// <summary>"2026-12" by the device clock.</summary>
     public string Month { get; set; } = "";
     public Dictionary<string, long> Counts { get; set; } = new();
 }
@@ -17,12 +17,12 @@ public sealed class DeviceRequests : RequestCounts
 }
 
 /// <summary>
-/// Счётчик запросов синхронизации (docs/SYNC.md, раздел 4). Свои числа уходят другим устройствам внутри manifest — отдельных запросов
-/// статистика не делает. 1 числа каждого месяца счёт начинается заново. Каждая попытка — запрос, и неудачная тоже.
+/// Counter of sync requests (docs/SYNC.md, section 4). Own numbers go to other devices inside manifest: statistics makes no separate
+/// requests. On the 1st of every month counting starts anew. Every attempt is a request, a failed one too.
 /// </summary>
 public sealed class RequestStats(string dir)
 {
-    /// <summary>Что показывать; остальные методы складываются в прочие.</summary>
+    /// <summary>What to show; the remaining methods are added into "other".</summary>
     public static readonly string[] Methods = ["GET", "PUT", "POST", "DELETE"];
     public const string Other = "other";
     private const string FileName = "requests.json";
@@ -31,7 +31,7 @@ public sealed class RequestStats(string dir)
 
     private sealed class Saved : RequestCounts
     {
-        /// <summary>Другие устройства: id → что они прислали последним.</summary>
+        /// <summary>Other devices: id → what they sent last.</summary>
         public Dictionary<string, DeviceRequests> Devices { get; set; } = new();
     }
 
@@ -41,7 +41,7 @@ public sealed class RequestStats(string dir)
 
     public static string MonthOf(DateTime local) => local.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
-    /// <summary>Под замком: числа текущего месяца, прошлые отброшены.</summary>
+    /// <summary>Under the lock: numbers of the current month, past ones discarded.</summary>
     private Saved Data()
     {
         _data ??= new FolderFiles(dir).ReadJson<Saved>(FileName, SyncProfile.Json) ?? new();
@@ -64,13 +64,13 @@ public sealed class RequestStats(string dir)
         }
     }
 
-    /// <summary>Копия своих чисел — для manifest.</summary>
+    /// <summary>A copy of own numbers, for manifest.</summary>
     public RequestCounts Own()
     {
         lock (_lock) { var d = Data(); return new() { Month = d.Month, Counts = new(d.Counts) }; }
     }
 
-    /// <summary>Числа другого устройства из его manifest.</summary>
+    /// <summary>Numbers of another device from its manifest.</summary>
     public void Received(string device, string name, RequestCounts counts)
     {
         lock (_lock)
@@ -82,7 +82,7 @@ public sealed class RequestStats(string dir)
         }
     }
 
-    /// <summary>Устройства с числами за этот месяц, своё — первым.</summary>
+    /// <summary>Devices with numbers for this month, own first.</summary>
     public List<DeviceRequests> Devices(string ownName)
     {
         lock (_lock)
@@ -94,7 +94,7 @@ public sealed class RequestStats(string dir)
         }
     }
 
-    /// <summary>По видам в порядке показа; незнакомые методы — одной строкой «Прочие».</summary>
+    /// <summary>By kinds in display order; unknown methods as one "Other" line.</summary>
     public static List<(string Kind, long Count)> ByKind(IEnumerable<RequestCounts> devices)
     {
         var all = devices.SelectMany(d => d.Counts).ToList();
@@ -103,7 +103,7 @@ public sealed class RequestStats(string dir)
         return result;
     }
 
-    /// <summary>Раз за проход: на диск — только если что-то изменилось.</summary>
+    /// <summary>Once per pass: to disk only if something changed.</summary>
     public void Save()
     {
         try

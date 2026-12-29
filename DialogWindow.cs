@@ -8,9 +8,9 @@ using WinRT.Interop;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Окно-вопрос сам по себе, поверх всех окон (Dialogs.Info(null, …) WPF-версии): когда браузер в трее или ещё не создан —
-/// итог экспорта, вопрос синхронизации, «не смог запуститься», ход экспорта. Внутри — тот же <see cref="DialogHost"/>,
-/// окно подгоняется под карточку и стоит по центру монитора с курсором.
+/// A question window on its own, above all windows (Dialogs.Info(null, …) of the WPF version): when the browser is in the tray or not yet created:
+/// export result, sync question, "could not start", export progress. Inside is the same <see cref="DialogHost"/>,
+/// the window adjusts to the card and is centered on the monitor with the cursor.
 /// </summary>
 public sealed class DialogWindow : Window
 {
@@ -34,18 +34,18 @@ public sealed class DialogWindow : Window
         p.IsAlwaysOnTop = true;
         AppWindow.SetPresenter(p);
         Native.DarkFrame(_hwnd, 0x00333333);
-        try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); } catch { /* без значка */ }
+        try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); } catch { /* without an icon */ }
         Dialogs.Background = new SolidColorBrush(Colors.Transparent);
         Dialogs.Plain = true;
         _root.Children.Add(Dialogs);
         Content = _root;
         _root.Loaded += (_, _) => _loaded.TrySetResult();
         Dialogs.CardResized += Fit;
-        // Пока карточка не измерена — небольшое окно по центру, чтобы не мигало большим.
+        // Until the card is measured, a small window in the center, so that a large one does not flash.
         Place(480, 200);
     }
 
-    /// <summary>Показать окно с вопросом <paramref name="ask"/> и закрыть его после ответа.</summary>
+    /// <summary>Show a window with question <paramref name="ask"/> and close it after the answer.</summary>
     public static async Task<T> RunAsync<T>(Func<DialogHost, Task<T>> ask)
     {
         var w = new DialogWindow();
@@ -58,7 +58,7 @@ public sealed class DialogWindow : Window
 
     public static Task RunAsync(Func<DialogHost, Task> ask) => RunAsync<object?>(async d => { await ask(d); return null; });
 
-    /// <summary>Окно, которое живёт, пока его не закроют (ход экспорта): содержимое ставит вызывающий.</summary>
+    /// <summary>A window that lives until it is closed (export progress): the content is set by the caller.</summary>
     public static async Task<DialogWindow> OpenAsync()
     {
         var w = new DialogWindow();
@@ -73,7 +73,7 @@ public sealed class DialogWindow : Window
         Place(card.Width + Margin * 2, card.Height + Margin * 2);
     }
 
-    /// <summary>Размер в единицах интерфейса; по центру рабочей области монитора с курсором (при первом показе).</summary>
+    /// <summary>Size in interface units; centered in the work area of the monitor with the cursor (on first show).</summary>
     private void Place(double width, double height)
     {
         var cursor = Native.Cursor();
@@ -88,7 +88,7 @@ public sealed class DialogWindow : Window
         }
         else
         {
-            // Высота меняется — окно остаётся на своём центре.
+            // The height changes: the window stays at its center.
             var pos = AppWindow.Position;
             var size = AppWindow.Size;
             AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(pos.X + (size.Width - w) / 2, pos.Y + (size.Height - h) / 2, w, h));
@@ -98,8 +98,8 @@ public sealed class DialogWindow : Window
 }
 
 /// <summary>
-/// Куда показать сообщение, не привязанное к странице (итог экспорта, вопрос синхронизации): браузер на экране — в нём,
-/// в трее, свёрнут или ещё не создан — отдельным окном поверх всех, не вытаскивая браузер (как в WPF-версии).
+/// Where to show a message not tied to a page (export result, sync question): the browser is on screen, then in it;
+/// in the tray, minimized or not yet created, then in a separate window above all, without pulling up the browser (as in the WPF version).
 /// </summary>
 public static class Notice
 {

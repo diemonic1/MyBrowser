@@ -6,15 +6,15 @@ using Windows.Storage.Streams;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Картинка рамки окна (MainWindow.Frame.cs): маленький размытый снимок стартовой страницы. Последняя хранится в frame.png в файлах профиля,
-/// вместе с точками — чтобы сравнить с новым снимком и не менять рамку, если стартовая прежняя.
+/// Window frame picture (MainWindow.Frame.cs): a small blurred snapshot of the start page. The last one is stored in frame.png in profile files,
+/// with its pixels, to compare with a new snapshot and not change the frame if the start page is the same.
 /// </summary>
 public sealed record FramePicture(byte[] Px, int W, int H)
 {
-    /// <summary>Картинка развёрнутого окна (раньше — единственная) и окна обычного размера.</summary>
+    /// <summary>Picture of a maximized window (formerly the only one) and of a normal-size window.</summary>
     public const string File = "frame.png", WindowFile = "frame-window.png";
 
-    /// <summary>Сохранённая картинка профиля; null — её нет или она не читается. Не из потока интерфейса.</summary>
+    /// <summary>The saved picture of the profile; null: absent or unreadable. Not from the UI thread.</summary>
     public static async Task<FramePicture?> ReadAsync(ProfileFiles files, string name = File)
     {
         try
@@ -31,12 +31,12 @@ public sealed record FramePicture(byte[] Px, int W, int H)
         }
         catch (Exception ex)
         {
-            PrivateJournal.LogGeneral("Картинка рамки не прочиталась", ex);
+            PrivateJournal.LogGeneral("The frame picture was not read", ex);
             return null;
         }
     }
 
-    /// <summary>Снимок страницы → маленькая размытая картинка. Light — края страницы светлые: такая рамку не окрашивает.</summary>
+    /// <summary>Page snapshot → small blurred picture. Light: the page edges are light, such a page does not color the frame.</summary>
     public static async Task<(FramePicture Picture, bool Light)?> FromShotAsync(byte[] jpeg)
     {
         using var stream = await StreamAsync(jpeg);
@@ -49,7 +49,7 @@ public sealed record FramePicture(byte[] Px, int W, int H)
         var px = data.DetachPixelData();
         if (px.Length < w * h * 4) return null;
 
-        // Белая (светлая) страница рамку не окрашивает: проверяем края, которые и видны в рамке.
+        // A white (light) page does not color the frame: check the edges, which are what is visible in the frame.
         double lum = 0;
         var n = 0;
         for (var y = 0; y < h; y++)
@@ -77,7 +77,7 @@ public sealed record FramePicture(byte[] Px, int W, int H)
         return bytes;
     }
 
-    /// <summary>Готова к показу сразу, без ожиданий (поток интерфейса).</summary>
+    /// <summary>Ready to show at once, without awaits (UI thread).</summary>
     public WriteableBitmap ToBitmap()
     {
         var bitmap = new WriteableBitmap(W, H);
@@ -87,8 +87,8 @@ public sealed record FramePicture(byte[] Px, int W, int H)
     }
 
     /// <summary>
-    /// Насколько картинки различаются там, где рамку видно: слева и сверху (остальное закрыто страницей). Среднее и наибольшее, из 255.
-    /// Размер может быть разный (окно стало другим) — сравниваются одинаковые места.
+    /// How much the pictures differ where the frame is visible: left and top (the rest is covered by the page). Mean and max, out of 255.
+    /// Sizes may differ (the window changed): the same places are compared.
     /// </summary>
     public (double Mean, int Max) Difference(FramePicture other)
     {
@@ -111,7 +111,7 @@ public sealed record FramePicture(byte[] Px, int W, int H)
         return (n == 0 ? 0 : (double)sum / n, max);
     }
 
-    /// <summary>На глаз та же: снимки одной страницы отличаются шумом сжатия и мелочами вроде часов.</summary>
+    /// <summary>The same to the eye: snapshots of one page differ by compression noise and small things like a clock.</summary>
     public bool Same(FramePicture other) => Difference(other) is { Mean: <= 4, Max: <= 32 };
 
     private static async Task<InMemoryRandomAccessStream> StreamAsync(byte[] bytes)
@@ -122,7 +122,7 @@ public sealed record FramePicture(byte[] Px, int W, int H)
         return stream;
     }
 
-    /// <summary>Размытие маленькой картинки: при растяжении на окно получаются мягкие градиенты без ступенек.</summary>
+    /// <summary>Blur of a small picture: stretched over a window it gives soft gradients without steps.</summary>
     private static void BoxBlur(byte[] px, int w, int h, int r)
     {
         var tmp = new byte[px.Length];
@@ -149,9 +149,9 @@ public sealed record FramePicture(byte[] Px, int W, int H)
 }
 
 /// <summary>
-/// Сохранённые картинки рамки профиля. Стартовая в развёрнутом окне и в окне обычного размера выглядит по-разному (обои обрезаются по
-/// пропорциям окна, плитки стоят иначе), поэтому у каждого вида окна своя: с одной на всех рамка менялась на глазах каждый раз, когда
-/// профиль открывали окном другого вида (docs/ARCHITECTURE.md, п. 62).
+/// Saved frame pictures of a profile. The start page looks different in a maximized and a normal window (wallpaper is cropped to the
+/// window proportions, tiles are placed differently), so each window kind has its own: with one for all, the frame changed visibly every time
+/// the profile was opened in a window of another kind (docs/ARCHITECTURE.md, item 62).
 /// </summary>
 public sealed record SavedFrames(FramePicture? Maximized, FramePicture? Window)
 {
@@ -160,10 +160,10 @@ public sealed record SavedFrames(FramePicture? Maximized, FramePicture? Window)
     public static async Task<SavedFrames> ReadAsync(ProfileFiles files) =>
         new(await FramePicture.ReadAsync(files), await FramePicture.ReadAsync(files, FramePicture.WindowFile));
 
-    /// <summary>Снятая в окне такого же вида.</summary>
+    /// <summary>Taken in a window of the same kind.</summary>
     public FramePicture? Own(bool maximized) => maximized ? Maximized : Window;
 
-    /// <summary>Чем окрасить окно до снимка: своей, а пока её нет — той, что есть.</summary>
+    /// <summary>What to color the window with before the snapshot: its own, and until there is one, whatever exists.</summary>
     public FramePicture? For(bool maximized) => Own(maximized) ?? Own(!maximized);
 
     public SavedFrames With(bool maximized, FramePicture picture) => maximized ? this with { Maximized = picture } : this with { Window = picture };

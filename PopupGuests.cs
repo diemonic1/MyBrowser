@@ -1,10 +1,10 @@
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Окна других программ, появившиеся, пока открыт попап приложения (редактор снимка ShareX и т. п.). Попап — «поверх всех»,
-/// и такое окно открывалось бы под ним. Пока оно активно, попап стоит сразу под ним: без признака «поверх всех», но выше
-/// остальных окон. Активным стало что-то другое — попап снова поверх всех. Чужие окна программа не трогает.
-/// Окна, которые уже были на экране при открытии попапа, сюда не относятся: щелчок по ним закрывает попап, как обычно.
+/// Windows of other programs that appear while an app popup is open (ShareX screenshot editor and the like). The popup is topmost,
+/// so such a window would open under it. While it is active, the popup sits right below it: not topmost, but above
+/// the other windows. When something else becomes active, the popup is topmost again. Foreign windows are not touched.
+/// Windows that were already on screen when the popup opened do not count: a click on them closes the popup as usual.
 /// </summary>
 public sealed class PopupGuests : IDisposable
 {
@@ -16,8 +16,8 @@ public sealed class PopupGuests : IDisposable
     private readonly HashSet<uint> _programs = [];
     private bool _active, _lowered;
 
-    /// <param name="lower">Поставить попап сразу под это окно.</param>
-    /// <param name="raise">Вернуть попап поверх всех.</param>
+    /// <param name="lower">Put the popup right below this window.</param>
+    /// <param name="raise">Make the popup topmost again.</param>
     public PopupGuests(nint popup, Action<nint> lower, Action raise)
     {
         _popup = popup;
@@ -26,7 +26,7 @@ public sealed class PopupGuests : IDisposable
         _watcher = new Native.ForegroundWatcher(OnForeground);
     }
 
-    /// <summary>Попап открывается: запоминаются окна, которые уже на экране.</summary>
+    /// <summary>The popup is opening: windows already on screen are remembered.</summary>
     public void Start()
     {
         _before = Native.VisibleWindows();
@@ -35,7 +35,7 @@ public sealed class PopupGuests : IDisposable
         _lowered = false;
     }
 
-    /// <summary>Попап закрывается. true — он стоял под чужим окном (сам он поднимется при следующем открытии).</summary>
+    /// <summary>The popup is closing. true: it sat below a foreign window (it rises by itself on the next opening).</summary>
     public bool Stop()
     {
         var lowered = _lowered;
@@ -43,7 +43,7 @@ public sealed class PopupGuests : IDisposable
         return lowered;
     }
 
-    /// <summary>Окно программы, открывшейся поверх попапа (само окно, его меню и диалоги): щелчок по нему — не «мимо».</summary>
+    /// <summary>A window of the program that opened over the popup (the window, its menus and dialogs): a click on it is not a "miss".</summary>
     public bool Contains(nint root) =>
         _active && root != 0 && !_before.Contains(root) && _programs.Contains(Native.ProcessId(root));
 
@@ -51,7 +51,7 @@ public sealed class PopupGuests : IDisposable
     {
         if (!_active) return;
         var window = Native.GetForegroundWindow();
-        if (window == 0) return; // фокус переходит между окнами
+        if (window == 0) return; // focus is moving between windows
         if (IsGuest(window))
         {
             _programs.Add(Native.ProcessId(window));
@@ -69,10 +69,10 @@ public sealed class PopupGuests : IDisposable
     {
         if (_before.Contains(window) || !Native.IsWindowVisible(window)) return false;
         if (Native.ProcessId(window) == Environment.ProcessId || Native.BelongsTo(window, _popup)) return false;
-        // Части самой Windows: рабочий стол, панель задач, «Пуск», Alt+Tab.
+        // Parts of Windows itself: desktop, taskbar, Start, Alt+Tab.
         if (Native.ClassName(window) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
             or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow" or "ForegroundStaging") return false;
-        return Native.ProcessName(window) != "msedgewebview2"; // окна движка страниц
+        return Native.ProcessName(window) != "msedgewebview2"; // page engine windows
     }
 
     public void Dispose() => _watcher.Dispose();

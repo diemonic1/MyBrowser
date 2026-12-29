@@ -2,7 +2,7 @@ using System.IO.Compression;
 
 namespace MyBrowser.UnitTests;
 
-/// <summary>Папки движка инкогнито: удаляются только свои и только отпущенные движком, в экспорт не попадают.</summary>
+/// <summary>Incognito engine folders: only own ones released by the engine are deleted, none gets into an export.</summary>
 public class IncognitoFoldersTests
 {
     private const string Page = "https://incognito-only.test/";
@@ -22,14 +22,14 @@ public class IncognitoFoldersTests
     }
 
     [Fact]
-    public void Способ_зависит_от_разрешённых_расширений()
+    public void Method_depends_on_the_allowed_extensions()
     {
         Assert.Equal(IncognitoStorage.Private, IncognitoFolders.Choose(anyExtensionAllowed: false));
         Assert.Equal(IncognitoStorage.TempFolder, IncognitoFolders.Choose(anyExtensionAllowed: true));
     }
 
     [Fact]
-    public void Временная_папка_закрывается_до_первого_файла_а_приватной_это_не_нужно()
+    public void Temporary_folder_is_closed_before_the_first_file_and_a_private_one_does_not_need_it()
     {
         TestData.ClearStore();
         var closed = new List<string>();
@@ -42,17 +42,17 @@ public class IncognitoFoldersTests
     }
 
     [Fact]
-    public void Папка_сессии_удаляется_вместе_со_страницами()
+    public void Session_folder_is_deleted_together_with_the_pages()
     {
         TestData.ClearStore();
         var folder = WithPage(New(IncognitoStorage.TempFolder));
         Assert.True(IncognitoFolders.Remove(folder, TimeSpan.Zero));
         Assert.False(Directory.Exists(folder));
-        Assert.True(IncognitoFolders.Remove(folder, TimeSpan.Zero)); // второй раз — уже нечего
+        Assert.True(IncognitoFolders.Remove(folder, TimeSpan.Zero)); // the second time there is nothing left
     }
 
     [Fact]
-    public void Папку_которую_держит_движок_не_трогают_а_следующая_уборка_удаляет()
+    public void Folder_held_by_the_engine_is_not_touched_and_the_next_cleanup_deletes_it()
     {
         TestData.ClearStore();
         var folder = WithPage(New(IncognitoStorage.Private));
@@ -68,7 +68,7 @@ public class IncognitoFoldersTests
     }
 
     [Fact]
-    public void Уборка_удаляет_только_свои_папки_и_не_идущую_сессию()
+    public void Cleanup_deletes_only_own_folders_and_not_the_running_session()
     {
         TestData.ClearStore();
         var (left, current) = (WithPage(New(IncognitoStorage.Private)), WithPage(New(IncognitoStorage.Private)));
@@ -78,7 +78,7 @@ public class IncognitoFoldersTests
         Assert.False(Directory.Exists(left));
         Assert.True(Directory.Exists(current));
         foreach (var name in foreign) Assert.True(File.Exists(Path.Combine(IncognitoFolders.Root, name, "f")), name);
-        // То же имя в другом месте — не наше.
+        // The same name in another place is not ours.
         var elsewhere = Path.Combine(ProfileStore.WebRoot, "i-0123456789abcdef");
         TestData.WriteText(elsewhere, "f", "x");
         Assert.False(IncognitoFolders.Remove(elsewhere, TimeSpan.Zero));
@@ -86,13 +86,13 @@ public class IncognitoFoldersTests
     }
 
     [Fact]
-    public void Пока_открыто_инкогнито_в_журнале_нет_адресов()
+    public void While_incognito_is_open_the_log_has_no_addresses()
     {
         TestData.ClearStore();
         var log = Path.Combine(Store.Dir, "errors.log");
         void Fail(string where)
         {
-            try { throw new IOException("Не открылось " + where, new IOException("сервер clinic.example.com не ответил")); }
+            try { throw new IOException("Did not open " + where, new IOException("server clinic.example.com did not answer")); }
             catch (Exception ex) { Journal.Log(ex); }
         }
         try
@@ -104,7 +104,7 @@ public class IncognitoFoldersTests
             Assert.DoesNotContain("incognito-only", text);
             Assert.DoesNotContain("clinic", text);
             Assert.Contains("System.IO.IOException", text);
-            Assert.Contains(nameof(IncognitoFoldersTests), text); // стек остаётся: по нему ошибку и ищут
+            Assert.Contains(nameof(IncognitoFoldersTests), text); // the stack stays: the error is searched by it
         }
         finally { PrivateJournal.Incognito = false; }
         Assert.False(ErrorReports.Paused);
@@ -113,7 +113,7 @@ public class IncognitoFoldersTests
     }
 
     [Fact]
-    public void Инкогнито_не_попадает_в_экспорт()
+    public void Incognito_does_not_get_into_an_export()
     {
         TestData.ClearStore();
         TestData.WriteText(Store.Dir, "config.json", "{}");

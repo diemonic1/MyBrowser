@@ -6,10 +6,10 @@ namespace MyBrowser.Next;
 
 public sealed partial class MainWindow
 {
-    /// <summary>Скрытая страница для «Данных сайтов», если в профиле ещё не открыто ни одной (обычно не нужна).</summary>
+    /// <summary>Hidden page for "Site data" if the profile has none open yet (usually not needed).</summary>
     private PageView? _siteDataView;
 
-    /// <summary>Движок текущего профиля: любая открытая страница — у всех приложений и вкладок профиля он общий.</summary>
+    /// <summary>The current profile's engine: any open page — all apps and tabs of the profile share it.</summary>
     public async Task<CoreWebView2?> SiteDataViewAsync()
     {
         var context = WindowContext;
@@ -22,7 +22,7 @@ public sealed partial class MainWindow
             if (_siteDataView != null)
             {
                 _pages.Children.Remove(_siteDataView);
-                try { _siteDataView.Close(); } catch { /* уже закрыта */ }
+                try { _siteDataView.Close(); } catch { /* already closed */ }
             }
             _siteDataView = new PageView(context) { Visibility = Visibility.Collapsed };
             _pages.Children.Add(_siteDataView);
@@ -37,12 +37,12 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Профиль закрывается: скрытая страница для «Данных сайтов» тоже.</summary>
+    /// <summary>The profile is closing: the hidden "Site data" page too.</summary>
     private void CloseSiteDataView()
     {
         if (_siteDataView == null) return;
         _pages.Children.Remove(_siteDataView);
-        try { _siteDataView.Close(); } catch { /* уже закрыта */ }
+        try { _siteDataView.Close(); } catch { /* already closed */ }
         _siteDataView = null;
     }
 }

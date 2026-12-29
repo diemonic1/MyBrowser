@@ -5,10 +5,10 @@ using Microsoft.Web.WebView2.Core;
 
 namespace MyBrowser.Next;
 
-/// <summary>Сетевые мелочи, общие для окна и приложений.</summary>
+/// <summary>Small network things shared by the window and apps.</summary>
 public static class Network
 {
-    /// <summary>Ошибка загрузки из-за сети (а не отмена перехода и не ответ сайта).</summary>
+    /// <summary>A load error caused by the network (not a cancelled navigation and not a site response).</summary>
     public static bool IsNetworkError(CoreWebView2WebErrorStatus status) => status is
         CoreWebView2WebErrorStatus.Disconnected or CoreWebView2WebErrorStatus.ConnectionAborted
         or CoreWebView2WebErrorStatus.ConnectionReset or CoreWebView2WebErrorStatus.CannotConnect
@@ -16,8 +16,8 @@ public static class Network
         or CoreWebView2WebErrorStatus.ServerUnreachable;
 
     /// <summary>
-    /// Как выглядит сеть сейчас: есть ли она, какие адаптеры работают, их IPv4-адреса и шлюзы. События сети приходят
-    /// и без настоящих изменений (обновился адрес IPv6, виртуальный адаптер), а перезагрузка приложений из-за них — лишняя.
+    /// What the network looks like now: whether there is one, which adapters work, their IPv4 addresses and gateways. Network events also come
+    /// without real changes (an IPv6 address updated, a virtual adapter), and reloading apps because of them is pointless.
     /// </summary>
     public static string Signature()
     {
@@ -39,61 +39,61 @@ public static class Network
         catch (Exception ex)
         {
             Journal.Log(ex);
-            return Guid.NewGuid().ToString(); // не узнали — считаем, что сеть поменялась
+            return Guid.NewGuid().ToString(); // could not find out — assume the network changed
         }
     }
 
-    /// <summary>Открывает адрес в браузере, выбранном в Windows по умолчанию, и даёт ему забрать фокус.</summary>
+    /// <summary>Opens an address in the Windows default browser and lets it take focus.</summary>
     public static void OpenExternally(string url)
     {
-        // Щелчок по ссылке был у нас, поэтому право вывести окно вперёд сейчас у нас: передаём его любому процессу —
-        // иначе Windows может оставить уже запущенный браузер позади и только мигнуть его кнопкой на панели задач.
-        try { Native.AllowSetForegroundWindow(-1 /* ASFW_ANY */); } catch { /* не критично */ }
+        // The link click was on our side, so we hold the right to bring a window forward: pass it to any process —
+        // otherwise Windows may leave an already running browser behind and only flash its taskbar button.
+        try { Native.AllowSetForegroundWindow(-1 /* ASFW_ANY */); } catch { /* not critical */ }
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception ex) { Journal.Log(ex); }
     }
 }
 
 /// <summary>
-/// Связь приложений после обрыва сети и ссылки из приложений во внешний браузер.
+/// App connectivity after a network drop, and links from apps to an external browser.
 ///
-/// Обрыв: когда сеть пропадает и возвращается (переподключился VPN, сменился Wi-Fi, компьютер проснулся), страница
-/// приложения часто остаётся с «мёртвым» соединением: сайт не узнаёт, что соединение оборвалось (VPN рвёт его молча),
-/// и уведомления перестают приходить. Поэтому после любой смены сети приложения сами восстанавливают связь:
-/// скрытые (их сейчас не видно) перезагружаются, а открытым на экране сообщаем «сеть снова есть» — так не теряется
-/// то, что в них сейчас делают; открытое, но не загрузившееся из-за сети, тоже перезагружается.
-/// (Порт MainWindow.Network WPF-версии; «компьютер проснулся» приходит из скрытого окна — <see cref="SystemWindow"/>.)
+/// Drop: when the network disappears and returns (VPN reconnected, Wi-Fi changed, the computer woke up), an app
+/// page often stays with a "dead" connection: the site does not learn it broke (a VPN cuts it silently),
+/// and notifications stop arriving. So after any network change the apps restore connectivity themselves:
+/// hidden ones (not visible now) are reloaded, and those on screen are told "the network is back" — so what is
+/// being done in them is not lost; an open one that failed to load because of the network is reloaded too.
+/// (Port of MainWindow.Network of the WPF version; "the computer woke up" comes from a hidden window — <see cref="SystemWindow"/>.)
 /// </summary>
 public sealed partial class MainWindow
 {
     private DispatcherQueueTimer _netSettle = null!, _netRetry = null!;
 
-    /// <summary>Сеть, какой она была после прошлого восстановления связи (см. Network.Signature); null — ещё не знаем.</summary>
+    /// <summary>The network as it was after the last connectivity restore (see Network.Signature); null — not known yet.</summary>
     private string? _netBaseline;
-    /// <summary>За время ожидания сеть хоть раз была не такой, как раньше (VPN пропал и вернулся — в конце всё как было, но связь рвалась).</summary>
+    /// <summary>During the wait the network was different at least once (VPN vanished and returned — same in the end, but the link broke).</summary>
     private bool _netChanged;
-    /// <summary>Компьютер проснулся: восстанавливаем связь, даже если сеть выглядит так же.</summary>
+    /// <summary>The computer woke up: restore connectivity even if the network looks the same.</summary>
     private bool _netForce;
     private DateTime _lastRecoverUtc;
     private bool _recovering;
     private static readonly TimeSpan RecoverMinInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ReloadStagger = TimeSpan.FromMilliseconds(500);
 
-    /// <summary>Следит за сетью и сном компьютера, обрабатывает ссылки приложений.</summary>
+    /// <summary>Watches the network and computer sleep, handles app links.</summary>
     private void WatchNetwork()
     {
-        // Смена сети приходит пачкой событий (адаптер VPN пропал, появился, получил адрес) — ждём, пока она уляжется.
+        // A network change comes as a burst of events (VPN adapter gone, appeared, got an address) — wait until it settles.
         _netSettle = DispatcherQueue.CreateTimer();
         _netSettle.Interval = TimeSpan.FromSeconds(4);
         _netSettle.IsRepeating = false;
         _netSettle.Tick += async (_, _) => await SettleNetworkAsync();
-        // Страницы, которые не загрузились из-за сети, пробуем снова, даже если Windows не сообщила о смене сети.
+        // Pages that failed to load because of the network are retried even if Windows did not report a change.
         _netRetry = DispatcherQueue.CreateTimer();
         _netRetry.Interval = TimeSpan.FromSeconds(30);
         _netRetry.Tick += (_, _) => RetryFailedApps();
         _netRetry.Start();
 
-        // События сети приходят в фоновом потоке — там же и смотрим, какая сеть теперь (это может занять десятки мс).
+        // Network events arrive on a background thread — look at the current network right there (may take tens of ms).
         NetworkAddressChangedEventHandler onAddress = (_, _) => OnNetworkEvent();
         NetworkAvailabilityChangedEventHandler onAvailability = (_, _) => OnNetworkEvent();
         Action onResume = () => { _netForce = true; QueueRecover(); };
@@ -105,7 +105,7 @@ public sealed partial class MainWindow
             var sig = Network.Signature();
             UiThread.Post(() => _netBaseline ??= sig);
         });
-        // Подписки статические: без отписки они держали бы окно (и вызывали его) и после закрытия.
+        // Static subscriptions: without unsubscribing they would hold the window (and call it) after it closes.
         Closed += (_, _) =>
         {
             _netSettle.Stop();
@@ -115,7 +115,7 @@ public sealed partial class MainWindow
             SystemWindow.Resumed -= onResume;
         };
 
-        // Приложения: окна страниц и ссылки «в новом окне».
+        // Apps: page windows and "open in new window" links.
         Site.PageReady += OnAppPageReady;
         Site.NewWindowRequested += OnAppNewWindow;
         Closed += (_, _) =>
@@ -127,7 +127,7 @@ public sealed partial class MainWindow
 
     private void OnAppPageReady(Site site, CoreWebView2 cw) => AttachPageExtras(cw, site.Context, null, site);
 
-    /// <summary>Событие сети (фоновый поток): запоминаем, стала ли сеть другой, и ждём, пока всё уляжется.</summary>
+    /// <summary>A network event (background thread): remember whether the network became different, and wait for things to settle.</summary>
     private void OnNetworkEvent()
     {
         var sig = Network.Signature();
@@ -144,15 +144,15 @@ public sealed partial class MainWindow
         _netSettle.Start();
     }
 
-    /// <summary>Сеть улеглась: если она правда менялась (или компьютер проснулся) — восстанавливаем связь приложений.</summary>
+    /// <summary>The network settled: if it really changed (or the computer woke up), restore app connectivity.</summary>
     private async Task SettleNetworkAsync()
     {
         var sig = await Task.Run(Network.Signature);
         if (sig != _netBaseline) _netChanged = true;
         _netBaseline = sig;
         if (!_netChanged && !_netForce) return;
-        if (!NetworkInterface.GetIsNetworkAvailable()) return; // сети нет — дождёмся, когда появится (флаги остаются)
-        // Не чаще раза в 15 секунд (кроме пробуждения): сеть, которая «дребезжит», не должна без конца перезагружать приложения.
+        if (!NetworkInterface.GetIsNetworkAvailable()) return; // no network — wait until it appears (the flags stay)
+        // At most once per 15 seconds (except wake-up): a "flapping" network must not reload apps endlessly.
         var wait = RecoverMinInterval - (DateTime.UtcNow - _lastRecoverUtc);
         if (!_netForce && wait > TimeSpan.Zero)
         {
@@ -168,8 +168,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Сеть поменялась и снова есть: приложения заново устанавливают связь. Перезагрузки — по одной, с паузой
-    /// в полсекунды: все сразу нагружали компьютер и подвешивали окно.
+    /// The network changed and is back: apps re-establish connections. Reloads go one at a time with a half-second
+    /// pause: all at once they loaded the computer and froze the window.
     /// </summary>
     private async Task RecoverConnectionsAsync()
     {
@@ -187,7 +187,7 @@ public sealed partial class MainWindow
                     if (site.LoadFailed || !site.IsInPopup)
                     {
                         if (reloaded) await Task.Delay(ReloadStagger);
-                        if (!site.IsAlive || site.View?.CoreWebView2 != cw) continue; // пока ждали, приложение выгрузили
+                        if (!site.IsAlive || site.View?.CoreWebView2 != cw) continue; // the app was unloaded while waiting
                         cw.Reload();
                         reloaded = true;
                     }
@@ -209,12 +209,12 @@ public sealed partial class MainWindow
         }
     }
 
-    // ───────────────────────────── ссылки из приложений ─────────────────────────────
+    // ───────────────────────────── links from apps ─────────────────────────────
 
     /// <summary>
-    /// Ссылка из приложения — во внешний браузер, если так выбрано для панели, с которой приложение открыто
-    /// (открытое в самом окне браузера считается открытым с боковой). Окна входа в аккаунт (window.open с размером)
-    /// и пустые окна, в которые страница потом сама что-то загрузит, всегда остаются здесь — иначе вход не сработает.
+    /// A link from an app goes to the external browser if so chosen for the panel the app is opened from
+    /// (one opened in the browser window itself counts as from the sidebar). Account sign-in windows (window.open with a size)
+    /// and empty windows the page later loads something into always stay here — otherwise sign-in fails.
     /// </summary>
     private bool OpensExternally(Site app, CoreWebView2NewWindowRequestedEventArgs e)
     {
@@ -225,14 +225,14 @@ public sealed partial class MainWindow
             var f = e.WindowFeatures;
             if (f.HasSize || f.HasPosition || !f.ShouldDisplayToolbar) return false;
         }
-        catch { /* признаков окна нет */ }
+        catch { /* no window features */ }
         var target = _edge?.SourceOf(app) == PopupSource.Edge ? _ui.EdgeLinks : _ui.SidebarLinks;
         return target == LinkTarget.External;
     }
 
     /// <summary>
-    /// Ссылка «в новом окне» из приложения: во внешний браузер (по настройке) или новой вкладкой браузера. Попап приложения
-    /// при этом убирается, чтобы он не заслонял открытое.
+    /// An app's "new window" link: to the external browser (by setting) or as a new browser tab. The app popup
+    /// is then removed so it does not cover what was opened.
     /// </summary>
     private void OnAppNewWindow(Site app, CoreWebView2NewWindowRequestedEventArgs e)
     {
@@ -247,9 +247,9 @@ public sealed partial class MainWindow
         }
         var near = app.View?.XamlRoot?.ContentIslandEnvironment is { } island ? Microsoft.UI.Win32Interop.GetWindowFromWindowId(island.AppWindowId) : 0;
         if (near == 0 || !Native.IsWindowVisible(near)) near = (Focused ?? this)._hwnd;
-        // Вынесли видео приложения: «вернуться» открывает приложение там же, где по щелчку на уведомлении.
+        // An app video was taken out: "back to tab" opens the app where a notification click would.
         if (VideoWindow.TryOpen(e, app.Context, app.View, near, () => OpenFromNotification(app, null), ex => SayNotOpened(ex, app.Context))) return;
-        // «Картинка в картинке» попап не заслоняет; всплывающее окно (вход) открылось бы под ним — попап убирается.
+        // Picture-in-picture does not cover the popup; a pop-up window (sign-in) would open under it — the popup is removed.
         if (TryOpenPageWindow(e, app.Picture, app.Context, app.View, near, null))
         {
             if (PageWindow.All.LastOrDefault() is { IsPicture: false }) _edge?.ClosePopup();
@@ -265,8 +265,8 @@ public sealed partial class MainWindow
             });
             return;
         }
-        // Новой вкладкой — в окне браузера, с которым работают (их может быть несколько). Вкладка получает настоящее новое окно
-        // движка: вход через всплывающее окно (Google, Microsoft) возвращается в приложение (WPF: OnNewWindow, e.NewWindow).
+        // New tab — in the browser window in use (there can be several). The tab gets a real new engine
+        // window: sign-in through a pop-up (Google, Microsoft) returns to the app (WPF: OnNewWindow, e.NewWindow).
         var w = Focused ?? this;
         if (e.IsUserInitiated)
         {

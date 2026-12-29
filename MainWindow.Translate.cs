@@ -6,8 +6,8 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Перевод страницы: кнопка-«пилюля» между строкой адреса и расширениями. Видна, только если страница не на языке системы.
-// Слева — «Перевести» (потом «Оригинал»), справа стрелка — на какой язык. Сам перевод — PageTranslation.
+// Page translation: a "pill" button between the address bar and extensions. Visible only if the page is not in the system language.
+// Left — "Translate" (then "Original"), right an arrow — the target language. Translation itself — PageTranslation.
 public sealed partial class MainWindow
 {
     private Border _translate = null!;
@@ -37,7 +37,7 @@ public sealed partial class MainWindow
         };
         Grid.SetColumn(_translate, 4);
         bar.Children.Add(_translate);
-        // Узкое окно — только значок, строке адреса нужнее место.
+        // Narrow window — icon only, the address bar needs the room more.
         bar.SizeChanged += (_, e) => _translateText.Visibility = e.NewSize.Width < 640 ? Visibility.Collapsed : Visibility.Visible;
         Hint.Attach(main, TranslateHint, this, () => HintSide.Below);
         Hint.Attach(_translateArrow, () => L.T("translate.choose_language"), this, () => HintSide.Below);
@@ -88,8 +88,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Перевод в меню правой кнопки: на самой странице (не на ссылке, картинке, выделенном тексте или поле ввода). В отличие от
-    /// кнопки есть и на странице на языке системы или с неопределённым языком — тогда только выбор языка.
+    /// Translation in the right-click menu: on the page itself (not on a link, image, selected text or input field). Unlike
+    /// the button it is there on pages in the system language or of undetermined language too — then only the language choice.
     /// </summary>
     private void AddTranslateItems(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, BrowserTab tab)
     {
@@ -104,7 +104,7 @@ public sealed partial class MainWindow
             return item;
         }
 
-        var icon = PageMenu.Picture("translate"); // у первого пункта группы
+        var icon = PageMenu.Picture("translate"); // on the first item of the group
         var items = new List<CoreWebView2ContextMenuItem>();
         if (t.State == TranslateState.Offered) items.Add(Command(L.T("translate.menu_translate"), () => t.Translate(t.To), icon));
         if (t.State == TranslateState.Failed) items.Add(Command(L.T("translate.menu_retry"), () => t.Translate(t.To), icon));
@@ -114,7 +114,7 @@ public sealed partial class MainWindow
             if (code != t.From) languages.Children.Add(Command(PageTranslation.NameOf(code), () => t.Translate(code)));
         items.Add(languages);
 
-        // Своей группой перед «Просмотреть код» движка; его нет — в конце.
+        // As its own group before the engine's "Inspect"; if absent — at the end.
         var at = e.MenuItems.Count;
         for (var i = 0; i < e.MenuItems.Count; i++)
             if (e.MenuItems[i].Name == "inspectElement") { at = i; break; }
@@ -123,7 +123,7 @@ public sealed partial class MainWindow
         e.MenuItems.Insert(at, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
     }
 
-    /// <summary>Выбор языка сразу переводит на него. Язык страницы в списке не нужен.</summary>
+    /// <summary>Choosing a language translates into it at once. The page language is not needed in the list.</summary>
     private void ShowTranslateMenu()
     {
         if (_active?.Translation is not { } t) return;

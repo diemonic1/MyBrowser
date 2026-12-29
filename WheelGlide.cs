@@ -9,16 +9,16 @@ using Windows.System;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Плавная прокрутка колесом (настройки — раздел «Прокрутка», docs/ARCHITECTURE.md, п. 55). Щелчок колеса до движка не доходит:
-/// вместо него программа на каждый кадр экрана отправляет мелкие шаги того же колеса. Большая часть щелчка уходит сразу,
-/// остаток — на торможение. Шаги проходят через собственную плавность движка — она и убирает дрожь.
-/// <para>Скрипты страницы прокрутку не задерживают. Где страница забирает колесо себе (карты, редакторы), щелчки идут как обычно.</para>
+/// Smooth wheel scrolling (settings, "Scrolling" section, docs/ARCHITECTURE.md, item 55). The wheel notch does not reach the engine:
+/// instead the program sends small steps of the same wheel on every screen frame. Most of a notch goes at once,
+/// the rest into deceleration. The steps pass through the engine's own smoothing, which removes the jitter.
+/// <para>Page scripts do not delay scrolling. Where the page takes the wheel for itself (maps, editors), notches go as usual.</para>
 /// </summary>
 internal sealed class WheelGlide
 {
     private const string Message = "mb:wheel:";
 
-    // Забрала ли страница колесо, видно только после её обработчиков. Места запоминаются: над ними программа знает ответ ещё до щелчка.
+    // Whether the page took the wheel is seen only after its handlers. Places are remembered: over them the program knows the answer before a notch.
     internal const string Script = """
         (function () {
           if (window.__mbWheelOn) return;
@@ -30,7 +30,7 @@ internal sealed class WheelGlide
             if (!e.isTrusted || e.ctrlKey) return;
             var t = e.composedPath()[0];
             setTimeout(function () {
-              var s = e.defaultPrevented ? 'own' : 'free'; // неотменяемое событие — страница его не забирает
+              var s = e.defaultPrevented ? 'own' : 'free'; // a non-cancelable event: the page does not take it
               if (t && typeof t === 'object') known.set(t, s);
               tell(s);
             }, 0);
@@ -45,13 +45,13 @@ internal sealed class WheelGlide
 
     private readonly WebView2 _view;
     private readonly object _gate = new();
-    /// <summary>Остатки щелчков: сколько единиц колеса ещё отдать и сколько прошло времени.</summary>
+    /// <summary>Notch remainders: how many wheel units are left to give and how much time passed.</summary>
     private readonly List<(double Units, double Length, double Time)> _rest = [];
-    /// <summary>Свои шаги, которые ещё не вернулись к нам событием: приходят по порядку, но могут склеиться между собой и с настоящим щелчком.</summary>
+    /// <summary>Own steps not yet returned to us as events: they arrive in order but may merge with each other and with a real notch.</summary>
     private readonly List<(int Units, long At)> _sent = [];
-    /// <summary>Щелчки за последние <see cref="SpinMs"/> — по ним видно, что колесо раскрутили.</summary>
+    /// <summary>Notches during the last <see cref="SpinMs"/>: they show that the wheel was spun.</summary>
     private readonly List<(int Count, long At)> _recent = [];
-    /// <summary>Раскрученное колесо (без отсечек): 6 щелчков за 0,2 с, то есть 30 в секунду. Пальцем с отсечками столько подолгу не накрутить.</summary>
+    /// <summary>A spun wheel (no detents): 6 notches in 0.2 s, that is 30 per second. A finger with detents cannot sustain that.</summary>
     private const int SpinMs = 200, SpinNotches = 6;
     private bool _running, _pageOwns, _spin;
     private double _ready, _boost = 1;
@@ -62,8 +62,8 @@ internal sealed class WheelGlide
     public WheelGlide(WebView2 view)
     {
         _view = view;
-        view.PointerWheelChanged += (_, e) => OnWheel(e); // раньше обработчиков движка: они подписываются при подключении
-        view.PointerExited += (_, _) => Stop(); // остаток не должен достаться соседнему окну
+        view.PointerWheelChanged += (_, e) => OnWheel(e); // before the engine's handlers: they subscribe at attach
+        view.PointerExited += (_, _) => Stop(); // the remainder must not go to a neighboring window
         view.Unloaded += (_, _) => Stop();
     }
 
@@ -72,7 +72,7 @@ internal sealed class WheelGlide
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(Script);
         cw.WebMessageReceived += (_, e) => OnMessage(e);
         cw.ContentLoading += (_, _) => { _pageOwns = false; Stop(); };
-        var frames = new HashSet<CoreWebView2Frame>(); // держим ссылки: иначе сборщик мусора уберёт рамку вместе с обработчиком
+        var frames = new HashSet<CoreWebView2Frame>(); // keep references: otherwise the GC removes the frame with its handler
         cw.FrameCreated += (_, e) =>
         {
             var frame = e.Frame;
@@ -85,7 +85,7 @@ internal sealed class WheelGlide
     private void OnMessage(CoreWebView2WebMessageReceivedEventArgs e)
     {
         string? m = null;
-        try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+        try { m = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
         if (m == null || !m.StartsWith(Message, StringComparison.Ordinal)) return;
         _pageOwns = m.EndsWith("own", StringComparison.Ordinal);
         if (_pageOwns) Stop();
@@ -96,7 +96,7 @@ internal sealed class WheelGlide
         var p = e.GetCurrentPoint(_view).Properties;
         if (p.IsHorizontalMouseWheel) return;
         var notches = Split(p.MouseWheelDelta, out var own);
-        if (notches == 0) return; // свой шаг, тачпад или колесо с плавным шагом — это ведёт движок
+        if (notches == 0) return; // own step, touchpad or smooth-step wheel: the engine handles it
         var s = Session.Ui;
         var keys = e.KeyModifiers;
         var allowed = keys == VirtualKeyModifiers.None || (keys == VirtualKeyModifiers.Shift && s.WheelGlideHorizontal);
@@ -105,17 +105,17 @@ internal sealed class WheelGlide
             Stop();
             return;
         }
-        e.Handled = true; // до движка не доходит
+        e.Handled = true; // does not reach the engine
         lock (_gate)
         {
             if (keys != _keys) Clear();
             _keys = keys;
-            _ready += own; // вместе с настоящим щелчком пришёл и свой шаг — вернуть его
+            _ready += own; // an own step came with the real notch: give it back
             Add(notches, s);
             if (_running) return;
             _running = true;
         }
-        new Thread(Run) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "Прокрутка" }.Start();
+        new Thread(Run) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "Scrolling" }.Start();
     }
 
     private void Add(double units, UiSettings s)
@@ -135,7 +135,7 @@ internal sealed class WheelGlide
         units *= Math.Clamp(s.WheelGlideStep, 0.3, 5) * _boost;
         if (_spin)
         {
-            // Крутят очень быстро: без своего торможения, всё сразу движку — страница идёт за колесом и встаёт вместе с ним.
+            // Very fast spinning: no own deceleration, everything to the engine at once; the page follows the wheel and stops with it.
             foreach (var r in _rest) _ready += r.Units * (1 - Path(r.Time / r.Length));
             _rest.Clear();
             _ready += units;
@@ -147,7 +147,7 @@ internal sealed class WheelGlide
         _rest.Add((units * (1 - first), length, 0));
     }
 
-    /// <summary>Доля щелчка, которая уходит сразу. Подобрано на глаз вместе с пользователем: 100 мс — 0,73; чем мягче, тем меньше.</summary>
+    /// <summary>Share of a notch that goes at once. Chosen by eye with the user: 100 ms is 0.73; the softer, the smaller.</summary>
     internal static double FirstPart(double ms)
     {
         ReadOnlySpan<(double Ms, double Part)> points = [(30, 0.9), (70, 0.8), (100, 0.73), (135, 0.65), (200, 0.5), (250, 0.42), (400, 0.25)];
@@ -172,7 +172,7 @@ internal sealed class WheelGlide
 
     private void Clear() { _rest.Clear(); _ready = 0; }
 
-    // ───────────────────────────── шаги на каждый кадр ─────────────────────────────
+    // ───────────────────────────── steps per frame ─────────────────────────────
 
     private void Run()
     {
@@ -188,13 +188,13 @@ internal sealed class WheelGlide
                 var passed = (now - last) * 1000.0 / Stopwatch.Frequency;
                 if (passed < 1) { Thread.Sleep(1); continue; }
                 last = now;
-                // Время считаем целыми кадрами, а не по пробуждению потока: оно неровное, и шаги выходили бы вразнобой.
+                // Time is counted in whole frames, not by thread wakeups: those are uneven and the steps would come out ragged.
                 if (passed is > 3 and < 20) { period = first ? passed : period + (passed - period) * 0.05; first = false; }
                 var step = Math.Min(40, Math.Max(1, Math.Round(passed / period)) * period);
                 int units;
                 lock (_gate)
                 {
-                    if (KeysNow() != _keys) Clear(); // нажали Ctrl посреди прокрутки — остаток стал бы масштабом
+                    if (KeysNow() != _keys) Clear(); // Ctrl pressed mid-scroll: the remainder would become zoom
                     for (var i = _rest.Count - 1; i >= 0; i--)
                     {
                         var (total, length, time) = _rest[i];
@@ -202,8 +202,8 @@ internal sealed class WheelGlide
                         _ready += total * (Path(next / length) - Path(time / length));
                         if (next >= length) _rest.RemoveAt(i); else _rest[i] = (total, length, next);
                     }
-                    // Обычный щелчок раскладываем на несколько кадров. Но очередь копиться не должна: иначе страница отстаёт от колеса
-                    // и едет сама, когда его уже остановили.
+                    // An ordinary notch is spread over several frames. But the queue must not pile up, or the page lags behind the wheel
+                    // and keeps going after it has stopped.
                     var cap = _spin ? 20_000 : Math.Clamp(Math.Max(6 * step, Math.Abs(_ready) / 4), 37, 113);
                     units = Recognizable((int)Math.Clamp(Math.Round(_ready), -cap, cap));
                     _ready -= units;
@@ -220,12 +220,12 @@ internal sealed class WheelGlide
         }
     }
 
-    /// <summary>Путь торможения: скорость ровно спадает до нуля, без долгого хвоста по пикселю.</summary>
+    /// <summary>Deceleration path: speed falls evenly to zero, without a long one-pixel tail.</summary>
     private static double Path(double t) => t * (2 - t);
 
     /// <summary>
-    /// Шаг, который не спутать с настоящим щелчком (они кратны 120): у крупных остаток от деления на 120 — от 1 до 37, поэтому и три
-    /// склеившихся подряд не дают кратного. Что срезали, уйдёт следующим кадром.
+    /// A step not confusable with a real notch (those are multiples of 120): for large ones the remainder mod 120 is from 1 to 37, so even three
+    /// merged in a row do not make a multiple. What was cut off goes with the next frame.
     /// </summary>
     private static int Recognizable(int units)
     {
@@ -238,8 +238,8 @@ internal sealed class WheelGlide
     }
 
     /// <summary>
-    /// Сколько в событии настоящих щелчков колеса (0 — ни одного), остальное (<paramref name="own"/>) — свои шаги.
-    /// Сомнительное считаем своим: движок просто проедет его как есть. Наоборот нельзя — свои шаги, принятые за щелчки, раскручивали бы прокрутку без конца.
+    /// How many real wheel notches the event holds (0: none), the rest (<paramref name="own"/>) is own steps.
+    /// Doubtful ones count as own: the engine just scrolls them as is. The reverse is not allowed: own steps taken for notches would spin scrolling forever.
     /// </summary>
     private int Split(int delta, out int own)
     {
@@ -261,7 +261,7 @@ internal sealed class WheelGlide
             if (_sent.Count == 0) return 0;
             for (var left = size; _sent.Count > 0 && left > 0; _sent.RemoveAt(0)) left -= Math.Abs(_sent[0].Units);
             if (size < 120 || size <= waiting || large) return 0;
-            // Мелкий свой шаг склеился с настоящим щелчком (страница подвисала).
+            // A small own step merged with a real notch (the page hiccuped).
             own = delta % 120;
             return delta - own;
         }
@@ -281,7 +281,7 @@ internal sealed class WheelGlide
 
     private static bool _noClock;
 
-    /// <summary>Ждёт следующий кадр экрана. Часов композитора нет в Windows 10 — там кадр ждёт DwmFlush (по основному монитору).</summary>
+    /// <summary>Waits for the next screen frame. Windows 10 has no compositor clock; there DwmFlush waits for a frame (of the primary monitor).</summary>
     private static void WaitFrame()
     {
         if (!_noClock)

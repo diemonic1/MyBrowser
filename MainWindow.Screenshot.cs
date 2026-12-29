@@ -5,10 +5,10 @@ using Windows.Storage.Streams;
 
 namespace MyBrowser.Next;
 
-// Скриншот всей страницы: пункт меню правой кнопки на странице вкладки. Сама съёмка — PageShooter (Core), окно со снимком — DialogHost.Screenshot.
+// Screenshot of the whole page: an item of the right-click menu on a tab page. The capture itself — PageShooter (Core), the preview window — DialogHost.Screenshot.
 public sealed partial class MainWindow
 {
-    /// <summary>Пункт — на самой странице (не на ссылке, картинке, выделенном тексте или поле ввода), рядом с переводом.</summary>
+    /// <summary>The item is on the page itself (not on a link, image, selected text or input field), next to translation.</summary>
     private void AddScreenshotItem(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, BrowserTab tab)
     {
         var target = e.ContextMenuTarget;
@@ -18,7 +18,7 @@ public sealed partial class MainWindow
         var item = PageMenu.Item(cw, L.T("page_menu.screenshot"), CoreWebView2ContextMenuItemKind.Command, PageMenu.Picture("screenshot"));
         item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => _ = Host(tab).ScreenshotAsync(tab));
 
-        // Перед «Просмотреть код» движка (там же группа перевода); его нет — в конце.
+        // Before the engine's "Inspect" (the translation group is there too); if absent — at the end.
         var at = e.MenuItems.Count;
         for (var i = 0; i < e.MenuItems.Count; i++)
             if (e.MenuItems[i].Name == "inspectElement") { at = i; break; }
@@ -31,13 +31,13 @@ public sealed partial class MainWindow
     private async Task ScreenshotAsync(BrowserTab tab)
     {
         if (tab.Capturing || tab.Removed || tab.View.CoreWebView2 is not { } cw) return;
-        tab.Capturing = true; // снимок для карточки вкладки в это время не делается
+        tab.Capturing = true; // no tab card snapshot is taken meanwhile
         var (_, close) = _dialogs.ForPage().Progress(L.T("screenshot.progress_title"), L.T("screenshot.progress_text"));
         try
         {
             var shot = await new PageShooter((method, json) => cw.CallDevToolsProtocolMethodAsync(method, json).AsTask()).TakeAsync();
             var shown = await _dialogs.OpenScreenshotAsync(shot, () => SaveScreenshotAsync(shot), () => CopyScreenshotAsync(shot, tab.Context));
-            close(); // окно со снимком уже поверх — затемнение не мигает
+            close(); // the screenshot window is already on top — the dimming does not flicker
             await shown;
         }
         catch (Exception ex)

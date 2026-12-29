@@ -3,16 +3,16 @@ using Windows.ApplicationModel.DataTransfer;
 
 namespace MyBrowser.Next;
 
-/// <summary>Буфер обмена для скопированного со страниц.</summary>
+/// <summary>Clipboard for what is copied from pages.</summary>
 internal static class CopyBuffer
 {
-    /// <summary>Кладёт в буфер; остаётся там и после выхода из программы. Буфер занят — исключение.</summary>
-    /// <param name="incognito">Из инкогнито: в журнал буфера Windows (Win+V) и на другие устройства не попадает.</param>
+    /// <summary>Puts into the clipboard; stays there after the program exits. Clipboard busy: exception.</summary>
+    /// <param name="incognito">From incognito: does not get into the Windows clipboard history (Win+V) or to other devices.</param>
     public static void Set(DataPackage data, bool incognito)
     {
         if (!incognito) Clipboard.SetContent(data);
         else if (!Clipboard.SetContentWithOptions(data, new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false }))
-            throw new COMException("Буфер обмена занят");
+            throw new COMException("The clipboard is busy");
         Clipboard.Flush();
     }
 }

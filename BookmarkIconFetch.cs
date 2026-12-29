@@ -4,9 +4,9 @@ using System.Text.Json;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Фоновая загрузка иконок закладок, у которых их нет. Запрашивается только корень сайта (/apple-touch-icon.png, /favicon.ico,
-/// иконки главной страницы), а не сам адрес закладки: за адресом может быть действие (вебхук, кнопка), и запрос его запускал.
-/// Адреса локальной сети не запрашиваются совсем. Сайт, у которого иконки не нашлось, проверяется снова через несколько дней.
+/// Background download of icons for bookmarks that have none. Only the site root is requested (/apple-touch-icon.png, /favicon.ico,
+/// icons of the home page), not the bookmark address itself: an address may trigger an action (webhook, button), and a request ran it.
+/// Local network addresses are not requested at all. A site where no icon was found is checked again after a few days.
 /// </summary>
 public static class BookmarkIconFetch
 {
@@ -17,13 +17,13 @@ public static class BookmarkIconFetch
     private static bool _started, _running, _again;
     private static int _wanted;
 
-    /// <summary>Начать следить за закладками (открытие профиля — тоже их изменение). Вызывать в потоке интерфейса.</summary>
+    /// <summary>Start watching bookmarks (opening a profile also counts as their change). Call on the UI thread.</summary>
     public static void Start()
     {
         if (_started) return;
         _started = true;
         Session.Bookmarks.Changed += () => Schedule(TimeSpan.FromSeconds(5));
-        Schedule(TimeSpan.FromSeconds(15)); // запуск программы не нагружаем
+        Schedule(TimeSpan.FromSeconds(15)); // do not load program startup
     }
 
     private static async void Schedule(TimeSpan delay)
@@ -32,7 +32,7 @@ public static class BookmarkIconFetch
         {
             var mine = ++_wanted;
             await Task.Delay(delay);
-            if (mine != _wanted) return; // закладки снова поменялись — ждём, пока правки закончатся
+            if (mine != _wanted) return; // bookmarks changed again: wait until the edits are over
             if (_running) { _again = true; return; }
             _running = true;
             try
@@ -60,13 +60,13 @@ public static class BookmarkIconFetch
         var failed = new System.Collections.Concurrent.ConcurrentBag<string>();
         await Task.Run(() => Parallel.ForEachAsync(sites, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (site, _) =>
         {
-            if (Session.Files != files) return; // профиль закрыли
+            if (Session.Files != files) return; // the profile was closed
             if (!await IsPublicAsync(site.Root)) return;
             var icon = await IconFetch.FetchBestAsync(site.Root.ToString(), goodEnough: EnoughPx);
             if (icon == null) { failed.Add(site.Host); return; }
             UiThread.Post(() =>
             {
-                // Пока искали, сайт могли открыть — его собственный значок главнее.
+                // While we were looking, the site could have been opened: its own icon takes precedence.
                 if (Session.Files == files && TabIcons.ReadBytes(files, site.Root.ToString()) == null)
                     TabIcons.Save(files, site.Root.ToString(), icon.Png);
             });
@@ -77,7 +77,7 @@ public static class BookmarkIconFetch
         files.WriteText(MissesFile, JsonSerializer.Serialize(misses));
     }
 
-    /// <summary>Сайты закладок, у которых нет ни значка сайта, ни значка самой страницы.</summary>
+    /// <summary>Bookmark sites that have neither a site icon nor an icon of the page itself.</summary>
     private static List<(string Host, Uri Root)> FindMissing(ProfileFiles files, List<string> urls, Dictionary<string, DateTime> misses)
     {
         var result = new Dictionary<string, Uri>(StringComparer.OrdinalIgnoreCase);
@@ -87,12 +87,12 @@ public static class BookmarkIconFetch
             var host = UrlUtil.HostOf(url);
             if (host.Length == 0 || result.ContainsKey(host) || misses.ContainsKey(host)) continue;
             if (BookmarkIcons.CurrentBytes(files, url, false) != null) continue;
-            result[host] = new Uri($"{u.Scheme}://{u.Authority}/"); // без имени и пароля, если они были в адресе
+            result[host] = new Uri($"{u.Scheme}://{u.Authority}/"); // without user name and password, if they were in the address
         }
         return result.Select(r => (r.Key, r.Value)).ToList();
     }
 
-    /// <summary>Имя сайта ведёт в интернет, а не в локальную сеть (рабочие сайты за VPN). Не нашлось в DNS — не трогаем.</summary>
+    /// <summary>The site name leads to the internet, not the local network (work sites behind a VPN). Not found in DNS: leave it alone.</summary>
     private static async Task<bool> IsPublicAsync(Uri root)
     {
         try

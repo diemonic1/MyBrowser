@@ -3,10 +3,10 @@ using System.Runtime.InteropServices;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Полный экран (видео) — своими силами, как в Chromium: у окна убирается рамка, и оно один раз ставится на весь монитор, где стояло.
-/// <c>FullScreenPresenter</c> не используем: на втором мониторе он оставлял рамку и сбрасывал размер окна на стандартный — было видно
-/// панель задач, а видео дёргалось (docs/ARCHITECTURE.md, п. 46). Признак «развёрнуто» на это время тоже снимается: развёрнутое окно Windows
-/// тут же возвращает в рабочую область, над панелью задач. При выходе всё возвращается как было.
+/// Full screen (video) done ourselves, as in Chromium: the window frame is removed, and the window is placed once over the whole monitor where it was.
+/// We do not use <c>FullScreenPresenter</c>: on the second monitor it left the frame and reset the window size to default, so
+/// the taskbar was visible and the video jerked (docs/ARCHITECTURE.md, item 46). The "maximized" state is removed for this time too: Windows
+/// immediately returns a maximized window to the work area, above the taskbar. On exit everything goes back as it was.
 /// </summary>
 internal sealed class FullScreenGuard
 {
@@ -46,7 +46,7 @@ internal sealed class FullScreenGuard
     private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20, SWP_NOOWNERZORDER = 0x200, SWP_NOSENDCHANGING = 0x400;
     private const nuint Id = 0x4D43;
 
-    /// <summary>Живут, пока живо окно: Windows держит указатель на обработчик.</summary>
+    /// <summary>Live while the window lives: Windows holds a pointer to the handler.</summary>
     private static readonly List<FullScreenGuard> Alive = new();
     private static ITaskbarList2? _taskbar;
 
@@ -94,7 +94,7 @@ internal sealed class FullScreenGuard
         }
     }
 
-    /// <summary>Окно точно на весь монитор? Нет — обычное восстановление из развёрнутого сразу в эти размеры, затем — место без права его поправить.</summary>
+    /// <summary>Is the window exactly over the whole monitor? No: an ordinary restore from maximized straight into these dimensions, then a position without the right to adjust it.</summary>
     private void Verify()
     {
         try
@@ -108,13 +108,13 @@ internal sealed class FullScreenGuard
             }
             Place((_current ?? _monitor!).Bounds, SWP_NOSENDCHANGING);
         }
-        catch (Exception ex) { Journal.Log(ex); } // окно закрывается
+        catch (Exception ex) { Journal.Log(ex); } // the window is closing
     }
 
     private bool Covers()
     {
         if (!Native.GetWindowRect(_hwnd, out var r)) return true;
-        // Перенесли на другой монитор — сверяемся с ним.
+        // Moved to another monitor: match it.
         if (Native.MonitorOf(_hwnd) is { } now) _current = now;
         var b = (_current ?? _monitor!).Bounds;
         return r.Left == b.Left && r.Top == b.Top && r.Width == b.Width && r.Height == b.Height;
@@ -127,7 +127,7 @@ internal sealed class FullScreenGuard
         MarkFullscreen(false);
         SetStyle(_hwnd, GWL_STYLE, (nint)((long)GetStyle(_hwnd, GWL_STYLE) | (IsIconic(_hwnd) ? _removed & ~0x01000000L : _removed)));
         var (r, p) = (_before, _placement);
-        // За время просмотра окно перенесли на другой монитор — вернуться там же, где оно теперь.
+        // The window was moved to another monitor while viewing: return to where it is now.
         if (_monitor is { } was && Native.MonitorOf(_hwnd) is { } now && now.Handle != was.Handle && !IsIconic(_hwnd))
         {
             int dx = now.Work.Left - was.Work.Left, dy = now.Work.Top - was.Work.Top;
@@ -137,14 +137,14 @@ internal sealed class FullScreenGuard
         }
         if (IsIconic(_hwnd))
         {
-            // Видео кончилось в свёрнутом окне: вернётся в прежнем виде, когда его откроют.
+            // The video ended in a minimized window: it comes back in its former look when opened.
             if (p.Show == 3 /* SW_SHOWMAXIMIZED */) p.Flags |= 2 /* WPF_RESTORETOMAXIMIZED */;
             p.Show = 7; // SW_SHOWMINNOACTIVE
             SetWindowPlacement(_hwnd, ref p);
             return;
         }
         Place(r);
-        // Размер, в который окно свернётся из развёрнутого, — прежний, а не «на весь монитор».
+        // The size the window restores to from maximized is the previous one, not "the whole monitor".
         if (Native.IsMaximized(_hwnd)) SetWindowPlacement(_hwnd, ref p);
     }
 
@@ -154,7 +154,7 @@ internal sealed class FullScreenGuard
     private void Place(Native.RECT r, uint extra = 0) =>
         SetWindowPos(_hwnd, 0, r.Left, r.Top, r.Width, r.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED | extra);
 
-    /// <summary>Сказать панели задач, что окно полноэкранное: она уходит под него.</summary>
+    /// <summary>Tell the taskbar the window is full screen: it goes under it.</summary>
     private void MarkFullscreen(bool on)
     {
         try
@@ -167,7 +167,7 @@ internal sealed class FullScreenGuard
             }
             _taskbar.MarkFullscreenWindow(_hwnd, on);
         }
-        catch (Exception ex) { _taskbar = null; Journal.Log(ex); } // проводник перезапускается
+        catch (Exception ex) { _taskbar = null; Journal.Log(ex); } // Explorer is restarting
     }
 
     private nint Proc(nint hwnd, uint msg, nint wParam, nint lParam, nuint id, nuint data)
@@ -178,7 +178,7 @@ internal sealed class FullScreenGuard
             RemoveWindowSubclass(hwnd, _proc, Id);
             Alive.Remove(this);
         }
-        else if (_on && msg == WM_NCCALCSIZE && wParam != 0) return 0; // содержимое — на всё окно, отступов под рамку нет
+        else if (_on && msg == WM_NCCALCSIZE && wParam != 0) return 0; // content fills the whole window, no margins for a frame
         else if (_on && msg == WM_WINDOWPOSCHANGING)
         {
             var result = DefSubclassProc(hwnd, msg, wParam, lParam);
@@ -188,11 +188,11 @@ internal sealed class FullScreenGuard
         return DefSubclassProc(hwnd, msg, wParam, lParam);
     }
 
-    /// <summary>Окну задают другое место (вернули из свёрнутого, перенесли, сменилось разрешение) — оно снова занимает монитор целиком.</summary>
+    /// <summary>The window is given another place (restored from minimized, moved, resolution changed): it takes the whole monitor again.</summary>
     private static void Snap(nint lParam)
     {
         var p = Marshal.PtrToStructure<WINDOWPOS>(lParam);
-        if ((p.Flags & (SWP_NOMOVE | SWP_NOSIZE)) != 0 || p.X <= -30000 /* сворачивается */) return;
+        if ((p.Flags & (SWP_NOMOVE | SWP_NOSIZE)) != 0 || p.X <= -30000 /* minimizing */) return;
         var info = Native.Monitors();
         var handle = MonitorFromPoint(new Native.POINT { X = p.X + p.W / 2, Y = p.Y + p.H / 2 }, 2 /* MONITOR_DEFAULTTONEAREST */);
         if (info.FirstOrDefault(m => m.Handle == handle)?.Bounds is not { } b) return;

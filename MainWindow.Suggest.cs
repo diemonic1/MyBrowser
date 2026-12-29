@@ -13,17 +13,17 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Подсказки под строкой адреса (этап 5 плана; в WPF-версии — MainWindow.Suggest.cs): пока набирают текст (не адрес),
-/// список подсказок той же поисковой системы, которой ищет строка (Google или Яндекс). Сверху — до пяти подходящих
-/// закладок (сразу, без сети; с учётом другой раскладки), под тонкой чертой — подсказки поисковика, когда придут.
-/// Стрелки выбирают подсказку и подставляют её в строку, Enter — искать, Esc — закрыть список, щелчок — искать выбранное.
-/// Между ними — популярные сервисы (SiteSuggest). Запросы к поисковикам уходят только из набранного вами текста.
+/// Suggestions below the address bar (plan stage 5; in the WPF version — MainWindow.Suggest.cs): while text (not an address) is typed,
+/// a list of suggestions from the same search engine the bar searches with (Google or Yandex). On top — up to five matching
+/// bookmarks (at once, without network; the other keyboard layout is considered), below a thin line — engine suggestions when they arrive.
+/// Arrows choose a suggestion and put it into the bar, Enter — search, Esc — close the list, click — search the chosen one.
+/// Between them — popular services (SiteSuggest). Only text typed by you goes to search engines.
 ///
-/// Справа в строке — кнопки поиска (как на стартовой): обычный поиск, Claude, ChatGPT, YouTube и свои. Видны, только пока
-/// курсор в строке адреса.
+/// At the right of the bar — search buttons (as on the start page): ordinary search, Claude, ChatGPT, YouTube and your own. Visible only while
+/// the cursor is in the address bar.
 ///
-/// Список — обычный элемент поверх страницы: в WinUI это работает без отдельных окон (в WPF-версии для этого был
-/// отдельный прозрачный Window, иначе страница мигала на каждую букву).
+/// The list is an ordinary element above the page: in WinUI this works without separate windows (the WPF version needed
+/// a separate transparent Window, otherwise the page flickered on every letter).
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -37,24 +37,24 @@ public sealed partial class MainWindow
     private CancellationTokenSource? _suggestCts;
 
     private readonly List<Border> _suggestRows = new();
-    /// <summary>Что подставить в строку при выборе стрелками или щелчком: адрес закладки или текст подсказки.</summary>
+    /// <summary>What to put into the bar when chosen by arrows or click: a bookmark address or the suggestion text.</summary>
     private readonly List<string> _suggestFill = new();
     private int _suggestActive = -1;
-    /// <summary>Что набрано руками — вернуть в строку, когда стрелками ушли с подсказок обратно.</summary>
+    /// <summary>What was typed by hand — returned to the bar when arrows go from suggestions back.</summary>
     private string _suggestTyped = "";
-    /// <summary>Подходящие закладки — сверху списка. Ищутся сразу на каждую букву: они свои, без сети.</summary>
+    /// <summary>Matching bookmarks — top of the list. Searched on every letter at once: they are ours, no network.</summary>
     private readonly List<BookmarkNode> _suggestBookmarks = new();
-    /// <summary>Подсказки поисковика — под чертой. Остаются от прошлой буквы, пока не придут новые (без мигания).</summary>
+    /// <summary>Engine suggestions — below the line. Stay from the previous letter until new ones arrive (no flicker).</summary>
     private readonly List<string> _suggestWeb = new();
-    /// <summary>Популярные сервисы (SiteSuggest) — под закладками, над чертой.</summary>
+    /// <summary>Popular services (SiteSuggest) — below bookmarks, above the line.</summary>
     private readonly List<SiteSuggest.Service> _suggestSites = new();
 
     private bool _suggestShown;
     private int _suggestVersion;
-    /// <summary>Текст, который в строку поставила сама программа (адрес страницы, выбор стрелками): это не набор.</summary>
+    /// <summary>Text the program itself put into the bar (page address, arrow choice): this is not typing.</summary>
     private string? _programmaticText = "";
 
-    /// <summary>Таймер, кнопки поиска справа в строке и клавиши. Список подсказок строится в <see cref="BuildOverlays"/>.</summary>
+    /// <summary>Timer, search buttons at the right of the bar and keys. The suggestion list is built in <see cref="BuildOverlays"/>.</summary>
     private void InitSuggest(Grid inner)
     {
         _suggestTimer = DispatcherQueue.CreateTimer();
@@ -72,7 +72,7 @@ public sealed partial class MainWindow
         Root.SizeChanged += (_, _) => HideSuggestions();
     }
 
-    /// <summary>Тело списка: подложка с тенью и сама рамка. Добавляется в окно поверх страницы.</summary>
+    /// <summary>List body: a shadow backing and the frame itself. Added to the window above the page.</summary>
     private void BuildSuggestOverlay()
     {
         var bg = Look.MenuBg;
@@ -95,7 +95,7 @@ public sealed partial class MainWindow
         Root.Children.Add(_suggestHost);
     }
 
-    // ───────────────────────────── набор текста ─────────────────────────────
+    // ───────────────────────────── typing ─────────────────────────────
 
     private void SetAddressText(string text)
     {
@@ -104,21 +104,21 @@ public sealed partial class MainWindow
         _address.SelectionStart = text.Length;
     }
 
-    /// <summary>В строке изменился текст: подсказки нужны, только если его набрали руками.</summary>
+    /// <summary>The bar text changed: suggestions are needed only if it was typed by hand.</summary>
     private void OnAddressTextChanged()
     {
         if (!AddressFocused || _address.Text == _programmaticText) return;
         OnAddressTyped();
     }
 
-    /// <summary>Набрали букву: закладки — сразу, подсказки поисковика — после короткой паузы (таймер).</summary>
+    /// <summary>A letter typed: bookmarks at once, engine suggestions after a short pause (timer).</summary>
     private void OnAddressTyped()
     {
         var q = _address.Text.Trim();
         if (q.Length == 0) { HideSuggestions(); return; }
         _suggestBookmarks.Clear();
-        if (!IsOther) _suggestBookmarks.AddRange(MatchBookmarks(q)); // закладки — открытого профиля
-        // Адрес сайта — не поисковый запрос: подсказки поисковика не нужны (закладки — нужны).
+        if (!IsOther) _suggestBookmarks.AddRange(MatchBookmarks(q)); // bookmarks belong to the open profile
+        // A site address is not a search query: engine suggestions are not needed (bookmarks are).
         if (!SiteSuggest.IsQuery(q)) { _suggestWeb.Clear(); _suggestSites.Clear(); }
         ShowSuggestions(q);
         _suggestTimer.Stop();
@@ -136,11 +136,11 @@ public sealed partial class MainWindow
         CloseSuggestHost();
     }
 
-    // ───────────────────────────── закладки в подсказках ─────────────────────────────
+    // ───────────────────────────── bookmarks in suggestions ─────────────────────────────
 
     /// <summary>
-    /// До пяти закладок, которые лучше всего подходят к набранному: по названию и адресу, и так же — набранное
-    /// в другой раскладке («ghbdtn» найдёт «привет», «куьфлу» — «remake»).
+    /// Up to five bookmarks that best match the typed text: by title and address, and likewise the text typed
+    /// in the other layout (a word typed with the wrong layout on).
     /// </summary>
     internal static List<BookmarkNode> MatchBookmarks(string q)
     {
@@ -155,7 +155,7 @@ public sealed partial class MainWindow
             .Take(SuggestBookmarksMax).Select(x => x.Node).ToList();
     }
 
-    /// <summary>Насколько закладка подходит: каждое слово запроса должно найтись в названии или адресе; начало слова ценнее.</summary>
+    /// <summary>How well a bookmark matches: every query word must be in the title or address; a word start is worth more.</summary>
     private static int BookmarkScore(BookmarkNode n, string[] words)
     {
         var title = n.Title.ToLowerInvariant();
@@ -178,7 +178,7 @@ public sealed partial class MainWindow
         return score;
     }
 
-    // ───────────────────────────── подсказки поисковика ─────────────────────────────
+    // ───────────────────────────── engine suggestions ─────────────────────────────
 
     private async Task LoadSuggestionsAsync()
     {
@@ -196,7 +196,7 @@ public sealed partial class MainWindow
             ShowSuggestions(q);
         }
         catch (OperationCanceledException) { }
-        // Нет сети и т. п. — просто без подсказок поисковика (закладки остаются).
+        // No network etc. — just without engine suggestions (bookmarks stay).
         catch
         {
             if (cts != _suggestCts || cts.IsCancellationRequested) return;
@@ -219,9 +219,9 @@ public sealed partial class MainWindow
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    // ───────────────────────────── список ─────────────────────────────
+    // ───────────────────────────── list ─────────────────────────────
 
-    /// <summary>Рисует список: сверху закладки (их иконки), тонкая черта, ниже подсказки поисковика (лупа).</summary>
+    /// <summary>Draws the list: bookmarks on top (their icons), a thin line, engine suggestions below (magnifier).</summary>
     private void ShowSuggestions(string typed)
     {
         _suggestTyped = _address.Text;
@@ -271,14 +271,14 @@ public sealed partial class MainWindow
         OpenSuggestHost();
     }
 
-    /// <summary>Значок-глиф строки (лупа у подсказок поисковика) — той же ширины, что иконка закладки: тексты на одной линии.</summary>
+    /// <summary>Row glyph icon (magnifier of engine suggestions) — same width as a bookmark icon: texts align.</summary>
     private static FrameworkElement Glyph(string glyph) => new FontIcon
     {
         Glyph = glyph, FontFamily = Look.IconFont, FontSize = 13, Foreground = new SolidColorBrush(Look.Muted),
         VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
     };
 
-    /// <summary>Значок сайта закладки: сохранённый значок страницы, пока его нет — глобус.</summary>
+    /// <summary>Bookmark site icon: the saved page icon, a globe until there is one.</summary>
     private FrameworkElement SiteIcon(string url) => IconHolder(async () => await Icons.ForBookmarkAsync(url));
 
     private FrameworkElement ServiceIcon(SiteSuggest.Service site) =>
@@ -288,7 +288,7 @@ public sealed partial class MainWindow
     {
         var holder = new Grid();
         holder.Children.Add(Glyph(""));
-        var size = Math.Clamp(_ui.BookmarkIconPx, 12, 28); // «Размер иконок сайтов», как в WPF-версии
+        var size = Math.Clamp(_ui.BookmarkIconPx, 12, 28); // "Site icon size", as in the WPF version
         var image = new Image { Width = size, Height = size };
         holder.Children.Add(image);
         _ = FillIconAsync(image, holder, load);
@@ -301,12 +301,12 @@ public sealed partial class MainWindow
         {
             if (await load() is not { } icon) return;
             image.Source = icon;
-            holder.Children.RemoveAt(0); // глобус — только у записи без значка: иначе он просвечивает сквозь прозрачные места значка
+            holder.Children.RemoveAt(0); // the globe only for an entry without an icon: otherwise it shows through the icon's transparent parts
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Строка списка: значок слева, содержимое; выбор подставляет <paramref name="fill"/> в строку адреса.</summary>
+    /// <summary>A list row: icon on the left, content; choosing puts <paramref name="fill"/> into the address bar.</summary>
     private void AddSuggestRow(FrameworkElement icon, FrameworkElement body, string fill)
     {
         var content = new Grid { Margin = new Thickness(12, 7, 12, 7) };
@@ -324,7 +324,7 @@ public sealed partial class MainWindow
         cell.Children.Add(content);
         var index = _suggestRows.Count;
         cell.PointerEntered += (_, _) => SelectSuggestion(index, fillText: false);
-        // По нажатию, а не по отпусканию: к отпусканию строка могла бы уже потерять фокус и закрыть список.
+        // On press, not release: by release the bar could already have lost focus and closed the list.
         cell.PointerPressed += (_, e) =>
         {
             e.Handled = true;
@@ -337,7 +337,7 @@ public sealed partial class MainWindow
         _suggestList.Children.Add(cell);
     }
 
-    /// <summary>Сайт закладки для строки подсказки: без «https://» и «www.».</summary>
+    /// <summary>Bookmark site for a suggestion row: without "https://" and "www.".</summary>
     internal static string BookmarkHost(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || string.IsNullOrEmpty(uri.Host)) return url;
@@ -345,7 +345,7 @@ public sealed partial class MainWindow
         return host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? host[4..] : host;
     }
 
-    /// <summary>Текст подсказки: набранная часть обычным шрифтом, дописанная поисковиком — жирным (как у Google).</summary>
+    /// <summary>Suggestion text: the typed part in regular type, the engine's completion in bold (as in Google).</summary>
     private static TextBlock SuggestText(string typed, string text)
     {
         var tb = new TextBlock
@@ -384,22 +384,22 @@ public sealed partial class MainWindow
                 SelectSuggestion(next, fillText: true);
                 break;
             case VirtualKey.Escape:
-                // Первый Esc закрывает подсказки (и возвращает набранное), второй — как раньше, уходит из строки.
+                // The first Esc closes suggestions (and returns the typed text), the second, as before, leaves the bar.
                 e.Handled = true;
                 if (_suggestActive >= 0) SetAddressText(_suggestTyped);
                 HideSuggestions();
                 break;
             case VirtualKey.Enter:
-                HideSuggestions(); // дальше Enter обработает строка адреса: искать то, что в ней
+                HideSuggestions(); // the address bar handles Enter from here: search what is in it
                 break;
         }
     }
 
-    // ───────────────────────────── показ и скрытие ─────────────────────────────
+    // ───────────────────────────── show and hide ─────────────────────────────
 
     /// <summary>
-    /// Список выезжает вниз из-под строки адреса: чуть сдвинут вверх и проявляется. Длительность и проявление —
-    /// в настройках («Поиск» → «Список подсказок»). Пока список открыт, новые буквы только меняют строки — без новой анимации.
+    /// The list slides down from under the address bar: slightly shifted up and fading in. Duration and fade are
+    /// in settings ("Search" → "Suggestions list"). While the list is open, new letters only change rows — no new animation.
     /// </summary>
     private void OpenSuggestHost()
     {
@@ -412,7 +412,7 @@ public sealed partial class MainWindow
         _suggestVersion++;
         _suggestHost.Visibility = Visibility.Visible;
         _suggestHost.IsHitTestVisible = true;
-        var ms = Math.Clamp(_ui.SuggestAnimationMs, 0, 600); // как ползунок в настройках (WPF: до 600 мс)
+        var ms = Math.Clamp(_ui.SuggestAnimationMs, 0, 600); // like the slider in settings (WPF: up to 600 ms)
         if (ms < 1)
         {
             Motion.SetOpacity(_suggestHost, 1);
@@ -438,9 +438,9 @@ public sealed partial class MainWindow
         });
     }
 
-    // ───────────────────────────── кнопки поиска ─────────────────────────────
+    // ───────────────────────────── search buttons ─────────────────────────────
 
-    /// <summary>Перерисовывает кнопки поиска по настройкам (при запуске; настройки — этап 12).</summary>
+    /// <summary>Redraws the search buttons from settings (at start; settings are stage 12).</summary>
     private void RenderSearchButtons()
     {
         _searchButtons.Children.Clear();
@@ -451,7 +451,7 @@ public sealed partial class MainWindow
                 () => RunSearchButton(target, IsControlDown()));
             button.Margin = new Thickness(0);
             Hint.Attach(button, b.Hint.Length > 0 ? b.Hint : b.Name, this, HintSide.Below);
-            // Колёсико — в новой вкладке.
+            // Wheel click — in a new tab.
             button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, e) =>
             {
                 if (e.GetCurrentPoint(button).Properties.PointerUpdateKind != Microsoft.UI.Input.PointerUpdateKind.MiddleButtonReleased) return;
@@ -469,7 +469,7 @@ public sealed partial class MainWindow
     private void UpdateSearchButtonsVisibility() =>
         _searchButtons.Visibility = AddressFocused ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>Иконка кнопки: встроенный поиск — лупа, иначе картинка (из программы или своя) или буква.</summary>
+    /// <summary>Button icon: built-in search — magnifier, otherwise a picture (from the program or own) or a letter.</summary>
     internal static FrameworkElement SearchButtonIcon(SearchButton b, double size)
     {
         if (b.Builtin)
@@ -516,7 +516,7 @@ public sealed partial class MainWindow
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Кнопка поиска: набранный текст — в её сервис (встроенная — выбранным поисковиком). Ctrl или колёсико — в новой вкладке.</summary>
+    /// <summary>Search button: the typed text goes to its service (the built-in one — to the chosen engine). Ctrl or wheel click — in a new tab.</summary>
     private void RunSearchButton(SearchButton b, bool newTab)
     {
         var q = _address.Text.Trim();

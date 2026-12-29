@@ -6,13 +6,13 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Окно пароля профиля (PasswordDialog WPF-версии): ввести пароль или задать новый (дважды).
+// Profile password dialog (PasswordDialog of the WPF version): enter a password or set a new one (twice).
 public sealed partial class DialogHost
 {
-    /// <summary>Спрашивает пароль; <paramref name="check"/> возвращает текст ошибки или null, если подошёл (считается в фоне).</summary>
+    /// <summary>Asks for a password; <paramref name="check"/> returns error text or null if it fits (computed in the background).</summary>
     public Task<string?> AskPassword(string heading, string hint, Func<string, string?> check) => PasswordInput(heading, hint, false, check);
 
-    /// <summary>Спрашивает новый пароль дважды (не короче 4 символов).</summary>
+    /// <summary>Asks for a new password twice (at least 4 characters).</summary>
     public Task<string?> AskNewPassword(string heading, string hint) => PasswordInput(heading, hint, true, null);
 
     private static PasswordBox PasswordField(Panel parent, string label)
@@ -23,7 +23,7 @@ public sealed partial class DialogHost
         return box;
     }
 
-    /// <summary>Поле пароля в оформлении программы.</summary>
+    /// <summary>Password field in the program's style.</summary>
     internal static PasswordBox PasswordBoxOf()
     {
         var box = new PasswordBox { FontSize = 13, Padding = new Thickness(8, 6, 8, 6), CornerRadius = new CornerRadius(6), SelectionHighlightColor = Look.Brush(Look.SelectionColor) };
@@ -72,8 +72,8 @@ public sealed partial class DialogHost
             else if (text.Length == 0) problem = L.T("password.empty");
             if (problem == null && check != null)
             {
-                // Проверка долгая (сотни тысяч повторов) — в фоне; окно не закрывается, пока она идёт.
-                // Кнопки гаснут, окно не закрывается ни Esc, ни «Отменой» (как PasswordDialog WPF-версии).
+                // The check is long (hundreds of thousands of iterations), in the background; the dialog does not close while it runs.
+                // Buttons are dimmed, the dialog closes neither by Esc nor by "Cancel" (like PasswordDialog of the WPF version).
                 busy = true;
                 first.IsEnabled = false;
                 foreach (var b in new[] { submit, cancel }) { b.IsHitTestVisible = false; b.Opacity = 0.4; }
@@ -94,7 +94,7 @@ public sealed partial class DialogHost
                 first.Focus(FocusState.Programmatic);
                 return;
             }
-            Finish(text, stack); // своё окно: за время проверки поверх могло встать другое
+            Finish(text, stack); // our own dialog: another may have appeared on top during the check
         }
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         submit = ButtonOf(isNew ? L.T("common.save") : L.T("password.sign_in_button"), true, Submit);

@@ -2,7 +2,7 @@
 
 namespace MyBrowser.Next;
 
-/// <summary>Функции Windows, которых нет в WinUI.</summary>
+/// <summary>Windows functions that WinUI lacks.</summary>
 public static partial class Native
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -18,10 +18,10 @@ public static partial class Native
         public readonly RECT Inflate(int d) => new() { Left = Left - d, Top = Top - d, Right = Right + d, Bottom = Bottom + d };
     }
 
-    /// <summary>Монитор: границы и рабочая область (без панели задач) в пикселях, масштаб (1 = 100 %).</summary>
+    /// <summary>Monitor: bounds and work area (without the taskbar) in pixels, scale (1 = 100%).</summary>
     public sealed record Monitor(nint Handle, RECT Bounds, RECT Work, bool IsPrimary, double Scale);
 
-    // ───────── мониторы и курсор ─────────
+    // ───────── monitors and cursor ─────────
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
@@ -52,27 +52,27 @@ public static partial class Native
         var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
         if (!GetMonitorInfo(h, ref info)) return null;
         double scale = 1;
-        try { if (GetDpiForMonitor(h, 0, out var dx, out _) == 0) scale = dx / 96.0; } catch { /* старые Windows */ }
+        try { if (GetDpiForMonitor(h, 0, out var dx, out _) == 0) scale = dx / 96.0; } catch { /* old Windows */ }
         return new Monitor(h, info.rcMonitor, info.rcWork, (info.dwFlags & 1) != 0, scale);
     }
 
-    /// <summary>Монитор, на котором окно (большей частью).</summary>
+    /// <summary>The monitor the window is (mostly) on.</summary>
     public static Monitor? MonitorOf(nint hwnd) => Of(MonitorFromWindow(hwnd, 2 /* MONITOR_DEFAULTTONEAREST */));
 
     public static POINT Cursor() => GetCursorPos(out var p) ? p : default;
 
-    /// <summary>Правая кнопка мыши (с учётом переставленных кнопок) сейчас зажата.</summary>
+    /// <summary>The right mouse button (honoring swapped buttons) is held down now.</summary>
     public static bool RightButtonDown() =>
         (GetAsyncKeyState(GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0 ? 0x01 : 0x02) & 0x8000) != 0;
 
-    /// <summary>Левая кнопка мыши (с учётом переставленных кнопок) сейчас зажата.</summary>
+    /// <summary>The left mouse button (honoring swapped buttons) is held down now.</summary>
     public static bool MouseButtonDown()
     {
         var key = GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0 ? 0x02 : 0x01;
         return (GetAsyncKeyState(key) & 0x8000) != 0;
     }
 
-    // ───────── окна ─────────
+    // ───────── windows ─────────
 
     private const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
     private const long WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
@@ -82,7 +82,7 @@ public static partial class Native
     [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(nint hWnd);
     [DllImport("kernel32.dll")] private static extern int GetCurrentPackageFullName(ref int length, nint name);
-    /// <summary>Процесс запущен внутри чужого пакета MSIX (у самой программы пакета нет): AppData и реестр для него подменены.</summary>
+    /// <summary>The process runs inside a foreign MSIX package (the program has none of its own): AppData and the registry are substituted for it.</summary>
     public static bool InsidePackage()
     {
         var length = 0;
@@ -95,16 +95,16 @@ public static partial class Native
     [DllImport("user32.dll")] public static extern bool DestroyIcon(nint hIcon);
     [DllImport("user32.dll")] private static extern nint CreateIconFromResourceEx(byte[] data, uint size, bool icon, uint version, int cx, int cy, uint flags);
 
-    /// <summary>Значок Windows из картинки PNG (как значок окна на панели задач); 0 — не вышло. Освобождать — <see cref="DestroyIcon"/>.</summary>
+    /// <summary>A Windows icon from a PNG picture (like a window icon on the taskbar); 0 on failure. Free with <see cref="DestroyIcon"/>.</summary>
     public static nint IconFromPng(byte[] png) => png.Length > 0 ? CreateIconFromResourceEx(png, (uint)png.Length, true, 0x00030000, 0, 0, 0) : 0;
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int processId);
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint attach, uint to, bool on);
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(nint hwnd);
 
     /// <summary>
-    /// Поднимает окно наверх и отдаёт ему фокус, даже если Windows не даёт перехватить фокус (запуск из трея, повторный запуск):
-    /// ввод на время присоединяется к потоку окна, у которого фокус сейчас (как Native.BringToFront WPF-версии) —
-    /// без переключения «поверх всех» туда-обратно.
+    /// Raises the window to the top and gives it focus, even if Windows does not allow stealing focus (start from the tray, second launch):
+    /// input is temporarily attached to the thread of the window that has focus now (like Native.BringToFront of the WPF version),
+    /// without toggling "always on top" back and forth.
     /// </summary>
     public static void ForceForeground(nint h)
     {
@@ -134,14 +134,14 @@ public static partial class Native
     [DllImport("user32.dll")] private static extern nint SendMessage(nint hwnd, uint msg, nint wParam, nint lParam);
 
     /// <summary>
-    /// Окно без рамки с прозрачным фоном (под содержимым видно то, что за окном), поверх остальных.
-    /// Windows не рисует ему ни рамку, ни тень, ни скругление: всё, что видно, рисуем сами.
-    /// Окно «слоистое» (layered) — тогда можно на лету делать его сквозным для мыши (<see cref="SetClickThrough"/>).
+    /// A frameless window with a transparent background (what is behind the window shows under the content), above the others.
+    /// Windows draws it no frame, shadow or rounding: everything visible we draw ourselves.
+    /// The window is layered, so it can be made click-through on the fly (<see cref="SetClickThrough"/>).
     /// </summary>
     public static void MakeOverlay(nint hwnd, bool noActivate)
     {
-        // Окно «всплывающее»: без заголовка и рамки изменения размера. Рамку Windows рисует белой полосой
-        // по краю даже у окна без заголовка — от неё и были белые рамки вокруг панели и попапа.
+        // A "popup" window: no title bar or resize border. Windows draws the border as a white strip
+        // along the edge even on a window without a title bar; it caused the white borders around the sidebar and popup.
         const long WsPopup = unchecked((long)0x80000000L), WsCaption = 0x00C00000, WsThickFrame = 0x00040000,
             WsMinimizeBox = 0x00020000, WsMaximizeBox = 0x00010000, WsSysMenu = 0x00080000;
         var style = (long)GetWindowLongPtr(hwnd, GWL_STYLE);
@@ -150,8 +150,8 @@ public static partial class Native
         var ex = (long)GetWindowLongPtr(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED | WS_EX_TOOLWINDOW;
         if (noActivate) ex |= WS_EX_NOACTIVATE;
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)ex);
-        // Служебные окна (панели у края экрана, подсказки, уведомления) — с владельцем: в списке «Чем поделиться» при демонстрации
-        // экрана таких окон нет ни в браузерах, ни в звонках. Попап приложения (noActivate: false) показать можно.
+        // Service windows (edge panels, tooltips, notifications) have an owner: neither browsers nor call apps list
+        // such windows under "Choose what to share" for screen sharing. An app popup (noActivate: false) may be shown there.
         if (noActivate) SetWindowLongPtr(hwnd, -8 /* GWLP_HWNDPARENT */, HiddenOwner());
         SetLayeredWindowAttributes(hwnd, 0, 255, 2 /* LWA_ALPHA */);
         uint off = 1 /* DWMNCRP_DISABLED */, corner = 1 /* DWMWCP_DONOTROUND */, border = 0xFFFFFFFE /* DWMWA_COLOR_NONE */;
@@ -165,16 +165,16 @@ public static partial class Native
     private static extern nint CreateWindowEx(uint ex, string cls, string name, uint style, int x, int y, int w, int h, nint parent, nint menu, nint inst, nint param);
     private static nint _hiddenOwner;
 
-    /// <summary>Невидимое окно — владелец служебных окон. Живёт, пока работает программа (вместе с ним закрылись бы и они).</summary>
+    /// <summary>An invisible window that owns the service windows. Lives while the program runs (closing it would close them too).</summary>
     internal static nint HiddenOwner()
     {
         if (_hiddenOwner != 0) return _hiddenOwner;
-        _hiddenOwner = CreateWindowEx((uint)(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE), "Static", "MyBrowser — служебное", 0x80000000 /* WS_POPUP */, 0, 0, 0, 0, 0, 0, 0, 0);
+        _hiddenOwner = CreateWindowEx((uint)(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE), "Static", "MyBrowser — internal", 0x80000000 /* WS_POPUP */, 0, 0, 0, 0, 0, 0, 0, 0);
         SetWindowPos(_hiddenOwner, 1 /* HWND_BOTTOM */, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         return _hiddenOwner;
     }
 
-    /// <summary>Окно целиком пропускает мышь насквозь (к тому, что под ним) или снова ловит её.</summary>
+    /// <summary>The window lets the mouse through entirely (to what is under it) or catches it again.</summary>
     public static void SetClickThrough(nint hwnd, bool through)
     {
         var ex = (long)GetWindowLongPtr(hwnd, GWL_EXSTYLE);
@@ -182,32 +182,32 @@ public static partial class Native
         if (next != ex) SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)next);
     }
 
-    /// <summary>Скрывает окно средствами Windows (DWM cloak): оно остаётся «показанным», страницы в нём живут.</summary>
+    /// <summary>Hides the window by Windows means (DWM cloak): it stays "shown", pages in it keep living.</summary>
     public static void Cloak(nint hwnd, bool cloak)
     {
         uint v = cloak ? 1u : 0u;
         DwmSetWindowAttribute(hwnd, 13 /* DWMWA_CLOAK */, ref v, 4);
     }
 
-    /// <summary>Окно сейчас скрыто средствами DWM — по словам самой Windows.</summary>
+    /// <summary>The window is currently cloaked by DWM, according to Windows itself.</summary>
     public static bool IsCloaked(nint hwnd) => DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, out var v, 4) == 0 && v != 0;
 
     private static readonly nint HWND_TOPMOST = -1;
     private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
 
-    /// <summary>Ставит окно поверх всех (не активируя), на место и в размер в пикселях.</summary>
+    /// <summary>Puts the window above all (without activating), at the given place and size in pixels.</summary>
     public static void PlaceTopmost(nint hwnd, int x, int y, int w, int h) =>
         SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 
-    /// <summary>Поднимает окно поверх всех, не двигая и не активируя.</summary>
+    /// <summary>Raises the window above all without moving or activating it.</summary>
     public static void RaiseTopmost(nint hwnd) =>
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 
-    /// <summary>Ставит окно сразу под другое, не двигая и не активируя (под обычным окном оно перестаёт быть «поверх всех»).</summary>
+    /// <summary>Puts the window right below another without moving or activating it (below an ordinary window it stops being topmost).</summary>
     public static void PlaceUnder(nint hwnd, nint above) =>
         SetWindowPos(hwnd, above, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 
-    /// <summary>Перетаскивание окна мышью, как за заголовок (вызывать при нажатой кнопке). Возвращается, когда отпустили.</summary>
+    /// <summary>Dragging the window with the mouse as by the title bar (call while the button is down). Returns on release.</summary>
     public static void DragMove(nint hwnd)
     {
         ReleaseCapture();
@@ -216,7 +216,7 @@ public static partial class Native
 
     [DllImport("user32.dll")] private static extern bool ClientToScreen(nint hwnd, ref POINT p);
 
-    /// <summary>Место элемента окна на экране, в пикселях.</summary>
+    /// <summary>Screen position of a window element, in pixels.</summary>
     public static RECT ElementRect(Microsoft.UI.Xaml.FrameworkElement e, nint hwnd)
     {
         var k = e.XamlRoot?.RasterizationScale ?? 1;
@@ -230,7 +230,7 @@ public static partial class Native
         };
     }
 
-    /// <summary>Тёмная рамка окна (как фон панелей), без белой полосы Windows.</summary>
+    /// <summary>Dark window frame (like the panel background), without the white Windows strip.</summary>
     public static void DarkFrame(nint hwnd, uint borderColorRef)
     {
         uint dark = 1;
@@ -240,10 +240,10 @@ public static partial class Native
 
     public static bool IsMaximized(nint hwnd) => IsZoomed(hwnd);
 
-    /// <summary>Сторона или угол, за который тянут окно, чтобы изменить размер.</summary>
+    /// <summary>The side or corner the window is pulled by to resize it.</summary>
     public enum SizeEdge { Left = 1, Right = 2, Top = 3, TopLeft = 4, TopRight = 5, Bottom = 6, BottomLeft = 7, BottomRight = 8 }
 
-    /// <summary>Изменение размера окна мышью за край (вызывать при нажатой кнопке). Возвращается, когда отпустили.</summary>
+    /// <summary>Resizing the window by its edge with the mouse (call while the button is down). Returns on release.</summary>
     public static void DragResize(nint hwnd, SizeEdge edge)
     {
         ReleaseCapture();
@@ -256,17 +256,17 @@ public static partial class Native
         return GetClassName(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : "";
     }
 
-    /// <summary>Окно верхнего уровня в точке экрана.</summary>
+    /// <summary>The top-level window at a screen point.</summary>
     public static nint RootWindowAt(POINT p)
     {
         var h = WindowFromPoint(p);
         return h == 0 ? h : GetAncestor(h, 2 /* GA_ROOT */);
     }
 
-    /// <summary>Окно — это <paramref name="owner"/> или принадлежит ему (диалоги страницы: выбор файла, печать).</summary>
+    /// <summary>The window is <paramref name="owner"/> or belongs to it (page dialogs: file picker, print).</summary>
     public static bool BelongsTo(nint hwnd, nint owner)
     {
-        // По цепочке владельцев, а не GA_ROOTOWNER: у служебных окон есть свой владелец (HiddenOwner), и самым верхним был бы он.
+        // Walks the owner chain instead of GA_ROOTOWNER: service windows have their own owner (HiddenOwner), which would be the topmost.
         for (var h = hwnd == 0 ? 0 : GetAncestor(hwnd, 2 /* GA_ROOT */); h != 0; h = GetWindow(h, 4 /* GW_OWNER */))
             if (h == owner) return true;
         return hwnd != 0 && hwnd == owner;
@@ -284,7 +284,7 @@ public static partial class Native
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out uint value, int size);
 
-    /// <summary>Окна верхнего уровня, которые сейчас на экране (не свёрнутые и не скрытые средствами Windows).</summary>
+    /// <summary>Top-level windows currently on screen (not minimized and not cloaked by Windows).</summary>
     public static HashSet<nint> VisibleWindows()
     {
         var result = new HashSet<nint>();
@@ -297,12 +297,12 @@ public static partial class Native
         return result;
     }
 
-    /// <summary>Какое из этих окон выше остальных на экране; 0 — ни одного.</summary>
+    /// <summary>Which of these windows is highest on screen; 0 if none.</summary>
     public static nint Highest(IReadOnlyCollection<nint> windows)
     {
         if (windows.Count < 2) return windows.FirstOrDefault();
         nint found = 0;
-        EnumWindows((h, _) => // сверху вниз
+        EnumWindows((h, _) => // top to bottom
         {
             if (!windows.Contains(h)) return true;
             found = h;
@@ -315,10 +315,10 @@ public static partial class Native
     [DllImport("user32.dll")] private static extern nint SetWinEventHook(uint min, uint max, nint module, WinEventProc proc, uint process, uint thread, uint flags);
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(nint hook);
 
-    /// <summary>Сообщает (в потоке, где создан), что активным стало другое окно — любой программы.</summary>
+    /// <summary>Reports (on the thread where created) that another window, of any program, became active.</summary>
     public sealed class ForegroundWatcher : IDisposable
     {
-        private readonly WinEventProc _proc; // держим ссылку, иначе делегат соберёт GC
+        private readonly WinEventProc _proc; // keep a reference, otherwise the GC collects the delegate
         private nint _hook;
 
         public ForegroundWatcher(Action changed)
@@ -338,10 +338,10 @@ public static partial class Native
         }
     }
 
-    /// <summary>Сообщает (в потоке, где создан), что процесс показал окно или сменил ему заголовок.</summary>
+    /// <summary>Reports (on the thread where created) that the process showed a window or changed its title.</summary>
     public sealed class ProcessWindowWatcher : IDisposable
     {
-        private readonly WinEventProc _shown, _renamed; // держим ссылки, иначе делегаты соберёт GC
+        private readonly WinEventProc _shown, _renamed; // keep references, otherwise the GC collects the delegates
         private nint _shownHook, _renamedHook;
 
         public ProcessWindowWatcher(uint pid, Action<nint> shown, Action<nint> renamed)
@@ -379,10 +379,10 @@ public static partial class Native
 
     public static void HideWindow(nint hwnd) => ShowWindowAsync(hwnd, 0 /* SW_HIDE */);
     public static void ShowWithoutFocus(nint hwnd) => ShowWindowAsync(hwnd, 8 /* SW_SHOWNA */);
-    /// <summary>Просит окно закрыться (как крестиком).</summary>
+    /// <summary>Asks the window to close (as with the close cross).</summary>
     public static void RequestClose(nint hwnd) => PostMessage(hwnd, 0x0010 /* WM_CLOSE */, 0, 0);
 
-    /// <summary>Видимое самостоятельное окно Chromium с заголовком — не страница внутри окна программы, не меню и не подсказка.</summary>
+    /// <summary>A visible standalone Chromium window with a title: not a page inside the program window, not a menu or tooltip.</summary>
     public static bool IsStandalonePageWindow(nint hwnd)
     {
         const long WsCaption = 0x00C00000, WsChild = 0x40000000;
@@ -391,7 +391,7 @@ public static partial class Native
         return (style & WsCaption) == WsCaption && (style & WsChild) == 0 && GetAncestor(hwnd, 3 /* GA_ROOTOWNER */) == hwnd;
     }
 
-    /// <summary>Окно Chromium, у которого есть кнопка на панели задач («…предоставляет доступ к вашему экрану», инструменты разработчика).</summary>
+    /// <summary>A Chromium window that has a taskbar button ("… is sharing your screen", developer tools).</summary>
     public static bool IsEngineTaskbarWindow(nint hwnd) =>
         IsWindowVisible(hwnd) && ClassName(hwnd) == "Chrome_WidgetWin_1" && GetWindow(hwnd, 4 /* GW_OWNER */) == 0
         && ((long)GetWindowLongPtr(hwnd, GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) == 0 && GetAncestor(hwnd, 2 /* GA_ROOT */) == hwnd;
@@ -399,7 +399,7 @@ public static partial class Native
     [DllImport("user32.dll", EntryPoint = "LoadImageW", CharSet = CharSet.Unicode)] private static extern nint LoadImage(nint inst, string name, uint type, int cx, int cy, uint flags);
     private static nint _bigIcon, _smallIcon;
 
-    /// <summary>Значок программы — чужому окну (окнам движка). Сообщения не ждут ответа: движок может быть занят.</summary>
+    /// <summary>Gives the program icon to a foreign window (engine windows). Messages do not wait for a reply: the engine may be busy.</summary>
     public static void SetProgramIcon(nint hwnd)
     {
         if (_bigIcon == 0)
@@ -424,14 +424,14 @@ public static partial class Native
     }
 
     /// <summary>
-    /// На мониторе окно во весь экран (игра, видео, презентация). Развёрнутое обычное окно с заголовком,
-    /// которое на мониторе без панели задач тоже накрывает его целиком, не считается.
+    /// There is a full-screen window on the monitor (game, video, presentation). A maximized ordinary window with a title bar,
+    /// which on a monitor without a taskbar also covers it entirely, does not count.
     /// </summary>
     public static bool FullscreenOn(Monitor m)
     {
         var fg = GetForegroundWindow();
         if (fg == 0 || ClassName(fg) is "Progman" or "WorkerW" or "Shell_TrayWnd") return false;
-        // Свои окна (браузер, окно приложения) — не игра: панель над ними нужна.
+        // Own windows (browser, app window) are not a game: the sidebar is needed above them.
         GetWindowThreadProcessId(fg, out var pid);
         if (pid == Environment.ProcessId) return false;
         if (!GetWindowRect(fg, out var r)) return false;
@@ -441,7 +441,7 @@ public static partial class Native
         return !(IsZoomed(fg) && (style & WsCaption) == WsCaption);
     }
 
-    // ───────── перетаскивание файлов ─────────
+    // ───────── file dragging ─────────
 
     [StructLayout(LayoutKind.Sequential)]
     private struct CURSORINFO { public int cbSize; public int flags; public nint hCursor; public POINT pt; }
@@ -458,7 +458,7 @@ public static partial class Native
     [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
     [DllImport("user32.dll")] private static extern nint LoadCursor(nint instance, nint name);
 
-    /// <summary>Курсоры, с которыми кнопку держат точно не для перетаскивания: текст, размеры, перекрестие.</summary>
+    /// <summary>Cursors with which the button is surely not held for dragging: text, resize, crosshair.</summary>
     private static readonly HashSet<nint> NotDragCursors = new[] { 32513, 32515, 32642, 32643, 32644, 32645, 32646 }
         .Select(id => LoadCursor(0, id)).Where(h => h != 0).ToHashSet();
 
@@ -467,23 +467,23 @@ public static partial class Native
             .Select(id => LoadCursor(0, id)).Where(h => h != 0).ToHashSet();
 
     /// <summary>
-    /// Что-то перетаскивают (файлы из проводника, текст, ссылку): зажата левая кнопка, окно не двигают и не растягивают,
-    /// меню не открыто, и либо курсор — курсор перетаскивания (не обычный), либо программа под мышью захватила её
-    /// для перетаскивания (так делает проводник, курсор при этом может оставаться обычной стрелкой).
+    /// Something is being dragged (files from Explorer, text, a link): the left button is down, no window is being moved or resized,
+    /// no menu is open, and either the cursor is a drag cursor (not the usual one) or the program under the mouse captured it
+    /// for dragging (Explorer does that, the cursor may remain the ordinary arrow).
     /// </summary>
     public static bool DragInProgress()
     {
         if ((GetAsyncKeyState(0x01) & 0x8000) == 0) return false;
         var gti = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
         var hasInfo = GetGUIThreadInfo(0, ref gti);
-        if (hasInfo && (gti.flags & (0x2 | 0x4 | 0x10)) != 0) return false; // окно двигают, меню, всплывающее меню
+        if (hasInfo && (gti.flags & (0x2 | 0x4 | 0x10)) != 0) return false; // window being moved, menu, popup menu
         var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
         if (!GetCursorInfo(ref ci) || ci.hCursor == 0) return hasInfo && gti.hwndCapture != 0;
         if (NotDragCursors.Contains(ci.hCursor)) return false;
         return !StandardCursors.Contains(ci.hCursor) || (hasInfo && gti.hwndCapture != 0);
     }
 
-    // ───────── мышь по всей системе ─────────
+    // ───────── system-wide mouse ─────────
 
     private delegate nint HookProc(int code, nint wParam, nint lParam);
 
@@ -501,14 +501,14 @@ public static partial class Native
     [DllImport("user32.dll")] private static extern bool PostThreadMessage(uint thread, uint msg, nint wParam, nint lParam);
 
     /// <summary>
-    /// Мышь по всей системе. <paramref name="moved"/> вызывается прямо в потоке хука, на каждое движение, — должен быть
-    /// мгновенным (им окна становятся сквозными или нет до того, как щелчок до них дойдёт). <paramref name="clicked"/> —
-    /// на каждое нажатие кнопки, в потоке интерфейса. Хук живёт в своём фоновом потоке: пока интерфейс занят,
-    /// мышь по системе не тормозит.
+    /// System-wide mouse. <paramref name="moved"/> is called right on the hook thread for every move and must be
+    /// instant (it makes windows click-through or not before a click reaches them). <paramref name="clicked"/> is called
+    /// on every button press, on the UI thread. The hook lives on its own background thread: while the UI is busy,
+    /// the system mouse does not lag.
     /// </summary>
     public sealed class MouseWatcher : IDisposable
     {
-        private readonly HookProc _proc; // держим ссылку, иначе делегат соберёт GC
+        private readonly HookProc _proc; // keep a reference, otherwise the GC collects the delegate
         private readonly Action<POINT> _moved;
         private readonly Action<POINT> _clicked;
         private readonly Microsoft.UI.Dispatching.DispatcherQueue _ui;
@@ -529,13 +529,13 @@ public static partial class Native
         private void Run()
         {
             _threadId = GetCurrentThreadId();
-            PeekMessage(out _, 0, 0, 0, 0); // заводим очередь сообщений потока, чтобы до него дошёл WM_QUIT
+            PeekMessage(out _, 0, 0, 0, 0); // create the thread's message queue so that WM_QUIT reaches it
             _ready.Set();
             if (_disposed) return;
             _hook = SetWindowsHookEx(14 /* WH_MOUSE_LL */, _proc, GetModuleHandle(null), 0);
             try
             {
-                while (GetMessage(out _, 0, 0, 0) > 0) { /* хук вызывается внутри GetMessage */ }
+                while (GetMessage(out _, 0, 0, 0) > 0) { /* the hook is called inside GetMessage */ }
             }
             finally
             {
@@ -549,11 +549,11 @@ public static partial class Native
             const int WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_RBUTTONDOWN = 0x204, WM_MBUTTONDOWN = 0x207;
             if (code >= 0 && !_disposed)
             {
-                var p = Marshal.PtrToStructure<POINT>(lParam); // MSLLHOOKSTRUCT начинается с точки
+                var p = Marshal.PtrToStructure<POINT>(lParam); // MSLLHOOKSTRUCT starts with the point
                 switch ((int)wParam)
                 {
                     case WM_MOUSEMOVE:
-                        try { _moved(p); } catch { /* хук не должен падать */ }
+                        try { _moved(p); } catch { /* the hook must not crash */ }
                         break;
                     case WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN:
                         try { _moved(p); } catch { }

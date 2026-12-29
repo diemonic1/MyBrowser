@@ -6,22 +6,22 @@ using Microsoft.Web.WebView2.Core;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Запущенные движки по папкам. На папку — один движок: у второго с другими параметрами WebView2 не подключит страницы (0x8007139F),
-/// а запечатывать и удалять папку можно, только когда её отпустил последний. Все вызовы — из потока интерфейса.
+/// Running engines by folder. One engine per folder: WebView2 will not attach pages to a second one with different parameters (0x8007139F),
+/// and a folder can be sealed and deleted only when the last one has released it. All calls are from the UI thread.
 /// </summary>
 internal static class EngineHosts
 {
-    /// <summary>Последний движок папки: работающий или ещё завершающийся.</summary>
+    /// <summary>The last engine of a folder: running or still shutting down.</summary>
     private static readonly Dictionary<string, EngineHost> ByFolder = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Движок папки: уже работает — тот же самый, иначе новый (прежний ещё завершается — новый дождётся его). Каждый вызов кончается своим
-    /// <see cref="EngineHost.Release"/>: движок живёт, пока им кто-то пользуется.
+    /// The folder's engine: if running, the same one, otherwise a new one (if the previous is still shutting down, the new one waits). Each call ends with its own
+    /// <see cref="EngineHost.Release"/>: the engine lives while someone uses it.
     /// </summary>
-    /// <param name="isPrivate">Заголовки и адреса страниц нельзя писать в журнал (инкогнито, чужой профиль с паролем).</param>
-    /// <param name="ready">Папка ещё готовится: движок запускается после неё, страницы ждут.</param>
-    /// <param name="beforeStart">Что сделать с папкой, пока движок не запущен; у уже работающего не вызывается.</param>
-    /// <param name="incognito">Движок сессии инкогнито и как она хранит страницы; null — движок профиля.</param>
+    /// <param name="isPrivate">Page titles and addresses must not be written to the log (incognito, another password-protected profile).</param>
+    /// <param name="ready">The folder is still being prepared: the engine starts after it, pages wait.</param>
+    /// <param name="beforeStart">What to do with the folder while the engine is not running; not called for a running one.</param>
+    /// <param name="incognito">Engine of an incognito session and how it stores pages; null is a profile engine.</param>
     public static EngineHost Open(string folder, bool isPrivate, Task? ready = null, UnpackProgress? progress = null, Action? beforeStart = null, IncognitoStorage? incognito = null)
     {
         folder = Normal(folder);
@@ -36,43 +36,43 @@ internal static class EngineHosts
         return host;
     }
 
-    /// <summary>Движок закрыт и завершился — помнить о нём незачем.</summary>
+    /// <summary>The engine is closed and has shut down: no need to remember it.</summary>
     internal static void Forget(EngineHost host)
     {
         if (ByFolder.TryGetValue(host.Folder, out var last) && last == host) ByFolder.Remove(host.Folder);
     }
 
-    /// <summary>Закрытый движок этой папки завершился и отпустил файлы (или прошло <paramref name="seconds"/>) — перед удалением папки.</summary>
+    /// <summary>The closed engine of this folder has shut down and released the files (or <paramref name="seconds"/> passed), before deleting the folder.</summary>
     public static Task ExitedAsync(string folder, int seconds) =>
         ByFolder.TryGetValue(Normal(folder), out var host) ? host.ExitedAsync(seconds) : Task.CompletedTask;
 
     private static string Normal(string folder) => System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(folder));
 
-    /// <summary>Выход из программы: окна, которые движки открыли сами, закрываются — иначе движки не завершатся.</summary>
+    /// <summary>Program exit: windows that engines opened themselves are closed, or the engines will not shut down.</summary>
     public static void CloseWindows()
     {
         foreach (var host in ByFolder.Values.ToList()) host.CloseWindows();
     }
 }
 
-/// <summary>Один движок: папка, окружение, процесс, завершение и падение. Получают его через <see cref="EngineHosts.Open"/>.</summary>
+/// <summary>One engine: folder, environment, process, shutdown and crash. Obtained via <see cref="EngineHosts.Open"/>.</summary>
 public sealed class EngineHost
 {
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    /// <summary>Аргументы, с которыми движок запущен: настройку могли сменить, пока он работает.</summary>
+    /// <summary>Arguments the engine was started with: the setting could have changed while it runs.</summary>
     private string _args = "";
     private EngineHost? _previous;
     private int _users = 1;
-    /// <summary>Сколько страниц подключается прямо сейчас: движок уже запускается, а номера его процесса ещё нет.</summary>
+    /// <summary>How many pages are attaching right now: the engine is starting but has no process number yet.</summary>
     private int _attaching;
     private bool _leaving, _dead, _watched;
     private readonly UnpackProgress? _progress;
     private readonly IncognitoStorage? _incognito;
     private EngineWindows? _windows;
     private int _windowsPid;
-    /// <summary>Завершение движка (и того, что был в папке до него); есть после закрытия.</summary>
+    /// <summary>Shutdown of the engine (and of the one that was in the folder before it); exists after closing.</summary>
     private Task? _exited;
-    /// <summary>Номер процесса выяснен: после закрытия подключавшиеся страницы закончили.</summary>
+    /// <summary>The process number is known: after closing, attaching pages have finished.</summary>
     private Task? _settled;
     private Process? _process;
 
@@ -80,14 +80,14 @@ public sealed class EngineHost
     internal bool IsPrivate { get; private set; }
     internal Task<CoreWebView2Environment> Env { get; }
     internal int BrowserPid { get; private set; }
-    /// <summary>Последний пользователь отпустил движок: страницы больше не подключаются.</summary>
+    /// <summary>The last user released the engine: pages no longer attach.</summary>
     public bool IsClosed { get; private set; }
-    /// <summary>Папка ещё готовится: страницы ждут, пока не подключится первая.</summary>
+    /// <summary>The folder is still being prepared: pages wait until the first one attaches.</summary>
     public bool Preparing { get; private set; }
     public event Action? PreparingChanged;
-    /// <summary>Ход распаковки; null — распаковывать нечего.</summary>
+    /// <summary>Unpacking progress; null means nothing to unpack.</summary>
     public UnpackProgress? Unpacking => Preparing ? _progress : null;
-    /// <summary>Движок завершился сам, пока им пользовались: все его страницы мертвы, нужен новый.</summary>
+    /// <summary>The engine shut down by itself while in use: all its pages are dead, a new one is needed.</summary>
     public event Action? Died;
 
     internal bool CanShare => !IsClosed && !_leaving && !_dead && !Env.IsFaulted && !Env.IsCanceled;
@@ -99,12 +99,12 @@ public sealed class EngineHost
         IsPrivate = isPrivate;
         _previous = previous;
         _progress = progress;
-        Preparing = ready is { IsCompleted: false } && incognito == null; // папка инкогнито готова за доли секунды: сообщать не о чем
+        Preparing = ready is { IsCompleted: false } && incognito == null; // an incognito folder is ready in a split second: nothing to report
         Env = CreateAsync(ready, beforeStart);
         StopWaitingOnError();
     }
 
-    /// <summary>Движка нет (профиль ещё не открывали): страницы не подключаются.</summary>
+    /// <summary>No engine (the profile was not opened yet): pages do not attach.</summary>
     internal static EngineHost None { get; } = new();
 
     private EngineHost()
@@ -127,7 +127,7 @@ public sealed class EngineHost
         PreparingChanged?.Invoke();
     }
 
-    /// <summary>Окружение не создалось — ждать больше нечего: снять «готовится». Отмену (не распаковалось, профиль закрыт) обрабатывает App.</summary>
+    /// <summary>The environment was not created, nothing more to wait for: clear "preparing". Cancellation (not unpacked, profile closed) is handled by App.</summary>
     private async void StopWaitingOnError()
     {
         try { await Env; }
@@ -143,51 +143,51 @@ public sealed class EngineHost
     {
         if (ready != null)
         {
-            // Не распаковалась или из профиля ушли — для ждущих страниц это одно и то же: открывать их негде (об ошибке скажет App).
+            // Not unpacked or the profile was left: for waiting pages it is the same, there is nowhere to open them (App reports the error).
             try { await ready; } catch { throw new OperationCanceledException(L.T("engine.folder_not_ready")); }
             ThrowIfClosed();
         }
         _args = Engine.Args;
-        // Вернулись в папку, чей движок ещё завершается: новый запускаем после него. Закрыли и этот — ждать незачем.
+        // Returned to a folder whose engine is still shutting down: start the new one after it. If this one is closed too, there is no point waiting.
         if (_previous is { } previous)
         {
             await Task.WhenAny(previous.ExitedAsync(15), _closed.Task);
             ThrowIfClosed();
-            // Так и не завершился — подключиться к нему можно только с его же параметрами.
+            // It never shut down: one can connect to it only with its own parameters.
             if (previous._exited is { IsCompleted: false }) _args = previous._args;
             else _previous = null;
         }
-        OpenTrace.Step("движок: папка свободна, создаю окружение");
+        OpenTrace.Step("engine: folder is free, creating the environment");
         try { beforeStart?.Invoke(); }
         catch (Exception ex) { Journal.Log(ex); }
         EngineSettings.StayOutOfBackground(Folder);
         var creating = CreateEnvironmentAsync();
         if (!await Steps.WithinAsync(creating, StartLimit))
         {
-            _ = creating.ContinueWith(t => _ = t.Exception, TaskScheduler.Default); // ответа уже никто не ждёт
-            OpenTrace.Step("движок: окружение так и не создалось");
+            _ = creating.ContinueWith(t => _ = t.Exception, TaskScheduler.Default); // nobody waits for the answer anymore
+            OpenTrace.Step("engine: the environment was never created");
             throw new TimeoutException(L.T("engine.start_timeout", ("seconds", (int)StartLimit.TotalSeconds)));
         }
         var env = await creating;
-        OpenTrace.Step("движок: окружение создано");
+        OpenTrace.Step("engine: environment created");
         env.BrowserProcessExited += (_, e) => { var (kind, pid) = (e.BrowserProcessExitKind, (int)e.BrowserProcessId); UiThread.Post(() => ProcessExited(kind, pid)); };
         ControllerCatch.Watch(env);
         return env;
     }
 
-    /// <summary>Дольше окружение не создаётся — WebView2 завис. Обычно это доли секунды; распаковка папки и ожидание прежнего движка сюда не входят.</summary>
+    /// <summary>The environment is not created for longer: WebView2 hung. Usually a split second; unpacking the folder and waiting for the previous engine are not included.</summary>
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(30);
 
-    /// <summary>Не дождались (<see cref="StartLimit"/>) — папка всё равно считается открываемой, пока WebView2 не ответит.</summary>
+    /// <summary>Not waited out (<see cref="StartLimit"/>): the folder is still considered being opened until WebView2 answers.</summary>
     private async Task<CoreWebView2Environment> CreateEnvironmentAsync()
     {
-        using var opening = Opening(); // закрытие профиля дождётся: папку нельзя запечатывать, пока её открывает WebView2
-        // Параметры у всех движков одни (меняются только аргументы — настройкой): от них зависит, пустит ли WebView2 в занятую папку.
+        using var opening = Opening(); // closing the profile waits: the folder cannot be sealed while WebView2 is opening it
+        // All engines have the same parameters (only the arguments change, by a setting): whether WebView2 lets into a busy folder depends on them.
         return await CoreWebView2Environment.CreateWithOptionsAsync("", Folder,
             new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = _args, AreBrowserExtensionsEnabled = true });
     }
 
-    /// <summary>WebView2 открывает папку: и сам движок, и все, кто её запечатывает или удаляет (<see cref="EngineFolders"/>), ждут конца.</summary>
+    /// <summary>WebView2 opens the folder: both the engine itself and everyone who seals or deletes it (<see cref="EngineFolders"/>) wait for the end.</summary>
     private IDisposable Opening()
     {
         _attaching++;
@@ -205,7 +205,7 @@ public sealed class EngineHost
 
     private bool _toldNotStarted;
 
-    /// <summary>Человек ждёт страницу, а движок не запустился: сказать один раз, а не по разу на каждую страницу.</summary>
+    /// <summary>The person is waiting for a page and the engine did not start: say it once, not once per page.</summary>
     private void SayNotStarted(string text)
     {
         if (_toldNotStarted || IsClosed || App.IsExiting) return;
@@ -213,7 +213,7 @@ public sealed class EngineHost
         _ = Notice.Info(L.T("app.engine_dead_title"), text);
     }
 
-    /// <summary>Пока ждали движок, его закрыли: запускать его в этой папке уже нельзя.</summary>
+    /// <summary>The engine was closed while we were waiting for it: it must not be started in this folder anymore.</summary>
     private void ThrowIfClosed()
     {
         if (IsClosed || _leaving) throw new OperationCanceledException(L.T("engine.profile_closed"));
@@ -221,25 +221,25 @@ public sealed class EngineHost
 
     private void ProcessExited(CoreWebView2BrowserProcessExitKind kind, int pid)
     {
-        if (IsClosed || _dead) return; // отпустили — так и должно быть
-        // Новая страница могла запустить движок заново раньше, чем дошла весть о конце прежнего: сам хост тогда жив, а прежние страницы — нет.
+        if (IsClosed || _dead) return; // released: as it should be
+        // A new page could have started the engine again before the news of the old one's end arrived: then the host is alive but the old pages are not.
         _dead = BrowserPid == 0 || pid == BrowserPid;
-        if (!_watched) return; // у фоновых профилей страниц на экране нет: движок запустится заново вместе с профилем
-        var died = new Exception("Браузерный движок завершился при открытых страницах: " + kind);
+        if (!_watched) return; // background profiles have no pages on screen: the engine starts again together with the profile
+        var died = new Exception("The browser engine shut down with pages open: " + kind);
         Journal.Log(died);
         if (kind == CoreWebView2BrowserProcessExitKind.Failed && !IsPrivate) ErrorReports.Report(died, kind: "EngineDied");
         Died?.Invoke();
     }
 
-    // ───────────────────────────── страницы ─────────────────────────────
+    // ───────────────────────────── pages ─────────────────────────────
 
-    /// <summary>Подключает страницу, у которой свой порядок подключения (мост расширений), — с тем же учётом, что <see cref="AttachAsync"/>.</summary>
+    /// <summary>Attaches a page that has its own attach procedure (extension bridge), with the same accounting as <see cref="AttachAsync"/>.</summary>
     internal async Task<CoreWebView2> TrackAsync(Func<Task<CoreWebView2>> attach)
     {
         ThrowIfClosed();
         using var opening = Opening();
         var cw = await attach();
-        // Мост бывает единственной страницей движка: без номера процесса закрытие решило бы, что движка нет, и не стало бы его ждать.
+        // The bridge can be the only page of the engine: without a process number closing would decide there is no engine and not wait for it.
         if (BrowserPid == 0) BrowserPid = (int)cw.BrowserProcessId;
         return cw;
     }
@@ -255,16 +255,16 @@ public sealed class EngineHost
     private void PageCreated(CoreWebView2 cw)
     {
         var pid = (int)cw.BrowserProcessId;
-        if (pid != BrowserPid) _dead = false; // после падения окружение запустило новый процесс: его падение тоже надо заметить
+        if (pid != BrowserPid) _dead = false; // after a crash the environment started a new process: its crash must be noticed too
         BrowserPid = pid;
         Engine.FixUserAgent(cw);
         if (_incognito == null) return;
-        // Автозаполнение движок включает сам в обоих способах хранения, пароли — нет, но полагаться на это нельзя.
+        // The engine enables autofill itself in both storage modes, passwords not, but that cannot be relied on.
         try { cw.Profile.IsPasswordAutosaveEnabled = cw.Profile.IsGeneralAutofillEnabled = false; }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Невидимая страница внутри окна <paramref name="parent"/> (приложения фоновых профилей).</summary>
+    /// <summary>An invisible page inside window <paramref name="parent"/> (apps of background profiles).</summary>
     internal async Task<CoreWebView2Controller> CreatePageAsync(nint parent)
     {
         var env = await Env;
@@ -280,19 +280,19 @@ public sealed class EngineHost
         throw new OperationCanceledException(L.T("engine.profile_closed"));
     }
 
-    /// <summary>Дольше страница не подключается — что-то сломалось: первый раз — запись в журнал и ещё одна попытка, потом — ошибка.</summary>
+    /// <summary>A page does not attach for longer: something broke. First time, a log entry and one more attempt, then an error.</summary>
     private static readonly TimeSpan AttachLimit = TimeSpan.FromSeconds(20);
 
     /// <summary>
-    /// Подключает страницу к движку в профиле «main». Профиль или страницу закрыли, пока движок готовился, — <see cref="OperationCanceledException"/>:
-    /// это не ошибка. Любой другой исход — либо подключённая страница, либо исключение: ждать вечно вызвавший не будет.
+    /// Attaches a page to the engine in profile "main". The profile or page was closed while the engine was preparing: <see cref="OperationCanceledException"/>,
+    /// which is not an error. Any other outcome is either an attached page or an exception: the caller will not wait forever.
     /// </summary>
     internal async Task AttachAsync(PageView view)
     {
         if (IsClosed) throw new OperationCanceledException(L.T("engine.profile_closed_page"));
-        // Уже подключена (OpenBlankAsync отдаёт готовую страницу вкладке или окну): повторное подключение WebView2 считает ошибкой —
-        // параметры каждый раз новый объект, и он говорит «already initialized with different options».
-        // Подключилась позже, чем её ждали, — тоже: всё нужное сделал SetUp.
+        // Already attached (OpenBlankAsync gives a ready page to a tab or window): WebView2 treats a repeated attach as an error,
+        // as the parameters are a new object each time and it says "already initialized with different options".
+        // Attached later than awaited: also fine, SetUp did everything needed.
         if (view.CoreWebView2 != null) return;
         try { await Env; }
         catch (TimeoutException ex)
@@ -306,23 +306,23 @@ public sealed class EngineHost
         try { await ConnectAsync(view); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            if (!IsClosed) SetPreparing(false); // движок не запустился: папка уже готова, ждать нечего
+            if (!IsClosed) SetPreparing(false); // the engine did not start: the folder is ready, nothing to wait for
             throw;
         }
         if (view.CoreWebView2 == null) throw new OperationCanceledException(L.T("engine.page_closed_attaching"));
     }
 
     /// <summary>
-    /// Всё, что нужно каждой странице, — сразу, как она подключилась, даже если ждать её уже перестали (<see cref="ConnectAsync"/>): повторный
-    /// <see cref="AttachAsync"/> увидит готовую страницу и выйдет.
+    /// Everything every page needs, right when it attaches, even if nobody waits for it anymore (<see cref="ConnectAsync"/>): a repeated
+    /// <see cref="AttachAsync"/> sees the ready page and returns.
     /// </summary>
-    /// <param name="window">Окно страницы и окна движка в нём (<paramref name="hosts"/>) до подключения.</param>
+    /// <param name="window">The page window and the engine windows in it (<paramref name="hosts"/>) before attaching.</param>
     private void SetUp(PageView view, nint window, HashSet<nint> hosts)
     {
-        OpenTrace.Once("движок: первая страница подключена");
+        OpenTrace.Once("engine: first page attached");
         if (window != 0) PageHost.Claim(view, window, hosts);
         view.AfterAttach();
-        if (window != 0 && PageHost.WindowOf(view) is not 0 and var now && now != window) PageHost.MoveTo(view, now); // перенесли, пока подключалась
+        if (window != 0 && PageHost.WindowOf(view) is not 0 and var now && now != window) PageHost.MoveTo(view, now); // moved while attaching
         if (!IsClosed)
         {
             SetPreparing(false);
@@ -336,8 +336,8 @@ public sealed class EngineHost
         }
         ErrorPage.Attach(view.CoreWebView2);
         view.DefaultBackgroundColor = Look.ContentBg;
-        // Сайт без своего фона рассчитывает на белый, как в Chrome. Тёмный — только пока данных сайта ещё нет и под страницей ошибки.
-        // Тёмные сайты белым не вспыхивают (docs/ARCHITECTURE.md, «Фон под страницей»).
+        // A site without its own background expects white, as in Chrome. Dark only while there is no site data yet and under the error page.
+        // Dark sites do not flash white (docs/ARCHITECTURE.md, "Background under the page").
         view.CoreWebView2.ContentLoading += (_, e) =>
         {
             var color = e.IsErrorPage || view.AlwaysDark ? Look.ContentBg : Microsoft.UI.Colors.White;
@@ -347,8 +347,8 @@ public sealed class EngineHost
     }
 
     /// <summary>
-    /// Дождаться, пока страница встанет в окно. Её только что добавили — до первой раскладки окна у неё нет ни окна, ни даже Parent, и по ним
-    /// её не отличить от закрытой (docs/ARCHITECTURE.md, п. 73): закрытая говорит о себе сама (<see cref="PageView.Gone"/>).
+    /// Wait until the page is in the window. It has just been added: before the first window layout it has neither a window nor even a Parent, and by them
+    /// it cannot be told from a closed one (docs/ARCHITECTURE.md, item 73): a closed one says so itself (<see cref="PageView.Gone"/>).
     /// </summary>
     private async Task InWindowAsync(PageView view)
     {
@@ -358,7 +358,7 @@ public sealed class EngineHost
         view.Loaded += OnLoaded;
         try
         {
-            // Не встала в окно за это время (такого не бывает) — подключиться она может и так.
+            // It did not get into the window in this time (does not happen): it can attach anyway.
             if (!view.IsLoaded) await Task.WhenAny(loaded.Task, view.Gone, _closed.Task, Task.Delay(TimeSpan.FromSeconds(5)));
         }
         finally { view.Loaded -= OnLoaded; }
@@ -381,39 +381,39 @@ public sealed class EngineHost
             if (IsClosed) throw new OperationCanceledException(L.T("engine.profile_closed"));
             var problem = connecting.IsCompleted ? connecting.Exception?.GetBaseException() ?? new OperationCanceledException()
                 : new TimeoutException(L.T("engine.attach_timeout", ("seconds", (int)AttachLimit.TotalSeconds)));
-            // Страница есть, а настроить её не вышло: подключать второй раз WebView2 не даст.
+            // The page exists but could not be set up: WebView2 will not allow attaching a second time.
             if (last || problem is OperationCanceledException || view.CoreWebView2 != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(problem);
             Journal.Log(problem);
-            OpenTrace.Step("движок: страница не подключилась, ещё одна попытка");
-            if (connecting.IsCompleted) connecting = null; // ещё подключается — второй раз не начать, только подождать ещё
+            OpenTrace.Step("engine: the page did not attach, one more attempt");
+            if (connecting.IsCompleted) connecting = null; // still attaching: cannot start a second time, only wait more
         }
     }
 
-    /// <summary>Считается подключающейся, пока не кончит на самом деле: папку, которую открывает WebView2, запечатывать нельзя.</summary>
+    /// <summary>Counts as attaching until it really finishes: a folder WebView2 is opening must not be sealed.</summary>
     private async Task CreateCoreAsync(PageView view, CoreWebView2Environment env)
     {
         using var opening = Opening();
         try
         {
-            // Чьё окно движка какое — сразу, пока страница ни с кем не делила фокус (PageHost).
+            // Which engine window is whose: at once, while the page has not shared focus with anyone (PageHost).
             var window = PageHost.WindowOf(view);
             var hosts = PageHost.HostsIn(window);
             await view.EnsureCoreWebView2Async(env, MainProfile(env));
             if (view.CoreWebView2 is not { } created) return;
             PageCreated(created);
-            // Закрыли раньше, чем подключилась: прежнее закрытие её не коснулось, и она держала бы движок и его папку. Закрыть ещё раз.
+            // Closed before it attached: the earlier close did not touch it, and it would keep the engine and its folder. Close once more.
             if (view.Gone.IsCompleted) view.Close();
             else SetUp(view, window, hosts);
         }
-        // Ответа уже никто не ждёт — ошибка не должна остаться незамеченной и всплыть потом как чужая.
+        // Nobody waits for the answer anymore: the error must not go unnoticed and surface later as someone else's.
         catch (Exception) when (view.Gone.IsCompleted || IsClosed) { }
     }
 
-    // ───────────────────────────── завершение ─────────────────────────────
+    // ───────────────────────────── shutdown ─────────────────────────────
 
     /// <summary>
-    /// Дождаться страниц, которые подключаются прямо сейчас (недолго), и больше не подключать новых: закрытая посреди подключения страница
-    /// могла бы запустить движок уже после того, как папку начали запечатывать. Папка ещё не готова — ждать нечего.
+    /// Wait for pages attaching right now (briefly) and attach no new ones: a page closed mid-attach
+    /// could start the engine after the folder began to be sealed. The folder is not ready yet: nothing to wait for.
     /// </summary>
     internal async Task SettleAsync()
     {
@@ -421,7 +421,7 @@ public sealed class EngineHost
         for (var i = 0; i < 100 && _attaching > 0; i++) await Task.Delay(30);
     }
 
-    /// <summary>Движок больше не нужен. Отпустил последний — страницы к этому моменту закрыты, и движок завершится сам.</summary>
+    /// <summary>The engine is no longer needed. The last one released: the pages are closed by now, and the engine shuts down by itself.</summary>
     internal void Release()
     {
         if (IsClosed || --_users > 0) return;
@@ -429,7 +429,7 @@ public sealed class EngineHost
         _closed.TrySetResult();
         CloseWindows();
         SetPreparing(false);
-        _process = ProcessOf(BrowserPid); // сразу: потом номер мог бы достаться другой программе
+        _process = ProcessOf(BrowserPid); // at once: later the number could go to another program
         _settled = FindProcessAsync();
         _exited = WaitExitAsync();
     }
@@ -441,18 +441,18 @@ public sealed class EngineHost
     }
 
     /// <summary>
-    /// Ждёт, пока закрытый движок завершится и отпустит файлы, но не дольше <paramref name="seconds"/> (после того как подключавшиеся страницы закончат).
-    /// Движок, которым ещё пользуются, не ждёт.
+    /// Waits until the closed engine shuts down and releases the files, but no longer than <paramref name="seconds"/> (after attaching pages finish).
+    /// Does not wait for an engine still in use.
     /// </summary>
     internal async Task ExitedAsync(int seconds)
     {
         if (_settled is not { } settled || _exited is not { } exited) return;
         await settled;
         if (await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(seconds))) != exited)
-            Journal.Log(new TimeoutException($"Движок не завершился за {seconds} с."));
+            Journal.Log(new TimeoutException($"The engine did not shut down in {seconds} s."));
     }
 
-    /// <summary>Страница как раз подключалась — номер процесса станет известен, когда закончит.</summary>
+    /// <summary>A page was just attaching: the process number will be known when it finishes.</summary>
     private async Task FindProcessAsync()
     {
         for (var i = 0; i < 300 && _attaching > 0; i++) await Task.Delay(100);
@@ -473,7 +473,7 @@ public sealed class EngineHost
             await _settled!;
             if (_attaching > 0)
             {
-                // Дольше полуминуты: запустится ли движок, ещё не известно — считать его завершившимся рано.
+                // Longer than half a minute: whether the engine will start is still unknown, too early to consider it finished.
                 while (_attaching > 0) await Task.Delay(500);
                 await TakeProcessAsync();
             }
@@ -491,11 +491,11 @@ public sealed class EngineHost
     {
         if (pid == 0) return null;
         try { return Process.GetProcessById(pid); }
-        catch (ArgumentException) { return null; /* уже завершился */ }
+        catch (ArgumentException) { return null; /* already finished */ }
         catch (Exception ex) { Journal.Log(ex); return null; }
     }
 
-    /// <summary>Номер процесса движка, если он запущен, а ни одна страница его не сообщила; 0 — не запущен.</summary>
+    /// <summary>Engine process number if it is running and no page reported it; 0: not running.</summary>
     private async Task<int> FindBrowserAsync()
     {
         try
@@ -509,13 +509,13 @@ public sealed class EngineHost
 }
 
 /// <summary>
-/// Браузерный движок открытого профиля. Все страницы профиля — в одном профиле WebView2 «main» (как в WPF-версии):
-/// вошли в аккаунт один раз — вход работает и в приложениях, и во вкладках. Страницы подключаются не здесь, а через своего
-/// владельца (<see cref="TabContext.Engine"/>).
+/// Browser engine of the open profile. All profile pages are in one WebView2 profile "main" (as in the WPF version):
+/// signed into an account once, the sign-in works in apps and tabs. Pages are attached not here but through their
+/// owner (<see cref="TabContext.Engine"/>).
 /// </summary>
 public static class Engine
 {
-    /// <summary>Те же аргументы движка, что у WPF-версии (MainWindow.BaseBrowserArgs + Gpu.BrowserArgs).</summary>
+    /// <summary>The same engine arguments as the WPF version (MainWindow.BaseBrowserArgs + Gpu.BrowserArgs).</summary>
     private const string BaseArgs =
         "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows " +
         "--disable-features=HardwareMediaKeyHandling";
@@ -523,30 +523,30 @@ public static class Engine
     private static EngineHost? _open;
     private static bool _preparing;
 
-    /// <summary>Движок открытого профиля завершился сам (упал): профиль надо открыть заново.</summary>
+    /// <summary>The open profile's engine shut down by itself (crashed): the profile must be reopened.</summary>
     public static event Action? Died;
 
-    /// <summary>Папка движка ещё распаковывается: страницы ждут, пока не подключится первая.</summary>
+    /// <summary>The engine folder is still being unpacked: pages wait until the first one attaches.</summary>
     public static bool Preparing => _open?.Preparing == true;
     public static event Action? PreparingChanged;
 
-    /// <summary>Ход распаковки у открытого сейчас профиля; у каждого открытия свой объект.</summary>
+    /// <summary>Unpacking progress of the currently open profile; each opening has its own object.</summary>
     public static UnpackProgress? Unpacking => _open?.Unpacking;
 
     public static bool HardwareAcceleration { get; set; } = true;
 
-    /// <summary>Аргументы движка — одни у всех профилей.</summary>
+    /// <summary>Engine arguments, the same for all profiles.</summary>
     internal static string Args => BaseArgs + (HardwareAcceleration
         ? " --enable-prefer-compositing-to-lcd-text --enable-features=CompositeBackgroundAttachmentFixed"
         : " --disable-gpu --disable-gpu-compositing --disable-gpu-rasterization");
 
-    /// <summary>Движок этого профиля: у каждого профиля своя папка — входы одного профиля не видны другим.</summary>
-    /// <param name="ready">Папка ещё готовится (профиль с паролем распаковывается): движок запускается после неё, страницы ждут.</param>
+    /// <summary>This profile's engine: each profile has its own folder, so sign-ins of one profile are not visible to others.</summary>
+    /// <param name="ready">The folder is still being prepared (a password-protected profile is unpacking): the engine starts after it, pages wait.</param>
     public static EngineHost Open(ProfileInfo profile, string? folder = null, Task? ready = null, UnpackProgress? progress = null)
     {
         Close();
         folder ??= ProfileStore.PlainWebDir(profile);
-        // Настройки расширений, перенесённые из другого браузера, — пока движок этого профиля не запущен.
+        // Extension settings moved from another browser, while this profile's engine is not running.
         var opened = _open = EngineHosts.Open(folder, isPrivate: false, ready, progress,
             () => ExtensionImport.ApplyPendingData(profile.Id, System.IO.Path.Combine(folder, "EBWebView", "WV2Profile_main")));
         opened.PreparingChanged += UpdatePreparing;
@@ -564,7 +564,7 @@ public static class Engine
         PreparingChanged?.Invoke();
     }
 
-    /// <summary>Все страницы профиля закрыты: движок завершится сам. Ждать его не надо — следующий профиль в другой папке.</summary>
+    /// <summary>All profile pages are closed: the engine shuts down by itself. No need to wait, the next profile is in another folder.</summary>
     public static void Close()
     {
         if (_open is not { } closing) return;
@@ -576,7 +576,7 @@ public static class Engine
     }
 
     /// <summary>
-    /// Закрывает движок и ждёт, пока он завершится и отпустит файлы (профилю с паролем после этого запечатывают рабочую папку).
+    /// Closes the engine and waits until it shuts down and releases the files (for a password-protected profile the work folder is sealed after that).
     /// </summary>
     public static Task CloseAndWaitAsync()
     {
@@ -589,8 +589,8 @@ public static class Engine
     public static Task SettleAsync() => _open?.SettleAsync() ?? Task.CompletedTask;
 
     /// <summary>
-    /// Браузер представляется сайтам без «Edg/» (WPF: WireAsync): иначе Google на главной предлагает «Выбирайте Chrome»,
-    /// а часть сайтов ведёт себя как в Edge. Для вкладок, приложений и фоновых профилей.
+    /// The browser presents itself to sites without "Edg/" (WPF: WireAsync): otherwise Google's home page suggests "Get Chrome",
+    /// and some sites behave as in Edge. For tabs, apps and background profiles.
     /// </summary>
     internal static void FixUserAgent(CoreWebView2 cw)
     {

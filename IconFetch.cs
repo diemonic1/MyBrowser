@@ -7,9 +7,9 @@ using Windows.Storage.Streams;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Достаёт настоящий логотип приложения у самого сайта (как IconService в WPF-версии): apple-touch-icon, favicon.ico,
-/// иконки из разметки главной страницы; берётся самая крупная. Сторонние сервисы иконок не используются.
-/// Для приложений — по их адресу, для закладок (<see cref="BookmarkIconFetch"/>) — только по корню сайта.
+/// Gets the real app logo from the site itself (like IconService of the WPF version): apple-touch-icon, favicon.ico,
+/// icons from the home page markup; the largest is taken. Third-party icon services are not used.
+/// For apps by their address, for bookmarks (<see cref="BookmarkIconFetch"/>) only by the site root.
 /// </summary>
 public static class IconFetch
 {
@@ -30,7 +30,7 @@ public static class IconFetch
     {
         if (!Uri.TryCreate(siteUrl, UriKind.Absolute, out var site)) return null;
 
-        // Источник, заданный вручную (каталог), главнее: он нужен там, где автоопределение ошибается.
+        // A manually set source (catalog) takes precedence: it is needed where auto detection is wrong.
         if (overrideUrl != null && await TryAsync(overrideUrl) is { } forced) return forced;
 
         Result? best = null;
@@ -40,7 +40,7 @@ public static class IconFetch
             if (r != null && (best == null || r.Width > best.Width)) best = r;
             if (best != null && best.Width >= goodEnough) break;
         }
-        // Современные сайты отвечают на стандартные адреса страницей, а настоящие иконки объявляют в <link> главной страницы.
+        // Modern sites answer standard addresses with a page, and declare the real icons in <link> of the home page.
         if (best == null || best.Width < goodEnough)
         {
             foreach (var url in await DeclaredFromHtmlAsync(site))
@@ -78,14 +78,14 @@ public static class IconFetch
                 found.Add((abs.ToString(), size));
             }
         }
-        catch { /* страница недоступна — обойдёмся тем, что есть */ }
+        catch { /* the page is unavailable: make do with what we have */ }
         return found.OrderByDescending(f => f.Size).Select(f => f.Url).Distinct().Take(6).ToList();
     }
 
-    /// <summary>Одна картинка по адресу («Найти на сайте» в окне закладки, иконки, объявленные страницей приложения).</summary>
+    /// <summary>One picture by address ("Find on the site" in the bookmark dialog, icons declared by the app page).</summary>
     public static Task<Result?> FetchOneAsync(string url) => TryAsync(url);
 
-    /// <summary>Картинка из файла (своя иконка закладки): самый крупный кадр, не больше 128 px, PNG.</summary>
+    /// <summary>A picture from a file (own bookmark icon): the largest frame, at most 128 px, PNG.</summary>
     public static Task<Result?> FromBytesAsync(byte[] bytes) => NormalizeAsync(bytes);
 
     private static async Task<Result?> TryAsync(string url)
@@ -101,7 +101,7 @@ public static class IconFetch
         catch { return null; }
     }
 
-    /// <summary>Декодирует картинку (PNG/ICO/JPEG…), берёт самый крупный кадр, ужимает до 128 px и отдаёт PNG.</summary>
+    /// <summary>Decodes a picture (PNG/ICO/JPEG…), takes the largest frame, shrinks to 128 px and returns PNG.</summary>
     private static async Task<Result?> NormalizeAsync(byte[] bytes)
     {
         try
@@ -133,6 +133,6 @@ public static class IconFetch
             await output.ReadAsync(png.AsBuffer(), (uint)png.Length, InputStreamOptions.None);
             return new Result(png, width);
         }
-        catch { return null; } // не картинка (HTML вместо иконки) или неподдерживаемый формат (SVG)
+        catch { return null; } // not a picture (HTML instead of an icon) or an unsupported format (SVG)
     }
 }

@@ -4,16 +4,16 @@ using Microsoft.UI.Dispatching;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Всплывающая панель и попап приложения: когда панель выезжает и прячется, что открывается по щелчку
-/// и куда ставится попап (поведение — как EdgeController в WPF-версии).
+/// Edge panel and app popup: when the panel slides out and hides, what opens on click
+/// and where the popup is placed (behavior like EdgeController in the WPF version).
 /// </summary>
-/// <summary>От какой панели открыт попап: откуда, на каком мониторе, прямоугольник панели на экране и её край.</summary>
+/// <summary>Which panel the popup was opened from: origin, monitor, panel rectangle on screen and its edge.</summary>
 public sealed record PopupAnchor(PopupSource Source, Native.Monitor Monitor, Native.RECT Rect, EdgeSide Side);
 
-/// <summary>Кнопка «⋯» боковой панели: где она на экране, какие приложения за ней, какой у них вид и окно, где она стоит.</summary>
+/// <summary>The "⋯" button of the sidebar: where it is on screen, which apps are behind it, how they look and which window it is in.</summary>
 public sealed record MoreAnchor(Native.RECT Rect, IReadOnlyList<Site> Extras, TileLook Look, nint Hwnd);
 
-/// <summary>Что под курсором, пока над панелью тащат файлы: приложение (задержка — открыть его) или «⋯».</summary>
+/// <summary>What is under the cursor while files are dragged over a panel: an app (delay: open it) or "⋯".</summary>
 public sealed record DragTarget(object Key, Action Open, Action<bool>? Highlight = null, TimeSpan? Delay = null);
 
 public sealed class EdgeController : IDisposable
@@ -25,20 +25,20 @@ public sealed class EdgeController : IDisposable
     private static readonly TimeSpan LeaveDelay = TimeSpan.FromMilliseconds(260);
     private static readonly TimeSpan SharedEdgeExtra = TimeSpan.FromMilliseconds(230);
     private static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(2);
-    /// <summary>Насколько попап выезжает при анимации (как в WPF-версии).</summary>
+    /// <summary>How far the popup slides out on animation (as in the WPF version).</summary>
     private const double SlideDistance = 70;
 
     private readonly UiSettings _s;
     private IReadOnlyList<Site> _sites = [];
     /// <summary>
-    /// Всплывающая панель: своя копия на каждом подходящем мониторе (окно не переезжает с монитора на монитор — у мониторов
-    /// разный масштаб), открыта может быть только одна. <see cref="_panel"/> — «текущая»: открытая или та, что на мониторе с курсором.
+    /// Edge panel: its own copy on every suitable monitor (a window does not move between monitors, they have
+    /// different scales), only one can be open. <see cref="_panel"/> is the "current" one: the open one or the one on the cursor's monitor.
     /// </summary>
     private readonly List<EdgePanelWindow> _panels = new();
     private volatile EdgePanelWindow[] _panelsView = [];
     private EdgePanelWindow _panel = null!;
     private readonly AppPopupWindow _popup = new();
-    /// <summary>Окна других программ, открывшиеся поверх попапа.</summary>
+    /// <summary>Windows of other programs that opened on top of the popup.</summary>
     private readonly PopupGuests _guests;
     private readonly DispatcherQueueTimer _timer;
     private readonly Native.MouseWatcher _mouse;
@@ -55,14 +55,14 @@ public sealed class EdgeController : IDisposable
     private DragTarget? _dragTarget;
     private DateTime _dragSince;
     private bool _dragFired, _dragActive;
-    /// <summary>Приложения в отдельных окнах (раскладка «Отдельным окном»).</summary>
+    /// <summary>Apps in separate windows (the "Separate window" layout).</summary>
     private readonly Dictionary<Site, SiteWindow> _windows = new();
 
-    /// <summary>Боковая панель основного окна (null — окна не видно): её место для попапа и щелчков «мимо».</summary>
+    /// <summary>Sidebar of the main window (null: window not visible): its place matters for the popup and "outside" clicks.</summary>
     public Func<PopupAnchor?>? SidebarAnchor { get; set; }
-    /// <summary>«⋯» боковой панели (null — её нет или окна не видно).</summary>
+    /// <summary>The sidebar's "⋯" (null: there is none or the window is not visible).</summary>
     public Func<MoreAnchor?>? SidebarMore { get; set; }
-    /// <summary>Что на боковой панели под курсором, пока над ней тащат файлы.</summary>
+    /// <summary>What on the sidebar is under the cursor while files are dragged over it.</summary>
     public Func<Native.POINT, DragTarget?>? SidebarDragTarget { get; set; }
 
     public EdgeController(UiSettings settings, Action<string> openInBrowser, Action showBrowser)
@@ -72,7 +72,7 @@ public sealed class EdgeController : IDisposable
         _showBrowser = showBrowser;
 
         _panel = NewPanel();
-        // Панель — выше попапа, как при открытии: сначала под чужое окно встаёт попап, потом между ними панель.
+        // The panel is above the popup, as on opening: first the popup goes under the foreign window, then the panel between them.
         _guests = new PopupGuests(_popup.Hwnd, window =>
         {
             Native.PlaceUnder(_popup.Hwnd, window);
@@ -89,8 +89,8 @@ public sealed class EdgeController : IDisposable
             CloseFlyout();
             if (source != null) OpenFrom(site, source.Value);
         };
-        // Добавили, убрали приложение или перенесли за «⋯»: панель перестраивается.
-        // Как при смене настроек — на месте: открытая панель не пропадает (например, после «Дополнительное» из её же меню).
+        // An app was added, removed or moved behind "⋯": the panel is rebuilt.
+        // Like on a settings change, in place: an open panel does not disappear (for example after "Additional" from its own menu).
         Apps.Changed += () =>
         {
             CloseFlyout();
@@ -103,9 +103,9 @@ public sealed class EdgeController : IDisposable
             if (_popup.Site is not { } site) return;
             var fromEdge = _anchor?.Source == PopupSource.Edge;
             HidePopup();
-            // Закрыли крестиком — страница выгружается, если приложению не велено оставаться в памяти.
+            // Closed by the cross: the page is unloaded unless the app is told to stay in memory.
             if (!site.KeepAlive) site.Unload();
-            // Всплывающая панель задвигается сразу, вместе с попапом (как в WPF-версии), а не ждёт ухода курсора.
+            // The edge panel slides away at once together with the popup (as in the WPF version) instead of waiting for the cursor to leave.
             if (fromEdge && _panel.IsOpen && !_panel.MenuOpen)
             {
                 CloseFlyout();
@@ -128,16 +128,16 @@ public sealed class EdgeController : IDisposable
             if (_popup.Site is not { } site) return;
             if (_anchor is not { } a) return;
             site.SetPlace(a.Source, new PopupPlace { Layout = layout });
-            // «Отдельным окном»: попап прячется, приложение открывается в своём окне на панели задач.
+            // "Separate window": the popup hides, the app opens in its own window on the taskbar.
             if (layout == PopupLayout.Fullscreen) OpenWindow(site, a);
             else PlacePopup(site, a);
         };
         _popup.PlaceChangedByUser += SavePlace;
 
         RefreshMonitors();
-        // Подключили или отключили монитор, сменили разрешение, масштаб или панель задач: мониторы перечитываются сразу
-        // (а не через 2 с) и ещё раз чуть позже — Windows сообщает о смене раньше, чем досчитывает рабочие области.
-        _ = SystemWindow.Handle; // скрытое окно получает эти сообщения Windows — создаём его, если ещё нет
+        // A monitor was connected or disconnected, resolution, scale or taskbar changed: monitors are reread at once
+        // (not after 2 s) and once more a bit later: Windows reports the change before it has finished computing work areas.
+        _ = SystemWindow.Handle; // a hidden window receives these Windows messages: create it if not yet there
         SystemWindow.DisplayChanged += () =>
         {
             _monitorsAt = DateTime.MinValue;
@@ -149,13 +149,13 @@ public sealed class EdgeController : IDisposable
         {
             _far = false;
             Tick();
-            // Курсор далеко от края и ничего не открыто — опрос реже (100 мс, как в WPF-версии), у края — 30 мс.
+            // The cursor is far from the edge and nothing is open: poll less often (100 ms, as in the WPF version), near the edge 30 ms.
             var every = TimeSpan.FromMilliseconds(_far ? 100 : 30);
             if (_timer.Interval != every) _timer.Interval = every;
         };
         _timer.Start();
 
-        // Окна сквозные для мыши везде, кроме самой панели и попапа: тень и прозрачные поля не мешают щёлкать по тому, что под ними.
+        // Windows let the mouse through everywhere except the panel and popup: shadow and transparent margins do not block clicking what is under them.
         _mouse = new Native.MouseWatcher(p =>
         {
             foreach (var pn in _panelsView) pn.SetInteractive(pn.HitTest(p));
@@ -164,14 +164,14 @@ public sealed class EdgeController : IDisposable
         }, OnGlobalClick);
     }
 
-    /// <summary>Приложения открытого профиля; страницы приложений прежнего профиля закрываются.</summary>
+    /// <summary>Apps of the open profile; app pages of the previous profile are closed.</summary>
     public void SetSites(IReadOnlyList<Site> sites)
     {
         HidePopup();
         foreach (var site in _windows.Keys.ToList()) CloseWindow(site);
         foreach (var old in _sites) old.Unload();
         _sites = sites;
-        // Сменилось число иконок, а с ним и размер панели: прячем — у края она встанет заново, уже с новым размером.
+        // The number of icons changed, and with it the panel size: hide it, it comes back at the edge with the new size.
         ReconfigurePanels();
         _sitesSetAt = Environment.TickCount64;
     }
@@ -179,8 +179,8 @@ public sealed class EdgeController : IDisposable
     private long _sitesSetAt;
 
     /// <summary>
-    /// Страницы приложений «загружать сразу» — в спрятанном попапе, когда открытая страница уже показана. Не раньше 1,5 с после
-    /// <see cref="SetSites"/>: пока окно только создаётся, добавить страницу в спрятанный попап не удаётся (0x800F1000 в журнале).
+    /// "Load at once" app pages go into the hidden popup when the open page is already shown. Not earlier than 1.5 s after
+    /// <see cref="SetSites"/>: while the window is just being created, adding a page to the hidden popup fails (0x800F1000 in the log).
     /// </summary>
     public async Task PreloadSitesAsync()
     {
@@ -191,19 +191,19 @@ public sealed class EdgeController : IDisposable
         if (_sites != sites || App.IsExiting) return;
         foreach (var site in preload)
             try { _popup.Preload(site); } catch (Exception ex) { Journal.Log(ex); }
-        OpenTrace.Step($"приложения «загружать сразу»: {preload.Count}");
+        OpenTrace.Step($"\"load at once\" apps: {preload.Count}");
     }
 
     /// <summary>
-    /// Перетаскивание панели за ручку. Притягивание к центру края и к углам — на столько пикселей (при масштабе 100%);
-    /// край меняется, только когда другой ближе к курсору хотя бы на SideHysteresis, чтобы у угла панель не дёргалась.
+    /// Dragging the panel by the handle. Snapping to the edge center and corners within this many pixels (at 100% scale);
+    /// the edge changes only when another one is closer to the cursor by at least SideHysteresis, so the panel does not jitter at a corner.
     /// </summary>
     private const double SnapDistance = 24, SideHysteresis = 30;
     private bool _moving;
-    /// <summary>За какое место панели её взяли: доля длины от начала (сверху или слева).</summary>
+    /// <summary>Where the panel was grabbed: fraction of the length from the start (top or left).</summary>
     private double _grabAt;
 
-    /// <summary>Панель работает: «всегда» или «когда браузер в трее» и ни одного окна браузера не видно (WPF: _isInTray).</summary>
+    /// <summary>The panel is active: "always" or "when the browser is in the tray" and no browser window is visible (WPF: _isInTray).</summary>
     private bool Enabled => _s.EdgeMode switch
     {
         EdgeMode.Off => false,
@@ -211,11 +211,11 @@ public sealed class EdgeController : IDisposable
         _ => true,
     };
 
-    /// <summary>Панели стоят у краёв: работают или показаны на пару секунд после смены настроек (предпросмотр — и в режиме «в трее»).</summary>
+    /// <summary>Panels stand at the edges: active, or shown for a couple of seconds after a settings change (preview, also in "in tray" mode).</summary>
     private bool Shown => Enabled || _s.EdgeMode != EdgeMode.Off && DateTime.UtcNow < _previewUntil;
 
     private DateTime _previewUntil;
-    /// <summary>Когда убрать задвинутую панель после выключения.</summary>
+    /// <summary>When to remove a slid-in panel after it is turned off.</summary>
     private DateTime _hideAt;
 
     private EdgePanelWindow NewPanel()
@@ -240,10 +240,10 @@ public sealed class EdgeController : IDisposable
         return w;
     }
 
-    /// <summary>Панель на этом мониторе (null — её там нет: монитор не подходит или на нём что-то во весь экран).</summary>
+    /// <summary>The panel on this monitor (null: none there, the monitor does not fit or something is full screen on it).</summary>
     private EdgePanelWindow? PanelOn(Native.Monitor m) => _panels.FirstOrDefault(x => x.Monitor?.Handle == m.Handle);
 
-    /// <summary>Ставит у края монитора свою панель, если её там ещё нет (берёт свободную или делает новую).</summary>
+    /// <summary>Puts its own panel at the monitor edge if there is none yet (takes a free one or makes a new one).</summary>
     private EdgePanelWindow EnsurePanel(Native.Monitor m)
     {
         if (PanelOn(m) is { } have)
@@ -252,14 +252,14 @@ public sealed class EdgeController : IDisposable
             return have;
         }
         var w = _panels.FirstOrDefault(x => x.Monitor == null && x != _swapTo) ?? NewPanel();
-        // Пока панель была спрятана, её могли перетащить к другому краю (MoveTo перестраивает только видимые): со старой
-        // раскладкой она вышла бы обрезанной и без иконок.
+        // While the panel was hidden it could have been dragged to another edge (MoveTo rebuilds only visible ones): with the old
+        // layout it would come out clipped and without icons.
         if (w.Stale) w.Configure(_s, _sites);
         w.Park(m);
         return w;
     }
 
-    /// <summary>Приложения или настройки изменились: все панели прячутся и перенастраиваются, потом встают у краёв заново.</summary>
+    /// <summary>Apps or settings changed: all panels hide and reconfigure, then stand at the edges again.</summary>
     private void ReconfigurePanels()
     {
         _swapTo = null;
@@ -271,7 +271,7 @@ public sealed class EdgeController : IDisposable
         if (Shown) SyncPanels();
     }
 
-    /// <summary>По панели на каждый подходящий монитор; лишние (монитор отключили, настройки сузили) прячутся.</summary>
+    /// <summary>One panel per suitable monitor; extra ones (monitor disconnected, settings narrowed) are hidden.</summary>
     private void SyncPanels()
     {
         foreach (var w in _panels)
@@ -279,19 +279,19 @@ public sealed class EdgeController : IDisposable
             if (w.Monitor is not { } cur) continue;
             var fresh = _monitors.FirstOrDefault(x => x.Handle == cur.Handle);
             if (!Shown || fresh == null || !Eligible(fresh)) w.HideNow();
-            else if (!w.IsOpen || fresh != cur) w.Park(fresh); // у монитора сменились размеры или масштаб — и открытая встаёт заново
+            else if (!w.IsOpen || fresh != cur) w.Park(fresh); // the monitor's size or scale changed: the open one also stands anew
         }
         if (!Shown) return;
         foreach (var m in _monitors.Where(Eligible))
             if (!Native.FullscreenOn(m)) EnsurePanel(m);
     }
 
-    /// <summary>Панель перетащили к другому краю или месту — открытая страница настроек показывает новые значения.</summary>
+    /// <summary>The panel was dragged to another edge or place: the open settings page shows the new values.</summary>
     public event Action<EdgeSide, double>? PlacementChanged;
 
     /// <summary>
-    /// Настройки панелей изменились (общий объект <c>_s</c> уже обновлён): панель и попап перенастраиваются.
-    /// <paramref name="preview"/> — показать панель у края на пару секунд, чтобы было видно, что поменялось.
+    /// Panel settings changed (the shared <c>_s</c> object is already updated): the panel and popup are reconfigured.
+    /// <paramref name="preview"/>: show the panel at the edge for a couple of seconds, so it is visible what changed.
     /// </summary>
     public void ApplySettings(bool preview)
     {
@@ -300,21 +300,21 @@ public sealed class EdgeController : IDisposable
         Redraw(preview);
     }
 
-    /// <summary>Панели перерисовываются под нынешние настройки и приложения, не пропадая с экрана.</summary>
+    /// <summary>Panels are redrawn for current settings and apps without disappearing from the screen.</summary>
     private void Redraw(bool preview)
     {
-        // Предпросмотр — до SyncPanels: в режиме «когда браузер в трее» панель видна и при открытом браузере.
+        // Preview goes before SyncPanels: in "when the browser is in the tray" mode the panel is visible with the browser open too.
         if (preview && _s.EdgeMode != EdgeMode.Off) _previewUntil = DateTime.UtcNow.AddSeconds(2.5);
         RefreshMonitors();
         if (!Shown)
         {
-            // Выключили: открытая панель плавно задвигается (Tick), остальные перенастраиваются спрятанными.
+            // Turned off: the open panel slides away smoothly (Tick), the rest are reconfigured hidden.
             foreach (var w in _panels) if (!w.IsOpen) { if (w.IsVisible) w.HideNow(); w.Configure(_s, _sites); }
             return;
         }
         Native.Monitor Fresh(Native.Monitor x) => _monitors.FirstOrDefault(y => y.Handle == x.Handle) ?? x;
 
-        // Какая панель будет открыта: для предпросмотра — у монитора с курсором (как в WPF-версии), иначе та, что уже открыта.
+        // Which panel will be open: for preview, the one on the cursor's monitor (as in the WPF version), otherwise the already open one.
         Native.Monitor? open = null;
         if (preview)
         {
@@ -326,8 +326,8 @@ public sealed class EdgeController : IDisposable
         else if (_panel.IsOpen && _panel.Monitor is { } cur) open = Fresh(cur);
         if (open != null && Native.FullscreenOn(open)) open = null;
 
-        // Панели перерисовываются на месте, а не прячутся и выезжают заново (как в WPF-версии): открытая — через запасное окно,
-        // которое сменяет её, когда уже нарисовано (как при переносе к другому краю), закрытые — невидимо на свой кадр.
+        // Panels are redrawn in place rather than hidden and slid out again (as in the WPF version): the open one via a spare window
+        // that replaces it once drawn (as when moving to another edge), closed ones invisibly in their frame.
         if (open != null && PanelOn(open) is { } shown && shown != _panel) _panel = shown;
         foreach (var w in _panels)
         {
@@ -358,17 +358,17 @@ public sealed class EdgeController : IDisposable
     private void Tick()
     {
         var now = DateTime.UtcNow;
-        // Панель тащат за ручку: она открыта и стоит там, куда её ведут.
+        // The panel is dragged by the handle: it is open and stands where it is led.
         if (_moving)
         {
             _hoverSince = _leftSince = null;
             return;
         }
 
-        // Тащат файлы: над иконкой приложения — подсказка «Открыть в …», задержка открывает его попап.
-        // Начатое перетаскивание идёт, пока зажата кнопка: открывшийся попап становится активным окном, и над панелью
-        // курсор — обычный «бросить нельзя», по которому перетаскивание уже не узнать.
-        // Картинку со страницы тащит сама программа — об этом известно точно, по курсору такой перенос не узнать.
+        // Files are being dragged: over an app icon a tooltip "Open in …", a delay opens its popup.
+        // A started drag goes on while the button is held: the opened popup becomes the active window, and over the panel
+        // the cursor is the usual "cannot drop" one, by which the drag can no longer be recognized.
+        // A picture from a page is dragged by the program itself: that is known for sure, such a transfer cannot be recognized by the cursor.
         var dragging = Native.DragInProgress() || ((_dragActive || ImageDrag.Active) && Native.MouseButtonDown());
         _dragActive = dragging;
         if (dragging)
@@ -379,9 +379,9 @@ public sealed class EdgeController : IDisposable
         FlyoutTick(now, Native.Cursor(), dragging);
         if (!Shown)
         {
-            // Выключили или окно браузера вышло из трея («когда браузер в трее»): попап с панели закрывается, панели убираются.
+            // Turned off, or the browser window left the tray ("when the browser is in the tray"): the panel's popup closes, panels are removed.
             if (_popup.IsOpen && _anchor?.Source == PopupSource.Edge) HidePopup();
-            // Открытая панель сначала плавно задвигается, потом окно убирается совсем (как в WPF-версии).
+            // An open panel first slides away smoothly, then the window is removed completely (as in the WPF version).
             foreach (var w in _panels)
             {
                 if (w.IsOpen) { w.Retract(); _hideAt = now + TimeSpan.FromMilliseconds(_s.AnimationMs + 200); }
@@ -391,7 +391,7 @@ public sealed class EdgeController : IDisposable
         }
         if (now - _monitorsAt >= RefreshEvery) RefreshMonitors();
 
-        // Пока открыт попап с этой панели, панель остаётся открытой рядом с ним.
+        // While a popup from this panel is open, the panel stays open next to it.
         if (_popup.IsOpen && _anchor?.Source == PopupSource.Edge) { _hoverSince = _leftSince = null; return; }
 
         var p = Native.Cursor();
@@ -409,12 +409,12 @@ public sealed class EdgeController : IDisposable
             return;
         }
 
-        // На каждом подходящем мониторе у края своя закрытая панель; «текущая» — на том, где курсор.
+        // Each suitable monitor has its own closed panel at the edge; the "current" one is where the cursor is.
         var m = _monitors.FirstOrDefault(x => x.Bounds.Contains(p));
         if (m == null || !Eligible(m)) return;
         var target = m;
 
-        // Игра, видео или презентация во весь экран: панели на этом мониторе нет совсем, пока окно не уйдёт.
+        // A game, video or presentation in full screen: no panel on this monitor at all until the window leaves.
         if (Native.FullscreenOn(target))
         {
             if (PanelOn(target) is { } hidden) hidden.HideNow();
@@ -436,7 +436,7 @@ public sealed class EdgeController : IDisposable
             return;
         }
 
-        // Если за краем другой монитор, курсор пересекает край по пути туда: ждём, пока он задержится.
+        // If there is another monitor past the edge, the cursor crosses the edge on the way there: wait until it lingers.
         var hover = TimeSpan.FromMilliseconds(Math.Clamp(_s.HoverDelayMs, 0, 1000));
         var delay = AtScreenEdge(host, p) && HasNeighbour(host, p) ? hover + SharedEdgeExtra : hover;
         if ((_hoverSince ??= now) > now - delay) return;
@@ -444,7 +444,7 @@ public sealed class EdgeController : IDisposable
         _panel.Expand();
     }
 
-    /// <summary>Курсор на 150 px (при 100 %) дальше зоны срабатывания — можно опрашивать реже.</summary>
+    /// <summary>The cursor is 150 px (at 100 %) beyond the trigger zone: polling can be less frequent.</summary>
     private bool _far;
     private bool FarFromEdge(Native.Monitor m, Native.POINT p)
     {
@@ -491,20 +491,20 @@ public sealed class EdgeController : IDisposable
         return _monitors.Any(x => x.Handle != m.Handle && x.Bounds.Contains(probe));
     }
 
-    // ───────────────────────────── попап приложения ─────────────────────────────
+    // ───────────────────────────── app popup ─────────────────────────────
 
     private PopupAnchor? EdgeAnchor() =>
         _panel.Monitor is { } m ? new PopupAnchor(PopupSource.Edge, m, _panel.ScreenRect, _s.EdgeSide) : null;
 
-    /// <summary>Щелчок по приложению на боковой панели основного окна.</summary>
+    /// <summary>A click on an app on the main window's sidebar.</summary>
     public void OpenFromSidebar(Site site)
     {
         if (SidebarAnchor?.Invoke() is { } a) Open(site, a);
     }
 
     /// <summary>
-    /// Открыть приложение откуда угодно (по уведомлению): с боковой панели, если окно браузера на экране,
-    /// иначе со всплывающей панели, а если она выключена — в самом браузере.
+    /// Open an app from anywhere (by notification): from the sidebar if the browser window is on screen,
+    /// otherwise from the edge panel, and if it is off, in the browser itself.
     /// </summary>
     public void OpenAnywhere(Site site, bool browserOnScreen)
     {
@@ -529,7 +529,7 @@ public sealed class EdgeController : IDisposable
         _openInBrowser(site.StartUrl);
     }
 
-    /// <summary>Щелчок по приложению: открыть его; если оно уже открыто с этой же панели — спрятать попап.</summary>
+    /// <summary>A click on an app: open it; if already open from this panel, hide the popup.</summary>
     private void Open(Site site, PopupAnchor anchor)
     {
         if (site.PlaceFor(anchor.Source)?.Layout == PopupLayout.Fullscreen)
@@ -542,12 +542,12 @@ public sealed class EdgeController : IDisposable
             HidePopup();
             return;
         }
-        // Открыли с другой панели — всплывающая панель прячется.
+        // Opened from another panel: the edge panel hides.
         if (anchor.Source == PopupSource.Sidebar && _panel.IsOpen) _panel.Retract();
         _anchor = anchor;
-        // Приложение было открыто отдельным окном — страница возвращается в попап.
+        // The app was open in a separate window: the page returns to the popup.
         CloseWindow(site);
-        // У каждого приложения своё место: при переключении попап переезжает на место нового приложения.
+        // Each app has its own place: on switching, the popup moves to the new app's place.
         PlacePopup(site, anchor);
         _popup.Animated = _s.PopupAnimation;
         if (!_popup.IsOpen) _guests.Start();
@@ -560,14 +560,14 @@ public sealed class EdgeController : IDisposable
         }
     }
 
-    // ───────────────────────────── список «⋯» ─────────────────────────────
+    // ───────────────────────────── the "⋯" list ─────────────────────────────
 
-    /// <summary>Кнопка «⋯» той панели, с которой открыт список, на экране (null — её уже нет).</summary>
+    /// <summary>The "⋯" button of the panel the list was opened from, on screen (null: it is gone).</summary>
     private Native.RECT? FlyoutAnchor() => _extraSource == PopupSource.Edge
         ? (_panel.IsOpen ? _panel.MoreRect : null)
         : SidebarMore?.Invoke()?.Rect;
 
-    /// <summary>Список открывается, когда курсор над кнопкой «⋯», и закрывается, когда ушёл и с кнопки, и со списка.</summary>
+    /// <summary>The list opens when the cursor is over the "⋯" button and closes when it has left both the button and the list.</summary>
     private void FlyoutTick(DateTime now, Native.POINT p, bool dragging)
     {
         if (_extra.IsOpen)
@@ -579,13 +579,13 @@ public sealed class EdgeController : IDisposable
             else if ((_extraOutSince ??= now) < now - FlyoutLeaveDelay) CloseFlyout();
             return;
         }
-        if (dragging) return; // при перетаскивании файлов список открывает DragTick (по задержке)
+        if (dragging) return; // while dragging files the list is opened by DragTick (after a delay)
         if (_panel.MoreAt(p)) OpenFlyout(PopupSource.Edge);
         else if (SidebarMore?.Invoke() is { } sm && sm.Rect.Contains(p) && Native.BelongsTo(Native.RootWindowAt(p), sm.Hwnd))
             OpenFlyout(PopupSource.Sidebar);
     }
 
-    /// <summary>Открыть список «⋯» (файлы тащат над кнопкой боковой панели и задержались).</summary>
+    /// <summary>Open the "⋯" list (files are dragged over the sidebar button and lingered).</summary>
     public void OpenExtraFlyout(PopupSource source) => OpenFlyout(source);
 
     private void OpenFlyout(PopupSource source)
@@ -612,7 +612,7 @@ public sealed class EdgeController : IDisposable
         _extraSource = null;
     }
 
-    // ───────────────────────────── файлы над панелями ─────────────────────────────
+    // ───────────────────────────── files over panels ─────────────────────────────
 
     private void DragTick(DateTime now, Native.POINT p)
     {
@@ -644,7 +644,7 @@ public sealed class EdgeController : IDisposable
         }
     }
 
-    /// <summary>Иконка приложения под тащимыми файлами: задержка — открыть его (страница сама примет файлы).</summary>
+    /// <summary>App icon under dragged files: a delay opens it (the page accepts the files itself).</summary>
     public DragTarget SiteTarget(Site site, PopupSource source, Action<bool> highlight) =>
         new(site, () => OpenFrom(site, source, fromDrag: true), highlight, site.IsAlive ? DragOpenAliveDelay : DragOpenDelay);
 
@@ -656,7 +656,7 @@ public sealed class EdgeController : IDisposable
         FileDropHint.Hide();
     }
 
-    /// <summary>Открыть приложение с панели <paramref name="source"/> (если открыто с неё же — при перетаскивании ничего не делаем).</summary>
+    /// <summary>Open an app from panel <paramref name="source"/> (if already open from it, do nothing while dragging).</summary>
     private void OpenFrom(Site site, PopupSource source, bool fromDrag = false)
     {
         var anchor = source == PopupSource.Edge ? EdgeAnchor() : SidebarAnchor?.Invoke();
@@ -664,45 +664,45 @@ public sealed class EdgeController : IDisposable
         if (fromDrag)
         {
             CloseFlyout();
-            // Картинку тащат из этого же приложения: на себя оно её не примет, а переставлять его страницу посреди переноса нельзя.
+            // The picture is dragged from this same app: it will not accept it onto itself, and moving its page mid-transfer is not allowed.
             if (site.View != null && ReferenceEquals(site.View, PageView.DragSource)) return;
             if ((_popup.Site == site && _anchor?.Source == source) || _windows.ContainsKey(site)) return;
         }
         Open(site, anchor);
     }
 
-    /// <summary>С какой панели открыт попап приложения; null — приложение не в попапе.</summary>
-    /// <remarks>Отдельное окно — с той панели, с которой его открыли (ссылки из него идут по её настройке).</remarks>
+    /// <summary>Which panel the app popup was opened from; null: the app is not in a popup.</summary>
+    /// <remarks>A separate window: from the panel it was opened from (links from it follow that panel's setting).</remarks>
     public PopupSource? SourceOf(Site site) =>
         _windows.TryGetValue(site, out var w) ? w.Source : _popup.IsOpen && _popup.Site == site ? _anchor?.Source : null;
 
-    /// <summary>Окно открытого попапа (0 — закрыт).</summary>
+    /// <summary>Window of the open popup (0: closed).</summary>
     public nint OpenPopup => _popup.IsOpen ? _popup.Hwnd : 0;
 
-    /// <summary>Попап приложения закрывается (например, ссылка открылась во внешнем браузере — попап не должен его заслонять).</summary>
+    /// <summary>The app popup closes (for example, a link opened in an external browser: the popup must not cover it).</summary>
     public void ClosePopup() => HidePopup();
 
-    /// <summary>Закрывает попап и список «⋯», если они открыты с этой панели (окно браузера свернули — с боковой).</summary>
+    /// <summary>Closes the popup and the "⋯" list if opened from this panel (the browser window was minimized: from the sidebar).</summary>
     public void ClosePopupFrom(PopupSource source)
     {
         if (_popup.IsOpen && _anchor?.Source == source) HidePopup();
         if (_extraSource == source) CloseFlyout();
     }
 
-    /// <summary>Приложение удаляют или выгружают из памяти: попап и окно, где оно открыто, закрываются.</summary>
+    /// <summary>An app is being removed or unloaded from memory: the popup and the window where it is open close.</summary>
     public void Release(Site site)
     {
         CloseWindow(site);
         if (_popup.Site == site) HidePopup();
     }
 
-    /// <summary>Загрузить страницу приложения в память заранее, не показывая её.</summary>
+    /// <summary>Load the app page into memory in advance without showing it.</summary>
     public void Preload(Site site)
     {
         if (!site.IsAlive) _popup.Preload(site);
     }
 
-    // ───────────────────────────── перетаскивание панели за ручку ─────────────────────────────
+    // ───────────────────────────── dragging the panel by the handle ─────────────────────────────
 
     private void BeginMove()
     {
@@ -718,8 +718,8 @@ public sealed class EdgeController : IDisposable
     }
 
     /// <summary>
-    /// Панель идёт за курсором по своему монитору: прижимается к ближайшему к курсору краю, а вдоль края место, за
-    /// которое её взяли, остаётся под курсором. Рядом с центром края и с углами — притягивается к ним.
+    /// The panel follows the cursor on its monitor: pressed to the edge closest to the cursor, and along the edge the point
+    /// where it was grabbed stays under the cursor. Near the edge center and corners it snaps to them.
     /// </summary>
     private void MoveTo(Native.POINT cursor)
     {
@@ -763,23 +763,23 @@ public sealed class EdgeController : IDisposable
 
         if (sideChanged)
         {
-            // Другой край — другая раскладка и другой размер окна. Видимое окно не перестраивается: новый вид готовится
-            // в запасном окне невидимо, и оно сменяет прежнее, когда уже нарисовано.
+            // Another edge means another layout and window size. The visible window is not rebuilt: the new look is prepared
+            // invisibly in a spare window, which replaces the old one once drawn.
             SwapPanel(m);
-            // Закрытые панели других мониторов (язычки) перестраиваются так же невидимо — на долю секунды пропадают.
+            // Closed panels of other monitors (tabs) are rebuilt invisibly too: they disappear for a split second.
             foreach (var w in _panels)
                 if (w != _panel && w != _swapTo && w.Monitor is { } wm && !w.IsOpen)
                     _ = w.RelayoutHidden(_s, _sites, Fresh(wm), open: false);
             return;
         }
-        // Тот же край: окна только передвигаются. Если новый край ещё готовится — двигается он.
+        // Same edge: windows only move. If the new edge is still being prepared, that one moves.
         if (_swapTo is { } pending) pending.MoveAlong(m);
         else _panel.MoveAlong(m);
         foreach (var w in _panels)
             if (w != _panel && w != _swapTo && w.Monitor is { } wm && !w.IsOpen) w.MoveAlong(Fresh(wm));
     }
 
-    /// <summary>Запасное окно, в котором готовится панель у нового края (пока не показано).</summary>
+    /// <summary>A spare window where the panel at the new edge is prepared (until shown).</summary>
     private EdgePanelWindow? _swapTo;
 
     private async void SwapPanel(Native.Monitor m)
@@ -795,7 +795,7 @@ public sealed class EdgeController : IDisposable
             Journal.Log(ex);
             return;
         }
-        // Новое окно уже на экране — прежнее прячется (сначала показ, потом скрытие: без пустого кадра).
+        // The new window is on screen: the old one hides (show first, then hide: no empty frame).
         _swapTo = null;
         if (_panel == old) _panel = next;
         old.HideNow();
@@ -807,15 +807,15 @@ public sealed class EdgeController : IDisposable
         _moving = false;
         _leftSince = _hoverSince = null;
         PlacementChanged?.Invoke(_s.EdgeSide, _s.EdgeOffset);
-        Session.SaveSoon(); // край и сдвиг — в настройках интерфейса (config.json)
+        Session.SaveSoon(); // edge and offset are in interface settings (config.json)
     }
 
-    // ───────────────────────────── отдельное окно приложения ─────────────────────────────
+    // ───────────────────────────── separate app window ─────────────────────────────
 
     private void OpenWindow(Site site, PopupAnchor anchor)
     {
         if (_popup.Site == site) HidePopup();
-        // Окно уже закрыто (о закрытии почему-то не сообщили) — забываем его, откроется новое.
+        // The window is already closed (for some reason closing was not reported): forget it, a new one opens.
         if (_windows.TryGetValue(site, out var stale) && stale.IsClosed) _windows.Remove(site);
         if (!_windows.TryGetValue(site, out var w))
         {
@@ -831,10 +831,10 @@ public sealed class EdgeController : IDisposable
             };
             w.ClosedByUser += window =>
             {
-                // Крестик: страница выгружается, если приложению не велено оставаться в памяти.
+                // Cross: the page is unloaded unless the app is told to stay in memory.
                 var closed = window.Site;
                 if (_windows.TryGetValue(closed, out var cur) && cur == window) _windows.Remove(closed);
-                else return; // это окно уже заменено другим
+                else return; // this window has already been replaced by another
                 closed.IsInPopup = false;
                 if (closed.KeepAlive) _popup.Keep(closed);
                 else closed.Unload();
@@ -845,28 +845,28 @@ public sealed class EdgeController : IDisposable
         site.IsInPopup = true;
         if (_panel.IsOpen) _panel.Retract();
         w.ShowOn(anchor.Monitor);
-        // Страница — в окно, когда оно уже показано: в ещё не загруженное окно WebView2 не добавляется (0x800F1000),
-        // и первое нажатие раньше ничего не открывало.
+        // The page goes into the window once it is shown: WebView2 cannot be added to a not yet loaded window (0x800F1000),
+        // and the first press used to open nothing.
         w.Adopt();
     }
 
     /// <summary>
-    /// Приложение открыли в браузере: страница продолжается во вкладке, а своя копия выгружается — иначе две живые страницы
-    /// (двойные звуки и уведомления). Остаётся только у приложения «держать в памяти постоянно» (ради его уведомлений).
+    /// The app was opened in the browser: the page continues in a tab, and its own copy is unloaded, or there are two live pages
+    /// (double sounds and notifications). It stays only for an app "kept in memory permanently" (for its notifications).
     /// </summary>
     private void LeaveForBrowser(Site site)
     {
         if (site.KeepAlive) { _popup.Keep(site); return; }
-        // После того как попап уехал (его анимация — доли секунды): иначе страница пропадёт из него на глазах.
+        // After the popup has left (its animation takes a fraction of a second): otherwise the page vanishes from it before one's eyes.
         _ = Task.Delay(400).ContinueWith(_ => UiThread.Post(() =>
         {
-            if (_popup.Site == site || _windows.ContainsKey(site)) return; // успели открыть снова
+            if (_popup.Site == site || _windows.ContainsKey(site)) return; // managed to open again
             _popup.Release(site);
             site.Unload();
         }));
     }
 
-    /// <summary>Закрывает отдельное окно приложения, забрав из него страницу (она возвращается в попап или уходит в браузер).</summary>
+    /// <summary>Closes the app's separate window after taking the page from it (it returns to the popup or goes to the browser).</summary>
     private void CloseWindow(Site site)
     {
         if (!_windows.Remove(site, out var w)) return;
@@ -874,7 +874,7 @@ public sealed class EdgeController : IDisposable
         site.IsInPopup = false;
     }
 
-    /// <summary>В окне выбрали другую раскладку: окно закрывается, приложение открывается попапом с панели, откуда оно было.</summary>
+    /// <summary>Another layout was chosen in the window: the window closes, the app opens as a popup from the panel it was from.</summary>
     private void OnWindowLayout(SiteWindow window, PopupLayout layout)
     {
         if (layout == PopupLayout.Fullscreen) return;
@@ -895,7 +895,7 @@ public sealed class EdgeController : IDisposable
                 if (target != null) _panel = EnsurePanel(target);
             }
             anchor = EdgeAnchor();
-            // Открываем со всплывающей панели — с той же раскладкой, что выбрали.
+            // Opened from the edge panel with the chosen layout.
             if (anchor != null && anchor.Source != source && site.PlaceFor(anchor.Source)?.Layout is null or PopupLayout.Fullscreen)
                 site.SetPlace(anchor.Source, new PopupPlace { Layout = layout });
             if (anchor != null && !_panel.IsOpen) _panel.Expand();
@@ -913,7 +913,7 @@ public sealed class EdgeController : IDisposable
         _panel.ExcludeShadow(null, 0);
     }
 
-    /// <summary>Откуда попап выезжает и куда уезжает — со стороны панели.</summary>
+    /// <summary>Where the popup slides out from and back to: from the panel side.</summary>
     private Vector3 SlideVector(PopupAnchor anchor, int sign, Site? site = null)
     {
         var d = (float)(SlideDistance * sign);
@@ -923,7 +923,7 @@ public sealed class EdgeController : IDisposable
             PopupSlide.FromRight => new Vector3(d, 0, 0),
             PopupSlide.FromTop => new Vector3(0, -d, 0),
             PopupSlide.FromBottom => new Vector3(0, d, 0),
-            // «Авто»: со стороны панели, с которой открыли (при любой раскладке).
+            // "Auto": from the side of the panel it was opened from (with any layout).
             _ => anchor.Side switch
             {
                 EdgeSide.Left => new Vector3(-d, 0, 0),
@@ -934,13 +934,13 @@ public sealed class EdgeController : IDisposable
         };
     }
 
-    /// <summary>Ставит попап: на запомненное (для этой панели) место или по раскладке, относительно панели.</summary>
+    /// <summary>Places the popup: at the remembered place (for this panel) or by layout, relative to the panel.</summary>
     private void PlacePopup(Site site, PopupAnchor anchor)
     {
         var m = anchor.Monitor;
         var saved = site.PlaceFor(anchor.Source);
         var layout = saved?.Layout ?? PopupLayout.CenterCompact;
-        if (layout == PopupLayout.Fullscreen) layout = PopupLayout.CenterCompact; // отдельное окно — этап 9 плана
+        if (layout == PopupLayout.Fullscreen) layout = PopupLayout.CenterCompact; // separate window: stage 9 of the plan
         _popup.CurrentLayout = layout;
         var work = m.Work;
 
@@ -958,8 +958,8 @@ public sealed class EdgeController : IDisposable
     }
 
     /// <summary>
-    /// Попап целиком в рабочей области монитора: место, запомненное на другом мониторе или утащенное частично
-    /// за край, при открытии возвращается на экран (как в WPF-версии).
+    /// The popup lies wholly within the monitor work area: a place remembered on another monitor or partly dragged
+    /// past the edge returns to the screen on opening (as in the WPF version).
     /// </summary>
     private static Native.RECT ClampTo(Native.RECT work, Native.RECT r)
     {
@@ -968,7 +968,7 @@ public sealed class EdgeController : IDisposable
         return new Native.RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
     }
 
-    /// <summary>Размер и место попапа для раскладки — как в WPF-версии.</summary>
+    /// <summary>Popup size and place for a layout, as in the WPF version.</summary>
     private static Native.RECT LayoutRect(Native.Monitor m, PopupLayout layout, Native.RECT panel, EdgeSide side)
     {
         var vertical = side is EdgeSide.Left or EdgeSide.Right;
@@ -1010,7 +1010,7 @@ public sealed class EdgeController : IDisposable
             return R(work.Left + (work.Width - w) / 2, work.Top + (work.Height - h) / 2, w, h);
         }
 
-        // Широкий «от начала края» — всё место от панели до противоположного края экрана.
+        // Wide "from the edge start": all space from the panel to the opposite screen edge.
         if (!vertical)
         {
             var depth = side == EdgeSide.Top ? work.Bottom - panel.Bottom : panel.Top - work.Top;
@@ -1025,7 +1025,7 @@ public sealed class EdgeController : IDisposable
         }
     }
 
-    /// <summary>Попап передвинули или изменили размер: место запоминается долями рабочей области монитора.</summary>
+    /// <summary>The popup was moved or resized: the place is remembered as fractions of the monitor work area.</summary>
     private void SavePlace()
     {
         if (_popup.Site is not { } site || _anchor is not { } anchor) return;
@@ -1048,24 +1048,24 @@ public sealed class EdgeController : IDisposable
         if (anchor.Source == PopupSource.Edge) _panel.ExcludeShadow(_popup.PopupRect, AppPopupWindow.Radius);
     }
 
-    /// <summary>Щелчок где угодно на экране: за пределами попапа и панели — попап прячется.</summary>
+    /// <summary>A click anywhere on screen: outside the popup and panel, the popup hides.</summary>
     private void OnGlobalClick(Native.POINT p)
     {
-        // Меню приложения (правой кнопкой по иконке на любой панели) — его пункт не закрывает открытый попап.
+        // The app menu (right click on an icon on either panel): its item does not close the open popup.
         if (!_popup.IsOpen || _popup.MenuOpen || AppMenu.IsOpen || PageMenu.IsOpen) return;
-        // Из попапа открыт системный диалог («Сохранить как»): он ждёт ответа, попап остаётся под ним.
+        // A system dialog ("Save as") is open from the popup: it waits for an answer, the popup stays under it.
         if (!Native.IsWindowEnabled(_popup.Hwnd)) return;
         if (_popup.HitTest(p)) return;
         if (_panel.IsVisible && _panel.ScreenRect.Contains(p)) return;
         if (_extra.HitTest(p)) return;
-        // Щелчок по боковой панели браузера — тоже не «мимо»: там переключают приложения.
+        // A click on the browser's sidebar is not "outside" either: apps are switched there.
         if (SidebarAnchor?.Invoke() is { } side && side.Rect.Contains(p)) return;
         var root = Native.RootWindowAt(p);
-        // Окна самого попапа (меню, подсказки, диалоги страницы) и окна движка страниц — не «снаружи».
+        // The popup's own windows (menus, tooltips, page dialogs) and engine page windows are not "outside".
         if (Native.BelongsTo(root, _popup.Hwnd)) return;
         if (Native.ProcessName(root) == "msedgewebview2") return;
         if (_guests.Contains(root)) return;
-        // Попап и всплывающая панель закрываются одновременно: панель не ждёт, пока доиграет анимация попапа.
+        // The popup and edge panel close simultaneously: the panel does not wait for the popup animation to finish.
         var fromEdge = _anchor?.Source == PopupSource.Edge;
         HidePopup();
         if (fromEdge && _panel.IsOpen && !_panel.MenuOpen)

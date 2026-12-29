@@ -2,22 +2,22 @@ using System.IO;
 
 namespace MyBrowser;
 
-// То немногое, что ядру нужно от программы, но зависит от интерфейса (WPF или WinUI).
+// The little that the core needs from the program but that depends on the UI (WPF or WinUI).
 
-/// <summary>Журнал ошибок — errors.log в папке данных.</summary>
+/// <summary>Error log: errors.log in the data folder.</summary>
 public static class Journal
 {
-    /// <summary>Журнал ограничен: когда вырастает больше, остаётся последняя половина.</summary>
+    /// <summary>The log is limited: when it grows larger, the last half remains.</summary>
     private const long MaxBytes = 1_000_000;
 
     private static readonly object Lock = new();
 
-    /// <summary>Куда писать вместо файла (у открытого профиля с паролем журнал — внутри зашифрованных данных); null — в errors.log.</summary>
+    /// <summary>Where to write instead of the file (for an open password-protected profile the log is inside the encrypted data); null: errors.log.</summary>
     public static Action<string>? Sink { get; set; }
 
     /// <summary>
-    /// Открыто инкогнито: из сообщений убираются адреса, пути и имена (<see cref="ErrorReports.Clean"/>), стек остаётся. Какая страница виновата,
-    /// по ошибке не узнать, поэтому — из всех.
+    /// Incognito is open: addresses, paths and names are removed from messages (<see cref="ErrorReports.Clean"/>), the stack stays. Which page is at fault
+    /// cannot be told from an error, so from all of them.
     /// </summary>
     internal static bool HideDetails { get; set; }
 
@@ -41,19 +41,19 @@ public static class Journal
             if (Sink is { } sink) sink(text);
             else WriteFile(text);
         }
-        catch { /* журнал не критичен */ }
+        catch { /* the log is not critical */ }
     }
 
-    /// <summary>Строка в общий журнал при любом <see cref="Sink"/>: о профиле с паролем — без путей, имён и адресов (<see cref="PrivateJournal"/>).</summary>
+    /// <summary>A line into the common log whatever <see cref="Sink"/> is: about a password-protected profile without paths, names and addresses (<see cref="PrivateJournal"/>).</summary>
     internal static void LogGeneral(string text)
     {
         try { WriteFile($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {text}\n\n"); }
-        catch { /* журнал не критичен */ }
+        catch { /* the log is not critical */ }
     }
 
     private static void WriteFile(string text)
     {
-        // Пишут из разных потоков (фоновая запись, таймеры) — по очереди, иначе строки теряются.
+        // Written from different threads (background writes, timers): one at a time, otherwise lines get lost.
         lock (Lock)
         {
             Directory.CreateDirectory(Store.Dir);
@@ -68,19 +68,19 @@ public static class Journal
     }
 }
 
-/// <summary>Картинки интерфейса: у WPF и WinUI разные типы, поэтому ядро работает с ними через эти функции.</summary>
+/// <summary>UI images: WPF and WinUI have different types, so the core works with them through these functions.</summary>
 public static class Images
 {
-    /// <summary>Картинка интерфейса из data:-адреса (null — не картинка).</summary>
+    /// <summary>A UI image from a data: address (null: not an image).</summary>
     public static Func<string?, object?>? FromDataUrl { get; set; }
 
-    /// <summary>Уменьшает картинку до указанной стороны и отдаёт PNG.</summary>
+    /// <summary>Shrinks an image to the given side and returns PNG.</summary>
     public static Func<byte[], int, byte[]?>? ShrinkToPng { get; set; }
 }
 
 /// <summary>
-/// Таймер, который срабатывает в потоке интерфейса: запоминает поток, в котором его запустили
-/// (SynchronizationContext есть и у WPF, и у WinUI). Повторяется, пока не остановят, — как DispatcherTimer.
+/// A timer that fires on the UI thread: it remembers the thread it was started on
+/// (both WPF and WinUI have SynchronizationContext). Repeats until stopped, like DispatcherTimer.
 /// </summary>
 public sealed class UiTimer
 {
@@ -112,7 +112,7 @@ public sealed class UiTimer
         _timer = null;
     }
 
-    /// <summary>Срабатывание, отправленное до остановки или перезапуска, не считается.</summary>
+    /// <summary>A tick posted before a stop or restart does not count.</summary>
     private void Fire(int version)
     {
         if (IsEnabled && version == _version) Tick?.Invoke(this, EventArgs.Empty);

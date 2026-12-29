@@ -10,9 +10,9 @@ using Microsoft.UI.Xaml.Media;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Вид особой вкладки (инкогнито или другого профиля): значок владельца, выглядывающий из-за иконки сайта, и обводка или полоса его цвета.
-/// Слой лежит над подсветкой вкладки и под её содержимым; один и тот же — в полосе вкладок, у копии под курсором (<see cref="TabGhost"/>)
-/// и в предпросмотре настроек. Размеры — <see cref="SpecialTabLook"/>.
+/// Look of a special tab (incognito or another profile): the owner icon peeking from behind the site icon, and an outline or stripe of its color.
+/// The layer lies above the tab highlight and below its content; the same one in the tab strip, on the copy under the cursor (<see cref="TabGhost"/>)
+/// and in the settings preview. Sizes are in <see cref="SpecialTabLook"/>.
 /// </summary>
 internal sealed class TabOwnerFrame : Canvas
 {
@@ -36,7 +36,7 @@ internal sealed class TabOwnerFrame : Canvas
 
     public void Hide() => Visibility = Visibility.Collapsed;
 
-    /// <param name="covered">Иконка сайта (или крутилка) есть; без неё значок владельца виден целиком.</param>
+    /// <param name="covered">There is a site icon (or spinner); without it the owner icon is fully visible.</param>
     public SpecialTabLook Show(TabOwner owner, SpecialTabStyle style, double width, double height, double radius, double icon, bool covered)
     {
         var look = SpecialTabLook.Of(width, height, radius, icon, mask: owner.Profile == null);
@@ -58,7 +58,7 @@ internal sealed class TabOwnerFrame : Canvas
         Paint(_bar.Background, color, b => _bar.Background = b);
 
         var place = owner.Profile == null ? look.Mask : look.Badge;
-        // Картинка аватарки читается с диска: заново — только когда сменился владелец, его цвет, имя или размер.
+        // The avatar picture is read from disk: again only when the owner, its color, name or size changes.
         var key = $"{owner.Profile?.Id}|{owner.Name}|{owner.Color}|{place.Size}|{covered}";
         if (key != _markKey)
         {
@@ -72,7 +72,7 @@ internal sealed class TabOwnerFrame : Canvas
         return look;
     }
 
-    /// <summary>Аватарку сменили: прочитать заново при следующем показе.</summary>
+    /// <summary>The avatar was changed: read it again at the next show.</summary>
     public void Forget() => _markKey = "";
 
     private static void Paint(Brush? now, Windows.UI.Color color, Action<Brush> set)
@@ -82,7 +82,7 @@ internal sealed class TabOwnerFrame : Canvas
     }
 
     /// <summary>
-    /// Под иконкой сайта значок вырезан: иконки бывают прозрачные, а фон вкладки — полупрозрачный, подложкой его не закрыть.
+    /// The icon is cut out under the site icon: icons can be transparent and the tab background translucent, a backing cannot cover it.
     /// </summary>
     private void Cut(SpecialTabLook look, double height, double icon, bool covered)
     {

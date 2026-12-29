@@ -1,8 +1,8 @@
 namespace MyBrowser;
 
 /// <summary>
-/// Ключ проекта BugSnag (Project settings → Notifier API key). Пустой — отчёты никуда не уходят.
-/// Ключ умеет только отправлять ошибки: прочитать по нему ничего нельзя.
+/// BugSnag project key (Project settings → Notifier API key). Empty: reports go nowhere.
+/// The key can only send errors: nothing can be read with it.
 /// </summary>
 internal static class ErrorReportsKey
 {

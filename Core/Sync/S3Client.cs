@@ -7,20 +7,20 @@ using System.Xml.Linq;
 
 namespace MyBrowser;
 
-/// <summary>Хранилище файлов синхронизации: любое S3 (в проверках — папка в памяти).</summary>
+/// <summary>Storage of sync files: any S3 (in tests, a folder in memory).</summary>
 public interface IObjectStore
 {
-    /// <summary>Файл; null в Data — нет файла; NotModified — не менялся с <paramref name="etag"/>.</summary>
+    /// <summary>A file; null in Data: no file; NotModified: unchanged since <paramref name="etag"/>.</summary>
     Task<ObjectResult> GetAsync(string key, string? etag = null, CancellationToken ct = default);
     Task PutAsync(string key, byte[] data, CancellationToken ct = default);
     Task DeleteAsync(string key, CancellationToken ct = default);
-    /// <summary>Имена файлов, которые начинаются с prefix.</summary>
+    /// <summary>Names of files that start with prefix.</summary>
     Task<List<string>> ListAsync(string prefix, CancellationToken ct = default);
 }
 
 public sealed record ObjectResult(byte[]? Data, string? ETag, bool NotModified = false);
 
-/// <summary>Хранилище ответило ошибкой; текст — понятный пользователю.</summary>
+/// <summary>The storage answered with an error; the text is understandable to the user.</summary>
 public sealed class S3Exception(string message, int status = 0, string code = "", Exception? inner = null) : Exception(message, inner)
 {
     public int Status { get; } = status;
@@ -28,15 +28,15 @@ public sealed class S3Exception(string message, int status = 0, string code = ""
 }
 
 /// <summary>
-/// Клиент S3 без сторонних библиотек: чтение, запись, удаление и список. Подпись — AWS Signature V4, адрес вида
-/// https://сервер/бакет/файл. У Cloud.ru ключ доступа состоит из двух частей: «tenant ID:Key ID» — её собирает SyncSettings.
+/// S3 client without third-party libraries: read, write, delete and list. Signature is AWS Signature V4, address of the form
+/// https://server/bucket/file. At Cloud.ru the access key consists of two parts, "tenant ID:Key ID", SyncSettings assembles it.
 /// </summary>
 public sealed class S3Client : IObjectStore, IDisposable
 {
     private readonly HttpClient _http;
     private readonly Uri _endpoint;
     private readonly string _region, _bucket, _access, _secret;
-    /// <summary>Каждая попытка (метод запроса) — для статистики.</summary>
+    /// <summary>Every attempt (request method), for statistics.</summary>
     private readonly Action<string>? _onRequest;
 
     public S3Client(string endpoint, string region, string bucket, string accessKey, string secretKey, HttpMessageHandler? handler = null, Action<string>? onRequest = null)
@@ -69,7 +69,7 @@ public sealed class S3Client : IObjectStore, IDisposable
     public async Task PutAsync(string key, byte[] data, CancellationToken ct = default)
     {
         using var r = await SendAsync(HttpMethod.Put, key, null, data, null, ct);
-        if (!r.IsSuccessStatusCode) throw await ErrorAsync(r, ct, $"запись {key}, {data.Length} байт, до этого записано файлов: {_written}");
+        if (!r.IsSuccessStatusCode) throw await ErrorAsync(r, ct, $"write {key}, {data.Length} bytes, files written before it: {_written}");
         Interlocked.Increment(ref _written);
     }
 
@@ -113,8 +113,8 @@ public sealed class S3Client : IObjectStore, IDisposable
             {
                 _onRequest?.Invoke(method.Method);
                 var response = await _http.SendAsync(Build(method, key, query, body, etag, DateTime.UtcNow), ct);
-                // У Cloud.ru после смены прав часть серверов ещё какое-то время помнит старые: один и тот же запрос то проходит, то нет.
-                // Поэтому отказ — окончательный, только если повторился несколько раз подряд.
+                // At Cloud.ru, after rights are changed some servers still remember the old ones for a while: the same request passes one time and not another.
+                // So a refusal is final only if it repeated several times in a row.
                 if (response.StatusCode == HttpStatusCode.Forbidden && denied < DeniedRetries
                     && (await response.Content.ReadAsStringAsync(ct)).Contains("<Code>AccessDenied</Code>"))
                 {
@@ -124,7 +124,7 @@ public sealed class S3Client : IObjectStore, IDisposable
                     await Task.Delay(TimeSpan.FromMilliseconds(400 * denied), ct);
                     continue;
                 }
-                // Перегрузка или сбой на стороне сервиса — ещё две попытки с паузой.
+                // Overload or a failure on the service side: two more attempts with a pause.
                 if ((int)response.StatusCode is not (429 or >= 500) || attempt >= 3) return response;
                 response.Dispose();
             }
@@ -140,7 +140,7 @@ public sealed class S3Client : IObjectStore, IDisposable
         }
     }
 
-    // ───────────────────────────── подпись ─────────────────────────────
+    // ───────────────────────────── signature ─────────────────────────────
 
     internal HttpRequestMessage Build(HttpMethod method, string key, SortedDictionary<string, string>? query, byte[]? body, string? etag, DateTime utc)
     {
@@ -180,7 +180,7 @@ public sealed class S3Client : IObjectStore, IDisposable
     private static byte[] Hmac(byte[] key, string text) => HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(text));
     private static string Hex(byte[] b) => Convert.ToHexString(b).ToLowerInvariant();
 
-    /// <summary>Кодирование по правилам S3: без изменений только буквы, цифры и «-._~».</summary>
+    /// <summary>Encoding by S3 rules: only letters, digits and "-._~" are left unchanged.</summary>
     private static string Encode(string s)
     {
         var sb = new StringBuilder();
@@ -192,7 +192,7 @@ public sealed class S3Client : IObjectStore, IDisposable
         return sb.ToString();
     }
 
-    /// <summary>Понятный текст — пользователю, подробности ответа — вложенным исключением в журнал.</summary>
+    /// <summary>An understandable text for the user, response details as a nested exception for the log.</summary>
     private static async Task<S3Exception> ErrorAsync(HttpResponseMessage r, CancellationToken ct, string what = "")
     {
         string code = "", message = "", body = "";
@@ -203,7 +203,7 @@ public sealed class S3Client : IObjectStore, IDisposable
             code = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "Code")?.Value ?? "";
             message = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "Message")?.Value ?? "";
         }
-        catch { /* ответ без описания */ }
+        catch { /* a response without a description */ }
         var status = (int)r.StatusCode;
         var text = code switch
         {
@@ -218,8 +218,8 @@ public sealed class S3Client : IObjectStore, IDisposable
             _ => L.T("sync.errors.server", ("code", (status + " " + code).TrimEnd())),
         };
         if (what.Length == 0) what = r.RequestMessage?.Method + " " + r.RequestMessage?.RequestUri?.PathAndQuery;
-        var id = r.Headers.TryGetValues("x-amz-request-id", out var ids) ? string.Join(",", ids) : "нет";
+        var id = r.Headers.TryGetValues("x-amz-request-id", out var ids) ? string.Join(",", ids) : "none";
         var server = message.Length > 0 ? message : body.Length > 300 ? body[..300] : body;
-        return new S3Exception(text, status, code, new Exception($"{what}; ответ {status} {code}: {server}; сервер {r.Headers.Server}; запрос {id}"));
+        return new S3Exception(text, status, code, new Exception($"{what}; response {status} {code}: {server}; server {r.Headers.Server}; request {id}"));
     }
 }

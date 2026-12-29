@@ -1,49 +1,49 @@
-# Переводы
+# Translations
 
-Все тексты программы — в `Locales/<код языка>.json` (`ru`, `en`, `pt-BR`, `zh-Hans`), в коде — только ключи: `L.T("tabs.new_tab")`.
-Русский файл — исходный и всегда полный. Чего нет в выбранном языке, берётся из `en`, затем из `ru`; нет нигде — виден сам ключ.
-Новый язык — новый файл: ни код, ни проект, ни тесты менять не нужно, в настройках он появится сам.
+All program texts are in `Locales/<language code>.json` (`ru`, `en`, `pt-BR`, `zh-Hans`), the code has only keys: `L.T("tabs.new_tab")`.
+The Russian file is the source one and is always complete. What is missing in the chosen language is taken from `en`, then from `ru`; if it is nowhere, the key itself is shown.
+A new language is a new file: neither code, nor project, nor tests need to change, it appears in settings by itself.
 
-Код системы — `Core/Localization`: `L` (тексты, выбор языка, даты), `Languages` (подбор языка под систему), `PluralRules` (формы чисел).
+The system's code is in `Core/Localization`: `L` (texts, language choice, dates), `Languages` (matching a language to the system), `PluralRules` (number forms).
 
-## Если правите программу
+## If you change the program
 
-- **Новый текст** — новый ключ в `Locales/ru.json`, в свою область. Другие языки не трогать: их догонят переводчики.
-- **Изменился смысл или подстановки `{…}`** — новый ключ, старый удалить: у переводов он станет «нет перевода», а не останется неверным.
-  Поправили только слова — ключ прежний.
-- Ключ: `область.имя` или `область.раздел.имя`, по-английски, строчными, через `_`. Называет роль, а не слова (`settings.sync.connect_button`).
-  Общие кнопки — `common.*`. Одинаковые русские тексты в разных ролях (кнопка и заголовок) — разные ключи.
-- Фраза — целиком, не из кусков: `L.T("profiles.delete_question", ("name", p.Name))` и `"Удалить профиль «{name}»?"`. Варианты фразы — отдельные ключи.
-  Ссылка или жирное имя внутри фразы — `L.Split("bookmarks.empty_bar", "link")`: части до и после `{link}`.
-- Число с существительным — объект с формами, выбирает их целое `count`:
-  `"downloads.files": { "one": "{count} файл", "few": "{count} файла", "many": "{count} файлов", "other": "{count} файла" }`.
-- Ключ писать в коде целой строкой — так его находят проверки. Собирается на ходу — рядом комментарий `// l10n-keys: начало.*`.
-- Большое число с разделителями в тексте с формами — `L.Grouping(число)`: готовая строка форму слова не выберет. 12 или 24 часа — `L.Is24Hour`.
-- Плитки и сайт погоды новых профилей — `sets` в `Assets/tablo/panel.js`: `ru`, `*` — остальные языки; языку нужен свой набор — добавить его код туда.
-- `profiles.default_name` — только показ нетронутого имени основного профиля. В новом языке перевод любой; слова, которые записываются в профиль, — `MainName.Words`, их не менять (`docs/SYNC.md`, 5.1).
-- Даты и числа — `L.Date(время, "HH:mm")` (вид для русского, у других языков — принятый у них) и `L.Culture`. Не `ru-RU`.
-- Показанный текст не сравнивать и не хранить: в данных — обозначения (`"history"`), название — при показе.
-- `const` из `L.T` не сделать — `static readonly`: язык читается при первом обращении и до перезапуска не меняется.
-- **Страницы и скрипты** берут тексты из того же файла: табло — `T("tablo.…", { имя: значение })` в `tablo.js`, `"@tablo.…"` в `panel.js`, `@{tablo.…}` в HTML;
-  `error-page.js` и `video-window.js` получают свои `L.Page("error_page.")`, `L.Page("video_window.")`; одна строка в скрипт — `L.Quote(…)`.
-- Не переводится: журналы для разработчика, исключения, которые человек не увидит, форматы файлов, слова для поиска по русскому тексту.
-  Такое место внести в список с причиной в `UnitTests/LocaleFilesTests.cs`.
-- Проверяет `run-tests.ps1` (`LocaleFilesTests`): ключи из кода есть в `ru.json`, лишних нет, русского текста в коде нет. Другие языки не проверяются.
-- Неоднозначный текст или мало места — пояснение по-английски в `Locales/notes.json` (в программу не попадает).
+- **A new text** is a new key in `Locales/ru.json`, in its area. Do not touch other languages: translators will catch up.
+- **The meaning or the `{…}` substitutions changed**: a new key, delete the old one: its translations become "no translation" rather than staying wrong.
+  If only the wording was fixed, keep the key.
+- A key is `area.name` or `area.section.name`, in English, lowercase, with `_`. It names the role, not the words (`settings.sync.connect_button`).
+  Shared buttons are `common.*`. The same Russian text in different roles (a button and a title) gets different keys.
+- A phrase is whole, not assembled from pieces: `L.T("profiles.delete_question", ("name", p.Name))` and `"Delete profile “{name}”?"`. Variants of a phrase are separate keys.
+  A link or a bold name inside a phrase: `L.Split("bookmarks.empty_bar", "link")`, the parts before and after `{link}`.
+- A number with a noun is an object with forms, chosen by an integer `count`:
+  `"downloads.files": { "one": "{count} file", "few": "{count} files", "many": "{count} files", "other": "{count} files" }`.
+- Write a key in code as a whole string, that is how the checks find it. If it is assembled on the fly, put a comment `// l10n-keys: beginning.*` next to it.
+- A large number with separators in a text with forms: `L.Grouping(number)`; a ready string will not choose the word form. 12 or 24 hours: `L.Is24Hour`.
+- Tiles and the weather site of new profiles are `sets` in `Assets/tablo/panel.js`: `ru`, `*` for other languages; if a language needs its own set, add its code there.
+- `profiles.default_name` is only for showing the untouched name of the main profile. In a new language any translation will do; the words written into a profile are `MainName.Words`, do not change them (`docs/SYNC.md`, 5.1).
+- Dates and numbers: `L.Date(time, "HH:mm")` (the pattern is for Russian, other languages get their customary one) and `L.Culture`. Not `ru-RU`.
+- Do not compare or store shown text: data holds identifiers (`"history"`), the name is produced when shown.
+- A `const` cannot be made from `L.T`, use `static readonly`: the language is read on first access and does not change until restart.
+- **Pages and scripts** take texts from the same file: tablo uses `T("tablo.…", { name: value })` in `tablo.js`, `"@tablo.…"` in `panel.js`, `@{tablo.…}` in HTML;
+  `error-page.js` and `video-window.js` get their own `L.Page("error_page.")`, `L.Page("video_window.")`; a single string into a script is `L.Quote(…)`.
+- Developer logs and exceptions a person will not see are not translated: they are written in English right in the code. Russian stays in the code only as data (file formats,
+  words people type); such a place goes to the list with a reason in `UnitTests/LocaleFilesTests.cs`.
+- `run-tests.ps1` checks (`LocaleFilesTests`): keys from code exist in `ru.json`, there are no extra ones, there is no Russian in code, comments and names. Other languages are not checked.
+- An ambiguous text or little space: an explanation in English in `Locales/notes.json` (it does not get into the program).
 
-## Если переводите
+## If you translate
 
-- Создать `Locales/<код>.json`: те же ключи, что в `ru.json`, первая строка — `"@language"`, название языка на нём самом. `ru.json` и код не менять.
-- UTF-8 без BOM, отступ 2 пробела, один ключ на строку, порядок как в `ru.json`.
-- `{имя}` — подстановки: сохранить все, место в фразе — любое. Незнакомые скобки и `\n` оставить.
-- Формы чисел — категории CLDR своего языка: английский, немецкий — `one`, `other`; русский, украинский, польский — `one`, `few`, `many`, `other`;
-  японский, китайский — `other`; арабский — `zero`, `one`, `two`, `few`, `many`, `other`. Формы можно дать и там, где в русском простая строка с `{count}`.
-- Пояснения к ключам — `Locales/notes.json`; ключ с `*` — ко всей группе.
-- Проверить: `python tools/locales.py` — чего не хватает, что лишнее, где не сошлись подстановки и формы.
-- Смайлики: слова для поиска и названия разделов — `Locales/emoji/<код>.txt`, по образцу `ru.txt`. Нет файла — берётся английский, затем русский.
+- Create `Locales/<code>.json`: the same keys as in `ru.json`, the first line is `"@language"`, the name of the language in itself. Do not change `ru.json` or code.
+- UTF-8 without BOM, indent of 2 spaces, one key per line, order as in `ru.json`.
+- `{name}` are substitutions: keep all of them, their place in the phrase is free. Leave unfamiliar brackets and `\n`.
+- Number forms are the CLDR categories of your language: English, German: `one`, `other`; Russian, Ukrainian, Polish: `one`, `few`, `many`, `other`;
+  Japanese, Chinese: `other`; Arabic: `zero`, `one`, `two`, `few`, `many`, `other`. Forms may also be given where Russian has a plain string with `{count}`.
+- Explanations of keys are in `Locales/notes.json`; a key with `*` applies to the whole group.
+- Check: `python tools/locales.py`: what is missing, what is extra, where substitutions and forms do not match.
+- Emoji: search words and section names are in `Locales/emoji/<code>.txt`, modeled on `ru.txt`. If there is no file, English is used, then Russian.
 
-## Выбор языка
+## Choosing the language
 
-«Настройки → Общие → Язык»: «Как в системе» (первый из языков Windows, для которого есть файл; ни одного — `en`) или любой найденный на диске.
-Хранится в `%APPDATA%\MyBrowser\language.txt`: только на этом компьютере, не синхронизируется, но входит в экспорт. Применяется после перезапуска —
-программа предлагает его сама (`Program.Restart`, ключ `--restart`).
+"Settings → General → Language": "System default" (the first of the Windows languages that has a file; if none, `en`) or any one found on disk.
+Stored in `%APPDATA%\MyBrowser\language.txt`: only on this computer, not synced, but included in export. Applied after a restart;
+the program offers it itself (`Program.Restart`, the `--restart` switch).

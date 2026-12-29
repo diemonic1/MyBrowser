@@ -7,28 +7,28 @@ using Windows.System;
 
 namespace MyBrowser.Next;
 
-// Этап 4 плана: то, что окно помнит между запусками (место, вкладки), профили и меню вкладки.
+// Plan stage 4: what the window remembers between launches (place, tabs), profiles and the tab menu.
 public sealed partial class MainWindow
 {
-    // ───────────────────────────── место окна ─────────────────────────────
+    // ───────────────────────────── window place ─────────────────────────────
 
     private bool _placing;
 
-    /// <summary>Мониторы по порядку слева направо — номера те же, что в настройках WPF-версии.</summary>
+    /// <summary>Monitors in left-to-right order — the numbers are the same as in the WPF version's settings.</summary>
     internal static List<Native.Monitor> NumberedMonitors() =>
         Native.Monitors().OrderBy(m => m.Bounds.Left).ThenBy(m => m.Bounds.Top).ToList();
 
-    /// <summary>Запуск в трей: окно ещё не показывали, а развернуть его нужно — при первом показе (<see cref="BringToFront"/>).</summary>
+    /// <summary>Start in tray: the window has not been shown yet, and it must be maximized — on the first show (<see cref="BringToFront"/>).</summary>
     private bool _maximizeOnShow;
 
-    /// <summary>Запуск свёрнутым в трей: по настройке, если аргументы запуска (--monitor, --window, --window-per-monitor, адреса) не просят окно сразу.</summary>
+    /// <summary>Start minimized to tray: by setting, if launch arguments (--monitor, --window, --window-per-monitor, addresses) do not ask for a window at once.</summary>
     internal static bool StartsInTray => Session.Ui.StartInTray && !LaunchOptions.Current.ForcesShow;
 
-    /// <summary>Основное окно при запуске не показывается: старт в трей или его закрыли крестиком, оставив другие окна (они вернутся без него).</summary>
+    /// <summary>The primary window is not shown at start: start in tray, or it was closed by the cross leaving other windows (they return without it).</summary>
     internal static bool StartsHidden => StartsInTray
         || (Session.Config is { MainWindowAway: true, SeveralWindows: true } && LaunchOptions.RestoresSession && !LaunchOptions.Current.ForcesShow);
 
-    /// <summary>Монитор по номеру из настроек и «--monitor N»: 1 — самый левый, 0 — основной; такого нет — null.</summary>
+    /// <summary>Monitor by the number from settings and "--monitor N": 1 — leftmost, 0 — primary; no such one — null.</summary>
     internal static Native.Monitor? MonitorByNumber(int number)
     {
         var list = NumberedMonitors();
@@ -37,9 +37,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Куда поставить основное окно при запуске: аргумент --monitor или своё окно раскладки --window (--window-per-monitor — основной монитор), иначе настройка
-    /// «Где открывать окно браузера»; обычно — развёрнутым на основном мониторе. Возвращаются несколько окон — туда, где стояло. Запуск в трей на это не влияет:
-    /// рамка окна уже стоит на нужном мониторе, и из трея окно развернётся там же.
+    /// Where to put the primary window at start: the --monitor argument or its window of the --window layout (--window-per-monitor — the primary monitor), otherwise the setting
+    /// "Where to open the browser window"; usually maximized on the primary monitor. Several windows are being restored — where it was. Start in tray does not affect this:
+    /// the window frame is already on the right monitor, and from the tray the window is maximized there.
     /// </summary>
     private void PlaceAtStartup()
     {
@@ -60,7 +60,7 @@ public sealed partial class MainWindow
                 target = At(place.MonitorX, place.MonitorY);
             }
             else if (_ui.WindowMonitor == WindowMonitorMode.Specific)
-                target = MonitorByNumber(Math.Max(1, _ui.WindowMonitorNumber)); // отключён — на основном
+                target = MonitorByNumber(Math.Max(1, _ui.WindowMonitorNumber)); // disconnected — the primary one
             target ??= monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors.FirstOrDefault();
             if (target != null)
             {
@@ -68,17 +68,17 @@ public sealed partial class MainWindow
                 int w = Math.Min((int)(1280 * target.Scale), work.Width - 40), h = Math.Min((int)(820 * target.Scale), work.Height - 40);
                 AppWindow.MoveAndResize(new RectInt32(work.Left + (work.Width - w) / 2, work.Top + (work.Height - h) / 2, w, h));
             }
-            // Разворачивание само показывает окно: при запуске в трей на экране мелькало пустое чёрное окно. Тогда развернём при первом показе.
+            // Maximizing shows the window by itself: on start in tray an empty black window flashed. So we maximize on first show.
             if (StartsHidden) _maximizeOnShow = true;
             else _presenter.Maximize();
         }
         finally { _placing = false; }
     }
 
-    /// <summary>Рамка, в которую окно ставится сейчас: на мониторе с другим масштабом Windows меняет её размер, и её нужно вернуть (DpiGuard).</summary>
+    /// <summary>The frame the window is being placed in now: on a monitor with a different scale Windows changes its size, and it must be restored (DpiGuard).</summary>
     private Native.RECT? _placingRect;
 
-    /// <summary>Оконное окно — туда, где стояло, того же размера; false — оно было развёрнуто или тот монитор отключён.</summary>
+    /// <summary>A restored (not maximized) window goes where it was, same size; false — it was maximized or that monitor is disconnected.</summary>
     private bool PlaceNormal(WindowPlace place)
     {
         if (place is not { Maximized: false, Width: > 200, Height: > 150 }) return false;
@@ -90,13 +90,13 @@ public sealed partial class MainWindow
         return true;
     }
 
-    /// <summary>Место дополнительного окна; основного — в общих настройках (нужно до открытия профиля).</summary>
+    /// <summary>Place of an extra window; the primary one's is in shared settings (needed before a profile opens).</summary>
     private WindowPlace? _place;
 
-    /// <summary>Запоминает, где окно: монитор, развёрнуто ли, а оконное — ещё и рамку.</summary>
+    /// <summary>Remembers where the window is: monitor, whether maximized, and for a restored one the frame too.</summary>
     private void RememberPlace()
     {
-        // Видео во весь экран — не место окна; ещё не показанное из трея окно стоит не так, как будет стоять.
+        // Full-screen video is not the window place; a window not yet shown from tray is not positioned as it will be.
         if (IsIncognito || _closed || _placing || _pageFullScreen || _maximizeOnShow || !AppWindow.IsVisible || _presenter.State == OverlappedPresenterState.Minimized) return;
         var (pos, size) = (AppWindow.Position, AppWindow.Size);
         if (size.Width <= 0 || size.Height <= 0 || pos.X <= -30000) return;
@@ -105,32 +105,32 @@ public sealed partial class MainWindow
         place.MonitorX = pos.X + size.Width / 2;
         place.MonitorY = pos.Y + size.Height / 2;
         if (!place.Maximized) (place.Left, place.Top, place.Width, place.Height) = (pos.X, pos.Y, size.Width, size.Height);
-        if (IsRegular) Session.SaveSoon(); // место окна другого профиля — только в памяти (HandOverWindows)
+        if (IsRegular) Session.SaveSoon(); // another profile's window place is kept only in memory (HandOverWindows)
     }
 
-    // ───────────────────────────── вкладки между запусками ─────────────────────────────
+    // ───────────────────────────── tabs between launches ─────────────────────────────
 
-    /// <summary>Вкладку запоминает открытый профиль: на диске и для других устройств.</summary>
+    /// <summary>The open profile remembers the tab: on disk and for other devices.</summary>
     private static bool IsSaved(BrowserTab tab) => tab.Context.IsOpenProfile && IsSaved(tab.Url);
     private static bool IsSaved(string url) => url.StartsWith("http", StringComparison.OrdinalIgnoreCase) || UrlUtil.IsFile(url);
 
-    /// <summary>Дополнительные окна, которые осталось вернуть вслед за основным (<see cref="RestoreWindows"/>).</summary>
+    /// <summary>Extra windows still to be restored after the primary one (<see cref="RestoreWindows"/>).</summary>
     private static List<WindowState> _windowsToRestore = new();
 
     /// <summary>
-    /// Открыли профиль: вкладки основного окна; остальные окна — следом. Запуск со своими аргументами прошлое не возвращает,
-    /// но и не теряет: последние вкладки можно открыть через Ctrl+Shift+T.
+    /// A profile was opened: the primary window's tabs; other windows follow. A launch with its own arguments does not restore the past,
+    /// but does not lose it either: the last tabs can be opened with Ctrl+Shift+T.
     /// </summary>
     private void RestoreSession()
     {
         var data = Session.Data;
-        // Значки сайтов нужны вкладкам, записям истории и закладкам (иначе иконка закладки пропадала, если сайта нет во вкладках и истории).
+        // Site icons are needed by tabs, history entries and bookmarks (otherwise a bookmark icon vanished if the site was in neither tabs nor history).
         TabIcons.Cleanup(Session.Files, data.Tabs.Where(t => t.Url != UrlUtil.SettingsUrl).Select(t => t.Url).Concat(Session.History.Items.Select(h => h.Url))
             .Concat(Session.Bookmarks.AllLinks().Select(n => n.Url ?? "")));
         _windowsToRestore = new();
         if (!_launchReady && !LaunchOptions.RestoresSession)
         {
-            var last = data.Windows.Count > 0 ? data.Windows.SelectMany(w => w.Tabs) : data.Tabs; // в Data.Tabs нет вкладок других профилей
+            var last = data.Windows.Count > 0 ? data.Windows.SelectMany(w => w.Tabs) : data.Tabs; // Data.Tabs has no tabs of other profiles
             _closedTabs.AddRange(last.Select(t => OtherProfileTabs.Read(t, Session.Config.Profiles, Session.Profile)).OfType<(ProfileInfo? Owner, string Url)>()
                 .Where(t => IsSaved(t.Url)).TakeLast(25).Select(t => (t.Url, WindowContext, t.Owner)));
             RestoreTabs([], -1);
@@ -141,12 +141,12 @@ public sealed partial class MainWindow
             ReturnToPlace(data.Windows);
             RestoreTabs(data.Windows[0].Tabs, data.Windows[0].Active);
         }
-        else RestoreTabs(data.Tabs, data.ActiveTab); // данные прежней версии: вкладки всех окон одним списком
+        else RestoreTabs(data.Tabs, data.ActiveTab); // data of the previous version: tabs of all windows in one list
     }
 
     /// <summary>
-    /// Возвращает вкладки окна. Сразу загружается только та, что была открыта; остальные — когда их откроют:
-    /// запуск не ждёт двадцати страниц, а сайты не получают запросов, которых пользователь не делал.
+    /// Restores the window tabs. Only the one that was open loads at once; the rest when opened:
+    /// start does not wait for twenty pages, and sites get no requests the user did not make.
     /// </summary>
     private void RestoreTabs(List<TabState> tabs, int activeIndex)
     {
@@ -175,7 +175,7 @@ public sealed partial class MainWindow
             if (state == activeState) active = tab;
             _ = RestoreIconAsync(tab);
         }
-        // «Сколько угодно» стартовых: единственной стартовой страницы на экране нет — открыта вкладка (последняя или новая стартовая).
+        // "Any number" of start pages: there is no single start page on screen — a tab is open (the last one or a new start one).
         if (active == null && _ui.StartMode == StartTabMode.Multiple)
         {
             if (_strip.Tabs.Count == 0) { OpenStart(focusAddress: false); return; }
@@ -187,11 +187,11 @@ public sealed partial class MainWindow
     private async Task RestoreIconAsync(BrowserTab tab)
     {
         var icon = await TabIcons.LoadAsync(tab.Context.Store.Files, tab.Url);
-        // Страница могла успеть загрузиться и поставить свой значок — он свежее.
+        // The page may already have loaded and set its icon — it is fresher.
         if (icon != null && !tab.Removed && tab.Icon.Source == null) _strip.SetIcon(tab, icon);
     }
 
-    /// <summary>Восстановленную вкладку открыли впервые — пора загрузить её страницу.</summary>
+    /// <summary>A restored tab is opened for the first time — time to load its page.</summary>
     private void LoadPending(BrowserTab tab)
     {
         if (tab.PendingUrl is not { } url) return;
@@ -201,23 +201,23 @@ public sealed partial class MainWindow
         tab.Loaded = LoadTabAsync(tab, url);
     }
 
-    /// <summary>При уходе из профиля была открыта вкладка «Настройки» — в следующем профиле открыть её снова.</summary>
+    /// <summary>The "Settings" tab was open when leaving the profile — open it again in the next profile.</summary>
     private bool _reopenSettings;
 
-    /// <summary>Вкладки в порядке, в котором их открывали (последняя — открытая сейчас).</summary>
+    /// <summary>Tabs in the order they were opened (the last is open now).</summary>
     private readonly List<BrowserTab> _recent = new();
 
     /// <summary>
-    /// Только что закрытые вкладки (адрес и чья), последняя — в конце: Ctrl+Shift+T возвращает тому же владельцу. Other — вкладка другого
-    /// профиля: с последней его вкладкой Context кончается, и для возврата профиль открывается заново.
+    /// Recently closed tabs (address and owner), the last at the end: Ctrl+Shift+T returns to the same owner. Other — a tab of another
+    /// profile: with its last tab the Context ends, and for the return the profile is opened again.
     /// </summary>
     private readonly List<(string Url, TabContext Context, ProfileInfo? Other)> _closedTabs = new();
 
     private void RememberClosed(BrowserTab tab)
     {
-        // Вкладки профиля с паролем помнит только его собственное окно — в памяти, до закрытия.
+        // Tabs of a password-protected profile are remembered only by its own window — in memory, until closed.
         if (tab.Context.Other is { } owner && !OtherProfileTabs.CanRemember(owner.Profile) && !IsOther) return;
-        if (!tab.Context.Store.KeepsPages || !IsSaved(tab.Url) && !tab.IsSettings) return; // «Настройки» Ctrl+Shift+T тоже возвращает
+        if (!tab.Context.Store.KeepsPages || !IsSaved(tab.Url) && !tab.IsSettings) return; // Ctrl+Shift+T returns "Settings" too
         _closedTabs.Add((tab.Url, tab.Context, tab.IsSettings ? null : tab.Context.Other?.Profile));
         if (_closedTabs.Count > ClosedTabsMax) _closedTabs.RemoveAt(0);
     }
@@ -236,9 +236,9 @@ public sealed partial class MainWindow
         else OpenTab(url, context, activate: true);
     }
 
-    // ───────────────────────────── меню вкладки ─────────────────────────────
+    // ───────────────────────────── tab menu ─────────────────────────────
 
-    /// <summary>Правый щелчок по вкладке (как ShowTabMenu WPF-версии).</summary>
+    /// <summary>Right click on a tab (like ShowTabMenu of the WPF version).</summary>
     private void ShowTabMenu(BrowserTab tab, Windows.Foundation.Point at)
     {
         var items = new List<Look.MenuItem>();
@@ -249,7 +249,7 @@ public sealed partial class MainWindow
                 Row = hide => EmojiPicker.Row(tab.Reaction, emoji => { hide(); SetReaction(tab, emoji); }, () =>
                 {
                     hide();
-                    // Когда меню уже закрылось: два всплывающих окна сразу WinUI не показывает.
+                    // After the menu has closed: WinUI does not show two popups at once.
                     DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                     {
                         if (tab.Removed || tab.Cell.XamlRoot == null) return;
@@ -261,7 +261,7 @@ public sealed partial class MainWindow
             items.Add(Look.MenuItem.Separator);
         }
         var before = items.Count;
-        // Как в WPF-версии: звук и автообновление — только у настоящих страниц; у «Настроек» ни звука, ни копии.
+        // As in the WPF version: sound and auto-reload only for real pages; "Settings" has neither sound nor duplicate.
         if (!tab.IsSettings && tab.View.CoreWebView2 != null)
         {
             items.Add(new(tab.IsMuted ? L.T("tabs.sound_on") : L.T("tabs.sound_off"), false, () => ToggleTabMute(tab)) { Glyph = tab.IsMuted ? "\uE767" : "\uE74F" });
@@ -281,7 +281,7 @@ public sealed partial class MainWindow
         Look.Menu(items).ShowAt(tab.Cell, new FlyoutShowOptions { Position = at, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
     }
 
-    /// <summary>Поставить на вкладку смайлик; тот же ещё раз — убрать.</summary>
+    /// <summary>Put an emoji on the tab; the same one again removes it.</summary>
     private void SetReaction(BrowserTab tab, string emoji)
     {
         if (tab.Removed) return;
@@ -302,7 +302,7 @@ public sealed partial class MainWindow
         foreach (var tab in _strip.Tabs.Where(t => t != keep).ToList()) CloseTab(tab);
     }
 
-    // ───────────────────────────── профили ─────────────────────────────
+    // ───────────────────────────── profiles ─────────────────────────────
 
     public void ShowProfileBadge(ProfileInfo profile)
     {
@@ -313,7 +313,7 @@ public sealed partial class MainWindow
             _profileButton.Visibility = Visibility.Visible;
             return;
         }
-        // В окне другого профиля — он сам, какой бы ни открывали в обычных.
+        // In another profile's window — that profile, whichever is opened in regular ones.
         _profileBadge.Children.Add(ProfileBadge.Create(IsOther ? WindowContext.Profile! : profile, 22));
         if (!IsOther) _profileBadge.Children.Add(_syncRing);
         _profileButton.Visibility = Visibility.Visible;
@@ -329,8 +329,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Правая кнопка на табло: вместо меню страницы — меню профиля и версия программы. У поля ввода, выделенного текста и
-    /// ссылки остаётся обычное меню (вставить, копировать, открыть). false — меню не наше, его строит <see cref="PageMenu"/>.
+    /// Right button on the tablo: the profile menu and program version instead of the page menu. Input fields, selected text and
+    /// links keep the ordinary menu (paste, copy, open). false — not our menu, <see cref="PageMenu"/> builds it.
     /// </summary>
     private bool TryShowTabloMenu(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, FrameworkElement? view)
     {
@@ -341,7 +341,7 @@ public sealed partial class MainWindow
             if (target.IsEditable || target.HasSelection || target.HasLinkUri) return false;
             var at = PageMenu.Place(e, view);
             e.Handled = true;
-            // Не изнутри события движка: он ждёт ответа.
+            // Not from inside an engine event: it waits for an answer.
             DispatcherQueue.TryEnqueue(() =>
             {
                 if (view.XamlRoot == null) return;
@@ -361,22 +361,22 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Профили, синхронизация, настройки, уведомления, история: меню кнопки профиля и меню табло.</summary>
+    /// <summary>Profiles, sync, settings, notifications, history: the profile button menu and the tablo menu.</summary>
     private List<Look.MenuItem> ProfileMenuItems()
     {
         var items = Session.Config.Profiles.Select(p => new Look.MenuItem(
             ProfileSealing.IsBusy(p) ? L.T("profiles.menu.saving", ("name", p.Name)) : p.Name, p == WindowContext.Profile && !IsIncognito, () =>
             {
-                if (!IsOther || p != WindowContext.Profile) _ = ChooseProfileAsync(p, showRegular: !IsRegular); // это окно и так его
+                if (!IsOther || p != WindowContext.Profile) _ = ChooseProfileAsync(p, showRegular: !IsRegular); // this window is its already
             })
         {
             RightClick = () => ShowProfileItemMenu(p),
             Icon = ProfileBadge.Create(p, 16),
-            // Как подсказки значков в WPF-версии: что значат галочка и замок
+            // Like icon tooltips in the WPF version: what the check mark and lock mean
             Tip = string.Join(", ", new[] { p == Session.Profile ? L.T("profiles.menu.open_now") : null, p.HasPassword ? L.T("profiles.menu.has_password") : null }.Where(t => t != null)) is { Length: > 0 } tip ? tip : null,
             Mark = p.HasPassword ? "" : null,
         }).ToList();
-        // Сразу после основного: отделяет его от остальных.
+        // Right after the main one: separates it from the rest.
         var main = Session.Config.Profiles.FindIndex(p => p.IsDefault);
         items.Insert(main + 1, new(L.T("incognito.mode"), IsIncognito, () => OpenIncognito(this))
         {
@@ -388,10 +388,10 @@ public sealed partial class MainWindow
             items.Add(new(L.T("settings.title"), false, () => OpenSettings()) { Glyph = "\uE713" });
             return items;
         }
-        // Синхронизация (если включена), настройки, уведомления и история доступны отсюда всегда — даже когда их кнопки убраны (ShowQuickButtons).
-        // Панель открывается, когда меню уже закрылось: закрываясь, оно возвращает фокус прежнему элементу.
+        // Sync (if enabled), settings, notifications and history are always reachable from here — even when their buttons are removed (ShowQuickButtons).
+        // The panel opens when the menu has closed: closing, it returns focus to the previous element.
         Action Later(Action open) => () => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => open());
-        if (IsOther) // синхронизация и уведомления — открытого профиля
+        if (IsOther) // sync and notifications belong to the open profile
         {
             items.Add(new(L.T("settings.title"), false, () => OpenSettings()) { Glyph = "\uE713" });
             items.Add(new(L.T("history.title"), false, Later(ToggleHistory)) { Glyph = "\uE81C", Keys = "Ctrl+H" });
@@ -404,10 +404,10 @@ public sealed partial class MainWindow
         return items;
     }
 
-    /// <summary>Уходим из профиля: все его страницы закрываются. Вкладки к этому моменту уже сохранены (Session.Close).</summary>
+    /// <summary>Leaving the profile: all its pages close. Tabs are already saved by now (Session.Close).</summary>
     public void CloseProfile()
     {
-        // Профиль сменили или задали ему пароль из настроек — в новом профиле они остаются открытыми (как в WPF-версии).
+        // The profile was changed or given a password from settings — in the new profile they stay open (as in the WPF version).
         _reopenSettings = _active is { IsSettings: true };
         var home = _home;
         _home = null;
@@ -420,7 +420,7 @@ public sealed partial class MainWindow
         _notifier?.CloseAll();
         _notifier?.LoadHistory([]);
         _dialogs?.Dismiss();
-        if (_isPrimary) PageWindow.CloseAll(TabContext.Open); // окна страниц инкогнито остаются
+        if (_isPrimary) PageWindow.CloseAll(TabContext.Open); // incognito page windows stay
         CloseSiteDataView();
         StopExtensions();
         Icons.Reset();
@@ -433,7 +433,7 @@ public sealed partial class MainWindow
         try { home.Close(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Сочетание из настроек, например «Alt+S».</summary>
+    /// <summary>A shortcut from settings, e.g. "Alt+S".</summary>
     private static (VirtualKeyModifiers Modifiers, VirtualKey Key)? ParseHotkey(string? text)
     {
         var mods = VirtualKeyModifiers.None;

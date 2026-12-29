@@ -3,17 +3,17 @@
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Попап над выделенным текстом страницы. Пока текст выделяют мышью, ничего не происходит; отпустили кнопку — над
-/// выделением появляется маленькая горизонтальная панель: лупа (искать выделенное в выбранном поисковике, как пункт
-/// «Искать «…»» в меню правой кнопки) и «Копировать». Обе кнопки после своего действия снимают выделение.
-/// Панель рисует сама страница (скрипт <see cref="Script"/>, закрытый shadow DOM — стили сайта её не трогают), поэтому
-/// поверх страницы нет окна программы и ничего не мигает. В полях ввода панель не появляется. (Порт MainWindow.Selection.)
+/// Popup above selected page text. While text is being selected with the mouse nothing happens; on release a small
+/// horizontal panel appears above the selection: a magnifier (search the selection in the chosen search engine, like the
+/// right-click menu item "Search for …") and "Copy". Both buttons clear the selection after their action.
+/// The panel is drawn by the page itself (script <see cref="Script"/>, closed shadow DOM, so site styles do not touch it), so
+/// there is no program window over the page and nothing flickers. No panel in input fields. (Port of MainWindow.Selection.)
 /// </summary>
 public static class SelectionPopup
 {
     /// <summary>
-    /// Метка сообщений панели в этом запуске: сообщение «скопировать»/«искать» принимается, только если его прислал
-    /// наш скрипт (метку видит лишь он — сама страница не может подделать запись в буфер обмена).
+    /// Mark of the panel's messages in this launch: a "copy"/"search" message is accepted only if sent by
+    /// our script (only it sees the mark, so the page itself cannot forge a clipboard write).
     /// </summary>
     public static readonly string Token = Guid.NewGuid().ToString("N");
 
@@ -67,7 +67,7 @@ public static class SelectionPopup
             bar.appendChild(button('search', searchTitle, svg([['circle', { cx: 11, cy: 11, r: 7 }], ['path', { d: 'M20 20l-4.2-4.2' }]])));
             bar.appendChild(button('copy', copyTitle, svg([['rect', { x: 9, y: 9, width: 11, height: 11, rx: 2 }], ['path', { d: 'M5 15V6a2 2 0 0 1 2-2h9' }]])));
             root.appendChild(bar);
-            // Нажатие на панель не снимает выделение и не доходит до страницы.
+            // Pressing the panel does not clear the selection and does not reach the page.
             root.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); }, true);
             root.addEventListener('click', function (e) {
               var b = e.target.closest && e.target.closest('button');
@@ -107,7 +107,7 @@ public static class SelectionPopup
             if (!host.isConnected) (document.body || document.documentElement).appendChild(host);
             host.style.display = 'block';
             var w = bar.offsetWidth, h = bar.offsetHeight, vw = document.documentElement.clientWidth || window.innerWidth;
-            // Над первой строкой выделения: одна строка — по её середине, несколько — там, где отпустили мышь.
+            // Above the first line of the selection: for one line at its middle, for several where the mouse was released.
             var cx = rects.length > 1 ? mouseX : (first.left + first.right) / 2;
             var x = Math.max(6, Math.min(cx - w / 2, vw - w - 6));
             var y = first.top - h - 8;
@@ -137,14 +137,14 @@ public static class SelectionPopup
         """ + $"('{Token}', {L.Quote(L.T("selection.search_tip"))}, {L.Quote(L.T("common.copy"))});";
 
     /// <summary>
-    /// Подключает панель к странице. <paramref name="search"/> получает текст для поиска, <paramref name="copy"/> — текст для буфера.
+    /// Attaches the panel to a page. <paramref name="search"/> receives the text to search, <paramref name="copy"/> the text for the clipboard.
     /// </summary>
     public static async Task AttachAsync(CoreWebView2 cw, Action<string> search, Action<string> copy)
     {
         cw.WebMessageReceived += (_, e) =>
         {
             string? message = null;
-            try { message = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+            try { message = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
             if (message == null || !message.StartsWith("mbsel|", StringComparison.Ordinal)) return;
             var parts = message.Split('|', 4);
             if (parts.Length < 4 || parts[1] != Token) return;
@@ -152,6 +152,6 @@ public static class SelectionPopup
             else if (parts[2] == "copy") copy(parts[3]);
         };
         try { await cw.AddScriptToExecuteOnDocumentCreatedAsync(Script); }
-        catch { /* страницу закрыли */ }
+        catch { /* the page was closed */ }
     }
 }

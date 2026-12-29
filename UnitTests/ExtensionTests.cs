@@ -30,7 +30,7 @@ public class ExtensionTests
     }
 
     [Fact]
-    public void Id_расширения_как_у_Chrome()
+    public void Extension_Id_is_the_same_as_in_Chrome()
     {
         Assert.Equal("cmpcenlkfplakdaocgoidlckmfljocjo", ExtensionPackage.IdFromKey("hello"u8.ToArray()));
         Assert.True(ExtensionPackage.IsValidId("cmpcenlkfplakdaocgoidlckmfljocjo"));
@@ -39,10 +39,10 @@ public class ExtensionTests
     }
 
     [Fact]
-    public void Пакет_CRX_обеих_версий()
+    public void CRX_package_of_both_versions()
     {
         byte[] zip = [1, 2, 3], store = new byte[300], own = [7, 7, 7];
-        // У пакета из магазина подписей две: магазина и самого расширения — нужен ключ, который подходит к id.
+        // A store package has two signatures, of the store and of the extension itself — the key that matches the id is needed.
         var (key, body) = ExtensionPackage.ParseCrx(Crx3(zip, store, own));
         Assert.Equal(own, key);
         Assert.Equal(zip, body);
@@ -54,20 +54,20 @@ public class ExtensionTests
     }
 
     [Fact]
-    public void Архив_распаковывается_только_внутрь_папки()
+    public void Archive_is_unpacked_only_inside_the_folder()
     {
         var target = Path.Combine(TestData.NewFolder(), "in");
-        ExtensionPackage.ExtractZip(Zip(("ext/manifest.json", "{}"), ("ext/js/a.js", "a"), ("ext/../вор.js", "x"), ("рядом.txt", "x")), target);
+        ExtensionPackage.ExtractZip(Zip(("ext/manifest.json", "{}"), ("ext/js/a.js", "a"), ("ext/../thief.js", "x"), ("nearby.txt", "x")), target);
         Assert.Equal(["js/a.js", "manifest.json"], Directory.GetFiles(target, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(target, f).Replace('\\', '/')).Order());
-        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(target)!, "вор.js", SearchOption.AllDirectories));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(target)!, "thief.js", SearchOption.AllDirectories));
     }
 
     [Fact]
-    public void Сведения_из_манифеста_на_русском()
+    public void Manifest_info_in_Russian()
     {
         var folder = TestData.NewFolder();
         TestData.WriteText(folder, "manifest.json", """
-            { // пояснение
+            { // a note
               "manifest_version": 3, "name": "__MSG_name__", "description": "__MSG_about__", "version": "1.2", "default_locale": "en",
               "icons": {"16": "16.png", "48": "48.png", "128": "128.png"}, "action": {"default_popup": "p.html"},
               "options_ui": {"page": "o.html", "open_in_tab": true}, }
@@ -83,10 +83,10 @@ public class ExtensionTests
     [InlineData("1.10", "1.9", 1)]
     [InlineData("1.0", "1", 0)]
     [InlineData("1.2.3", "1.2.4", -1)]
-    public void Сравнение_версий(string a, string b, int expected) => Assert.Equal(expected, Math.Sign(ExtensionLibrary.CompareVersions(a, b)));
+    public void Version_comparison(string a, string b, int expected) => Assert.Equal(expected, Math.Sign(ExtensionLibrary.CompareVersions(a, b)));
 
     [Fact]
-    public void Права_простыми_словами()
+    public void Permissions_in_plain_words()
     {
         Assert.Equal(["Читать и изменять данные на сайтах: a.ru, b.ru", "Читать и изменять закладки"],
             PermissionText.Describe("""{"permissions":["bookmarks","storage"],"host_permissions":["*://*.a.ru/*"],"content_scripts":[{"matches":["https://b.ru/*"]}]}"""));
@@ -96,20 +96,20 @@ public class ExtensionTests
     }
 
     [Fact]
-    public void Разрешение_работать_в_фоне_убирается_а_остальное_в_расширении_прежнее()
+    public void Background_permission_is_removed_and_the_rest_of_the_extension_stays()
     {
         var source = TestData.NewFolder();
-        TestData.WriteText(source, "manifest.json", """{"manifest_version":3,"name":"Фон","version":"1.0","permissions":["alarms","background","storage"],"optional_permissions":["background","tabs"],"background":{"service_worker":"bg.js"}}""");
+        TestData.WriteText(source, "manifest.json", """{"manifest_version":3,"name":"Background","version":"1.0","permissions":["alarms","background","storage"],"optional_permissions":["background","tabs"],"background":{"service_worker":"bg.js"}}""");
         TestData.WriteText(source, "bg.js", "1");
         var entry = ExtensionLibrary.InstallFolder(source, ExtensionSource.Unpacked, source);
         var manifest = ExtensionPackage.ReadManifestJson(ExtensionLibrary.PathOf(entry));
         Assert.Equal("""["alarms","storage","tabs"]""", manifest["permissions"]!.ToJsonString());
-        Assert.NotNull(manifest["background"]!["service_worker"]); // это не разрешение, а сам service worker
+        Assert.NotNull(manifest["background"]!["service_worker"]); // this is not a permission but the service worker itself
         ExtensionLibrary.Remove(entry.Id);
     }
 
     [Fact]
-    public void Из_поставленных_раньше_копий_переписывается_только_та_где_есть_разрешение_работать_в_фоне()
+    public void Of_earlier_installed_copies_only_the_one_with_the_background_permission_is_rewritten()
     {
         ExtensionEntry Install(string name)
         {
@@ -117,7 +117,7 @@ public class ExtensionTests
             TestData.WriteText(source, "manifest.json", $$"""{"manifest_version":3,"name":"{{name}}","version":"1.0","permissions":["storage"]}""");
             return ExtensionLibrary.InstallFolder(source, ExtensionSource.Unpacked, source);
         }
-        var (id, other) = (Install("Фон").Id, Install("Обычное").Id);
+        var (id, other) = (Install("Background").Id, Install("Ordinary").Id);
         var before = ExtensionLibrary.PathOf(ExtensionLibrary.Find(id)!);
         var untouched = ExtensionLibrary.PathOf(ExtensionLibrary.Find(other)!);
         var old = ExtensionPackage.ReadManifestJson(before);
@@ -126,10 +126,10 @@ public class ExtensionTests
 
         Assert.True(ExtensionLibrary.UpgradeShims());
         var after = ExtensionLibrary.PathOf(ExtensionLibrary.Find(id)!);
-        Assert.NotEqual(before, after); // новая папка — движок перезагрузит расширение
+        Assert.NotEqual(before, after); // a new folder — the engine reloads the extension
         var manifest = ExtensionPackage.ReadManifestJson(after);
         Assert.Equal("""["storage"]""", manifest["permissions"]!.ToJsonString());
-        Assert.Equal(old["key"]!.ToString(), manifest["key"]!.ToString()); // тот же id — те же данные
+        Assert.Equal(old["key"]!.ToString(), manifest["key"]!.ToString()); // same id — same data
         Assert.Equal(untouched, ExtensionLibrary.PathOf(ExtensionLibrary.Find(other)!));
         Assert.False(ExtensionLibrary.UpgradeShims());
         ExtensionLibrary.Remove(id);
@@ -137,13 +137,13 @@ public class ExtensionTests
     }
 
     [Fact]
-    public void Список_расширений_записывается_и_читается_обратно()
+    public void Extension_list_is_written_and_read_back()
     {
         ExtensionListFile.Item[] items =
         [
             new("uBlock | Origin", "1.60.0", true, "cjpalhdlnbpafiamejdnhcphjbkeiagm", null),
-            new("Тёмная тема", "4.9", false, "eimadpbcbfnmbkopoojfekhnkhdbieeh", null),
-            new("Моё", "0.1", true, null, @"C:\Мои расширения\one"),
+            new("Dark theme", "4.9", false, "eimadpbcbfnmbkopoojfekhnkhdbieeh", null),
+            new("Mine", "0.1", true, null, @"C:\My extensions\one"),
         ];
         var text = ExtensionListFile.Write(items, new DateTime(2026, 12, 28));
         Assert.Contains("https://chromewebstore.google.com/detail/cjpalhdlnbpafiamejdnhcphjbkeiagm", text);
@@ -153,29 +153,29 @@ public class ExtensionTests
     }
 
     [Fact]
-    public void Список_расширений_набранный_руками()
+    public void Extension_list_typed_by_hand()
     {
         var back = ExtensionListFile.Read("""
-            # пояснение
+            # a note
             https://chromewebstore.google.com/detail/ublock-origin/cjpalhdlnbpafiamejdnhcphjbkeiagm?hl=ru
             Dark Reader https://chrome.google.com/webstore/detail/eimadpbcbfnmbkopoojfekhnkhdbieeh
 
             cjpalhdlnbpafiamejdnhcphjbkeiagm
-            просто текст
-            \\сервер\папка
+            just text
+            \\server\folder
             abcdefghijklmnopabcdefghijklmnopabc
             """);
         Assert.Equal([("cjpalhdlnbpafiamejdnhcphjbkeiagm", "cjpalhdlnbpafiamejdnhcphjbkeiagm", true), ("Dark Reader", "eimadpbcbfnmbkopoojfekhnkhdbieeh", true)],
             back.Items.Select(i => (i.Name, i.Id!, i.Enabled)));
-        Assert.Equal(3, back.Unread); // текст, сетевая папка и слишком длинный id
+        Assert.Equal(3, back.Unread); // the text, the network folder and the too long id
     }
 
     [Fact]
-    public void Распакованное_из_списка_ставится_и_узнаётся_по_папке()
+    public void Unpacked_from_the_list_is_installed_and_recognized_by_its_folder()
     {
         var source = TestData.NewFolder();
-        TestData.WriteText(source, "manifest.json", """{"manifest_version":3,"name":"Своё","version":"1.0"}""");
-        var item = ExtensionListFile.Read($"Своё | 1.0 | выключено | {source}\\").Items.Single();
+        TestData.WriteText(source, "manifest.json", """{"manifest_version":3,"name":"Own","version":"1.0"}""");
+        var item = ExtensionListFile.Read($"Own | 1.0 | выключено | {source}\\").Items.Single();
         Assert.False(item.Enabled);
         Assert.Null(ExtensionListFile.Installed(item));
         var entry = ExtensionListFile.InstallAsync(item).GetAwaiter().GetResult();
@@ -184,10 +184,10 @@ public class ExtensionTests
     }
 
     [Fact]
-    public void Установка_обновление_и_удаление()
+    public void Install_update_and_removal()
     {
         var source = TestData.NewFolder();
-        TestData.WriteText(source, "manifest.json", """{"manifest_version":3,"name":"Проба","version":"1.0","background":{"service_worker":"js/bg.js"},"optional_permissions":["tabs"],"update_url":"https://a.ru/"}""");
+        TestData.WriteText(source, "manifest.json", """{"manifest_version":3,"name":"Trial","version":"1.0","background":{"service_worker":"js/bg.js"},"optional_permissions":["tabs"],"update_url":"https://a.ru/"}""");
         TestData.WriteText(source, "js/bg.js", "1");
         TestData.WriteText(source, "popup.html", "<html><head></head></html>");
         TestData.WriteText(source, ".git/config", "x");
@@ -196,7 +196,7 @@ public class ExtensionTests
         var entry = ExtensionLibrary.InstallFolder(source, ExtensionSource.Unpacked, source);
         var (id, copy) = (entry.Id, ExtensionLibrary.PathOf(entry));
         Assert.StartsWith(TestData.Root, copy);
-        Assert.Equal(before, File.ReadAllText(Path.Combine(source, "manifest.json"))); // папка разработчика не меняется
+        Assert.Equal(before, File.ReadAllText(Path.Combine(source, "manifest.json"))); // the developer's folder does not change
         var manifest = ExtensionPackage.ReadManifestJson(copy);
         Assert.Null(manifest["update_url"]);
         Assert.Equal("""["tabs"]""", manifest["permissions"]!.ToJsonString());
@@ -207,11 +207,11 @@ public class ExtensionTests
         Assert.False(Directory.Exists(Path.Combine(copy, ".git")));
 
         Assert.False(ExtensionLibrary.RefreshUnpacked(entry));
-        TestData.WriteText(source, "js/bg.js", "другое содержимое");
+        TestData.WriteText(source, "js/bg.js", "other content");
         Assert.True(ExtensionLibrary.RefreshUnpacked(ExtensionLibrary.Find(id)!));
         entry = ExtensionLibrary.Find(id)!;
-        Assert.Equal("другое содержимое", File.ReadAllText(Path.Combine(ExtensionLibrary.PathOf(entry), "js/bg.js")));
-        Assert.False(Directory.Exists(copy)); // прежняя копия убрана
+        Assert.Equal("other content", File.ReadAllText(Path.Combine(ExtensionLibrary.PathOf(entry), "js/bg.js")));
+        Assert.False(Directory.Exists(copy)); // the previous copy is removed
 
         ExtensionLibrary.Remove(id);
         Assert.Null(ExtensionLibrary.Find(id));

@@ -8,7 +8,7 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Разделы настроек (порт SettingsView.xaml.cs WPF-версии). «Данные сайтов» — отдельным шагом (нужен движок страницы настроек).
+// Settings sections (port of SettingsView.xaml.cs of the WPF version). "Site data" is a separate step (needs the engine of the settings page).
 public sealed partial class SettingsPage
 {
     private static readonly string[] PanelColors = { "#000000", "#101114", "#1B1B1F", "#1A2233", "#24182E", "#132620", "#F2F2F5" };
@@ -19,7 +19,7 @@ public sealed partial class SettingsPage
     private static readonly string[] TabActiveColors = { "#26FFFFFF", "#1AFFFFFF", "#59FFFFFF", "#3E8BFF", "#30A46C", "#8E4EC6", "#E5484D", "#FFD6F0", "#FFFFFF" };
     private static readonly string[] AccentPresets = { "#FFD6F0", "#C8FF57", "#7C6AFF", "#FF57C8", "#FF9F43", "#57B8FF", "#FF5757", "#57FFD4", "#FFFFFF", "#FFEC57", "#888888" };
 
-    // ───────────────────────────── Общие ─────────────────────────────
+    // ───────────────────────────── General ─────────────────────────────
 
     private void BuildGeneral()
     {
@@ -53,12 +53,12 @@ public sealed partial class SettingsPage
         ButtonRow(L.T("settings.data.reload_apps"), L.T("settings.data.reload_apps_hint"), L.T("settings.data.reload_apps_button"), () => Host?.ReloadAllApps());
     }
 
-    /// <summary>«Язык»: «Как в системе» и все языки, для которых есть файл в папке Locales. Меняется после перезапуска программы.</summary>
+    /// <summary>"Language": "System default" and all languages that have a file in the Locales folder. Changes after the program restarts.</summary>
     private void LanguageRow()
     {
         var languages = L.All().ToList();
         var options = languages.Prepend((Code: L.Auto, Name: L.T("settings.general.language_auto"))).ToList();
-        // Файла выбранного языка больше нет — работает «как в системе», а выбор ждёт, пока файл вернётся.
+        // The chosen language's file is gone: "system default" applies, and the choice waits until the file returns.
         string Current() => options.FirstOrDefault(o => o.Code.Equals(L.Setting, StringComparison.OrdinalIgnoreCase)).Code ?? L.Auto;
         string Caption() => options.First(o => o.Code == Current()).Name + "  ▾";
         FrameworkElement button = null!;
@@ -76,7 +76,7 @@ public sealed partial class SettingsPage
             button, L.T("settings.search_words.language") + " " + string.Join(" ", languages.Select(l => l.Name)));
     }
 
-    // ───────────────────────────── Ссылки на приложения ─────────────────────────────
+    // ───────────────────────────── App links ─────────────────────────────
 
     private void BuildAppLinks()
     {
@@ -96,7 +96,7 @@ public sealed partial class SettingsPage
 
     private bool _watchDefault;
 
-    /// <summary>«Браузер по умолчанию»: назначает его сам пользователь на странице Windows, мы её открываем и показываем, что получилось.</summary>
+    /// <summary>"Default browser": the user sets it on the Windows page; we open it and show the result.</summary>
     private void DefaultBrowserRow()
     {
         var missing = DefaultBrowser.Missing();
@@ -108,7 +108,7 @@ public sealed partial class SettingsPage
         {
             DefaultBrowser.Ask();
             if (_watchDefault || Host?.Owner is not { } owner) return;
-            // Вернулись из параметров Windows — показать, что получилось.
+            // Back from Windows settings: show the result.
             _watchDefault = true;
             var shown = string.Join(",", missing);
             owner.Activated += (_, e) =>
@@ -122,7 +122,7 @@ public sealed partial class SettingsPage
         });
     }
 
-    // ───────────────────────────── Окно браузера ─────────────────────────────
+    // ───────────────────────────── Browser window ─────────────────────────────
 
     private void BuildWindow()
     {
@@ -145,7 +145,7 @@ public sealed partial class SettingsPage
             (true, L.T("settings.window.new_windows_maximized")), (false, L.T("settings.window.new_windows_normal")));
     }
 
-    // ───────────────────────────── Стартовая вкладка (сами настройки табло — SettingsPage.Start.cs) ─────────────────────────────
+    // ───────────────────────────── Start page (the tablo settings themselves are in SettingsPage.Start.cs) ─────────────────────────────
 
     private void BuildStartOpen()
     {
@@ -167,7 +167,7 @@ public sealed partial class SettingsPage
             (ImageSearchEngine.Yandex, L.T("services.yandex_images")), (ImageSearchEngine.Google, "Google"));
     }
 
-    // ───────────────────────────── Прокрутка ─────────────────────────────
+    // ───────────────────────────── Scrolling ─────────────────────────────
 
     private void BuildScroll()
     {
@@ -195,7 +195,7 @@ public sealed partial class SettingsPage
             });
     }
 
-    /// <summary>Сайты с обычной прокруткой: адреса через запятую, из вставленной ссылки остаётся сам сайт.</summary>
+    /// <summary>Sites with ordinary scrolling: comma-separated addresses, a pasted link is reduced to the site itself.</summary>
     private void WheelSitesRow()
     {
         var page = _buildPage;
@@ -221,7 +221,7 @@ public sealed partial class SettingsPage
         Row(L.T("settings.scroll.excluded_sites"), L.T("settings.scroll.excluded_sites_hint"), box, L.T("settings.search_words.excluded_sites"));
     }
 
-    // ───────────────────────────── Оформление ─────────────────────────────
+    // ───────────────────────────── Appearance ─────────────────────────────
 
     private void BuildLook()
     {
@@ -253,7 +253,7 @@ public sealed partial class SettingsPage
         }
     }
 
-    // ───────────────────────────── Профили ─────────────────────────────
+    // ───────────────────────────── Profiles ─────────────────────────────
 
     private void BuildProfiles()
     {
@@ -300,7 +300,7 @@ public sealed partial class SettingsPage
         {
             e.Handled = true;
             Hint.HideNow();
-            // «Отмена» в палитре возвращает показанный цвет: если он был по умолчанию, выбранным он от этого не становится.
+            // "Cancel" in the palette restores the shown color: if it was the default, that does not make it chosen.
             var (chosen, shown) = (p.Color, ProfileColor.Of(p));
             ShowPalette(colorCell, shown, false, v =>
             {
@@ -360,7 +360,7 @@ public sealed partial class SettingsPage
             p.Name + " " + L.T("settings.search_words.profile_color") + " " + string.Join(" ", flags));
     }
 
-    // ───────────────────────────── Приложения ─────────────────────────────
+    // ───────────────────────────── Apps ─────────────────────────────
 
     private void BuildApps()
     {
@@ -431,7 +431,7 @@ public sealed partial class SettingsPage
             name => host.RenameApp(site, name), buttons, site.Name, start => rename = start), site.Name + " " + site.StartUrl);
     }
 
-    // ───────────────────────────── Боковая панель, попап, всплывающая панель ─────────────────────────────
+    // ───────────────────────────── Sidebar, popup, edge panel ─────────────────────────────
 
     private void BuildSidebar()
     {
@@ -548,7 +548,7 @@ public sealed partial class SettingsPage
             (BadgeCorner.TopRight, L.T("settings.icons.badge_top_right")), (BadgeCorner.TopLeft, L.T("settings.icons.badge_top_left")));
     }
 
-    // ───────────────────────────── Уведомления ─────────────────────────────
+    // ───────────────────────────── Notifications ─────────────────────────────
 
     private void BuildNotifications()
     {
@@ -593,14 +593,14 @@ public sealed partial class SettingsPage
         clear.Tapped += (_, _) =>
         {
             Host?.ClearNotifications();
-            DialogHost.LabelOf(clear).Text = L.T("settings.notifications.cleared"); // отклик, как в WPF-версии: видно, что сработало
+            DialogHost.LabelOf(clear).Text = L.T("settings.notifications.cleared"); // feedback, as in the WPF version: shows it worked
             clear.IsHitTestVisible = false;
             clear.Opacity = 0.5;
         };
         Row(L.T("settings.notifications.history"), L.T("settings.notifications.history_hint"), clear, L.T("common.clear"));
     }
 
-    // ───────────────────────────── Закладки ─────────────────────────────
+    // ───────────────────────────── Bookmarks ─────────────────────────────
 
     private void BuildBookmarks()
     {
@@ -633,7 +633,7 @@ public sealed partial class SettingsPage
                 (BookmarkSyncInterval.Hours12, L.T("settings.bookmarks.auto_import_12_hours")), (BookmarkSyncInterval.Day, L.T("settings.bookmarks.auto_import_day")),
                 (BookmarkSyncInterval.Week, L.T("settings.bookmarks.auto_import_week")));
             if (!sources.Any(x => string.Equals(x.File, s.BookmarkSyncFile, StringComparison.OrdinalIgnoreCase)))
-                s.BookmarkSyncFile = sources[0].File; // по умолчанию — первый найденный (обычно Яндекс)
+                s.BookmarkSyncFile = sources[0].File; // the first found by default (usually Yandex)
             Chips(L.T("settings.bookmarks.auto_import_source"), s.BookmarkLastImportUtc is { } last
                     ? L.T("settings.bookmarks.last_import", ("date", L.Date(last.ToLocalTime(), "dd.MM.yyyy HH:mm")))
                     : L.T("settings.bookmarks.not_imported_yet"),
@@ -649,7 +649,7 @@ public sealed partial class SettingsPage
             L.T("common.save_ellipsis"), () => Host?.ExportBookmarks());
     }
 
-    // ───────────────────────────── Вкладки ─────────────────────────────
+    // ───────────────────────────── Tabs ─────────────────────────────
 
     private void BuildTabs()
     {
@@ -689,7 +689,7 @@ public sealed partial class SettingsPage
 
     private SpecialTabSample? _tabSample;
 
-    // ───────────────────────────── Загрузки ─────────────────────────────
+    // ───────────────────────────── Downloads ─────────────────────────────
 
     private void BuildDownloads()
     {
@@ -698,7 +698,7 @@ public sealed partial class SettingsPage
             s.DownloadButton, v => s.DownloadButton = v,
             (DownloadButtonMode.Always, L.T("settings.downloads.button_always")), (DownloadButtonMode.WhenActive, L.T("settings.downloads.button_when_active")), (DownloadButtonMode.Never, L.T("common.never_show")));
 
-        // Значок кнопки: стандартная стрелка или своя картинка.
+        // Button icon: the standard arrow or your own picture.
         FrameworkElement preview = new FontIcon { Glyph = "", FontFamily = Look.IconFont, FontSize = 18, Foreground = Look.Brush(Look.Text) };
         if (!string.IsNullOrEmpty(s.DownloadButtonIcon)) preview = IconImage(s.DownloadButtonIcon, 22);
         var tile = new Border
@@ -756,7 +756,7 @@ public sealed partial class SettingsPage
 
     private System.Collections.Specialized.NotifyCollectionChangedEventHandler? _downloadsWatch;
 
-    /// <summary>Строка загрузки в настройках (как в WPF-версии): значок, имя, состояние; щелчок по имени открывает файл.</summary>
+    /// <summary>Download row in the settings (as in the WPF version): icon, name, state; a click on the name opens the file.</summary>
     private void DownloadRow(DownloadRecord d)
     {
         var icon = new Image { Source = FileIcons.For(d.Path), Width = 26, Height = 26 };
@@ -773,7 +773,7 @@ public sealed partial class SettingsPage
         Add(ListRow(icon, d.FileName, d.StatusText, null, buttons, ""), d.FileName);
     }
 
-    /// <summary>Картинка из data-адреса (значок кнопки, кнопка поиска).</summary>
+    /// <summary>Picture from a data URL (button icon, search button).</summary>
     private static FrameworkElement IconImage(string? icon, double size)
     {
         var image = new Image { Width = size, Height = size, Stretch = Stretch.Uniform };
@@ -788,7 +788,7 @@ public sealed partial class SettingsPage
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Своя картинка для значка: выбор файла, уменьшение до 96 пикселей; null — отменили или не прочиталась.</summary>
+    /// <summary>Own picture for an icon: file pick, downscale to 96 pixels; null: cancelled or unreadable.</summary>
     private async Task<string?> PickIconAsync()
     {
         try
@@ -808,7 +808,7 @@ public sealed partial class SettingsPage
         }
     }
 
-    // ───────────────────────────── Расширения ─────────────────────────────
+    // ───────────────────────────── Extensions ─────────────────────────────
 
     private Action? _extChanged;
 
@@ -876,7 +876,7 @@ public sealed partial class SettingsPage
         Note(L.T("settings.extensions.incognito_note", ("about", ExtensionsHub.IncognitoAbout)));
     }
 
-    // ───────────── папку перетащили на настройки — это распакованное расширение (как в WPF-версии) ─────────────
+    // ───────────── a folder dragged onto the settings is an unpacked extension (as in the WPF version) ─────────────
 
     private Border? _dropOverlay;
 
@@ -965,7 +965,7 @@ public sealed partial class SettingsPage
             if (action == "store") ExtensionsHub.OpenUrl(ExtensionLibrary.StoreUrl(e.Id));
             else if (action == "options") ExtensionsHub.OpenOptions(e.Id);
         }));
-        // Как в менеджере расширений: «Параметры» и «Скачать CRX/ZIP» (WPF-версия показывала тот же список).
+        // As in the extension manager: "Options" and "Download CRX/ZIP" (the WPF version showed the same list).
         buttons.Children.Add(SmallIcon("\uE713", L.T("extensions.options_tip"), () => ExtensionsHub.OpenOptions(e.Id), ExtensionsHub.IsEnabled(e.Id) && ExtensionsHub.HasOptions(e)));
         Grid? download = null;
         download = SmallIcon("\uE896", L.T("extensions.download_tip"), () => Look.Menu(new List<Look.MenuItem>
@@ -1022,7 +1022,7 @@ public sealed partial class SettingsPage
         return panel;
     }
 
-    /// <summary>Группы: имена с одним из ключевых слов идут своим разделом (по порядку групп), остальные — в конце.</summary>
+    /// <summary>Groups: names with one of the keywords go into their own section (in group order), the rest at the end.</summary>
     private void GroupsEditor()
     {
         _settings.ExtGroups ??= new();
@@ -1069,7 +1069,7 @@ public sealed partial class SettingsPage
 
     private void GroupsChanged(bool rebuild = true)
     {
-        // Списки расширений перестраиваются, когда группы уже применены (ApplyUi → ExtensionsHub.RaiseChanged), а не на шаг раньше.
+        // Extension lists are rebuilt once the groups are applied (ApplyUi → ExtensionsHub.RaiseChanged), not a step earlier.
         Notify();
         if (rebuild) Rebuild();
     }
@@ -1092,7 +1092,7 @@ public sealed partial class SettingsPage
         Row(L.T("settings.extensions.import"), L.T("settings.extensions.import_hint"), b, L.T("settings.search_words.extensions_import"));
     }
 
-    // ───────────────────────────── Поиск ─────────────────────────────
+    // ───────────────────────────── Search ─────────────────────────────
 
     private void BuildSearch()
     {
@@ -1157,7 +1157,7 @@ public sealed partial class SettingsPage
             b.Name + " " + b.Hint + " " + b.Url);
     }
 
-    // ───────────────────────────── Сочетания клавиш ─────────────────────────────
+    // ───────────────────────────── Keyboard shortcuts ─────────────────────────────
 
     private void BuildShortcuts()
     {
@@ -1170,7 +1170,7 @@ public sealed partial class SettingsPage
         Row(L.T("settings.profiles.to_main"), L.T("settings.keys.own_shortcut_hint"), KeyChips(_settings.ProfileHotkey), _settings.ProfileHotkey);
     }
 
-    /// <summary>Сочетания в виде «клавиш»: «Ctrl+W  ·  Ctrl+F4» — две плашки.</summary>
+    /// <summary>Shortcuts as "keys": "Ctrl+W  ·  Ctrl+F4" is two labels.</summary>
     private static FrameworkElement KeyChips(string keys)
     {
         var panel = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, MaxWidth = 360 };

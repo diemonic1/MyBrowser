@@ -2,7 +2,7 @@ using System.Text;
 
 namespace MyBrowser;
 
-/// <summary>Адреса поиска по картинке (Яндекс Картинки, Google Lens). Открывает их MainWindow.ImageSearch.cs.</summary>
+/// <summary>Search-by-image addresses (Yandex Images, Google Lens). MainWindow.ImageSearch.cs opens them.</summary>
 public static class ImageSearch
 {
     public const string YandexPage = "https://yandex.ru/images/";
@@ -10,7 +10,7 @@ public static class ImageSearch
     public static string YandexByAddress(string image) => YandexPage + "search?rpt=imageview&url=" + Uri.EscapeDataString(image);
     public static string GoogleByAddress(string image) => "https://lens.google.com/uploadbyurl?url=" + Uri.EscapeDataString(image);
 
-    /// <summary>Форма с картинкой, как её отправляет Chrome в «Найти через Google».</summary>
+    /// <summary>A form with the image, as Chrome sends it for "Search with Google".</summary>
     public static (string Url, string ContentType, byte[] Body) GoogleUpload(byte[] png, int width, int height)
     {
         var boundary = "----MyBrowser" + Guid.NewGuid().ToString("N");

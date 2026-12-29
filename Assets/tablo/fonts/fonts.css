@@ -1,4 +1,4 @@
-/* Tablo Sans — встроенные шрифты страницы (Text и Display, все начертания) */
+/* Tablo Sans: the page's embedded fonts (Text and Display, all styles) */
 
 @font-face{font-family:'Tablo Sans Text Thin';src:url('TabloSansText-Thin.woff2') format('woff2');font-weight:normal;font-style:normal;font-display:swap}
 @font-face{font-family:'Tablo Sans Text Light';src:url('TabloSansText-Light.woff2') format('woff2');font-weight:normal;font-style:normal;font-display:swap}
@@ -13,5 +13,5 @@
 @font-face{font-family:'Tablo Sans Display Regular Italic';src:url('TabloSansDisplay-RegularItalic.woff2') format('woff2');font-weight:normal;font-style:normal;font-display:swap}
 @font-face{font-family:'Tablo Sans Display Bold';src:url('TabloSansDisplay-Bold.woff2') format('woff2');font-weight:normal;font-style:normal;font-display:swap}
 
-/* Special Sans Digits — встроенный шрифт часов: в нём только цифры и двоеточие, начертание одно */
+/* Special Sans Digits: the embedded clock font: it has only digits and a colon, a single style */
 @font-face{font-family:'Special Sans Digits';src:url('SpecialSansDigits.ttf') format('truetype');font-weight:normal;font-style:normal;font-display:swap}

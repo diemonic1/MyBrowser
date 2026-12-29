@@ -8,15 +8,15 @@ using System.Text.RegularExpressions;
 
 namespace MyBrowser;
 
-/// <summary>Закладка или папка закладок (у папки нет адреса, есть дети).</summary>
+/// <summary>A bookmark or a bookmark folder (a folder has no address but has children).</summary>
 public sealed class BookmarkNode
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Title { get; set; } = "";
-    /// <summary>Адрес закладки; null — это папка.</summary>
+    /// <summary>Bookmark address; null means a folder.</summary>
     public string? Url { get; set; }
     public List<BookmarkNode>? Children { get; set; }
-    /// <summary>Откуда импортирована (название браузера или файла); null — добавлена здесь.</summary>
+    /// <summary>Where it was imported from (browser or file name); null means it was added here.</summary>
     public string? From { get; set; }
 
     [JsonIgnore] public bool IsFolder => Url == null;
@@ -28,8 +28,8 @@ public sealed class BookmarkNode
 }
 
 /// <summary>
-/// Закладки — панель закладок под строкой адреса. У каждого профиля свои: bookmarks.json в файлах профиля
-/// (у профиля с паролем — только зашифрованными). При переключении профиля хранилище перезагружается (Reload).
+/// Bookmarks: the bookmarks bar under the address bar. Each profile has its own: bookmarks.json among the profile files
+/// (encrypted only, for a password-protected profile). The store is reloaded when the profile is switched (Reload).
 /// </summary>
 public sealed class BookmarkStore
 {
@@ -44,16 +44,16 @@ public sealed class BookmarkStore
 
     private ProfileFiles? _files;
 
-    /// <summary>Файлы открытого профиля (null — профиль не открыт).</summary>
+    /// <summary>Files of the opened profile (null: no profile is open).</summary>
     public ProfileFiles? Files => _files;
 
-    /// <summary>Закладки и папки на панели — по порядку слева направо.</summary>
+    /// <summary>Bookmarks and folders on the bar, left to right.</summary>
     public List<BookmarkNode> Bar { get; private set; } = new();
 
     public event Action? Changed;
 
-    /// <summary>Читает закладки профиля (вызывается при открытии профиля).</summary>
-    /// <param name="ready">Уже прочитанное из <paramref name="files"/> (<see cref="Load"/>); null — прочитать сейчас.</param>
+    /// <summary>Reads the profile's bookmarks (called when the profile is opened).</summary>
+    /// <param name="ready">What has already been read from <paramref name="files"/> (<see cref="Load"/>); null: read now.</param>
     public void Reload(ProfileFiles? files, List<BookmarkNode>? ready = null)
     {
         _files = files;
@@ -62,14 +62,14 @@ public sealed class BookmarkStore
         Changed?.Invoke();
     }
 
-    /// <summary>Читает закладки из файлов профиля, ничего не меняя в открытых (можно в фоне).</summary>
+    /// <summary>Reads bookmarks from the profile files without changing anything in the opened ones (safe in the background).</summary>
     public static List<BookmarkNode> Load(ProfileFiles files)
     {
         try { return files.ReadJson<List<BookmarkNode>>(FileName, Json) ?? new(); }
         catch (Exception ex) { Journal.Log(ex); return new(); }
     }
 
-    /// <summary>Сохраняет в файлы профиля и сообщает об изменении.</summary>
+    /// <summary>Saves to the profile files and reports the change.</summary>
     public void Save()
     {
         _byUrl = null;
@@ -84,7 +84,7 @@ public sealed class BookmarkStore
         Save();
     }
 
-    /// <summary>Все закладки (без папок), во всех папках.</summary>
+    /// <summary>All bookmarks (no folders), from all folders.</summary>
     public IEnumerable<BookmarkNode> AllLinks() => Walk(Bar).Where(n => !n.IsFolder);
 
     public static IEnumerable<BookmarkNode> Walk(IEnumerable<BookmarkNode> nodes)
@@ -98,12 +98,12 @@ public sealed class BookmarkStore
     }
 
     /// <summary>
-    /// Закладки по адресу (Key → первая такая закладка): FindByUrl зовут на каждую загрузку и favicon, обходить всё
-    /// дерево каждый раз дорого. Строится заново после любой правки (Save, Reload) — при первом же поиске.
+    /// Bookmarks by address (Key → the first such bookmark): FindByUrl is called on every load and favicon, and walking the
+    /// whole tree each time is expensive. Rebuilt after any change (Save, Reload), on the first lookup.
     /// </summary>
     private Dictionary<string, BookmarkNode>? _byUrl;
 
-    /// <summary>Закладка на этот адрес (адреса сравниваются без «/» в конце и без #якоря).</summary>
+    /// <summary>The bookmark for this address (addresses are compared without the trailing "/" and the #anchor).</summary>
     public BookmarkNode? FindByUrl(string? url)
     {
         if (string.IsNullOrEmpty(url)) return null;
@@ -113,23 +113,23 @@ public sealed class BookmarkStore
             _byUrl = new();
             foreach (var n in AllLinks()) _byUrl.TryAdd(Key(n.Url!), n);
         }
-        // Узел могли поправить до Save (адрес сменился) — тогда сверяемся с деревом.
+        // The node may have been edited before Save (address changed), then check against the tree.
         if (_byUrl.TryGetValue(key, out var found) && found.Url != null && Key(found.Url) == key) return found;
         return found == null ? null : AllLinks().FirstOrDefault(n => Key(n.Url!) == key);
     }
 
-    /// <summary>Адреса закладок на эту страницу: тот же адрес, а у Notion — та же страница по любому её адресу (<see cref="UrlUtil.NotionPageId"/>).</summary>
+    /// <summary>Addresses of bookmarks for this page: the same address, or for Notion the same page under any of its addresses (<see cref="UrlUtil.NotionPageId"/>).</summary>
     public List<string> UrlsOfPage(string url)
     {
         if (UrlUtil.NotionPageId(url) == null) return FindByUrl(url)?.Url is { } one ? [one] : [];
         return AllLinks().Select(n => n.Url!).Where(u => SamePage(u, url)).DistinctBy(Key).ToList();
     }
 
-    /// <summary>Два адреса ведут на одну страницу.</summary>
+    /// <summary>Two addresses lead to the same page.</summary>
     public static bool SamePage(string a, string b) =>
         Key(a) == Key(b) || (UrlUtil.NotionPageId(a) is { } id && id == UrlUtil.NotionPageId(b));
 
-    /// <summary>Ключ адреса: без #якоря и «/» в конце, в нижнем регистре (им же ключуются иконки закладок).</summary>
+    /// <summary>Address key: without #anchor and trailing "/", lower case (bookmark icons are keyed by it too).</summary>
     public static string Key(string url)
     {
         var hash = url.IndexOf('#');
@@ -137,7 +137,7 @@ public sealed class BookmarkStore
         return url.TrimEnd('/').ToLowerInvariant();
     }
 
-    /// <summary>Список, в котором лежит узел (сама панель или дети папки).</summary>
+    /// <summary>The list that holds the node (the bar itself or a folder's children).</summary>
     public List<BookmarkNode>? ParentList(BookmarkNode node)
     {
         if (Bar.Contains(node)) return Bar;
@@ -145,8 +145,8 @@ public sealed class BookmarkStore
     }
 
     /// <summary>
-    /// Импорт из источника: закладки, раньше импортированные из него же, заменяются свежими (на их месте — в начале панели),
-    /// а добавленные здесь и импортированные из других источников остаются. Возвращает число закладок.
+    /// Import from a source: bookmarks imported from it before are replaced with fresh ones (in their place, at the start of the bar),
+    /// while those added here or imported from other sources stay. Returns the number of bookmarks.
     /// </summary>
     public int ImportFrom(string from, List<BookmarkNode> imported)
     {
@@ -154,14 +154,14 @@ public sealed class BookmarkStore
         KeepIds(imported, from);
         Prune(Bar, from);
         Bar.InsertRange(0, imported);
-        SyncProfile.FixIds(Bar); // прежняя папка осталась ради ваших закладок — Id ушёл новой
+        SyncProfile.FixIds(Bar); // the old folder stayed for the sake of your bookmarks, so the Id went to the new one
         Save();
         return Walk(imported).Count(n => !n.IsFolder);
     }
 
     /// <summary>
-    /// Повторный импорт: те же закладки (папка, название, адрес) сохраняют прежние Id — для синхронизации это не удаление
-    /// всех закладок и добавление новых, а только настоящие отличия.
+    /// Repeated import: the same bookmarks (folder, title, address) keep their Ids, so for sync it is not a removal
+    /// of all bookmarks and an addition of new ones but only the real differences.
     /// </summary>
     private void KeepIds(List<BookmarkNode> imported, string from)
     {
@@ -192,7 +192,7 @@ public sealed class BookmarkStore
 
     private static void Prune(List<BookmarkNode> list, string from)
     {
-        // Папку из источника, куда вы положили свои закладки, оставляем ради них.
+        // A folder from the source that you have put your own bookmarks into is kept for their sake.
         for (var i = list.Count - 1; i >= 0; i--)
         {
             var n = list[i];
@@ -208,7 +208,7 @@ public sealed class BookmarkStore
         Save();
     }
 
-    /// <summary>Переносит узел в список <paramref name="target"/> на место <paramref name="index"/> (папку — не внутрь себя самой).</summary>
+    /// <summary>Moves a node into the <paramref name="target"/> list at <paramref name="index"/> (a folder never into itself).</summary>
     public void Move(BookmarkNode node, List<BookmarkNode> target, int index)
     {
         if (node.Children != null && (node.Children == target || Walk(node.Children).Any(n => n.Children == target))) return;
@@ -222,13 +222,13 @@ public sealed class BookmarkStore
     }
 }
 
-/// <summary>Импорт закладок из браузеров на Chromium (Яндекс, Chrome, Edge…) и из HTML; экспорт в HTML.</summary>
+/// <summary>Import of bookmarks from Chromium browsers (Yandex, Chrome, Edge…) and from HTML; export to HTML.</summary>
 public static class BookmarkTransfer
 {
-    /// <summary>Профиль браузера, у которого есть файл закладок.</summary>
+    /// <summary>A browser profile that has a bookmarks file.</summary>
     public sealed record Source(string Browser, string Profile, string File)
     {
-        /// <summary>Метка источника у закладок (<see cref="BookmarkNode.From"/>): хранится и синхронизируется, поэтому от языка интерфейса не зависит.</summary>
+        /// <summary>Source label of bookmarks (<see cref="BookmarkNode.From"/>): it is stored and synced, so it does not depend on the interface language.</summary>
         public string Mark => Browser == L.T("import_browsers.yandex") ? "Яндекс Браузер" : Browser;
 
         public string Title => Profile.Length == 0 ? Browser : $"{Browser} — {Profile}";
@@ -245,7 +245,7 @@ public static class BookmarkTransfer
         ("Opera GX", @"Opera Software\Opera GX Stable", true),
     ];
 
-    /// <summary>Браузеры и их профили на этом компьютере, где есть закладки.</summary>
+    /// <summary>Browsers and their profiles on this computer that have bookmarks.</summary>
     public static List<Source> FindSources()
     {
         var result = new List<Source>();
@@ -257,7 +257,7 @@ public static class BookmarkTransfer
             if (!Directory.Exists(root)) continue;
             try
             {
-                // У Оперы профиль — сама папка; у остальных — Default, Profile 1, …
+                // For Opera the profile is the folder itself; for the others it is Default, Profile 1, …
                 if (File.Exists(Path.Combine(root, "Bookmarks")))
                 {
                     result.Add(new Source(browser, "", Path.Combine(root, "Bookmarks")));
@@ -274,7 +274,7 @@ public static class BookmarkTransfer
             }
             catch (Exception ex) { Journal.Log(ex); }
         }
-        // Если у браузера один профиль, его имя не нужно.
+        // A browser with a single profile does not need its name.
         return result.GroupBy(s => s.Browser)
             .SelectMany(g => g.Count() == 1 ? [g.First() with { Profile = "" }] : g.AsEnumerable())
             .ToList();
@@ -290,11 +290,11 @@ public static class BookmarkTransfer
                 foreach (var (id, info) in cache)
                     if (info?["name"]?.GetValue<string>() is { Length: > 0 } name) map[id] = name;
         }
-        catch { /* имена профилей необязательны */ }
+        catch { /* profile names are optional */ }
         return map;
     }
 
-    /// <summary>Закладки панели закладок браузера; «Другие закладки» — отдельной папкой в конце.</summary>
+    /// <summary>Bookmarks of the browser's bookmarks bar; "Other bookmarks" go into a separate folder at the end.</summary>
     public static List<BookmarkNode> ReadChromium(string file)
     {
         string text;
@@ -322,7 +322,7 @@ public static class BookmarkTransfer
         return list;
     }
 
-    // ───────────────────────────── HTML (формат Netscape — его понимают все браузеры) ─────────────────────────────
+    // ───────────────────────────── HTML (Netscape format, every browser understands it) ─────────────────────────────
 
     public static void ExportHtml(IEnumerable<BookmarkNode> bar, string file)
     {
@@ -364,8 +364,8 @@ public static class BookmarkTransfer
         RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
     /// <summary>
-    /// Читает HTML-файл закладок. Если в нём есть папка панели закладок (PERSONAL_TOOLBAR_FOLDER) — берём её содержимое
-    /// как панель, а остальное — папкой «Другие закладки».
+    /// Reads an HTML bookmarks file. If it has a bookmarks bar folder (PERSONAL_TOOLBAR_FOLDER), its content is taken
+    /// as the bar, and the rest goes into the "Other bookmarks" folder.
     /// </summary>
     public static List<BookmarkNode> ImportHtml(string file)
     {

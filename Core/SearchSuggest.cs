@@ -3,14 +3,14 @@ using System.Text.Json;
 
 namespace MyBrowser;
 
-/// <summary>Подсказки поисковика для строки адреса и поиска табло. Сбой сети или непонятный ответ — исключение.</summary>
+/// <summary>Search engine suggestions for the address bar and tablo search. A network failure or an unintelligible answer is an exception.</summary>
 public static class SearchSuggest
 {
     private const int Max = 8;
-    /// <summary>Без cookie: общая связала бы набранное в профиле и в инкогнито.</summary>
+    /// <summary>Without cookies: a shared one would link what is typed in a profile and in incognito.</summary>
     private static readonly HttpClient Http = new(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromSeconds(4) };
 
-    /// <summary>Подсказки для запроса от поисковика строки адреса. Оба отвечают в одном виде: ["запрос", ["подсказка", …]].</summary>
+    /// <summary>Suggestions for a query from the address bar's search engine. Both answer in one form: ["query", ["suggestion", …]].</summary>
     public static async Task<List<string>> FetchAsync(SearchEngine engine, string q, CancellationToken ct)
     {
         var url = (engine == SearchEngine.Yandex

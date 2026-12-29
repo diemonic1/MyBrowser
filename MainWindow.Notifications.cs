@@ -8,9 +8,9 @@ using Windows.Storage.Streams;
 
 namespace MyBrowser.Next;
 
-// Этап 8 плана: уведомления сайтов и трей. Окна уведомлений и звук — Notifier.cs и ToastWindow.cs, колокольчик с историей и
-// «не беспокоить» — NotifyPanel.cs, значок в трее — TrayIcon.cs. Здесь: подключение страниц (приложения — подменённый
-// Notification API, вкладки — NotificationReceived движка), «не беспокоить», уведомление по счётчику непрочитанных, трей.
+// Plan stage 8: site notifications and the tray. Notification windows and sound — Notifier.cs and ToastWindow.cs, the bell with history and
+// "do not disturb" — NotifyPanel.cs, tray icon — TrayIcon.cs. Here: hooking up pages (apps — a substituted
+// Notification API, tabs — the engine's NotificationReceived), "do not disturb", the unread counter notification, the tray.
 public sealed partial class MainWindow
 {
     private Notifier _notifier = null!;
@@ -22,13 +22,13 @@ public sealed partial class MainWindow
 
     private static readonly Dictionary<string, (int Badge, DateTime FirstSeenUtc)> _badgeSeen = new();
     private static readonly Dictionary<string, DateTime> _lastSiteNotice = new();
-    /// <summary>Один клиент на все аватарки: новый на каждое уведомление — новое соединение и лишние сокеты.</summary>
+    /// <summary>One client for all avatars: a new one per notification means a new connection and extra sockets.</summary>
     private static readonly System.Net.Http.HttpClient AvatarHttp = new() { Timeout = TimeSpan.FromSeconds(4) };
 
     private bool IsDnd => Session.Config.DndUntilUtc is { } until && until > DateTime.UtcNow;
     private DateTime? DndUntil => IsDnd ? Session.Config.DndUntilUtc : null;
 
-    /// <summary>Варианты «не беспокоить» — те же, что в настройках уведомлений. Off — вариант, который выключает режим.</summary>
+    /// <summary>"Do not disturb" choices — the same as in notification settings. Off is the choice that turns the mode off.</summary>
     public static IEnumerable<(string Text, bool Off, Func<DateTime?> Until)> DndOptions()
     {
         yield return (L.T("dnd.off"), true, () => null);
@@ -50,9 +50,9 @@ public sealed partial class MainWindow
             : L.T("dnd.status_until", ("time", L.Date(Session.Config.DndUntilUtc!.Value.ToLocalTime(), "HH:mm")));
     }
 
-    // ───────────────────────────── разметка ─────────────────────────────
+    // ───────────────────────────── layout ─────────────────────────────
 
-    /// <summary>Колокольчик на боковой панели; зовётся из BuildSidebar.</summary>
+    /// <summary>The bell on the sidebar; called from BuildSidebar.</summary>
     private Grid BuildBellButton()
     {
         _bellButton = Look.IconButton("", 38, 34, 15, "", ToggleNotifyPanel);
@@ -62,7 +62,7 @@ public sealed partial class MainWindow
         return _bellButton;
     }
 
-    /// <summary>Уведомления, их история, трей. Зовётся из BuildOverlays, когда слои над страницей уже есть.</summary>
+    /// <summary>Notifications, their history, the tray. Called from BuildOverlays, when the layers above the page exist.</summary>
     private void BuildNotifyOverlay()
     {
         if (_isPrimary)
@@ -75,7 +75,7 @@ public sealed partial class MainWindow
             Site.NotificationPosted += OnAppNotification;
             BackgroundProfiles.Notified += OnBackgroundNotification;
         }
-        else _notifier = Primary!._notifier; // уведомления и их история — одни на программу, колокольчик — в каждом окне
+        else _notifier = Primary!._notifier; // notifications and their history are one per program, the bell is in every window
 
         _notifyPanel = new NotifyPanel(this, _notifier, DndStatus, () => IsDnd, SetDnd, r =>
         {
@@ -88,7 +88,7 @@ public sealed partial class MainWindow
         if (!_isPrimary) AppWindow.Closing += (_, e) => { if (AsksBeforeClose()) e.Cancel = true; };
         if (!_isPrimary) return;
 
-        // Режим «не беспокоить» кончился сам — звук возвращается, колокольчик перерисовывается.
+        // "Do not disturb" ended by itself — the sound returns, the bell is redrawn.
         _dndTimer = DispatcherQueue.CreateTimer();
         _dndTimer.Interval = TimeSpan.FromSeconds(15);
         _dndTimer.Tick += (_, _) =>
@@ -111,15 +111,15 @@ public sealed partial class MainWindow
             _tray.Dispose();
         };
 
-        // «Закрывать в трей»: крестик прячет окно, программа остаётся работать. Открыты другие окна браузера — основное (оно держит
-        // приложения и трей) тоже только прячется; закроют последнее из них — программа закроется (OnSecondaryClosed).
-        // Alt+F4 и закрытие с панели задач приходят сюда; крестик и «Закрыть окно» — в RequestClose (закрытие из кода
-        // Windows App SDK этим событием не сообщает — так программа выходила, хотя выбрано «закрывать в трей»).
+        // "Close to tray": the cross hides the window, the program keeps running. Other browser windows are open — the primary one (it holds
+        // apps and the tray) is only hidden too; when the last of them closes, the program closes (OnSecondaryClosed).
+        // Alt+F4 and closing from the taskbar arrive here; the cross and "Close window" go to RequestClose (Windows App SDK does not report
+        // closing from code with this event — so the program exited although "close to tray" was chosen).
         AppWindow.Closing += (_, e) =>
         {
             if (HideInsteadOfClose()) { e.Cancel = true; return; }
-            // Основное окно закрывают (крестик без «в трей», Alt+F4) — это выход: окно остаётся, пока профиль с паролем
-            // дописывается и шифруется, а закрывает его сам выход (как OnClosing → ExitApp в WPF-версии).
+            // The primary window is being closed (cross without "to tray", Alt+F4) — that is exit: the window stays while a password-protected profile
+            // is written and encrypted, and the exit itself closes it (like OnClosing → ExitApp in the WPF version).
             if (_isPrimary && !App.IsExiting)
             {
                 e.Cancel = true;
@@ -129,16 +129,16 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Основное окно по крестику прячется, а не закрывается: по настройке «закрывать в трей» или потому что открыты другие окна.
-    /// Возвращает true, если окно осталось: спрятано или спрашивает о незаконченной загрузке.
+    /// The primary window is hidden instead of closed on the cross: by the "close to tray" setting or because other windows are open.
+    /// Returns true if the window stayed: hidden, or asking about an unfinished download.
     /// </summary>
-    /// <param name="asked">О загрузке инкогнито уже спросили.</param>
+    /// <param name="asked">The incognito download question was already asked.</param>
     private bool HideInsteadOfClose(bool asked = false)
     {
         if (!_isPrimary || App.IsExiting) return false;
         var othersOpen = All.Any(w => !w._isPrimary && (w.AppWindow.IsVisible || w._inTray));
         if (!_ui.CloseToTray && !othersOpen) return false;
-        // Без «в трей» окно для человека закрыто, и его вкладки инкогнито — тоже: спрятанные, они держали бы сессию и её данные.
+        // Without "to tray" the window is closed for the person, and so are its incognito tabs: hidden, they would hold the session and its data.
         if (!_ui.CloseToTray && !asked && AsksBefore(IncognitoTabs, () => { if (!HideInsteadOfClose(asked: true)) App.ExitApp(); })) return true;
         _closedAway = !_ui.CloseToTray;
         HideToTray();
@@ -146,11 +146,11 @@ public sealed partial class MainWindow
         return true;
     }
 
-    /// <summary>Крестик окна и пункт «Закрыть окно»: основное — по настройке в трей, дополнительное закрывается.</summary>
+    /// <summary>Window cross and the "Close window" item: the primary one goes to tray by setting, an extra one closes.</summary>
     private void RequestClose()
     {
         if (HideInsteadOfClose()) return;
-        if (_isPrimary) AskAndExit(); // выход сам дождётся шифрования профиля с паролем и закроет окна
+        if (_isPrimary) AskAndExit(); // exit itself waits for the password-protected profile encryption and closes windows
         else if (!AsksBeforeClose()) Close();
     }
 
@@ -176,10 +176,10 @@ public sealed partial class MainWindow
             image.SetSource(stream);
             return image;
         }
-        catch { return null; } // не картинка (svg и т. п.)
+        catch { return null; } // not an image (svg etc.)
     }
 
-    // ───────────────────────────── не беспокоить, колокольчик ─────────────────────────────
+    // ───────────────────────────── do not disturb, bell ─────────────────────────────
 
     private void ToggleNotifyPanel()
     {
@@ -199,7 +199,7 @@ public sealed partial class MainWindow
     {
         Session.Config.DndUntilUtc = untilUtc;
         Session.SaveSoon();
-        // Звук приложений глушим на время режима; счётчики на иконках продолжают считать.
+        // App sound is muted for the duration of the mode; icon counters keep counting.
         foreach (var s in _sites) s.ApplyMute();
         foreach (var w in All)
         {
@@ -215,7 +215,7 @@ public sealed partial class MainWindow
         _bellGlyph.Foreground = new SolidColorBrush(IsDnd ? Look.Muted : Look.Text);
     }
 
-    // ───────────────────────────── уведомления ─────────────────────────────
+    // ───────────────────────────── notifications ─────────────────────────────
 
     private Site? FindSite(string? id) => id == null ? null : _sites.FirstOrDefault(s => s.Id == id);
 
@@ -226,12 +226,12 @@ public sealed partial class MainWindow
         if (id != null) site.PostNotificationClick(id.Value);
     }
 
-    /// <summary>Уведомление приложения (из NotifyScripts.Notify).</summary>
+    /// <summary>App notification (from NotifyScripts.Notify).</summary>
     private void OnAppNotification(Site site, string json)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            // Страница только загрузилась и досылает уведомления о том, что пришло до неё, — не показываем.
+            // The page has just loaded and sends late notifications about what arrived before it — not shown.
             if (DateTime.UtcNow < site.NotifyQuietUntilUtc || site.Context.IsClosed) return;
             try
             {
@@ -251,13 +251,13 @@ public sealed partial class MainWindow
                 _lastSiteNotice[site.Id] = DateTime.UtcNow;
                 _notifier.Show(record, site.Icon, () => OpenFromNotification(site, id));
             }
-            catch (Exception ex) { Journal.Log(ex); /* испорченное сообщение страницы */ }
+            catch (Exception ex) { Journal.Log(ex); /* a broken page message */ }
         });
     }
 
     /// <summary>
-    /// Уведомление профиля, который сейчас не открыт: окно с именем профиля (в историю ТОГО профиля оно уже записано);
-    /// щелчок — переключиться на профиль и открыть приложение.
+    /// Notification of a profile that is not open now: a window with the profile name (it is already written to THAT profile's history);
+    /// click — switch to the profile and open the app.
     /// </summary>
     private void OnBackgroundNotification(ProfileInfo p, NotificationRecord record, ImageSource? icon, string siteId)
     {
@@ -280,10 +280,10 @@ public sealed partial class MainWindow
         });
     }
 
-    /// <summary>Уведомления обычных вкладок (Notification API самого WebView2) и пауза после загрузки страницы.</summary>
+    /// <summary>Notifications of regular tabs (WebView2's own Notification API) and the quiet period after page load.</summary>
     private void WireTabNotifications(CoreWebView2 cw, BrowserTab? tab)
     {
-        // У стартовой страницы вкладки нет (tab == null): её навигации не должны падать и обрывать остальные обработчики.
+        // The start page has no tab (tab == null): its navigations must not fail and cut off the other handlers.
         if (tab == null) return;
         cw.NavigationStarting += (_, _) => tab.NotifyQuietUntilUtc = DateTime.MaxValue;
         cw.NavigationCompleted += (_, _) => tab.NotifyQuietUntilUtc = DateTime.UtcNow + Notifier.StartupQuiet;
@@ -292,8 +292,8 @@ public sealed partial class MainWindow
 
     private async void OnTabNotification(BrowserTab tab, CoreWebView2NotificationReceivedEventArgs e)
     {
-        e.Handled = true; // своё окно уведомления вместо стандартного
-        if (DateTime.UtcNow < tab.NotifyQuietUntilUtc) return; // старые сообщения сразу после загрузки страницы
+        e.Handled = true; // our own notification window instead of the standard one
+        if (DateTime.UtcNow < tab.NotifyQuietUntilUtc) return; // old messages right after page load
         var other = tab.Context.Other?.Profile;
         if (other != null && BackgroundProfiles.Notifies(other.Id, e.SenderOrigin)) return;
         var deferral = e.GetDeferral();
@@ -301,7 +301,7 @@ public sealed partial class MainWindow
         {
             var n = e.Notification;
             var avatar = await LoadAvatarAsync(n.IconUri);
-            if (tab.Context.IsClosed) return; // профиль сменили: в истории уведомлений уже другой
+            if (tab.Context.IsClosed) return; // the profile changed: notification history is already another one
             var record = new NotificationRecord
             {
                 App = Uri.TryCreate(e.SenderOrigin, UriKind.Absolute, out var origin) ? origin.Host : e.SenderOrigin ?? "",
@@ -313,12 +313,12 @@ public sealed partial class MainWindow
             n.ReportShown();
             void Click()
             {
-                try { n.ReportClicked(); } catch { /* страница закрыта */ }
+                try { n.ReportClicked(); } catch { /* the page is closed */ }
                 var w = Host(tab);
                 w.BringToFront();
                 if (w._strip.Tabs.Contains(tab)) w.Activate(tab);
             }
-            // История уведомлений — открытого профиля: страницы других владельцев в неё не пишут, у другого профиля она своя.
+            // Notification history is the open profile's: pages of other owners do not write to it, another profile has its own.
             if (tab.Context.IsOpenProfile) _notifier.Show(record, tab.Icon.Source, Click);
             else if (other == null) _notifier.ShowToast(record, tab.Icon.Source, Click);
             else
@@ -330,18 +330,18 @@ public sealed partial class MainWindow
                 }, tab.Icon.Source, Click);
             }
         }
-        catch (Exception ex) { Journal.Log(ex); /* уведомление необязательно */ }
+        catch (Exception ex) { Journal.Log(ex); /* the notification is optional */ }
         finally { deferral.Complete(); }
     }
 
     /// <summary>
-    /// Системное уведомление движка у страницы приложения — то, что обошло подменённый Notification API (уведомления из фреймов,
-    /// service worker): своим окном и в историю, как уведомление приложения, а не системным от «неизвестного приложения» (WPF: все страницы подписаны).
+    /// The engine's system notification of an app page — what bypassed the substituted Notification API (notifications from frames,
+    /// service worker): in our window and into history, as an app notification, not a system one from an "unknown app" (WPF: all pages are subscribed).
     /// </summary>
     private async void OnAppEngineNotification(Site site, CoreWebView2NotificationReceivedEventArgs e)
     {
         e.Handled = true;
-        if (DateTime.UtcNow < site.NotifyQuietUntilUtc) return; // старые сообщения сразу после загрузки страницы
+        if (DateTime.UtcNow < site.NotifyQuietUntilUtc) return; // old messages right after page load
         var deferral = e.GetDeferral();
         try
         {
@@ -361,11 +361,11 @@ public sealed partial class MainWindow
             _lastSiteNotice[site.Id] = DateTime.UtcNow;
             _notifier.Show(record, site.Icon, () =>
             {
-                try { n.ReportClicked(); } catch { /* страница закрыта */ }
+                try { n.ReportClicked(); } catch { /* the page is closed */ }
                 OpenFromNotification(site, null);
             });
         }
-        catch (Exception ex) { Journal.Log(ex); /* уведомление необязательно */ }
+        catch (Exception ex) { Journal.Log(ex); /* the notification is optional */ }
         finally { deferral.Complete(); }
     }
 
@@ -383,9 +383,9 @@ public sealed partial class MainWindow
         catch { return null; }
     }
 
-    // ───────────────────────────── счётчик непрочитанных ─────────────────────────────
+    // ───────────────────────────── unread counter ─────────────────────────────
 
-    /// <summary>Приложение изменилось: значок в трее и уведомление по росту счётчика.</summary>
+    /// <summary>An app changed: tray icon and a notification when the badge grows.</summary>
     private void OnSiteChanged(Site site)
     {
         _tray.SetUnread(_sites.Sum(s => s.Badge));
@@ -397,31 +397,31 @@ public sealed partial class MainWindow
         var now = DateTime.UtcNow;
         if (!_badgeSeen.TryGetValue(site.Id, out var seen))
         {
-            // Первое значение — то, что накопилось до загрузки страницы: о нём не уведомляем.
+            // The first value is what accumulated before page load: no notification for it.
             _badgeSeen[site.Id] = (site.Badge, now);
             return;
         }
         var previous = seen.Badge;
         _badgeSeen[site.Id] = (site.Badge, seen.FirstSeenUtc);
         if (site.Badge <= previous) return;
-        // Пока страница только загружается, счётчик скачет — первые 20 секунд молчим.
+        // While the page is still loading the counter jumps — silent for the first 20 seconds.
         if (now - seen.FirstSeenUtc < Notifier.StartupQuiet) return;
         _ = NotifyBadgeRiseAsync(site, previous, now);
     }
 
     /// <summary>
-    /// Уведомление по счётчику — для сайтов, которые сами уведомлений не присылают (например, мобильная версия ВКонтакте):
-    /// счётчик вырос, а за несколько секунд уведомления от приложения не пришло — показываем своё.
+    /// Counter notification — for sites that send none themselves (e.g. the mobile VK):
+    /// the counter grew, and within a few seconds no notification came from the app — show our own.
     /// </summary>
     private async Task NotifyBadgeRiseAsync(Site site, int previous, DateTime roseAt)
     {
-        // Даём приложению время прислать своё уведомление (Telegram, Discord…) — тогда своё не нужно.
+        // Give the app time to send its own notification (Telegram, Discord…) — then ours is not needed.
         await Task.Delay(TimeSpan.FromSeconds(4));
         if (site.Badge <= previous || site.Context.IsClosed) return;
         if (_lastSiteNotice.TryGetValue(site.Id, out var noticed) && noticed > roseAt - TimeSpan.FromSeconds(10)) return;
-        // Приложение сейчас перед глазами — уведомлять незачем.
+        // The app is in front of the eyes now — no point notifying.
         if (site.IsInPopup) return;
-        // Пока не прочитаны, новые уведомления по тому же приложению не чаще раза в 30 секунд.
+        // Until read, new notifications for the same app no more than once per 30 seconds.
         if (_lastSiteNotice.TryGetValue(site.Id, out var last) && DateTime.UtcNow - last < TimeSpan.FromSeconds(30)) return;
         _lastSiteNotice[site.Id] = DateTime.UtcNow;
 

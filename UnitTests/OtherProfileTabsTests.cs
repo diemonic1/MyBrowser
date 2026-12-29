@@ -2,19 +2,19 @@ using System.Text.Json;
 
 namespace MyBrowser.UnitTests;
 
-/// <summary>Вкладки другого профиля: сохранение, возврат и запись в файлы профиля, который сейчас не открыт.</summary>
+/// <summary>Another profile's tabs: saving, restoring and writing into the files of a profile that is not open now.</summary>
 public class OtherProfileTabsTests
 {
     private const string Url = "https://a.ru/x";
-    private static readonly ProfileInfo Main = new() { Id = "default", Name = "Основной", IsDefault = true };
-    private static readonly ProfileInfo Work = new() { Id = "work", Name = "Работа" };
-    private static readonly ProfileInfo Locked = new() { Id = "locked", Name = "Личный", Crypto = new ProfileCrypto() };
+    private static readonly ProfileInfo Main = new() { Id = "default", Name = "Main", IsDefault = true };
+    private static readonly ProfileInfo Work = new() { Id = "work", Name = "Work" };
+    private static readonly ProfileInfo Locked = new() { Id = "locked", Name = "Personal", Crypto = new ProfileCrypto() };
     private static readonly ProfileInfo[] All = [Main, Work, Locked];
 
-    private static TabState Saved(string profile = "work") => OtherProfileTabs.Save(profile, "t1", Url, "Заголовок", "🔥");
+    private static TabState Saved(string profile = "work") => OtherProfileTabs.Save(profile, "t1", Url, "Title", "🔥");
 
     [Fact]
-    public void Задали_пароль_адресов_его_вкладок_в_чужих_данных_нет()
+    public void Password_was_set_and_foreign_data_has_no_addresses_of_its_tabs()
     {
         var id = "forget-" + Guid.NewGuid().ToString("N")[..8];
         var dir = ProfileStore.ProfileDir(id);
@@ -33,23 +33,23 @@ public class OtherProfileTabsTests
     }
 
     [Fact]
-    public void Вкладка_возвращается_в_свой_профиль()
+    public void Tab_returns_to_its_own_profile()
     {
         var state = JsonSerializer.Deserialize<TabState>(JsonSerializer.Serialize(Saved(), ProfileStore.Json), ProfileStore.Json)!;
         Assert.Equal((Work, Url), OtherProfileTabs.Read(state, All, Main));
-        Assert.Equal(("t1", "Заголовок", "🔥"), (state.Id, state.Title, state.Reaction));
+        Assert.Equal(("t1", "Title", "🔥"), (state.Id, state.Title, state.Reaction));
     }
 
     [Fact]
-    public void Прежняя_версия_не_видит_адреса_чужой_вкладки()
+    public void Previous_version_does_not_see_the_address_of_a_foreign_tab()
     {
-        // Прежние версии берут вкладку, только если Url — сайт или файл; незнакомые поля они пропускают.
+        // Previous versions take a tab only if Url is a site or a file; they skip unfamiliar fields.
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(Saved(), ProfileStore.Json));
         Assert.Equal("", json.RootElement.GetProperty("Url").GetString());
     }
 
     [Fact]
-    public void Обычная_вкладка_хранится_как_раньше()
+    public void Normal_tab_is_stored_as_before()
     {
         var state = new TabState { Id = "t", Url = Url, Title = "a" };
         var json = JsonSerializer.Serialize(state, ProfileStore.Json);
@@ -59,12 +59,12 @@ public class OtherProfileTabsTests
     }
 
     [Fact]
-    public void Профиль_удалён_или_с_паролем_вкладка_не_возвращается_нигде()
+    public void Profile_is_deleted_or_password_protected_and_the_tab_returns_nowhere()
     {
         Assert.Null(OtherProfileTabs.Read(Saved("gone"), All, Main));
         Assert.Null(OtherProfileTabs.Read(Saved("locked"), All, Main));
         Assert.False(OtherProfileTabs.CanOpen(Locked, Main));
-        Assert.True(OtherProfileTabs.CanOpen(Locked, Main, unlocked: true)); // пароль ввели — открыть можно, запомнить всё равно нельзя
+        Assert.True(OtherProfileTabs.CanOpen(Locked, Main, unlocked: true)); // the password was entered — it can be opened, remembering is still impossible
         Assert.False(OtherProfileTabs.CanOpen(Locked, Locked, unlocked: true));
         Assert.False(OtherProfileTabs.CanRemember(Locked));
         Assert.True(OtherProfileTabs.CanRemember(Work));
@@ -73,11 +73,11 @@ public class OtherProfileTabsTests
     }
 
     [Fact]
-    public void Вкладка_профиля_самого_окна_становится_обычной() =>
+    public void Tab_of_the_windows_own_profile_becomes_a_normal_one() =>
         Assert.Equal((null, Url), OtherProfileTabs.Read(Saved(), All, Work));
 
     [Fact]
-    public void О_сайте_фонового_приложения_вкладка_не_уведомляет()
+    public void Tab_does_not_notify_about_a_background_apps_site()
     {
         string[] apps = ["https://www.vk.com/im", "https://web.telegram.org/k/"];
         Assert.True(OtherProfileTabs.NotifiesInBackground(apps, "https://vk.com"));
@@ -88,51 +88,51 @@ public class OtherProfileTabsTests
     }
 
     [Fact]
-    public void Уведомления_дописываются_не_трогая_остального_и_друг_друга()
+    public void Notifications_are_appended_without_touching_the_rest_or_each_other()
     {
         var files = new FolderFiles(TestData.NewFolder());
-        ProfileStore.SaveData(files, new ProfileData { Tabs = [new TabState { Url = Url }], Notifications = [new() { Title = "старое" }] });
-        ProfileStore.AddNotifications(files, [new() { Title = "приложение" }], 10);
+        ProfileStore.SaveData(files, new ProfileData { Tabs = [new TabState { Url = Url }], Notifications = [new() { Title = "old" }] });
+        ProfileStore.AddNotifications(files, [new() { Title = "app" }], 10);
 
-        // Между записями файл поменяла синхронизация.
+        // Sync changed the file between the writes.
         var data = ProfileStore.LoadData(files);
         data.Sites.Add(new SiteConfig { Id = "s", Url = Url, Name = "a" });
         ProfileStore.SaveData(files, data);
-        ProfileStore.AddNotifications(files, [new() { Title = "вкладка 2" }, new() { Title = "вкладка 1" }], 3);
+        ProfileStore.AddNotifications(files, [new() { Title = "tab 2" }, new() { Title = "tab 1" }], 3);
 
         data = ProfileStore.LoadData(files);
-        Assert.Equal(["вкладка 2", "вкладка 1", "приложение"], data.Notifications.Select(n => n.Title));
+        Assert.Equal(["tab 2", "tab 1", "app"], data.Notifications.Select(n => n.Title));
         Assert.Single(data.Sites);
         Assert.Single(data.Tabs);
     }
 
     [Fact]
-    public void Уведомления_не_теряют_того_что_ещё_пишется_из_закрытого_профиля()
+    public void Notifications_do_not_lose_what_is_still_being_written_from_the_closed_profile()
     {
         var files = new FolderFiles(TestData.NewFolder());
-        ProfileStore.SaveDataLater(files, new ProfileData { Tabs = [new TabState { Url = Url }], Notifications = [new() { Title = "из профиля" }] });
-        ProfileStore.AddNotifications(files, [new() { Title = "новое" }], 10);
+        ProfileStore.SaveDataLater(files, new ProfileData { Tabs = [new TabState { Url = Url }], Notifications = [new() { Title = "from the profile" }] });
+        ProfileStore.AddNotifications(files, [new() { Title = "new" }], 10);
         SaveQueue.Flush();
         var data = ProfileStore.LoadData(files);
-        Assert.Equal(["новое", "из профиля"], data.Notifications.Select(n => n.Title));
+        Assert.Equal(["new", "from the profile"], data.Notifications.Select(n => n.Title));
         Assert.Single(data.Tabs);
     }
 
     [Fact]
-    public void История_переходит_от_вкладок_к_открытому_профилю_и_обратно_без_потерь()
+    public void History_passes_from_tabs_to_the_open_profile_and_back_without_losses()
     {
         var files = new FolderFiles(TestData.NewFolder());
         var tabs = new BrowsingHistory();
         tabs.Reload(files, BrowsingHistory.Load(files));
         tabs.Record("https://1.ru/", "1", null);
-        tabs.Replace([new() { Id = "r", Url = "https://remote.ru/", TimeUtc = DateTime.UtcNow }, .. tabs.Items]); // синхронизация
+        tabs.Replace([new() { Id = "r", Url = "https://remote.ru/", TimeUtc = DateTime.UtcNow }, .. tabs.Items]); // sync
         tabs.Record("https://2.ru/", "2", null);
-        tabs.Reload(null); // профиль делают основным: владелец файла меняется
+        tabs.Reload(null); // the profile is made the main one: the file owner changes
 
         var open = new BrowsingHistory();
         open.Reload(files, BrowsingHistory.Load(files));
         open.Record("https://3.ru/", "3", null);
-        tabs.Record("https://late.ru/", "поздно", null); // вкладка ещё на экране, но писать ей уже некуда
+        tabs.Record("https://late.ru/", "late", null); // the tab is still on screen, but there is nowhere to write for it
         tabs.Flush();
         open.Reload(null);
 

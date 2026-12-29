@@ -5,21 +5,21 @@ using System.Text;
 namespace MyBrowser;
 
 /// <summary>
-/// Журнал шагов открытия: %APPDATA%\MyBrowser\open-trace.log — запуск программы и смена профиля, сколько миллисекунд прошло
-/// от начала до каждого шага, и каждая смена вида рамки окна с причиной.
-/// В журнал идут только названия шагов и числа: ни имён и id профилей, ни адресов, ни заголовков, ни даты и времени —
-/// по нему не должно быть видно, когда пользовались профилем с паролем. По той же причине у самого файла время всегда одно и то же
-/// (<see cref="Stamp"/>). В экспорт файл не входит (DataTransfer.SkipFiles).
+/// Log of opening steps: %APPDATA%\MyBrowser\open-trace.log. Program start and profile switch, how many milliseconds passed
+/// from the beginning to each step, and every change of the window frame look with the reason.
+/// Only step names and numbers go into the log: no profile names or ids, no addresses, titles, date or time:
+/// it must not reveal when a password-protected profile was used. For the same reason the file itself always has the same time
+/// (<see cref="Stamp"/>). The file is not included in export (DataTransfer.SkipFiles).
 /// </summary>
 public static class OpenTrace
 {
     public const string FileName = "open-trace.log";
-    /// <summary>Журнал ограничен: вырос больше — остаётся последняя половина.</summary>
+    /// <summary>The log is limited: when it grows larger, the last half remains.</summary>
     private const int MaxBytes = 500_000;
-    /// <summary>Открытие давно закончилось: дальше рамка меняется от обычной работы (переключение вкладок), это не пишем.</summary>
+    /// <summary>The opening ended long ago: from then on the frame changes through ordinary work (tab switching), this is not written.</summary>
     internal static TimeSpan Limit { get; set; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>Время файла: настоящее выдавало бы, когда в последний раз открывали профиль, в том числе с паролем.</summary>
+    /// <summary>File time: the real one would reveal when a profile was last opened, including one with a password.</summary>
     internal static readonly DateTime Stamp = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     private static readonly object Lock = new();
@@ -30,7 +30,7 @@ public static class OpenTrace
     private static long _start;
     private static bool _running;
 
-    /// <summary>Новое открытие. <paramref name="since"/> — от какого момента считать (Stopwatch.GetTimestamp), null — от этого.</summary>
+    /// <summary>A new opening. <paramref name="since"/>: the moment to count from (Stopwatch.GetTimestamp), null: from now.</summary>
     public static void Begin(string what, long? since = null)
     {
         lock (Lock)
@@ -43,7 +43,7 @@ public static class OpenTrace
         }
     }
 
-    /// <summary>Шаг сделан (из любого потока). Писать только названия шагов и числа.</summary>
+    /// <summary>A step is done (from any thread). Write only step names and numbers.</summary>
     public static void Step(string text)
     {
         lock (Lock)
@@ -52,11 +52,11 @@ public static class OpenTrace
             var passed = Stopwatch.GetElapsedTime(_start);
             if (passed > Limit) { _running = false; return; }
             Buffer.Append(((long)passed.TotalMilliseconds).ToString().PadLeft(7)).Append("  ").Append(text).Append('\n');
-            Writer.Change(1000, Timeout.Infinite); // на диск — в фоне и одним разом: сам журнал не должен замедлять открытие
+            Writer.Change(1000, Timeout.Infinite); // to disk in the background and in one go: the log itself must not slow opening down
         }
     }
 
-    /// <summary>Шаг, который за одно открытие случается много раз, а важен первый (первая страница).</summary>
+    /// <summary>A step that happens many times per opening, while the first one matters (first page).</summary>
     public static void Once(string text)
     {
         lock (Lock)
@@ -87,7 +87,7 @@ public static class OpenTrace
                 finally { HideTime(file); }
             }
         }
-        catch { /* журнал не критичен */ }
+        catch { /* the log is not critical */ }
     }
 
     private static void HideTime(string file)

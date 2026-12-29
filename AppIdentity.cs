@@ -6,35 +6,35 @@ using Microsoft.Win32;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Имя и значок программы для Windows (медиапанель с кнопками «пауза», «дальше»). Чтобы переименовать программу,
-/// достаточно поменять <see cref="Name"/> (значок — файл Assets/app.ico, он зашивается при сборке).
+/// The program's name and icon for Windows (media panel with "pause" and "next" buttons). To rename the program,
+/// it is enough to change <see cref="Name"/> (the icon is Assets/app.ico, embedded at build time).
 /// </summary>
 public static class AppIdentity
 {
-    /// <summary>Название, которое видно в Windows.</summary>
+    /// <summary>The name shown in Windows.</summary>
     public const string Name = "MyBrowser";
 
     /// <summary>
-    /// AppUserModelID: по нему Windows находит имя и значок (ярлык в меню «Пуск» с этим ID и запись в реестре).
-    /// Задаётся всей программе (<see cref="ApplyToProcess"/>) — её окна встают на место закреплённого значка; окнам движка
-    /// (<see cref="EngineWindows"/>, другой процесс) и окну медиапанели — отдельно.
+    /// AppUserModelID: Windows finds the name and icon by it (a Start menu shortcut with this ID and a registry entry).
+    /// Set on the whole program (<see cref="ApplyToProcess"/>) so its windows join the pinned icon; engine windows
+    /// (<see cref="EngineWindows"/>, a different process) and the media panel window get it separately.
     /// </summary>
     public const string AppId = "MyBrowser.Browser";
 
     /// <summary>
-    /// Общий ID всем окнам программы. Вызывать до первого окна. Без него Windows подбирает ID окну по пути к exe, а у закреплённого
-    /// ярлыка он свой: если угадать не вышло, рядом с окном оставался лишний значок (docs/ARCHITECTURE.md, «Значок на панели задач»).
+    /// One ID for all windows of the program. Call before the first window. Without it Windows picks a window ID from the exe path, while a pinned
+    /// shortcut has its own: if the guess failed, an extra icon stayed next to the window (docs/ARCHITECTURE.md, "Taskbar icon").
     /// </summary>
     public static void ApplyToProcess() => _ = SetCurrentProcessExplicitAppUserModelID(AppId);
 
-    /// <summary>Ярлык в меню «Пуск» и запись в реестре с именем и значком. Вызывается при запуске, ошибки не мешают работе.</summary>
+    /// <summary>Start menu shortcut and registry entry with the name and icon. Called at startup, errors do not interfere.</summary>
     public static void Register()
     {
         try
         {
             var exe = Environment.ProcessPath;
             if (string.IsNullOrEmpty(exe)) return;
-            // Картинка для медиапанели Windows — из того же app.ico; переписывается, когда значок в сборке сменился.
+            // Picture for the Windows media panel, from the same app.ico; rewritten when the icon in the build changes.
             var icon = Path.Combine(Store.Dir, "app-icon.png");
             var png = LargestPng(Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico"));
             var iconChanged = false;
@@ -53,13 +53,13 @@ public static class AppIdentity
             var link = Path.Combine(programs, Name + ".lnk");
             if (!File.Exists(link) || !string.Equals(LinkTarget(link), exe, StringComparison.OrdinalIgnoreCase)) CreateLink(link, exe);
 
-            // Значок сменился — просим Проводник обновить кэш значков (exe, ярлыки, закреплённые на панели задач).
+            // The icon changed: ask Explorer to refresh the icon cache (exe, shortcuts, taskbar pins).
             if (iconChanged) SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0, IntPtr.Zero, IntPtr.Zero);
         }
-        catch (Exception ex) { Journal.Log(new Exception("Имя программы для Windows не записалось: " + ex.Message, ex)); }
+        catch (Exception ex) { Journal.Log(new Exception("Program name for Windows was not written: " + ex.Message, ex)); }
     }
 
-    /// <summary>Самая крупная картинка из .ico, если она хранится как PNG (так лежат кадры 256×256); иначе null.</summary>
+    /// <summary>The largest picture in the .ico, if stored as PNG (256×256 frames are); otherwise null.</summary>
     private static byte[]? LargestPng(string ico)
     {
         try
@@ -80,7 +80,7 @@ public static class AppIdentity
         catch { return null; }
     }
 
-    /// <summary>Окну — свой AppUserModelID: окну медиапанели и окнам движка на панели задач (у остальных окон — от процесса, <see cref="ApplyToProcess"/>).</summary>
+    /// <summary>Gives a window its own AppUserModelID: the media panel window and engine windows on the taskbar (other windows take it from the process, <see cref="ApplyToProcess"/>).</summary>
     public static void SetWindowAppId(IntPtr hwnd)
     {
         var iid = typeof(IPropertyStore).GUID;
@@ -99,12 +99,12 @@ public static class AppIdentity
         }
     }
 
-    // ───────────────────────────── список у значка на панели задач ─────────────────────────────
+    // ───────────────────────────── taskbar icon jump list ─────────────────────────────
 
     /// <summary>
-    /// Правый щелчок по значку программы на панели задач: пункт «Новое окно» (запуск с --new-window, его ловит запущенная копия).
-    /// Без своего списка там оказывается список браузерного движка WebView2 (его «Новое окно» запускает сам движок, и ничего не происходит),
-    /// поэтому список ставится при запуске и ещё раз, когда движок поработал (<see cref="ReapplyJumpListLater"/>). Только из потока интерфейса.
+    /// Right click on the program's taskbar icon: the "New window" item (launches with --new-window, caught by the running copy).
+    /// Without our own list, the list of the WebView2 browser engine appears there (its "New window" is launched by the engine, and nothing happens),
+    /// so the list is set at startup and again after the engine has done some work (<see cref="ReapplyJumpListLater"/>). UI thread only.
     /// </summary>
     public static void SetJumpList()
     {
@@ -141,7 +141,7 @@ public static class AppIdentity
             list.CommitList();
             Marshal.ReleaseComObject(tasks);
         }
-        catch (Exception ex) { Journal.Log(new Exception("Список у значка на панели задач не записался: " + ex.Message, ex)); }
+        catch (Exception ex) { Journal.Log(new Exception("The taskbar icon list was not written: " + ex.Message, ex)); }
         finally
         {
             if (link != null) Marshal.FinalReleaseComObject(link);
@@ -149,14 +149,14 @@ public static class AppIdentity
         }
     }
 
-    /// <summary>Движок WebView2 при запуске ставит свой список поверх — ставим свой ещё раз, когда он поработал.</summary>
+    /// <summary>The WebView2 engine sets its own list on top at startup: set ours again after it has done some work.</summary>
     public static void ReapplyJumpListLater(Microsoft.UI.Dispatching.DispatcherQueue ui)
     {
         foreach (var seconds in new[] { 5, 20, 60 })
             _ = Task.Delay(TimeSpan.FromSeconds(seconds)).ContinueWith(_ => ui.TryEnqueue(SetJumpList));
     }
 
-    // ───────────────────────────── ярлык ─────────────────────────────
+    // ───────────────────────────── shortcut ─────────────────────────────
 
     private static string? LinkTarget(string link)
     {
@@ -175,7 +175,7 @@ public static class AppIdentity
             return id == AppId ? sb.ToString() : null;
         }
         catch { return null; }
-        finally { if (shell != null) Marshal.FinalReleaseComObject(shell); } // объект ярлыка — COM, освобождаем сразу
+        finally { if (shell != null) Marshal.FinalReleaseComObject(shell); } // the shortcut object is COM, release it at once
     }
 
     private static void CreateLink(string link, string exe)

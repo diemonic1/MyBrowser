@@ -12,16 +12,16 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// История просмотров профиля (этап 5 плана; в WPF-версии — попап в MainWindow.xaml и MainWindow.Profiles.cs): посещённые
-/// страницы по дням, поиск по названию и адресу, календарь «перейти к дате», корзина у строки, «Очистить историю».
-/// Панель — обычный элемент поверх страницы, справа от боковой панели: отдельного окна, как в WPF-версии, не нужно.
-/// Список подгружается порциями по мере прокрутки: все сразу (тысячи строк со значками) подвешивали бы окно.
+/// Profile browsing history (stage 5 of the plan; in the WPF version a popup in MainWindow.xaml and MainWindow.Profiles.cs): visited
+/// pages by day, search by title and address, a "go to date" calendar, a trash can on a row, "Clear history".
+/// The panel is an ordinary element over the page, to the right of the sidebar: a separate window as in the WPF version is not needed.
+/// The list is loaded in portions while scrolling: all at once (thousands of rows with icons) would hang the window.
 /// </summary>
 public sealed class HistoryPanel : Grid
 {
     private const double PanelWidth = 480;
     private const int Page = 20;
-    /// <summary>Примерная высота строки — сколько строк нужно, чтобы заполнить панель с запасом.</summary>
+    /// <summary>Approximate row height: how many rows are needed to fill the panel with a margin.</summary>
     private const double RowHeight = 34;
 
     private static readonly Color CardBg = Color.FromArgb(255, 0x20, 0x20, 0x20);
@@ -31,7 +31,7 @@ public sealed class HistoryPanel : Grid
 
     private readonly Window _owner;
     private readonly Func<HistoryEntry, Task<ImageSource?>> _iconLoader;
-    /// <summary>Чья история: спрашивается каждый раз — после падения движка у окна другого профиля она уже новая.</summary>
+    /// <summary>Whose history: asked every time, after an engine crash in another profile's window it is already new.</summary>
     private readonly Func<BrowsingHistory> _source;
     private BrowsingHistory History => _source();
 
@@ -49,7 +49,7 @@ public sealed class HistoryPanel : Grid
     private readonly Grid _calendarButton;
     private readonly FrameworkElement _clearButton;
 
-    /// <summary>Записи, с которыми работает открытый список: снимок истории на момент заполнения (новые посещения вставляются в начало).</summary>
+    /// <summary>Records the open list works with: a snapshot of history at filling time (new visits are inserted at the start).</summary>
     private List<HistoryEntry> _shown = new();
     private int _next;
     private string? _day;
@@ -60,7 +60,7 @@ public sealed class HistoryPanel : Grid
 
     public bool IsOpen { get; private set; }
 
-    /// <summary>Выбрали запись: адрес открывается в новой вкладке.</summary>
+    /// <summary>A record was chosen: the address opens in a new tab.</summary>
     public event Action<string>? OpenRequested;
 
     public HistoryPanel(Window owner, Func<BrowsingHistory> source, Func<HistoryEntry, Task<ImageSource?>> iconLoader)
@@ -68,7 +68,7 @@ public sealed class HistoryPanel : Grid
         _source = source;
         _owner = owner;
         _iconLoader = iconLoader;
-        Background = new SolidColorBrush(Colors.Transparent); // щелчок мимо панели закрывает её
+        Background = new SolidColorBrush(Colors.Transparent); // a click outside the panel closes it
         Visibility = Visibility.Collapsed;
         PointerPressed += (_, e) => { if (ReferenceEquals(e.OriginalSource, this)) Hide(); };
         PreviewKeyDown += (_, e) =>
@@ -99,7 +99,7 @@ public sealed class HistoryPanel : Grid
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         _box.Child = layout;
 
-        // Шапка
+        // Header
         var header = new Grid { Margin = new Thickness(19, 14, 12, 7) };
         header.Children.Add(new TextBlock
         {
@@ -114,7 +114,7 @@ public sealed class HistoryPanel : Grid
         _headerButtons.Children.Add(_clearButton);
         header.Children.Add(_headerButtons);
 
-        // Вопрос вместо кнопок: окон-вопросов в новой версии нет, спрашиваем тут же.
+        // A question instead of the buttons: the new version has no question dialogs, ask right here.
         _confirm.Children.Add(new TextBlock
         {
             Text = L.T("history.clear_all_question"), Foreground = new SolidColorBrush(Look.Text), FontSize = 14.4,
@@ -125,7 +125,7 @@ public sealed class HistoryPanel : Grid
         header.Children.Add(_confirm);
         layout.Children.Add(header);
 
-        // Поиск по истории: по названию и адресу страницы (все слова запроса)
+        // History search: by page title and address (all words of the query)
         var searchBox = new Border
         {
             Margin = new Thickness(14, 0, 14, 10), Height = 38, CornerRadius = new CornerRadius(10),
@@ -168,7 +168,7 @@ public sealed class HistoryPanel : Grid
         searchBox.Child = searchGrid;
         layout.Children.Add(searchBox);
 
-        // Календарь: дни с записями выделены, щелчок — список с этого дня
+        // Calendar: days with records are highlighted, a click shows the list from that day
         _calendar.Margin = new Thickness(14, 0, 14, 8);
         _calendar.Padding = new Thickness(10, 8, 10, 8);
         _calendar.CornerRadius = new CornerRadius(10);
@@ -198,10 +198,10 @@ public sealed class HistoryPanel : Grid
         Children.Add(_stage);
     }
 
-    // ───────────────────────────── показ и скрытие ─────────────────────────────
+    // ───────────────────────────── show and hide ─────────────────────────────
 
-    /// <summary>Открывает панель: поиск с чистого листа, список — с самых новых записей. Курсор сразу в поиске.</summary>
-    /// <summary>Панель у правого края страницы (кнопка истории — в шапке справа), а не у боковой панели.</summary>
+    /// <summary>Opens the panel: search starts blank, the list from the newest records. The cursor is in search at once.</summary>
+    /// <summary>The panel is at the right edge of the page (the history button is in the header on the right), not at the sidebar.</summary>
     public bool AtRight { get; set; }
 
     public void Show()
@@ -216,7 +216,7 @@ public sealed class HistoryPanel : Grid
         _filling = true;
         _search.Text = "";
         _filling = false;
-        // Список заполняется до показа и сразу на всю высоту: подгрузка сразу после открытия перерисовывала бы панель.
+        // The list is filled before showing and at full height at once: loading right after opening would redraw the panel.
         Fill(null);
         Visibility = Visibility.Visible;
         Motion.SetOpacity(_stage, 0);
@@ -235,13 +235,13 @@ public sealed class HistoryPanel : Grid
         {
             if (version != _version) return;
             Visibility = Visibility.Collapsed;
-            _rows.Children.Clear(); // строки со значками не держим, пока история закрыта
+            _rows.Children.Clear(); // rows with icons are not kept while history is closed
         });
     }
 
-    // ───────────────────────────── список ─────────────────────────────
+    // ───────────────────────────── list ─────────────────────────────
 
-    /// <summary>Запись подходит под запрос: каждое слово запроса есть в названии или адресе (без учёта регистра).</summary>
+    /// <summary>A record matches the query: every query word is in the title or address (case-insensitive).</summary>
     private static bool Matches(HistoryEntry entry, string[] words)
     {
         foreach (var word in words)
@@ -251,7 +251,7 @@ public sealed class HistoryPanel : Grid
         return true;
     }
 
-    /// <summary>Заполняет список: с самых новых записей или, если выбран день, — с этого дня и раньше.</summary>
+    /// <summary>Fills the list: from the newest records or, if a day is chosen, from that day and earlier.</summary>
     private void Fill(DateTime? day)
     {
         _dayFilter = day;
@@ -268,7 +268,7 @@ public sealed class HistoryPanel : Grid
         }
         _rows.Children.Clear();
         _scroll.ChangeView(null, 0, null, true);
-        // Сразу столько строк, чтобы заполнить панель с запасом.
+        // At once as many rows as fill the panel with a margin.
         var height = _stage.ActualHeight > 0 ? _stage.ActualHeight : 800;
         More(Math.Max(Page, (int)((height + 400) / RowHeight)));
         var empty = _rows.Children.Count == 0;
@@ -281,7 +281,7 @@ public sealed class HistoryPanel : Grid
         _calendarButton.Visibility = _clearButton.Visibility;
     }
 
-    /// <summary>Следующие <paramref name="count"/> записей (с заголовками дней).</summary>
+    /// <summary>The next <paramref name="count"/> records (with day headers).</summary>
     private void More(int count = Page)
     {
         var end = Math.Min(_shown.Count, _next + count);
@@ -327,7 +327,7 @@ public sealed class HistoryPanel : Grid
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        // Глобус — только у записи без значка: иначе он просвечивает сквозь прозрачные места значка.
+        // A globe only for a record without an icon: otherwise it shows through the transparent parts of the icon.
         var icon = new Grid { Width = 19, Height = 19, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         var globe = new FontIcon
         {
@@ -359,7 +359,7 @@ public sealed class HistoryPanel : Grid
             Text = entry.TimeText, Foreground = new SolidColorBrush(Subtle), FontSize = 14.4,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
         };
-        // Под курсором вместо времени — корзина: удалить запись сразу, без вопроса.
+        // Under the cursor a trash can replaces the time: delete the record at once, without a question.
         var trash = Look.IconButton("", 30, 30, 14, "", () => Delete(entry, row));
         trash.HorizontalAlignment = HorizontalAlignment.Right;
         trash.Margin = new Thickness(0, -6, -6, -6);
@@ -381,7 +381,7 @@ public sealed class HistoryPanel : Grid
             time.Opacity = 1;
             trash.Visibility = Visibility.Collapsed;
         };
-        // Корзина сама забирает нажатие (Look.Button), поэтому до строки оно не доходит.
+        // The trash can takes the press itself (Look.Button), so it does not reach the row.
         var pressed = false;
         row.PointerPressed += (_, e) => pressed = e.GetCurrentPoint(row).Properties.IsLeftButtonPressed;
         row.PointerReleased += (_, e) =>
@@ -409,7 +409,7 @@ public sealed class HistoryPanel : Grid
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Корзина у строки истории: запись удаляется сразу, без вопроса.</summary>
+    /// <summary>The trash can of a history row: the record is deleted at once, without a question.</summary>
     private void Delete(HistoryEntry entry, FrameworkElement row)
     {
         History.Remove(entry);
@@ -422,20 +422,20 @@ public sealed class HistoryPanel : Grid
         var i = _rows.Children.IndexOf(row);
         if (i < 0) return;
         _rows.Children.RemoveAt(i);
-        // Заголовок дня, под которым больше нет записей, тоже убираем.
+        // A day header with no records left under it is removed too.
         if (i > 0 && _rows.Children[i - 1] is FrameworkElement { Tag: "day" }
             && (i == _rows.Children.Count || _rows.Children[i] is FrameworkElement { Tag: "day" }))
         {
             _rows.Children.RemoveAt(i - 1);
-            // Следующая подгрузка начнёт с этого же дня — заголовок появится снова, если там ещё есть записи.
+            // The next load starts from this same day: the header appears again if there are still records.
             if (i - 1 == _rows.Children.Count) _day = null;
         }
         if (_shown.Count == 0) Fill(null);
     }
 
-    // ───────────────────────────── очистка ─────────────────────────────
+    // ───────────────────────────── clearing ─────────────────────────────
 
-    /// <summary>Спросить окном-вопросом программы (с именем профиля), очищать ли историю. Не задан — вопрос строкой в шапке.</summary>
+    /// <summary>Ask with the program's question dialog (with the profile name) whether to clear history. Not set: the question is a line in the header.</summary>
     public Func<Task<bool>>? ConfirmClear { get; set; }
 
     private async void AskClear()
@@ -457,7 +457,7 @@ public sealed class HistoryPanel : Grid
         Fill(null);
     }
 
-    /// <summary>Кнопка-ссылка (стиль LinkButton WPF-версии): серый текст, под курсором светлеет, скругление 6.</summary>
+    /// <summary>Link button (LinkButton style of the WPF version): grey text, lighter under the cursor, corner radius 6.</summary>
     private static FrameworkElement LinkButton(string text, double size, Action click, bool danger = false)
     {
         var normal = danger ? Color.FromArgb(255, 0xFF, 0x8A, 0x8A) : Look.Muted;
@@ -489,7 +489,7 @@ public sealed class HistoryPanel : Grid
         return cell;
     }
 
-    // ───────────────────────────── календарь ─────────────────────────────
+    // ───────────────────────────── calendar ─────────────────────────────
 
     private void ToggleCalendar()
     {
@@ -504,7 +504,7 @@ public sealed class HistoryPanel : Grid
         _calendar.Visibility = Visibility.Visible;
     }
 
-    /// <summary>Месяц в календаре истории: дни, в которые что-то открывали, — яркие и щёлкаются.</summary>
+    /// <summary>A month in the history calendar: days when something was opened are bright and clickable.</summary>
     private void BuildCalendar()
     {
         var days = History.Items.Select(x => x.TimeUtc.ToLocalTime().Date).ToHashSet();
@@ -550,7 +550,7 @@ public sealed class HistoryPanel : Grid
             var has = days.Contains(day);
             var date = day;
             var today = day == DateTime.Today;
-            // День с записями — под курсором рука (как в WPF-версии), пустой — подсказка, почему не нажимается.
+            // A day with records gets a hand cursor (as in the WPF version), an empty one a tooltip saying why it cannot be clicked.
             var cell = has ? new HandGrid() : new Grid();
             cell.Height = 30;
             cell.Margin = new Thickness(2);

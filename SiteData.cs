@@ -7,7 +7,7 @@ using Microsoft.Web.WebView2.Core;
 
 namespace MyBrowser.Next;
 
-/// <summary>Cookie сайта (обёртка над cookie движка, чтобы удалить именно его).</summary>
+/// <summary>A site cookie (wrapper over the engine cookie, to delete exactly it).</summary>
 public sealed class SiteCookie
 {
     public required CoreWebView2Cookie Raw { get; init; }
@@ -19,17 +19,17 @@ public sealed class SiteCookie
     public long Size => Name.Length + Value.Length;
 }
 
-/// <summary>Хранилище одного источника (https://vk.com): сколько занято и чем (IndexedDB, кэш, service worker…).</summary>
+/// <summary>Storage of one origin (https://vk.com): how much is used and by what (IndexedDB, cache, service worker…).</summary>
 public sealed class SiteStorage
 {
     public required string Origin { get; init; }
     public long Usage { get; set; }
     public List<(string Type, long Usage)> Parts { get; set; } = new();
-    /// <summary>Есть записи в localStorage (их размер движок не считает).</summary>
+    /// <summary>There are localStorage entries (the engine does not count their size).</summary>
     public bool LocalStorage { get; set; }
 }
 
-/// <summary>Сайт (vk.com — вместе с m.vk.com, api.vk.com…): его cookie и хранилища.</summary>
+/// <summary>A site (vk.com together with m.vk.com, api.vk.com…): its cookies and storages.</summary>
 public sealed class SiteData
 {
     public required string Site { get; init; }
@@ -39,9 +39,9 @@ public sealed class SiteData
 }
 
 /// <summary>
-/// Данные сайтов профиля браузерного движка. Cookie — из движка (CookieManager); список источников с хранилищами —
-/// из папки профиля (IndexedDB, localStorage, service worker, учёт квот), размеры и удаление — через DevTools Protocol
-/// (Storage.getUsageAndQuota / Storage.clearDataForOrigin). Сайты по сети не запрашиваются.
+/// Site data of a browser engine profile. Cookies come from the engine (CookieManager); the list of origins with storage
+/// from the profile folder (IndexedDB, localStorage, service workers, quota records), sizes and deletion via DevTools Protocol
+/// (Storage.getUsageAndQuota / Storage.clearDataForOrigin). Sites are not requested over the network.
 /// </summary>
 public static class SiteDataService
 {
@@ -62,7 +62,7 @@ public static class SiteDataService
 
     public static string TypeName(string type) => TypeNames.TryGetValue(type, out var n) ? n : type;
 
-    /// <summary>Сайт для группировки: последние две части имени (три — для co.uk, com.ru…); IP и localhost — как есть.</summary>
+    /// <summary>Site for grouping: the last two parts of the name (three for co.uk, com.ru…); IP and localhost as is.</summary>
     public static string SiteOf(string host)
     {
         host = host.Trim().TrimStart('.').ToLowerInvariant();
@@ -83,7 +83,7 @@ public static class SiteDataService
             return s;
         }
 
-        // Cookie — все cookie профиля.
+        // Cookies: all cookies of the profile.
         var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var c in await cw.CookieManager.GetCookiesAsync(""))
         {
@@ -93,12 +93,12 @@ public static class SiteDataService
             candidates.Add((c.IsSecure ? "https://" : "http://") + host);
         }
 
-        // Источники с хранилищами — по папке профиля (файлы движка читаем, не мешая ему).
+        // Origins with storage come from the profile folder (engine files are read without getting in its way).
         var localStorage = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var profileDir = cw.Profile.ProfilePath;
         await Task.Run(() => ScanProfile(profileDir, candidates, localStorage));
 
-        // Размеры — у движка; пустые источники без localStorage пропускаем.
+        // Sizes come from the engine; empty origins without localStorage are skipped.
         var tasks = candidates.Select(async origin =>
         {
             var storage = new SiteStorage { Origin = origin, LocalStorage = localStorage.Contains(origin) };
@@ -144,13 +144,13 @@ public static class SiteDataService
     }
 
     /// <summary>
-    /// Ищет адреса источников прямо в файлах баз движка (ключи вида «_https://vk.com», «META:https://vk.com»).
-    /// Файлы читаются кусками по 1 МБ с перекрытием (адрес на стыке кусков не теряется и не обрезается), не целиком.
+    /// Looks for origin addresses right in the engine database files (keys like "_https://vk.com", "META:https://vk.com").
+    /// Files are read in 1 MB chunks with overlap (an address at a chunk boundary is neither lost nor cut), not whole.
     /// </summary>
     private static void ScrapeOrigins(string dir, HashSet<string> into, bool topOnly = false)
     {
         const int Chunk = 1 << 20;
-        const int Overlap = 512; // длиннее любого адреса источника (имя сайта — до 253 знаков)
+        const int Overlap = 512; // longer than any origin address (a site name is up to 253 characters)
         const long MaxBytes = 64L * 1024 * 1024;
         if (!Directory.Exists(dir)) return;
         var buffer = new byte[Chunk];
@@ -166,7 +166,7 @@ public static class SiteDataService
                     int n;
                     while (filled < buffer.Length && (n = fs.Read(buffer, filled, buffer.Length - filled)) > 0) filled += n;
                     var last = filled < buffer.Length;
-                    // В середине файла адреса, начинающиеся в хвосте куска, разбираются со следующим куском (хвост переносится).
+                    // In the middle of a file, addresses starting in the chunk tail are parsed with the next chunk (the tail is carried over).
                     var limit = last ? filled : filled - Overlap;
                     var text = Encoding.Latin1.GetString(buffer, 0, filled);
                     foreach (Match m in OriginInText.Matches(text))
@@ -184,11 +184,11 @@ public static class SiteDataService
                     filled -= limit;
                 }
             }
-            catch { /* файл занят или исчез — пропускаем */ }
+            catch { /* the file is busy or gone: skip */ }
         }
     }
 
-    /// <summary>Сколько занимает источник и чем (по учёту квот движка).</summary>
+    /// <summary>How much an origin takes and by what (by the engine quota records).</summary>
     public static async Task RefreshUsageAsync(CoreWebView2 cw, SiteStorage storage)
     {
         try
@@ -213,13 +213,13 @@ public static class SiteDataService
         }
     }
 
-    /// <summary>Удаляет данные источника: всё (types = "all") или один вид («indexeddb», «local_storage»…).</summary>
+    /// <summary>Deletes origin data: everything (types = "all") or one kind ("indexeddb", "local_storage"…).</summary>
     public static Task ClearOriginAsync(CoreWebView2 cw, string origin, string types) =>
         cw.CallDevToolsProtocolMethodAsync("Storage.clearDataForOrigin", JsonSerializer.Serialize(new { origin, storageTypes = types })).AsTask();
 
     public static void DeleteCookie(CoreWebView2 cw, SiteCookie cookie) => cw.CookieManager.DeleteCookie(cookie.Raw);
 
-    /// <summary>Удаляет всё о сайте: cookie, хранилища всех его источников (http и https, с www и без).</summary>
+    /// <summary>Deletes everything about a site: cookies, storages of all its origins (http and https, with and without www).</summary>
     public static async Task DeleteSiteAsync(CoreWebView2 cw, SiteData site)
     {
         foreach (var c in site.Cookies) DeleteCookie(cw, c);
@@ -232,7 +232,7 @@ public static class SiteDataService
         foreach (var origin in origins)
         {
             try { await ClearOriginAsync(cw, origin, "all"); }
-            catch { /* источник уже пуст */ }
+            catch { /* the origin is already empty */ }
         }
         site.Cookies.Clear();
         site.Storages.Clear();

@@ -3,8 +3,8 @@ using System.Runtime.InteropServices;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Правая кнопка по заголовку окна: вместо системного меню Windows (WM_NCRBUTTONUP над заголовком) вызывается свой обработчик.
-/// Подкласс окна через comctl32; делегат живёт, пока живёт объект.
+/// Right button on the window title bar: instead of the Windows system menu (WM_NCRBUTTONUP over the caption) our own handler is called.
+/// Window subclass via comctl32; the delegate lives as long as the object.
 /// </summary>
 internal sealed class CaptionMenuHook
 {
@@ -22,8 +22,8 @@ internal sealed class CaptionMenuHook
     private readonly SubclassProc _proc;
     private readonly nint _hwnd;
 
-    /// <param name="onRightClick">Точка щелчка в пикселях клиентской области окна.</param>
-    /// <param name="onAltSpace">Alt+Пробел: системное меню окна у левого верхнего угла.</param>
+    /// <param name="onRightClick">Click point in window client area pixels.</param>
+    /// <param name="onAltSpace">Alt+Space: window system menu at the top left corner.</param>
     public CaptionMenuHook(nint hwnd, Action<int, int> onRightClick, Action? onAltSpace = null)
     {
         _hwnd = hwnd;
@@ -37,9 +37,9 @@ internal sealed class CaptionMenuHook
                     ScreenToClient(_hwnd, ref p);
                     onRightClick(p.X, p.Y);
                 }
-                return 0; // системное меню не показываем
+                return 0; // do not show the system menu
             }
-            // Alt+Пробел: WM_SYSCOMMAND / SC_KEYMENU, lParam — пробел.
+            // Alt+Space: WM_SYSCOMMAND / SC_KEYMENU, lParam is space.
             if (msg == 0x0112 && ((int)w & 0xFFF0) == 0xF100 && l.ToInt64() == 0x20 && onAltSpace != null)
             {
                 onAltSpace();

@@ -1,16 +1,16 @@
 namespace MyBrowser.UnitTests;
 
-/// <summary>Цвет профиля: расчёт по id (общие с Android примеры — SyncVectorsTests) и обмен между устройствами.</summary>
+/// <summary>Profile color: calculation by id (examples shared with Android — SyncVectorsTests) and exchange between devices.</summary>
 public class ProfileColorTests
 {
     private const string Red = "#FF0000", Blue = "#0000FF", Record = "pcolor/p1";
     private static readonly byte[] Key = new byte[32];
 
-    /// <summary>Устройство: только список профилей. Старое не знает записей pcolor и поля Color — как версии до 2.0.151 и Android без этапа 5.</summary>
+    /// <summary>A device: only the profile list. An old one knows neither pcolor records nor the Color field — like versions before 2.0.151 and Android without stage 5.</summary>
     private sealed class Device(IObjectStore cloud, string id, bool old = false) : ISyncHost
     {
-        public List<ProfileInfo> Items = [new() { Id = "default", Name = "Основной", IsDefault = true }, new() { Id = "p1", Name = "Работа" }];
-        /// <summary>Настройки записала версия, знающая цвета (AppConfig.KnowsProfileColors).</summary>
+        public List<ProfileInfo> Items = [new() { Id = "default", Name = "Main", IsDefault = true }, new() { Id = "p1", Name = "Work" }];
+        /// <summary>The settings were written by a version that knows colors (AppConfig.KnowsProfileColors).</summary>
         public bool Knows = true;
         public SyncEngine Engine = new(null!, cloud, Key, "f", id, id);
         public ProfileInfo? P1 => Items.FirstOrDefault(p => p.Id == "p1");
@@ -20,17 +20,17 @@ public class ProfileColorTests
 
         public Device Start()
         {
-            Engine = new SyncEngine(this, cloud, Key, "f", id, "Устройство " + id);
+            Engine = new SyncEngine(this, cloud, Key, "f", id, "Device " + id);
             return this;
         }
 
         public async Task Sync()
         {
-            await Task.Delay(3); // у следующей правки — более позднее время
+            await Task.Delay(3); // the next edit gets a later time
             await Engine.RunAsync(force: true);
         }
 
-        /// <summary>Что это устройство держит в облаке.</summary>
+        /// <summary>What this device keeps in the cloud.</summary>
         public SyncItem? InCloud(string key = Record) =>
             JsonSerializer.Deserialize<SyncDocument>(SyncCrypto.Open(Key, $"f/devices/{id}/c", ((MemoryStore)cloud).Files[$"f/devices/{id}/c"]).AsSpan(1), SyncProfile.Json)!.Items.GetValueOrDefault(key);
 
@@ -50,7 +50,7 @@ public class ProfileColorTests
             foreach (var (k, v) in changes.Where(c => c.Key.StartsWith("profile/")))
             {
                 done.Add(k);
-                if (v == null) continue; // удалённый на другом устройстве остаётся до ответа пользователя
+                if (v == null) continue; // one deleted on another device stays until the user answers
                 if (Items.All(p => p.Id != k[8..])) Items.Add(new ProfileInfo { Id = k[8..] });
                 Items.First(p => p.Id == k[8..]).StoredName = JsonNode.Parse(v)!["n"]!.ToString();
             }
@@ -73,12 +73,12 @@ public class ProfileColorTests
     private Device New(string id, bool old = false) => new Device(_cloud, id, old).Start();
 
     [Fact]
-    public void Набор_цветов_разный_и_не_похож_на_инкогнито()
+    public void Colors_of_the_set_differ_and_do_not_look_like_incognito()
     {
         Assert.Equal(12, ProfileColor.Palette.Distinct().Count());
         Assert.All(ProfileColor.Palette, c => Assert.Equal(c, ProfileColor.Normal(c)));
         Assert.All(ProfileColor.Palette, c => Assert.False(ProfileColor.NeedsDarkLetter(c)));
-        // Каждый виден и на белом, и на тёмном фоне рамки (контраст не ниже 2,5).
+        // Each is visible on both the white and the dark frame background (contrast at least 2.5).
         Assert.All(ProfileColor.Palette, c => Assert.True(Contrast(c, "#FFFFFF") >= 2.5 && Contrast(c, "#202024") >= 2.5, c));
         Assert.All(ProfileColor.Palette, c => Assert.True(Math.Abs(Hue(c) - Hue("#554AD9")) > 20, c));
         Assert.True(ProfileColor.NeedsDarkLetter("#FFFF00"));
@@ -102,19 +102,19 @@ public class ProfileColorTests
     }
 
     [Fact]
-    public void Цвет_по_умолчанию_не_сохраняется()
+    public void Default_color_is_not_saved()
     {
         var p = new ProfileInfo { Id = "p1" };
         Assert.Equal(ProfileColor.Default("p1"), ProfileColor.Of(p));
         Assert.DoesNotContain("Color", JsonSerializer.Serialize(p, ProfileStore.Json));
         p.Color = Red;
         Assert.Equal(Red, ProfileColor.Of(JsonSerializer.Deserialize<ProfileInfo>(JsonSerializer.Serialize(p, ProfileStore.Json), ProfileStore.Json)!));
-        p.Color = "красный";
+        p.Color = "not a color";
         Assert.Equal(ProfileColor.Default("p1"), ProfileColor.Of(p));
     }
 
     [Fact]
-    public async Task Пока_цвет_не_выбран_записи_нет()
+    public async Task While_no_color_is_chosen_there_is_no_record()
     {
         var (a, b) = (New("a"), New("b"));
         foreach (var d in new[] { a, b, a, b }) await d.Sync();
@@ -123,7 +123,7 @@ public class ProfileColorTests
     }
 
     [Fact]
-    public async Task Цвет_доезжает_меняется_и_сбрасывается()
+    public async Task Color_travels_changes_and_is_reset()
     {
         var (a, b) = (New("a"), New("b"));
         a.Color = Red;
@@ -134,19 +134,19 @@ public class ProfileColorTests
         await b.Sync();
         await a.Sync();
         Assert.Equal(Blue, a.Color);
-        a.Color = null; // «Вернуть цвет по умолчанию»
+        a.Color = null; // "Restore the default color"
         await a.Sync();
         await b.Sync();
         Assert.Null(b.Color);
         Assert.True(b.InCloud()!.X);
-        b.Color = Red; // и снова выбрать после сброса
+        b.Color = Red; // and choose again after the reset
         await b.Sync();
         await a.Sync();
         Assert.Equal(Red, a.Color);
     }
 
     [Fact]
-    public async Task Повторный_проход_и_перезапуск_ничего_не_отправляют()
+    public async Task Repeated_pass_and_restart_send_nothing()
     {
         var (a, b) = (New("a"), New("b"));
         a.Color = Red;
@@ -158,11 +158,11 @@ public class ProfileColorTests
     }
 
     [Fact]
-    public async Task Новый_профиль_приходит_сразу_со_своим_цветом()
+    public async Task New_profile_arrives_with_its_color_at_once()
     {
         var (a, b) = (New("a"), New("b"));
-        a.Items.Add(new ProfileInfo { Id = "p2", Name = "Второй", Color = Red });
-        a.Items.Add(new ProfileInfo { Id = "p3", Name = "Третий" });
+        a.Items.Add(new ProfileInfo { Id = "p2", Name = "Second", Color = Red });
+        a.Items.Add(new ProfileInfo { Id = "p3", Name = "Third" });
         await a.Sync();
         await b.Sync();
         Assert.Equal(Red, b.Items.Single(p => p.Id == "p2").Color);
@@ -170,26 +170,26 @@ public class ProfileColorTests
     }
 
     [Fact]
-    public async Task Старое_устройство_между_двумя_новыми_цвет_не_теряет()
+    public async Task Old_device_between_two_new_ones_does_not_lose_the_color()
     {
         var (a, old, c) = (New("a"), New("old", old: true), New("c"));
-        await old.Sync(); // было в облаке раньше всех
+        await old.Sync(); // was in the cloud before everyone
         a.Color = Red;
         await a.Sync();
         var made = a.InCloud()!;
         for (var i = 0; i < 2; i++) await old.Sync();
-        old.P1!.StoredName = "Переименован"; // старое меняет сам профиль
+        old.P1!.StoredName = "Renamed"; // the old one changes the profile itself
         await old.Sync();
         await old.Start().Sync();
         var passed = old.InCloud()!;
         Assert.Equal((made.V, made.S, made.D, false), (passed.V, passed.S, passed.D, passed.X));
 
-        // Новое устройство видит только папку старого.
+        // The new device sees only the old one's folder.
         foreach (var f in _cloud.Files.Keys.Where(k => k.StartsWith("f/devices/a/")).ToList()) _cloud.Files.Remove(f, out _);
         await c.Sync();
-        Assert.Equal((Red, "Переименован"), (c.Color, c.P1!.Name));
+        Assert.Equal((Red, "Renamed"), (c.Color, c.P1!.Name));
 
-        // Сброс тоже проходит через старое.
+        // A reset also passes through the old one.
         c.Color = null;
         await c.Sync();
         await old.Sync();
@@ -199,7 +199,7 @@ public class ProfileColorTests
     }
 
     [Fact]
-    public async Task Прежняя_версия_обновилась_и_взяла_ждавший_цвет()
+    public async Task Previous_version_updated_and_took_the_waiting_color()
     {
         var (a, b) = (New("a"), New("b", old: true));
         a.Color = Red;
@@ -213,9 +213,9 @@ public class ProfileColorTests
         Assert.Equal(Red, a.Color);
     }
 
-    /// <summary>Прежнюю версию запустили на данных новой: настройки она переписала без цвета, а в состоянии синхронизации отбросила незнакомое поле.</summary>
+    /// <summary>The previous version was run on the new one's data: it rewrote the settings without the color and dropped the unfamiliar field in the sync state.</summary>
     [Theory, InlineData(true), InlineData(false)]
-    public async Task Прежняя_версия_на_тех_же_данных_цвет_не_удаляет(bool synced)
+    public async Task Previous_version_on_the_same_data_does_not_remove_the_color(bool synced)
     {
         var (a, b) = (New("a"), New("b"));
         a.Color = Red;
@@ -242,7 +242,7 @@ public class ProfileColorTests
     }
 
     [Fact]
-    public async Task Правка_перед_самым_выходом_уходит_после_перезапуска()
+    public async Task Edit_right_before_exit_goes_out_after_a_restart()
     {
         var (a, b) = (New("a"), New("b"));
         a.Color = Red;
@@ -255,7 +255,7 @@ public class ProfileColorTests
     }
 
     [Fact]
-    public async Task Удалённый_профиль_уносит_цвет_а_оставленный_возвращается_с_ним()
+    public async Task Deleted_profile_takes_the_color_away_and_a_kept_one_returns_with_it()
     {
         var (a, b) = (New("a"), New("b"));
         a.Color = Red;
@@ -265,11 +265,11 @@ public class ProfileColorTests
         await a.Sync();
         Assert.True(a.InCloud()!.X);
         await b.Sync();
-        await b.Start().Sync(); // пользователь ещё не ответил
+        await b.Start().Sync(); // the user has not answered yet
         Assert.Equal(["profile/p1"], b.Engine.DeletedElsewhere("profile/"));
         Assert.Equal(Red, b.Color);
 
-        b.Engine.RestoreProfile("p1"); // «Оставить»
+        b.Engine.RestoreProfile("p1"); // "Keep"
         await b.Sync();
         await a.Sync();
         Assert.Equal((Red, Red), (a.Color, b.Color));
@@ -277,7 +277,7 @@ public class ProfileColorTests
         a.Items.RemoveAll(p => p.Id == "p1");
         await a.Sync();
         await b.Sync();
-        b.Items.RemoveAll(p => p.Id == "p1"); // «Удалить»
+        b.Items.RemoveAll(p => p.Id == "p1"); // "Delete"
         await b.Sync();
         await a.Sync();
         Assert.Null(a.P1);
@@ -285,7 +285,7 @@ public class ProfileColorTests
     }
 
     [Fact]
-    public void Чужое_и_неверное_пропускается()
+    public void Foreign_and_invalid_ones_are_skipped()
     {
         var p = new ProfileInfo { Id = "p1", Color = Red };
         var done = new HashSet<string>();
@@ -298,10 +298,10 @@ public class ProfileColorTests
         }
         done.Clear();
         Assert.Empty(Apply("pcolor/../p1", "\"#00FF00\""));
-        Assert.Single(done); // такого профиля не будет никогда
+        Assert.Single(done); // there will never be such a profile
         done.Clear();
         Assert.Empty(Apply("pcolor/p9", "\"#00FF00\""));
-        Assert.Empty(done); // профиль ещё может прийти
+        Assert.Empty(done); // the profile may still arrive
         Assert.Same(p, Apply(Record, "\"#00ff00\"").Single());
         Assert.Equal("#00FF00", p.Color);
     }

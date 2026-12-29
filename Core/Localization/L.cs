@@ -12,21 +12,21 @@ using System.Text.Unicode;
 namespace MyBrowser;
 
 /// <summary>
-/// Тексты интерфейса. Лежат в файлах <c>Locales/&lt;код языка&gt;.json</c> рядом с программой; в коде — только ключи: <c>L.T("tabs.new_tab")</c>.
-/// Чего нет в выбранном языке, берётся из английского, затем из русского, затем показывается сам ключ. Новый язык — новый файл, без правок кода.
-/// Правила и порядок работы — docs/LOCALIZATION.md.
+/// Interface texts. They live in <c>Locales/&lt;language code&gt;.json</c> files next to the program; the code holds only keys: <c>L.T("tabs.new_tab")</c>.
+/// What the chosen language lacks is taken from English, then from Russian, then the key itself is shown. A new language is a new file, with no code changes.
+/// Rules and procedure: docs/LOCALIZATION.md.
 ///
-/// Язык читается сам при первом обращении (поэтому тексты можно держать и в static readonly полях) и до перезапуска программы не меняется.
+/// The language is read by itself on first access (so texts may also be held in static readonly fields) and does not change until the program restarts.
 /// </summary>
 public static partial class L
 {
-    /// <summary>«Как в системе» — значение настройки, пока язык не выбрали.</summary>
+    /// <summary>"Same as system": the setting value while no language has been chosen.</summary>
     public const string Auto = "auto";
 
-    /// <summary>Один язык, прочитанный с диска.</summary>
+    /// <summary>One language read from disk.</summary>
     private sealed record Texts(string Code, Dictionary<string, Entry> Items);
 
-    /// <summary>Перевод: просто текст или формы для чисел.</summary>
+    /// <summary>A translation: plain text or plural forms.</summary>
     private readonly record struct Entry(string? Text, Dictionary<string, string>? Forms);
 
     private sealed class State(string folder, string code, IReadOnlyList<string> available, CultureInfo culture)
@@ -34,7 +34,7 @@ public static partial class L
         public readonly string Folder = folder, Code = code;
         public readonly IReadOnlyList<string> Available = available;
         public readonly CultureInfo Culture = culture;
-        /// <summary>По очереди: выбранный, английский, русский. Запасные читаются, только когда понадобились.</summary>
+        /// <summary>In order: chosen, English, Russian. Fallbacks are read only when needed.</summary>
         public readonly Lazy<Texts>[] Chain = new[] { code, Languages.Default, Languages.Source }
             .Select(c => Languages.Find(available, c)).OfType<string>().Distinct()
             .Select(c => new Lazy<Texts>(() => Read(folder, c))).ToArray();
@@ -42,24 +42,24 @@ public static partial class L
 
     private static Lazy<State> _state = new(() => Load(Path.Combine(AppContext.BaseDirectory, "Locales"), Setting, SystemLanguages()));
 
-    /// <summary>Код языка, на котором сейчас интерфейс.</summary>
+    /// <summary>Code of the language the interface is in now.</summary>
     public static string Code => _state.Value.Code;
 
-    /// <summary>Язык интерфейса для запросов к внешним сервисам: «ru», «pt», «zh-CN».</summary>
+    /// <summary>Interface language for requests to external services: "ru", "pt", "zh-CN".</summary>
     public static string Web => Languages.Web(Code);
 
-    /// <summary>Даты и числа — по языку интерфейса. Совпадает с языком системы — берутся её настройки, вместе с тем, что в них поменял человек.</summary>
+    /// <summary>Dates and numbers follow the interface language. If it matches the system language, the system settings are taken, including what the person changed in them.</summary>
     public static CultureInfo Culture => _state.Value.Culture;
 
-    // ───────────────────────────── выбор языка ─────────────────────────────
+    // ───────────────────────────── language choice ─────────────────────────────
 
     /// <summary>
-    /// Выбор хранится отдельным файлом, а не в config.json: он нужен раньше настроек (сообщение, что они не прочитались) и относится только
-    /// к этому устройству — в синхронизацию не попадает.
+    /// The choice is kept in a separate file, not in config.json: it is needed before the settings (the message that they could not be read) and concerns only
+    /// this device, so it does not go into sync.
     /// </summary>
     private static string SettingPath => Path.Combine(Store.Dir, "language.txt");
 
-    /// <summary>Что выбрано в настройках: <see cref="Auto"/> или код языка (файла которого может уже и не быть — тогда работает как «авто»).</summary>
+    /// <summary>What is chosen in settings: <see cref="Auto"/> or a language code (whose file may no longer exist, then it works as "auto").</summary>
     public static string Setting
     {
         get
@@ -74,10 +74,10 @@ public static partial class L
         }
     }
 
-    /// <summary>Какой язык даст это значение настройки: код для сравнения с <see cref="Code"/>.</summary>
+    /// <summary>Which language this setting value will give: a code to compare with <see cref="Code"/>.</summary>
     public static string Resolve(string setting) => Choose(setting, SystemLanguages(), _state.Value.Available);
 
-    /// <summary>Языки, для которых есть файл: код и собственное название. По алфавиту названий.</summary>
+    /// <summary>Languages that have a file: code and own name. Ordered by name.</summary>
     public static IReadOnlyList<(string Code, string Name)> All()
     {
         var state = _state.Value;
@@ -89,11 +89,11 @@ public static partial class L
     {
         var texts = Read(folder, code);
         if (texts.Items.TryGetValue("@language", out var own) && !string.IsNullOrWhiteSpace(own.Text)) return own.Text;
-        if (texts.Items.Count == 0) return null; // файл не читается
+        if (texts.Items.Count == 0) return null; // the file cannot be read
         try { return CultureInfo.GetCultureInfo(code).NativeName; } catch (CultureNotFoundException) { return code; }
     }
 
-    /// <summary>Языки системы по порядку предпочтения: язык самой Windows, затем список из её параметров.</summary>
+    /// <summary>System languages in order of preference: the language of Windows itself, then the list from its settings.</summary>
     private static IEnumerable<string> SystemLanguages()
     {
         yield return CultureInfo.CurrentUICulture.Name;
@@ -103,14 +103,14 @@ public static partial class L
         foreach (var tag in rest) yield return tag;
     }
 
-    /// <summary>Вызвать в начале программы: числа и даты во всех потоках — по языку интерфейса.</summary>
+    /// <summary>Call at program start: numbers and dates in all threads follow the interface language.</summary>
     public static void Start()
     {
         if (Culture.Equals(CultureInfo.CurrentCulture)) return;
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = Culture;
     }
 
-    /// <summary>Только для тестов: язык и папка заданы явно.</summary>
+    /// <summary>For tests only: language and folder are set explicitly.</summary>
     internal static void Use(string setting, string? folder = null, params string[] system)
     {
         var state = Load(folder ?? Path.Combine(AppContext.BaseDirectory, "Locales"), setting, system);
@@ -122,7 +122,7 @@ public static partial class L
         ?? Languages.Match(system, available)
         ?? Languages.Find(available, Languages.Default) ?? Languages.Source;
 
-    // ───────────────────────────── файлы ─────────────────────────────
+    // ───────────────────────────── files ─────────────────────────────
 
     private static State Load(string folder, string setting, IEnumerable<string> system)
     {
@@ -143,13 +143,13 @@ public static partial class L
         try { return CultureInfo.CreateSpecificCulture(code); } catch (CultureNotFoundException) { return CultureInfo.CurrentCulture; }
     }
 
-    /// <summary>Файл языка. Не читается или испорчен — запись в журнал и пустой язык; строка с непонятным значением пропускается.</summary>
+    /// <summary>A language file. Unreadable or corrupt: a log entry and an empty language; a line with an unintelligible value is skipped.</summary>
     private static Texts Read(string folder, string code)
     {
         var items = new Dictionary<string, Entry>(StringComparer.Ordinal);
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, code + ".json")), // ReadAllText сам снимает BOM
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, code + ".json")), // ReadAllText removes the BOM itself
                 new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
             var wrong = new List<string>();
             foreach (var p in doc.RootElement.EnumerateObject())
@@ -158,11 +158,11 @@ public static partial class L
                 else if (Forms(p.Value) is { Count: > 0 } forms) items[p.Name] = new(null, forms);
                 else wrong.Add(p.Name);
             }
-            if (wrong.Count > 0) Journal.Log(new InvalidDataException($"Locales/{code}.json: пропущены строки не того вида: {string.Join(", ", wrong)}"));
+            if (wrong.Count > 0) Journal.Log(new InvalidDataException($"Locales/{code}.json: entries of the wrong kind were skipped: {string.Join(", ", wrong)}"));
         }
         catch (Exception ex)
         {
-            Journal.Log(new InvalidDataException($"Locales/{code}.json не прочитан: {ex.Message}"));
+            Journal.Log(new InvalidDataException($"Locales/{code}.json could not be read: {ex.Message}"));
             items.Clear();
         }
         return new Texts(code, items);
@@ -189,26 +189,26 @@ public static partial class L
         return false;
     }
 
-    // ───────────────────────────── тексты ─────────────────────────────
+    // ───────────────────────────── texts ─────────────────────────────
 
-    /// <summary>Ключи, которых нет ни в одном файле: в журнал — по разу.</summary>
+    /// <summary>Keys that are in no file: logged once each.</summary>
     private static readonly ConcurrentDictionary<string, bool> Missing = new();
 
     /// <summary>
-    /// Текст по ключу. Значения подставляются по именам: <c>L.T("tabs.closed", ("title", tab.Title))</c>. Если у ключа формы для чисел,
-    /// форму выбирает целое число <c>count</c>.
+    /// Text by key. Values are substituted by name: <c>L.T("tabs.closed", ("title", tab.Title))</c>. If the key has plural forms,
+    /// the form is chosen by the integer <c>count</c>.
     /// </summary>
     public static string T(string key, params (string Name, object? Value)[] args)
     {
         if (!Lookup(key, out var entry, out var language))
         {
-            if (Missing.TryAdd(key, true)) Journal.Log(new KeyNotFoundException("Нет текста с ключом " + key));
+            if (Missing.TryAdd(key, true)) Journal.Log(new KeyNotFoundException("No text for key " + key));
             return key;
         }
         return Fill(entry.Text ?? Form(entry.Forms!, language, args), args);
     }
 
-    /// <summary>Текст, внутри которого стоит элемент интерфейса (ссылка, выделенное имя): части до и после места <paramref name="name"/>.</summary>
+    /// <summary>Text with an interface element inside it (a link, a highlighted name): the parts before and after the <paramref name="name"/> place.</summary>
     public static (string Before, string After) Split(string key, string name)
     {
         var text = T(key);
@@ -217,7 +217,7 @@ public static partial class L
         return at < 0 ? (text, "") : (text[..at], text[(at + mark.Length)..]);
     }
 
-    /// <summary>Название в кавычках, принятых в языке: для перечислений «Дом», «Работа».</summary>
+    /// <summary>A name in the quotes customary for the language: for enumerations like "Home", "Work".</summary>
     public static string Quoted(string text) => T("common.quoted", ("text", text));
 
     private static string Form(Dictionary<string, string> forms, string language, (string Name, object? Value)[] args)
@@ -229,7 +229,7 @@ public static partial class L
         return forms.TryGetValue(category, out var text) || forms.TryGetValue("other", out text) ? text : forms.Values.First();
     }
 
-    /// <summary>Большое число для <c>count</c>: видно с разделителями тысяч, а форму слова выбирает само число.</summary>
+    /// <summary>A large number for <c>count</c>: shown with thousands separators, while the number itself chooses the word form.</summary>
     public static object Grouping(long value) => new Grouped(value);
 
     private readonly record struct Grouped(long Value) : IFormattable
@@ -237,7 +237,7 @@ public static partial class L
         public string ToString(string? format, IFormatProvider? provider) => Value.ToString("#,0", provider);
     }
 
-    /// <summary>Подстановка за один проход: скобки внутри самих значений (название страницы «{title}») не раскрываются.</summary>
+    /// <summary>Substitution in one pass: braces inside the values themselves (a page title "{title}") are not expanded.</summary>
     private static string Fill(string text, (string Name, object? Value)[] args)
     {
         if (args.Length == 0 || !text.Contains('{')) return text;
@@ -252,7 +252,7 @@ public static partial class L
             for (var a = 0; a < args.Length && known < 0; a++) if (name.SequenceEqual(args[a].Name)) known = a;
             if (known < 0)
             {
-                result.Append(text, i, open + 1 - i); // чужая скобка — как есть
+                result.Append(text, i, open + 1 - i); // someone else's brace, as is
                 i = open + 1;
                 continue;
             }
@@ -263,11 +263,11 @@ public static partial class L
         return result.ToString();
     }
 
-    // ───────────────────────────── даты ─────────────────────────────
+    // ───────────────────────────── dates ─────────────────────────────
 
     /// <summary>
-    /// Дата или время по правилам языка интерфейса. <paramref name="russian"/> — вид для русского; у остальных языков — принятый у них
-    /// того же содержания (сокращённая дата, время и т. п.).
+    /// Date or time by the rules of the interface language. <paramref name="russian"/> is the form for Russian; other languages use their customary one
+    /// with the same content (abbreviated date, time and so on).
     /// </summary>
     public static string Date(DateTime value, string russian) => value.ToString(Languages.Base(Code) == "ru" ? russian : russian switch
     {
@@ -282,21 +282,21 @@ public static partial class L
     }, Culture);
 
     /// <summary>
-    /// Время 24-часовое. По-русски — всегда, у остальных языков — как в <see cref="Culture"/>, то есть как у <see cref="Date"/>. Для страниц:
-    /// движок настроек Windows не знает.
+    /// 24-hour time. In Russian always, in other languages as in <see cref="Culture"/>, that is, as in <see cref="Date"/>. For pages:
+    /// the engine does not know the Windows settings.
     /// </summary>
     public static bool Is24Hour => Languages.Base(Code) == "ru" || Culture.DateTimeFormat.ShortTimePattern.Contains('H');
 
-    // ───────────────────────────── встроенные страницы и скрипты ─────────────────────────────
+    // ───────────────────────────── built-in pages and scripts ─────────────────────────────
 
     private static readonly JsonSerializerOptions ForPage = new() { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
 
-    /// <summary>Строка в кавычках для вставки в скрипт или HTML: кавычки, угловые скобки и переводы строк экранированы.</summary>
+    /// <summary>A quoted string for insertion into a script or HTML: quotes, angle brackets and line breaks are escaped.</summary>
     public static string Quote(string text) => JsonSerializer.Serialize(text, ForPage);
 
     /// <summary>
-    /// Тексты для встроенной страницы — все ключи, начинающиеся с <paramref name="prefix"/>, объектом JSON (вставляется и в script, и в HTML).
-    /// У ключа с формами для чисел значение — объект с формами и языком <c>@</c>: форму выбирает Intl.PluralRules страницы.
+    /// Texts for a built-in page: all keys starting with <paramref name="prefix"/>, as a JSON object (inserted both into script and into HTML).
+    /// For a key with plural forms the value is an object with the forms and the language <c>@</c>: the form is chosen by the page's Intl.PluralRules.
     /// </summary>
     public static string Page(string prefix)
     {
@@ -313,10 +313,10 @@ public static partial class L
         return all.ToJsonString(ForPage);
     }
 
-    /// <summary>Описание для страницы (panel.js): строки вида <c>"@ключ"</c> становятся текстами.</summary>
+    /// <summary>A description for a page (panel.js): strings like <c>"@key"</c> become texts.</summary>
     public static string InScript(string script) => ScriptKey().Replace(script, m => Quote(T(m.Groups[1].Value)));
 
-    /// <summary>Разметка встроенной страницы: <c>@{ключ}</c> — текст, <c>@{lang}</c> — язык (с регионом, для дат).</summary>
+    /// <summary>Markup of a built-in page: <c>@{key}</c> is a text, <c>@{lang}</c> is the language (with region, for dates).</summary>
     public static string InHtml(string html) => HtmlKey().Replace(html, m => WebUtility.HtmlEncode(m.Groups[1].Value == "lang" ? Culture.Name : T(m.Groups[1].Value)));
 
     [GeneratedRegex("\"@([a-z0-9_.]+)\"")]
@@ -325,7 +325,7 @@ public static partial class L
     [GeneratedRegex(@"@\{([a-z0-9_.]+)\}")]
     private static partial Regex HtmlKey();
 
-    /// <summary>Файл, который у каждого языка свой (например, слова для поиска смайликов): в папке Locales по той же очереди языков. null — нет ни одного.</summary>
+    /// <summary>A file that each language has its own version of (for example words for emoji search): in the Locales folder, by the same language order. null: there is none.</summary>
     public static string? FileFor(string folder, string extension)
     {
         var state = _state.Value;

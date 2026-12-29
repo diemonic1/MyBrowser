@@ -3,8 +3,8 @@ using System.Runtime.CompilerServices;
 namespace MyBrowser.UnitTests;
 
 /// <summary>
-/// Папки для проверок — только временные. Настоящие %APPDATA%\MyBrowser и %LOCALAPPDATA%\MyBrowser подменяются до первой
-/// проверки (при загрузке сборки), поэтому ни одна из них до данных пользователя не дотянется.
+/// Folders for tests are temporary only. The real %APPDATA%\MyBrowser and %LOCALAPPDATA%\MyBrowser are substituted before the first
+/// test (when the assembly loads), so none of them can reach the user's data.
 /// </summary>
 internal static class TestData
 {
@@ -14,12 +14,12 @@ internal static class TestData
     internal static void UseTempFolders()
     {
         Store.TestRoot = Root;
-        L.Use("ru"); // тексты в проверках — русские, на каком бы языке ни была Windows
+        L.Use("ru"); // texts in the tests are Russian, whatever the language of Windows
         Directory.CreateDirectory(Root);
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
             SaveQueue.Flush(TimeSpan.FromSeconds(5));
-            try { Directory.Delete(Root, true); } catch { /* временная папка */ }
+            try { Directory.Delete(Root, true); } catch { /* temporary folder */ }
         };
     }
 
@@ -44,7 +44,7 @@ internal static class TestData
         File.WriteAllText(file, text);
     }
 
-    /// <summary>Чистые папки данных программы (временные).</summary>
+    /// <summary>Clean program data folders (temporary).</summary>
     public static void ClearStore()
     {
         SaveQueue.Flush();
@@ -59,7 +59,7 @@ internal static class TestData
 public class SafetyTests
 {
     [Fact]
-    public void Настоящие_данные_пользователя_не_задеваются()
+    public void Real_user_data_is_not_touched()
     {
         var real = new[] { Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.LocalApplicationData }.Select(f => Path.Combine(Environment.GetFolderPath(f), "MyBrowser"));
         foreach (var dir in new[] { Store.Dir, Store.WebDataDir, SyncSettings.Dir, ExtensionLibrary.Dir, ProfileStore.WebRoot })

@@ -5,14 +5,14 @@ using Microsoft.UI.Xaml.Media;
 
 namespace MyBrowser.Next;
 
-// Этап 5 плана: история просмотров профиля. Запись посещений — в LoadTabAsync (вкладки) и Site.LoadAsync (приложения),
-// панель — HistoryPanel (поверх страницы, справа от боковой панели).
+// Plan stage 5: profile browsing history. Visits are recorded in LoadTabAsync (tabs) and Site.LoadAsync (apps),
+// the panel is HistoryPanel (over the page, right of the sidebar).
 public sealed partial class MainWindow
 {
     private HistoryPanel? _history;
     private IReadOnlyList<Site> _sites = [];
 
-    /// <summary>То, что рисуется поверх страницы: история и подсказки строки адреса (в самом конце — над всем остальным).</summary>
+    /// <summary>What is drawn over the page: history and address bar suggestions (at the very end — above everything else).</summary>
     private void BuildOverlays()
     {
         _history = new HistoryPanel(this, () => _owner?.Other?.History ?? Session.History, HistoryIconAsync);
@@ -27,7 +27,7 @@ public sealed partial class MainWindow
         BuildExtensionsOverlay();
         BuildNotifyOverlay();
 
-        // Ушли в другую программу (Alt+Tab, щелчок по другому окну) — история и загрузки закрываются, как в WPF-версии.
+        // Switched to another program (Alt+Tab, click on another window) — history and downloads close, as in the WPF version.
         Activated += (_, e) =>
         {
             if (e.WindowActivationState != WindowActivationState.Deactivated || _dialogs is { IsOpen: true }) return;
@@ -35,26 +35,26 @@ public sealed partial class MainWindow
             _downloadsPanel?.Hide();
         };
 
-        // Нажали где-то в окне, но не в открытой панели — она закрывается. Щелчок по странице ловит сама панель (её слой растянут
-        // на всю страницу), здесь — всё остальное: строка адреса, боковая панель, вкладки, кнопки других панелей.
+        // Pressed somewhere in the window but not in the open panel — it closes. A click on the page is caught by the panel itself (its layer covers
+        // the whole page), here is everything else: address bar, sidebar, tabs, buttons of other panels.
         Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
         {
-            if (e.OriginalSource is not DependencyObject source || _dialogs is { IsOpen: true }) return; // окно-вопрос поверх панели её не закрывает
-            // Кнопки, папки закладок и пустые места фокус не берут, строка адреса его не теряет — подсказки закрываем по самому нажатию.
+            if (e.OriginalSource is not DependencyObject source || _dialogs is { IsOpen: true }) return; // a dialog over the panel does not close it
+            // Buttons, bookmark folders and empty spots take no focus, the address bar keeps it — suggestions are closed on the press itself.
             if (_suggestShown && !IsInside(source, _suggestHost) && !IsInside(source, _addressFrame)) HideSuggestions();
             if (_history is { IsOpen: true } panel && !IsInside(source, panel) && !IsInside(source, _historyButton)) panel.Hide();
             if (_notifyPanel is { IsOpen: true } n && !IsInside(source, n) && !IsInside(source, _bellButton)) n.Hide();
             if (_downloadsPanel is { IsOpen: true } d && !IsInside(source, d) && !IsInside(source, _downloadsButton)) d.Hide();
             if (_extPanel is { IsOpen: true } x && !IsInside(source, x) && !IsInside(source, _extManagerButton)) x.Hide();
-            // Попап расширения закрывается щелчком в любом месте окна вне него (строка адреса, вкладки, боковая панель).
-            // Значки расширений и кнопку менеджера не трогаем: их щелчок сам закрывает или переключает попап.
+            // The extension popup closes on a click anywhere in the window outside it (address bar, tabs, sidebar).
+            // Extension icons and the manager button are left alone: their click closes or toggles the popup itself.
             if (_extPopup is { } pop && !IsInside(source, pop) && !IsInside(source, _pinnedPanel) && !IsInside(source, _extManagerButton)) pop.Close();
         }), true);
 
-        // Приложения, открытые у боковой панели или всплывающей, тоже получают пункты «найти по картинке».
+        // Apps opened at the sidebar or edge panel also get the "find by image" items.
         if (_isPrimary) Site.PageReady += (site, cw) =>
         {
-            // Адрес ссылки под курсором — плашкой программы в попапе или отдельном окне (где сейчас страница), а не строкой движка.
+            // The link address under the cursor is shown by the program's own plate in a popup or separate window (wherever the page is now), not by the engine's line.
             cw.Settings.IsStatusBarEnabled = false;
             cw.StatusBarTextChanged += (_, _) =>
             {
@@ -76,7 +76,7 @@ public sealed partial class MainWindow
         return false;
     }
 
-    /// <summary>Закрывает всё, что висит над страницей: подсказки адреса, папки закладок, историю, загрузки, уведомления, менеджер и попап расширений, окно синхронизации.</summary>
+    /// <summary>Closes everything hanging over the page: address suggestions, bookmark folders, history, downloads, notifications, extension manager and popup, sync window.</summary>
     private void CloseOverlays()
     {
         HideSuggestions();
@@ -93,7 +93,7 @@ public sealed partial class MainWindow
 
     private void ToggleHistory()
     {
-        if (IsIncognito) return; // история — профиля; у инкогнито её нет
+        if (IsIncognito) return; // history belongs to the profile; incognito has none
         if (_history == null) return;
         if (_history.IsOpen)
         {
@@ -111,8 +111,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Значок записи истории: приложения, в котором её открыли; сохранённый для самого сайта (значок открытой вкладки);
-    /// значок приложения с этого же сайта.
+    /// Icon of a history entry: of the app it was opened in; saved for the site itself (the icon of an open tab);
+    /// icon of an app from the same site.
     /// </summary>
     private async Task<ImageSource?> HistoryIconAsync(HistoryEntry entry)
     {

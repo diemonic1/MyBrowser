@@ -6,27 +6,27 @@ using System.Text.Json;
 namespace MyBrowser;
 
 /// <summary>
-/// Файлы профиля: profile.json, закладки, история, иконки, снимок рамки. У профиля без пароля это обычная папка,
-/// у профиля с паролем — файлы в памяти, которые на диск попадают только зашифрованными (data.vault).
-/// Пути относительные, с «/»: «icons/abc.png».
+/// Profile files: profile.json, bookmarks, history, icons, frame snapshot. For a profile without a password it is an ordinary folder,
+/// for a password-protected one the files are in memory and reach the disk only encrypted (data.vault).
+/// Paths are relative, with "/": "icons/abc.png".
 /// </summary>
 public abstract class ProfileFiles
 {
     public abstract byte[]? Read(string path);
     public abstract void Write(string path, byte[] data);
     public abstract void Delete(string path);
-    /// <summary>Файлы, путь которых начинается с <paramref name="prefix"/>.</summary>
+    /// <summary>Files whose path starts with <paramref name="prefix"/>.</summary>
     public abstract IEnumerable<string> List(string prefix);
-    /// <summary>Немедленно записать отложенные изменения.</summary>
+    /// <summary>Write postponed changes immediately.</summary>
     public virtual void Flush() { }
 
     public string? ReadText(string path) => Read(path) is { } b ? Encoding.UTF8.GetString(b) : null;
     public void WriteText(string path, string text) => Write(path, new UTF8Encoding(false).GetBytes(text));
 
     /// <summary>
-    /// Читает JSON-файл профиля. Основной файл не разбирается (испорчен) — берётся резервная копия .bak (у обычной папки).
-    /// Ничего не разобралось — null; испорченный файл при этом откладывается в сторону, чтобы следующая запись его не стёрла.
-    /// Закладки, история и загрузки тоже могут читать свои файлы так.
+    /// Reads a JSON file of the profile. If the main file does not parse (corrupt), the .bak backup is taken (for an ordinary folder).
+    /// Nothing parsed: null; the corrupt file is then set aside so that the next write does not erase it.
+    /// Bookmarks, history and downloads may read their files this way too.
     /// </summary>
     public T? ReadJson<T>(string path, JsonSerializerOptions options) where T : class
     {
@@ -37,40 +37,40 @@ public abstract class ProfileFiles
             {
                 if (JsonSerializer.Deserialize<T>(JsonFiles.StripBom(bytes).Span, options) is { } value) return value;
             }
-            catch (JsonException ex) { Journal.Log(new InvalidDataException("Файл профиля " + path + " испорчен, пробую резервную копию.", ex)); }
+            catch (JsonException ex) { Journal.Log(new InvalidDataException("The profile file " + path + " is corrupt, trying the backup copy.", ex)); }
             broken ??= bytes;
         }
         if (broken != null) KeepBroken(path, broken);
         return null;
     }
 
-    /// <summary>Содержимое файла и его резервных копий — по порядку, от свежего к старому.</summary>
+    /// <summary>Content of the file and its backup copies, in order from newest to oldest.</summary>
     protected virtual IEnumerable<byte[]> ReadCandidates(string path)
     {
         if (Read(path) is { } b) yield return b;
     }
 
-    /// <summary>Сохранить копию испорченного файла (у обычной папки это делает сама запись — см. JsonFiles.Write).</summary>
+    /// <summary>Keep a copy of a corrupt file (for an ordinary folder the write itself does this, see JsonFiles.Write).</summary>
     protected virtual void KeepBroken(string path, byte[] data) { }
 }
 
 /// <summary>
-/// Надёжная запись JSON-файлов: во временный файл и подмена, прежний файл становится .bak. Если на месте основного лежит
-/// испорченный файл (не нами записанный и не разбирается), он откладывается в «имя.broken-дата» — иначе подмена
-/// вытеснила бы им хорошую резервную копию.
+/// Reliable writing of JSON files: to a temporary file and swap, the old file becomes .bak. If a corrupt file lies in place of the main one
+/// (not written by us and not parsing), it is set aside as "name.broken-date", otherwise the swap
+/// would push the good backup copy out with it.
 /// </summary>
 public static class JsonFiles
 {
-    /// <summary>Файлы, которые записали мы сами: длина и время записи (такие заново не проверяем).</summary>
+    /// <summary>Files we wrote ourselves: length and write time (such ones are not checked again).</summary>
     private static readonly ConcurrentDictionary<string, (long Length, DateTime Time)> Ours = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, object> Locks = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Один файл пишет один поток за раз.</summary>
+    /// <summary>One file is written by one thread at a time.</summary>
     internal static object LockOf(string full) => Locks.GetOrAdd(full, _ => new object());
 
     /// <summary>
-    /// Записывает файл; ошибка — исключение. <paramref name="durable"/> — дождаться, пока данные лягут на диск
-    /// (для ключей профилей и смены пароля); обычным сохранениям хватает подмены через временный файл и .bak.
+    /// Writes a file; an error is an exception. <paramref name="durable"/>: wait until the data is on disk
+    /// (for profile keys and password change); for ordinary saves the swap through a temporary file and .bak is enough.
     /// </summary>
     public static void Write(string full, byte[] data, bool durable)
     {
@@ -91,10 +91,10 @@ public static class JsonFiles
                 try { File.Replace(tmp, full, bak, ignoreMetadataErrors: true); }
                 catch (IOException ex)
                 {
-                    // Подменить файл не дали (бывает, если программа запущена из «песочницы» другого приложения,
-                    // где AppData подменена копией) — тогда хотя бы перезаписываем его, чтобы изменения не терялись.
+                    // The file could not be swapped (happens if the program is run from another application's "sandbox",
+                    // where AppData is replaced with a copy), then at least overwrite it so that changes are not lost.
                     Journal.Log(ex);
-                    try { File.Copy(full, bak, overwrite: true); } catch { /* без резервной копии */ }
+                    try { File.Copy(full, bak, overwrite: true); } catch { /* without a backup copy */ }
                     File.Copy(tmp, full, overwrite: true);
                     File.Delete(tmp);
                 }
@@ -104,11 +104,11 @@ public static class JsonFiles
                 var info = new FileInfo(full);
                 Ours[full] = (info.Length, info.LastWriteTimeUtc);
             }
-            catch { /* проверим в следующий раз */ }
+            catch { /* check next time */ }
         }
     }
 
-    /// <summary>Откладывает испорченный файл в сторону: «имя.broken-ГГГГММДД-ЧЧММСС».</summary>
+    /// <summary>Sets a corrupt file aside: "name.broken-YYYYMMDD-HHMMSS".</summary>
     public static void KeepBroken(string full)
     {
         var aside = full + ".broken-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
@@ -116,12 +116,12 @@ public static class JsonFiles
         {
             if (File.Exists(aside)) aside += "-" + Guid.NewGuid().ToString("N")[..6];
             File.Move(full, aside);
-            Journal.Log(new InvalidDataException("Испорченный файл отложен: " + aside));
+            Journal.Log(new InvalidDataException("A corrupt file was set aside: " + aside));
         }
         catch (Exception ex)
         {
-            // Не переносится — хотя бы копия.
-            try { File.Copy(full, aside, overwrite: true); } catch { /* ничего не сделать */ }
+            // Cannot be moved, at least a copy.
+            try { File.Copy(full, aside, overwrite: true); } catch { /* nothing to be done */ }
             Journal.Log(ex);
         }
     }
@@ -137,7 +137,7 @@ public static class JsonFiles
         catch { return false; }
     }
 
-    /// <summary>Файл разбирается как JSON. Прочитать не удалось (занят) — считаем целым: не трогаем то, чего не видели.</summary>
+    /// <summary>The file parses as JSON. If it could not be read (busy), consider it intact: do not touch what we have not seen.</summary>
     public static bool IsValid(string full)
     {
         byte[] bytes;
@@ -154,7 +154,7 @@ public static class JsonFiles
     public static ReadOnlyMemory<byte> StripBom(byte[] bytes) =>
         bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? bytes.AsMemory(3) : bytes;
 
-    /// <summary>Читает файл, повторяя при временных ошибках (файл держит антивирус или индексатор). Нет файла — null.</summary>
+    /// <summary>Reads a file, retrying on temporary errors (held by an antivirus or indexer). No file: null.</summary>
     public static byte[]? ReadWithRetry(string full, int attempts = 5)
     {
         for (var attempt = 1; ; attempt++)
@@ -169,14 +169,14 @@ public static class JsonFiles
     }
 }
 
-/// <summary>Файлы профиля без пароля — обычная папка. JSON-файлы пишутся надёжно (JsonFiles): через временный файл и .bak.</summary>
+/// <summary>Files of a profile without a password: an ordinary folder. JSON files are written reliably (JsonFiles): through a temporary file and .bak.</summary>
 public sealed class FolderFiles : ProfileFiles
 {
     public string Root { get; }
 
     public FolderFiles(string root) => Root = root;
 
-    /// <summary>Полный путь файла профиля.</summary>
+    /// <summary>Full path of a profile file.</summary>
     public string PathOf(string path) => Path.Combine(Root, path.Replace('/', Path.DirectorySeparatorChar));
 
     public override byte[]? Read(string path)
@@ -202,19 +202,19 @@ public sealed class FolderFiles : ProfileFiles
         }
     }
 
-    /// <summary>Обычная запись: ошибка уходит в журнал.</summary>
+    /// <summary>Ordinary write: an error goes to the log.</summary>
     public override void Write(string path, byte[] data)
     {
         try { WriteChecked(path, data); }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Запись, которая сообщает об ошибке исключением (для мест, где потеря записи недопустима).</summary>
+    /// <summary>A write that reports an error with an exception (for places where losing the write is unacceptable).</summary>
     public void WriteChecked(string path, byte[] data, bool durable = false)
     {
         var full = PathOf(path);
         if (path.EndsWith(".json")) { JsonFiles.Write(full, data, durable); return; }
-        lock (JsonFiles.LockOf(full)) // значок сайта пишут несколько вкладок сразу
+        lock (JsonFiles.LockOf(full)) // several tabs write a site icon at once
         {
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             using var fs = OpenForWriting(full);
@@ -223,7 +223,7 @@ public sealed class FolderFiles : ProfileFiles
         }
     }
 
-    /// <summary>Файл как раз читают (мы сами, антивирус, индексатор) — это доли секунды: ещё несколько попыток.</summary>
+    /// <summary>The file is just being read (by us, an antivirus, the indexer): fractions of a second, a few more attempts.</summary>
     private static FileStream OpenForWriting(string full)
     {
         for (var attempt = 1; ; attempt++)
@@ -237,7 +237,7 @@ public sealed class FolderFiles : ProfileFiles
 
     public override void Delete(string path)
     {
-        try { File.Delete(PathOf(path)); } catch { /* не важно */ }
+        try { File.Delete(PathOf(path)); } catch { /* not important */ }
     }
 
     public override IEnumerable<string> List(string prefix)
@@ -251,9 +251,9 @@ public sealed class FolderFiles : ProfileFiles
 }
 
 /// <summary>
-/// Файлы профиля с паролем: живут в памяти, на диск — только зашифрованным файлом data.vault (открытым ключом профиля,
-/// поэтому для записи пароль не нужен). Запись откладывается на пару секунд, чтобы не шифровать всё на каждый щелчок:
-/// отсчёт идёт от первого изменения (новые изменения его не откладывают), после ошибки записи — с нарастающей паузой.
+/// Files of a password-protected profile: they live in memory and go to disk only as the encrypted data.vault (with the profile's public key,
+/// so no password is needed for writing). The write is delayed by a couple of seconds so as not to encrypt everything on every click:
+/// the countdown starts at the first change (new changes do not postpone it), after a write error with a growing pause.
 /// </summary>
 public sealed class VaultFiles : ProfileFiles
 {
@@ -262,24 +262,24 @@ public sealed class VaultFiles : ProfileFiles
     private readonly byte[] _publicKey;
     private readonly DateTime _stamp;
     private readonly object _lock = new();
-    /// <summary>Одна запись на диск за раз (таймер, Flush и Close не пишут одновременно).</summary>
+    /// <summary>One write to disk at a time (the timer, Flush and Close do not write simultaneously).</summary>
     private readonly object _flushLock = new();
     private readonly Timer _timer;
     private bool _dirty;
-    /// <summary>Номер изменения: запись снимка снимает «грязный» флаг, только если за время записи ничего не менялось.</summary>
+    /// <summary>Change number: writing a snapshot clears the "dirty" flag only if nothing changed during the write.</summary>
     private long _generation;
-    /// <summary>Таймер записи уже заведён — новые изменения его не переводят.</summary>
+    /// <summary>The write timer is already set, new changes do not reset it.</summary>
     private bool _armed;
     private int _failures;
     private bool _closed;
-    /// <summary>Содержимое забыто, таймер остановлен — этот объект больше нельзя открывать заново.</summary>
+    /// <summary>Content is forgotten and the timer stopped: this object can no longer be reopened.</summary>
     private bool _disposed;
 
-    // Порядок замков везде один: сначала Pending, потом _lock — иначе Open и Close могут ждать друг друга вечно.
+    // The lock order is the same everywhere: Pending first, then _lock, otherwise Open and Close may wait for each other forever.
 
     /// <summary>
-    /// Закрытые профили, чьи изменения не удалось записать: данные остаются в памяти, запись повторяется по таймеру,
-    /// при выходе (FlushPending) и при новом открытии профиля (берутся эти, свежие данные, а не старый файл).
+    /// Closed profiles whose changes could not be written: the data stays in memory, the write is retried by timer,
+    /// at exit (FlushPending) and when the profile is opened again (this fresh data is taken, not the old file).
     /// </summary>
     private static readonly List<VaultFiles> Pending = new();
 
@@ -292,13 +292,13 @@ public sealed class VaultFiles : ProfileFiles
         _timer = new Timer(_ => Flush());
     }
 
-    /// <summary>Открывает data.vault закрытым ключом (его нет — пустые файлы).</summary>
+    /// <summary>Opens data.vault with the private key (if there is none, empty files).</summary>
     public static VaultFiles Open(ProfileInfo p, byte[] privateKey)
     {
         var path = ProfileStore.DataVaultPath(p.Id);
         lock (Pending)
         {
-            // Прошлый сеанс не записался — его данные свежее файла на диске.
+            // The previous session was not written: its data is newer than the file on disk.
             var waiting = Pending.FirstOrDefault(v => string.Equals(v._vaultPath, path, StringComparison.OrdinalIgnoreCase));
             if (waiting != null)
             {
@@ -306,7 +306,7 @@ public sealed class VaultFiles : ProfileFiles
                 bool alive;
                 lock (waiting._lock)
                 {
-                    // Мог успеть записаться и забыть содержимое — тогда читаем файл заново.
+                    // It may have been written and the content forgotten meanwhile, then read the file anew.
                     alive = !waiting._disposed;
                     if (alive) waiting._closed = false;
                 }
@@ -340,21 +340,21 @@ public sealed class VaultFiles : ProfileFiles
     }
 
     /// <summary>
-    /// Дописывает текст в журнал внутри профиля (errors.log): чтение-дописывание под замком, размер ограничен —
-    /// старые записи отрезаются.
+    /// Appends text to the log inside the profile (errors.log): read and append under a lock, size is limited,
+    /// old entries are cut off.
     /// </summary>
     public void AppendLog(string path, string text, int maxBytes = 256 * 1024)
     {
         lock (_lock)
         {
-            if (_disposed) return; // профиль закрыт и забыт
+            if (_disposed) return; // the profile is closed and forgotten
             var add = Encoding.UTF8.GetBytes(text);
             _files.TryGetValue(path, out var old);
             old ??= [];
             var start = 0;
             if (old.Length + add.Length > maxBytes)
             {
-                // Оставляем последние ~3/4 лимита, с начала строки.
+                // Keep the last ~3/4 of the limit, from the start of a line.
                 start = Math.Min(old.Length, old.Length + add.Length - maxBytes * 3 / 4);
                 while (start > 0 && start < old.Length && old[start - 1] != (byte)'\n') start++;
             }
@@ -384,7 +384,7 @@ public sealed class VaultFiles : ProfileFiles
         _generation++;
     }
 
-    /// <summary>Заводит запись: через 2 с после первого изменения, после ошибок — позже (до минуты).</summary>
+    /// <summary>Schedules a write: 2 s after the first change, after errors later (up to a minute).</summary>
     private void Arm()
     {
         int delay;
@@ -394,21 +394,21 @@ public sealed class VaultFiles : ProfileFiles
             _armed = true;
             delay = (int)Math.Min(60_000, 2000 * Math.Pow(2, Math.Min(_failures, 5)));
         }
-        try { _timer.Change(delay, Timeout.Infinite); } catch (ObjectDisposedException) { /* профиль закрыт */ }
+        try { _timer.Change(delay, Timeout.Infinite); } catch (ObjectDisposedException) { /* the profile is closed */ }
     }
 
     public override void Flush()
     {
         try { FlushCore(); }
-        catch { return; /* ошибка уже в журнале, запись повторится */ }
+        catch { return; /* the error is already in the log, the write will be retried */ }
         bool finish;
         lock (_lock) finish = _closed && !_dirty && _files.Count > 0;
-        if (finish) Close(); // закрытый профиль наконец записался — забыть содержимое
+        if (finish) Close(); // a closed profile has finally been written, forget the content
     }
 
     /// <summary>
-    /// Шифрует снимок файлов и пишет его на диск. Снимок берётся под замком, а долгое шифрование и запись идут без него —
-    /// страницы и журнал в это время не ждут. Ошибка — исключение (и новая попытка позже).
+    /// Encrypts a snapshot of the files and writes it to disk. The snapshot is taken under the lock, while the long encryption and writing go without it:
+    /// pages and the log do not wait meanwhile. An error is an exception (and a new attempt later).
     /// </summary>
     private void FlushCore()
     {
@@ -420,7 +420,7 @@ public sealed class VaultFiles : ProfileFiles
             {
                 _armed = false;
                 if (!_dirty || _disposed) return;
-                // Массивы не меняются на месте (запись заменяет их новыми), поэтому хватает копии словаря.
+                // Arrays are not changed in place (a write replaces them with new ones), so a copy of the dictionary is enough.
                 snapshot = new Dictionary<string, byte[]>(_files);
                 generation = _generation;
             }
@@ -440,20 +440,20 @@ public sealed class VaultFiles : ProfileFiles
                 Arm();
                 throw;
             }
-            Arm(); // за время записи что-то поменялось — запишем и это
+            Arm(); // something changed during the write, write that too
         }
     }
 
-    /// <summary>Все файлы (для снятия пароля).</summary>
+    /// <summary>All files (for password removal).</summary>
     public Dictionary<string, byte[]> Snapshot()
     {
         lock (_lock) return new Dictionary<string, byte[]>(_files);
     }
 
     /// <summary>
-    /// Профиль закрыт: записать изменения и забыть содержимое. Не записалось (после нескольких попыток) — данные
-    /// не выбрасываются: остаются в памяти, запись повторяется в фоне и при выходе. Возвращает, записалось ли.
-    /// Вызывать не из потока интерфейса: шифрование и повторы занимают время.
+    /// The profile is closed: write the changes and forget the content. If not written (after several attempts), the data
+    /// is not thrown away: it stays in memory, the write is retried in the background and at exit. Returns whether it was written.
+    /// Do not call from the UI thread: encryption and retries take time.
     /// </summary>
     public bool Close()
     {
@@ -471,10 +471,10 @@ public sealed class VaultFiles : ProfileFiles
             lock (_lock)
             {
                 if (_disposed) return true;
-                if (!_closed) return true; // профиль успели открыть снова — данные живут дальше
+                if (!_closed) return true; // the profile was opened again in time, the data lives on
                 if (_dirty)
                 {
-                    Journal.Log(new IOException("Данные профиля с паролем не записались в " + _vaultPath + " — остаются в памяти, запись повторится."));
+                    Journal.Log(new IOException("Data of a password-protected profile was not written to " + _vaultPath + ", it stays in memory and the write will be retried."));
                     if (!Pending.Contains(this)) Pending.Add(this);
                     return false;
                 }
@@ -485,7 +485,7 @@ public sealed class VaultFiles : ProfileFiles
         return true;
     }
 
-    /// <summary>Забыть содержимое (под обоими замками).</summary>
+    /// <summary>Forget the content (under both locks).</summary>
     private void ForgetLocked()
     {
         foreach (var b in _files.Values) Array.Clear(b);
@@ -496,8 +496,8 @@ public sealed class VaultFiles : ProfileFiles
     }
 
     /// <summary>
-    /// Выбросить без записи: данные уже перенесены в другое место (пароль снят). Иначе отложенная запись могла бы
-    /// позже воскресить удалённый data.vault старым ключом.
+    /// Discard without writing: the data has already been moved elsewhere (the password was removed). Otherwise a delayed write could
+    /// later resurrect the deleted data.vault with the old key.
     /// </summary>
     public void Discard()
     {
@@ -507,11 +507,11 @@ public sealed class VaultFiles : ProfileFiles
                 ForgetLocked();
                 Pending.Remove(this);
             }
-        lock (_flushLock) { } // дождаться записи, если она как раз идёт
+        lock (_flushLock) { } // wait for a write, if one is going on
         _timer.Dispose();
     }
 
-    /// <summary>Выбросить незаписанный сеанс профиля (если есть) — перед установкой нового пароля.</summary>
+    /// <summary>Discard an unwritten profile session (if any), before setting a new password.</summary>
     public static void DiscardPending(string profileId)
     {
         var path = ProfileStore.DataVaultPath(profileId);
@@ -520,13 +520,13 @@ public sealed class VaultFiles : ProfileFiles
         foreach (var v in stale) v.Discard();
     }
 
-    /// <summary>Есть закрытые профили, чьи данные только в памяти: на диск они не записались.</summary>
+    /// <summary>There are closed profiles whose data is only in memory: it was not written to disk.</summary>
     public static bool HasPending
     {
         get { lock (Pending) return Pending.Count > 0; }
     }
 
-    /// <summary>Выход из программы: ещё раз записать то, что не записалось при закрытии профилей. Осталось ли что-то — <see cref="HasPending"/>.</summary>
+    /// <summary>Program exit: write once more what was not written when profiles were closed. Whether anything remains is <see cref="HasPending"/>.</summary>
     public static void FlushPending()
     {
         List<VaultFiles> list;

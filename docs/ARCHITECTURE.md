@@ -1,940 +1,940 @@
-# Устройство MyBrowser (WinUI 3)
+# How MyBrowser is built (WinUI 3)
 
-Программа — WinUI 3 (Windows App SDK 1.8, .NET 9, без MSIX) + WebView2. Перенос с WPF закончен в декабре 2026 (версия 2.0.47),
-ветка `winui3` влита в `main`. Старая версия на WPF лежит в `Legacy/` только для сверки («как это было») и в сборку не входит.
-Журнал переноса, план восстановления и построчная сверка со старой версией удалены из `docs/` — они есть в истории git
-(последний коммит с ними — «Этап 20: …», файлы `docs/WINUI3_PLAN.md`, `WINUI3_PROGRESS.md`, `RESTORE_PLAN.md`, `WPF_PARITY.md`).
-Там же план и журнал большой работы над инкогнито, быстрым открытием и вкладками других профилей (декабрь 2026, выполнен целиком):
-`git show e9e026a:docs/incognito/PROGRESS.md` (замеры, пробы, решения по этапам), рядом `PLAN.md` и `CHECK.md`. «Этап N» в пунктах 60–80 — его этапы.
+The program is WinUI 3 (Windows App SDK 1.8, .NET 9, no MSIX) + WebView2. The port from WPF was finished in December 2026 (version 2.0.47),
+the `winui3` branch is merged into `main`. The old WPF version lives in `Legacy/` only for comparison ("how it used to be") and is not part of the build.
+The port journal, the recovery plan and the line-by-line comparison with the old version have been removed from `docs/`; they are in git history
+(the last commit that has them is "Этап 20: …", files `docs/WINUI3_PLAN.md`, `WINUI3_PROGRESS.md`, `RESTORE_PLAN.md`, `WPF_PARITY.md`).
+Also there are the plan and journal of the large work on incognito, fast opening and other profiles' tabs (December 2026, completed in full):
+`git show e9e026a:docs/incognito/PROGRESS.md` (measurements, probes, decisions by stage), with `PLAN.md` and `CHECK.md` next to it. "Stage N" in items 60–80 means its stages.
 
-Словарь понятий — в `CLAUDE.md` и в начале `Core/Models.cs`. Правила работы агента — в `AGENTS.md`.
+The glossary of terms is in `CLAUDE.md` and at the start of `Core/Models.cs`. The agent's working rules are in `AGENTS.md`.
 
-## Главные правила
+## Main rules
 
-### Костыли WPF не переносятся
+### WPF crutches are not carried over
 
-Всё, что в WPF-версии прятало мигание и обходило «страница — отдельное окно», здесь не нужно: страница WebView2 — обычный элемент в дереве XAML.
+Everything in the WPF version that hid flicker and worked around "the page is a separate window" is not needed here: a WebView2 page is an ordinary element in the XAML tree.
 
-| Костыль в WPF | Что вместо него |
+| Crutch in WPF | What replaces it |
 |---|---|
-| Снимок страницы на подложке (`PageView`: `FreezeAsync` / `UnfreezeLater`) | Ничего: обычный `WebView2` из WinUI |
-| Скрытое окно за краем экрана для фоновых вкладок (`TabParking`) | Страница фоновой вкладки живёт в дереве скрытой |
-| Отдельные окна без рамки вместо панелей над страницей (история, подсказки, адрес ссылки) | Обычные элементы поверх страницы внутри окна |
-| Окно-тень (`ShadowWindow`), окна-ручки (`ResizeGrips`) | Тень композиции (`PanelShadow`), ручки внутри окна |
+| A snapshot of the page on a backdrop (`PageView`: `FreezeAsync` / `UnfreezeLater`) | Nothing: the ordinary WinUI `WebView2` |
+| A hidden window beyond the screen edge for background tabs (`TabParking`) | A background tab's page lives in the tree, hidden |
+| Separate borderless windows instead of panels over the page (history, suggestions, link address) | Ordinary elements over the page inside the window |
+| Shadow window (`ShadowWindow`), handle windows (`ResizeGrips`) | Composition shadow (`PanelShadow`), handles inside the window |
 
-Если что-то мигает и хочется прикрутить снимок, подложку или отдельное окно — остановиться и обсудить: выбран не тот способ.
+If something flickers and you are tempted to bolt on a snapshot, a backdrop or a separate window, stop and discuss: the wrong approach has been chosen.
 
-### Живой и быстрый интерфейс
+### A lively and fast interface
 
-- На каждое действие — видимая реакция (наведение, нажатие, открытие, перетаскивание).
-- Анимации быстрые: наведение 60–100 мс, появление 120–180 мс, исчезновение 80–120 мс, ничего длиннее 250 мс; кривая «быстрый старт, мягкий конец».
-- Анимации — через композицию (`Motion.cs`), чтобы не дёргались, когда поток интерфейса занят; поток интерфейса не блокировать (файлы, сеть, иконки — асинхронно).
-- Анимацию можно прервать и повернуть назад с текущего места.
+- Every action gets a visible reaction (hover, press, opening, dragging).
+- Animations are fast: hover 60–100 ms, appearance 120–180 ms, disappearance 80–120 ms, nothing longer than 250 ms; curve "quick start, soft end".
+- Animations go through composition (`Motion.cs`) so they do not stutter when the UI thread is busy; do not block the UI thread (files, network, icons are asynchronous).
+- An animation can be interrupted and reversed from where it currently is.
 
-### Окна-вопросы — только свои
+### Question windows: our own only
 
-Никаких `MessageBox` и системных диалогов с вопросами: `DialogHost` (`Info`, `Choose`, `Custom`) в оформлении программы, стопкой, над окном, где спросили.
+No `MessageBox` and no system question dialogs: `DialogHost` (`Info`, `Choose`, `Custom`) styled like the program, stacked, above the window where the question was asked.
 
-## Сборка и данные
+## Build and data
 
-- `MyBrowser.csproj` (корень) подключает ядро `Core/MyBrowser.Core.csproj`. Собирать только с `-r win-x64` (иначе `WMC9999` из-за Win2D);
-  релиз и запуск — `release.ps1` (правила — в `AGENTS.md`).
-- Данные: `Store.Dir` (`%APPDATA%\MyBrowser`: `config.json`, профили `profiles\<id>`, `errors.log`) и `Store.WebDataDir`
-  (`%LOCALAPPDATA%\MyBrowser`: движок WebView2). Всё новое хранить только там — тогда оно попадает в экспорт/импорт (`DataTransfer`), кэши — в `DataTransfer.SkipDirs`.
-- `Core/OpenTrace.cs` — журнал шагов открытия `Store.Dir\open-trace.log`: запуск, смена профиля, первый показ окон из трея и смены рамки с причиной, 60 с от начала.
-  `Begin` начинает запись, `Step` — шаг, `Once` — только первый такой шаг. Писать туда можно лишь названия шагов и числа: ни имён, ни адресов, ни заголовков, ни дат.
-  В экспорт не входит. Время самого файла всегда 01.01.2000: настоящее выдавало бы, когда открывали профиль с паролем. Подробные записи о рамке временные
-  (убрать, когда пользователь скажет, что открытие и рамка окон его устраивают).
-- `NextStore.cs` при первом запуске один раз делает резервную копию данных WPF-версии (`MyBrowser.backup-wpf`, маркер `winui3-backup.txt`).
+- `MyBrowser.csproj` (root) references the core `Core/MyBrowser.Core.csproj`. Build only with `-r win-x64` (otherwise `WMC9999` because of Win2D);
+  release and launch: `release.ps1` (rules in `AGENTS.md`).
+- Data: `Store.Dir` (`%APPDATA%\MyBrowser`: `config.json`, profiles `profiles\<id>`, `errors.log`) and `Store.WebDataDir`
+  (`%LOCALAPPDATA%\MyBrowser`: the WebView2 engine). Store everything new only there, so that it gets into export/import (`DataTransfer`); caches go into `DataTransfer.SkipDirs`.
+- `Core/OpenTrace.cs` is a log of opening steps `Store.Dir\open-trace.log`: startup, profile switch, first show of windows from the tray and frame changes with the reason, 60 s from the beginning.
+  `Begin` starts the record, `Step` is a step, `Once` only the first such step. Only step names and numbers may be written there: no names, addresses, titles or dates.
+  It is not part of export. The file's own timestamp is always 01.01.2000: a real one would reveal when a password-protected profile was opened. The detailed frame records are temporary
+  (remove once the user says the opening and the window frame are fine).
+- `NextStore.cs` makes a one-time backup of the WPF version's data on first launch (`MyBrowser.backup-wpf`, marker `winui3-backup.txt`).
 
-### Раскладка файлов программы (`Layout.targets`)
+### Layout of the program files (`Layout.targets`)
 
-В `publish` лежат только `MyBrowser.exe` и папка `app` со всем остальным (около 100 файлов вместо 350). Второго exe-запускателя нет: процесс один,
-путь к exe прежний (`Environment.ProcessPath` — корень), а `AppContext.BaseDirectory` — папка `app`, поэтому `Assets` ищутся от него.
+`publish` contains only `MyBrowser.exe` and the `app` folder with everything else (about 100 files instead of 350). There is no second launcher exe: one process,
+the exe path is unchanged (`Environment.ProcessPath` is the root) and `AppContext.BaseDirectory` is the `app` folder, so `Assets` are looked up from it.
 
-- **exe → dll.** В заготовке exe от .NET есть место под путь к главной dll; после публикации туда вписывается `app\MyBrowser.dll` (задача `LayoutPatchExe`).
-- **Библиотеки Windows App SDK.** Windows ищет их рядом с exe, поэтому в манифесте у каждой стоит `loadFrom="%MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY%…"`
-  (`LayoutRedirectManifest`). Переменную ставит сам SDK до `Main`; так же он делает для сборки одним файлом. В манифесте должны быть **все** его dll, не только с классами WinRT.
-- **Разметка окон** вне папки exe находится только под именем `resources.pri` (не `MyBrowser.pri`), иначе WinUI падает при запуске с `0xc000027b`.
-- **Не попадает в сборку:** `.winmd`, языки кроме `en-us` и `ru-RU` (`LayoutLanguages`), нейросети, виджеты, установщики (`LayoutUnused`; управляемые части — `ExcludeAssets="all"` в csproj).
-  Файлы, перечисленные в `MyBrowser.deps.json`, так убирать нельзя: .NET откажется запускать программу. Обновили Windows App SDK — обновить версии трёх исключённых пакетов в csproj
-  и проверить, что программа запускается. Понадобилось что-то из исключённого (например, DWriteCore) — убрать из `LayoutUnused`.
-- `release.ps1` собирает в `obj\publish-new` и подменяет `publish\app` и exe только после удачной сборки, поэтому старые файлы не копятся.
+- **exe → dll.** The .NET exe stub has room for the path to the main dll; after publishing, `app\MyBrowser.dll` is written there (task `LayoutPatchExe`).
+- **Windows App SDK libraries.** Windows looks for them next to the exe, so in the manifest each has `loadFrom="%MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY%…"`
+  (`LayoutRedirectManifest`). The SDK itself sets the variable before `Main`; it does the same for single-file builds. The manifest must list **all** its dlls, not only those with WinRT classes.
+- **Window markup** outside the exe folder is found only under the name `resources.pri` (not `MyBrowser.pri`), otherwise WinUI crashes on startup with `0xc000027b`.
+- **Left out of the build:** `.winmd`, languages other than `en-us` and `ru-RU` (`LayoutLanguages`), neural networks, widgets, installers (`LayoutUnused`; managed parts via `ExcludeAssets="all"` in the csproj).
+  Files listed in `MyBrowser.deps.json` cannot be removed this way: .NET will refuse to start the program. When Windows App SDK is updated, update the versions of the three excluded packages in the csproj
+  and check that the program starts. If something excluded is needed (e.g. DWriteCore), remove it from `LayoutUnused`.
+- `release.ps1` builds into `obj\publish-new` and replaces `publish\app` and the exe only after a successful build, so old files do not pile up.
 
-## Ядро (`Core`, пространство имён `MyBrowser`)
+## Core (`Core`, namespace `MyBrowser`)
 
-Без WPF, WinUI и WebView2. `Models.cs` (словарь, настройки, `Store`, `SaveQueue`, `UrlUtil`, `BadgeParser`), `Profiles.cs`, `ProfileFiles.cs`,
-`ProfileVault.cs`, `WorkFolder.cs` (рабочая папка профиля с паролем), `UnpackProgress.cs` (ход её распаковки), `ProfileRecovery.cs`, `Bookmarks.cs`, `BrowsingHistory.cs`, `DataTransfer.cs`, `Sync/` (синхронизация, раздел ниже),
-`Catalog.cs`, `KeyboardLayout.cs`, `OpenTrace.cs`, `Extensions/` (библиотека и пакет расширений). `Platform.cs` — что зависит от интерфейса:
-`Journal` (errors.log), `Images`, `UiTimer`. Картинки в моделях — типа `object`.
+No WPF, WinUI or WebView2. `Models.cs` (glossary, settings, `Store`, `SaveQueue`, `UrlUtil`, `BadgeParser`), `Profiles.cs`, `ProfileFiles.cs`,
+`ProfileVault.cs`, `WorkFolder.cs` (work folder of a password-protected profile), `UnpackProgress.cs` (progress of unpacking it), `ProfileRecovery.cs`, `Bookmarks.cs`, `BrowsingHistory.cs`, `DataTransfer.cs`, `Sync/` (sync, section below),
+`Catalog.cs`, `KeyboardLayout.cs`, `OpenTrace.cs`, `Extensions/` (extension library and package). `Platform.cs` holds what depends on the interface:
+`Journal` (errors.log), `Images`, `UiTimer`. Pictures in models are of type `object`.
 
-## Отчёты об ошибках (BugSnag)
+## Error reports (BugSnag)
 
-`Core/ErrorReports.cs` — отправка, `Core/ErrorReportsKey.cs` — ключ проекта (только отправляет, прочитать по нему ничего нельзя),
-`ErrorConsent.cs` — вопрос при первом запуске и выключатель (Настройки → Общие).
+`Core/ErrorReports.cs` does the sending, `Core/ErrorReportsKey.cs` is the project key (send-only, nothing can be read with it),
+`ErrorConsent.cs` is the question on first launch and the switch (Settings → General).
 
-- **Согласие** — `AppConfig.ErrorReports`: `null` — не спрашивали (спросит, когда окно на экране; Esc — снова при следующем запуске), отказ
-  подтверждается вторым вопросом. Не синхронизируется. Без согласия не собирается ничего, при отказе очередь удаляется.
-- **Что отправляется:** ошибки, которых никто не ждал (`UnhandledException`, фоновые потоки, забытые задачи), сбой запуска, падение движка
-  (`EngineDied`). Не весь `Journal.Log`: там много заметок, а число событий по тарифу ограничено. Не больше 20 за запуск, одинаковые — один раз,
-  отмена и ошибки сети — никогда. Новое важное место — `ErrorReports.Report(ex)` рядом с `Journal.Log(ex)`.
-- **Жёсткие падения** (`ucrtbase`, `coreclr`, WinUI) .NET не ловит. При следующем запуске они берутся из журнала Windows (Application Error, 1000):
-  библиотека, код и смещение → `NativeCrash c0000409`. Код `e0434352` пропускается — это исключение .NET, о нём отчёт уже есть.
-- **Приватность.** `Clean` убирает из текста адреса, пути, всё в кавычках, почту, IP, имена сайтов, пользователя и компьютера. Пока открыт профиль с паролем
-  (`Paused`), не отправляется ничего, и падение в это время тоже (метка `private.txt`). Добавляя поле в отчёт — сверить с текстом `ErrorConsent.What`.
-- **Почему не пакет `Bugsnag`:** он сам добавляет имя компьютера и сам решает, что слать. Запрос к `https://notify.bugsnag.com` простой (версия данных 5).
-- **Очередь** — `Store.WebDataDir\ErrorReports`, файл удаляется после ответа сервера; в экспорт не входит.
-- **Android** (будет на Kotlin) шлёт в тот же проект своим SDK: тот же ключ и `appType = "android"`; Windows — `app.type = windows`, по нему и фильтровать.
+- **Consent** is `AppConfig.ErrorReports`: `null` means not asked yet (asks once the window is on screen; Esc means ask again at the next launch), a refusal
+  is confirmed by a second question. Not synced. Without consent nothing is collected; on refusal the queue is deleted.
+- **What is sent:** errors nobody expected (`UnhandledException`, background threads, forgotten tasks), startup failure, engine crash
+  (`EngineDied`). Not all of `Journal.Log`: it has many notes, and the plan limits the number of events. No more than 20 per launch, identical ones once,
+  cancellation and network errors never. For a new important spot, put `ErrorReports.Report(ex)` next to `Journal.Log(ex)`.
+- **Hard crashes** (`ucrtbase`, `coreclr`, WinUI) are not caught by .NET. At the next launch they are taken from the Windows log (Application Error, 1000):
+  library, code and offset → `NativeCrash c0000409`. Code `e0434352` is skipped: it is a .NET exception, already reported.
+- **Privacy.** `Clean` strips addresses, paths, everything in quotes, emails, IPs, site, user and computer names from the text. While a password-protected profile is open
+  (`Paused`), nothing is sent, including a crash at that time (marker `private.txt`). When adding a field to the report, check it against the text of `ErrorConsent.What`.
+- **Why not the `Bugsnag` package:** it adds the computer name by itself and decides by itself what to send. The request to `https://notify.bugsnag.com` is simple (payload version 5).
+- **Queue**: `Store.WebDataDir\ErrorReports`, a file is deleted after the server replies; not part of export.
+- **Android** (will be in Kotlin) sends to the same project with its own SDK: same key and `appType = "android"`; Windows uses `app.type = windows`, filter by that.
 
-## Обычные тесты (`run-tests.ps1`, `UnitTests/`)
+## Ordinary tests (`run-tests.ps1`, `UnitTests/`)
 
-`powershell -ExecutionPolicy Bypass -File run-tests.ps1` — логика без сети и окон; `run-tests.ps1 Bookmark` — только классы с этим словом.
-Код выхода: 0 — прошло, 1 — есть упавшие, 3 — не собралось, не запустилось или зависло (предел 2 минуты на тест). xUnit, поэтому видны и в «Тестах» Visual Studio.
+`powershell -ExecutionPolicy Bypass -File run-tests.ps1` runs logic without network or windows; `run-tests.ps1 Bookmark` runs only classes containing that word.
+Exit code: 0 passed, 1 some failed, 3 did not build, did not start or hung (limit 2 minutes per test). xUnit, so they also show in Visual Studio's "Tests".
 
-- **Данные пользователя не задеваются:** `TestData` при загрузке сборки ставит `Store.TestRoot` (internal) — обе папки данных уходят во временную;
-  это проверяет `SafetyTests`. Не писать тестов с настоящими путями и с `ProfileVault.UnsealFolder` (EFS завёл бы пользователю сертификат); без EFS — `UnpackInto` и `WorkFolder.Open(protect:)`.
-- Классы идут по очереди (`xunit.runner.json`): хранилище у них одно на процесс. Имена тестов — фразы на русском, их и показывает отчёт.
-- `SyncVectorsTests` — `docs/sync-vectors.json`, общие с Android: упало — изменился протокол, править нужно обе программы.
-- `SyncDevicesTests` — настоящий `SyncEngine` на нескольких устройствах с облаком в памяти; `S3ClientTests` — поддельный сервер.
-- Проверяются `Core` и подключённые ссылкой `SiteSuggest.cs`, `ServiceList.cs`. **Не проверяется** всё, что зависит от WinUI и WebView2:
-  окна, вкладки, меню, `SyncHub`, скрипты страниц.
+- **User data is not touched:** `TestData` sets `Store.TestRoot` (internal) when the assembly loads, so both data folders go to a temporary one;
+  `SafetyTests` checks this. Do not write tests with real paths or with `ProfileVault.UnsealFolder` (EFS would create a certificate for the user); without EFS use `UnpackInto` and `WorkFolder.Open(protect:)`.
+- Classes run one after another (`xunit.runner.json`): they share one storage per process. Test names are English phrases joined with `_`, and the report shows them.
+- `SyncVectorsTests`: `docs/sync-vectors.json`, shared with Android: a failure means the protocol changed, both programs have to be fixed.
+- `SyncDevicesTests` runs the real `SyncEngine` on several devices with an in-memory cloud; `S3ClientTests` uses a fake server.
+- `Core` and the linked `SiteSuggest.cs`, `ServiceList.cs` are tested. Everything depending on WinUI and WebView2 is **not tested**:
+  windows, tabs, menus, `SyncHub`, page scripts.
 
-## Проверка внешних сервисов (`check-services.ps1`, `Tests/`)
+## Checking external services (`check-services.ps1`, `Tests/`)
 
-`powershell -ExecutionPolicy Bypass -File check-services.ps1` — настоящими запросами проверяет все сервисы, к которым привязана программа, и
-печатает, что отвалилось, почему, чего не будет у пользователя и где это в коде. Программу и данные пользователя не трогает.
+`powershell -ExecutionPolicy Bypass -File check-services.ps1` checks with real requests all services the program depends on, and
+prints what broke, why, what the user will lack and where it is in the code. It does not touch the program or user data.
 
-- `Tests/Checks.cs` — список проверок (**новая привязка к сервису — добавить сюда**), `Reason.cs` — причины словами, `Program.cs` — вывод.
-- Проверяется код самой программы: `Core` и подключённые ссылкой `OpenMeteo.cs`, `SiteSuggest.cs`, `ServiceList.cs` (поэтому им нельзя зависеть
-  от WinUI и профиля; значки, которым нужен профиль, — в `SiteSuggest.Icons.cs`). Адреса табло берутся из `tablo.js`.
-- Методы `Fetch…` бросают исключение, а обёртки для интерфейса его глотают: иначе причину сбоя не узнать.
-- Не проверяется: вставка картинки в Яндекс и кнопка «Установить» в магазине (нужен движок), приём отчёта и ключ BugSnag (отчёт не шлётся нарочно).
-- 2026-12-25: `notify.bugsnag.com` с компьютера разработчика обрывает TLS, хотя `www.bugsnag.com` открывается — похоже на блокировку в сети.
-- Для Android — такой же `check-services.ps1` в его папке.
+- `Tests/Checks.cs` is the list of checks (**a new dependency on a service: add it here**), `Reason.cs` puts reasons into words, `Program.cs` does the output.
+- The program's own code is tested: `Core` and the linked `OpenMeteo.cs`, `SiteSuggest.cs`, `ServiceList.cs` (so they must not depend
+  on WinUI or a profile; icons that need a profile are in `SiteSuggest.Icons.cs`). Tablo addresses are taken from `tablo.js`.
+- `Fetch…` methods throw an exception, while the wrappers for the interface swallow it: otherwise the cause of a failure cannot be learned.
+- Not checked: pasting a picture into Yandex and the "Install" button in the store (needs the engine), report acceptance and the BugSnag key (a report is deliberately not sent).
+- 2026-12-25: `notify.bugsnag.com` drops TLS from the developer's computer although `www.bugsnag.com` opens; looks like blocking in the network.
+- For Android there is the same kind of `check-services.ps1` in its folder.
 
-## Файлы программы
+## Program files
 
-| Файл | Что делает |
+| File | What it does |
 |---|---|
-| `Program.cs` | Свой `Main`: одна копия (мьютекс `Local\MyBrowser.SingleInstance`, общий со старой версией), ключ `--exit` (событие), запуск XAML |
-| `Downloads.cs` | Менеджер загрузок (`DownloadRecord`, `DownloadList` — список одного владельца, `Downloads`): подключение `DownloadStarting`, скорость раз в секунду, сохранение в `downloads.json` профиля |
-| `LoadBar.cs` | Полоска хода открытия профиля и инкогнито под надписью (п. 73), шаги — `Core/OpenProgress.cs` |
-| `DownloadsPanel.cs` | Карточка списка загрузок на слое над страницей; `FileIcons` — значки типов файлов из Windows |
-| `MainWindow.Downloads.cs` | Кнопка со счётчиком в панели навигации, сообщение «Скачивается/Скачано», `WireDownloads`, «Скачать снова» через фоновую вкладку |
-| `Notifier.cs` | Очередь уведомлений (стопка до 4), история на 10, звук через winmm (`Assets/notify.wav`), «не беспокоить», тихий режим при трансляции экрана |
-| `ToastWindow.cs` | Окно одного уведомления (без фокуса, поверх всех); шестерёнка открывает меню «не беспокоить» (`Look.Menu`, окно-попап; пункты и значение — общие с настройками, `SetDnd`): пока меню открыто, уведомление не уходит; окно не активное, поэтому щелчок мимо ловится опросом кнопки мыши (`OnOutsideTick`, `Native.BelongsTo`) и сразу убирает уведомление |
-| `NotifyPanel.cs` | Карточка колокольчика: статус «не беспокоить», кнопки, история |
-| `TrayIcon.cs` | Значок в трее на Shell_NotifyIcon и невидимом окне (без WinForms); меню — системное `TrackPopupMenu`; красная точка рисуется в пикселях |
-| `NotifyScripts.cs`, `ScreenShare.cs` | Скрипт подмены Notification API для приложений (копия WPF-версии); определение трансляции экрана |
-| `MainWindow.Notifications.cs` | Колокольчик, «не беспокоить», разбор уведомлений приложений и вкладок, уведомление по счётчику, закрытие в трей |
-| `App.xaml(.cs)` | Палитра WPF-версии, стиль подсказок; запуск (копирование данных → `Session` → окно → панель → профиль), `SwitchProfileAsync`, `ExitApp` |
-| `NextStore.cs` | Разовая резервная копия данных WPF-версии при первом запуске новой (`MyBrowser.backup-wpf`) |
-| `Session.cs` | Открытые `config.json` и профиль; сохранение не чаще раза в полсекунды (`SaveSoon`), вкладки спрашивает у окна |
-| `MainWindow.Session.cs` | Место окна, восстановление вкладок (страница грузится при первом открытии — `PendingUrl`), закрытые вкладки, меню вкладки, меню профилей |
-| `TabIcons.cs` | Значки сайтов вкладок в файлах профиля (`tab-icons/`) |
-| `ProfileBadge.cs`, `ColorText.cs` | Аватарка профиля; цвета из настроек и цвет буквы |
-| `OtherProfiles.cs`, `MainWindow.OtherProfiles.cs`, `Core/OtherProfileTabs.cs` | Вкладки другого профиля в окне открытого (п. 72) |
-| `MainWindow.ProfileWindow.cs`, `Core/ProfileWindows.cs` | Окно другого профиля и его передача, когда профиль делают основным (п. 77) |
-| `IncognitoSession.cs`, `MainWindow.Incognito.cs`, `Core/IncognitoFolders.cs` | Окно и сессия инкогнито (п. 69) |
-| `IncognitoMask.cs`, `Assets/licenses` | Значок инкогнито (улыбающаяся маска, выбрана пользователем): `Line`, `ForTab` (серая, за иконкой сайта), `Badge` (белая на круге); там же цвета. Подбор — стенд `development materials/incognito-color.html`. Лицензии чужого, что вошло в программу |
-| `TabOwnerFrame.cs`, `SpecialTabSample.cs`, `Core/SpecialTab.cs` | Вид особой вкладки (инкогнито, другой профиль), его размеры и предпросмотр в настройках — п. 67 |
-| `Site.cs` | `Site` — приложение поверх `SiteConfig`: иконка, буква, страница, счётчик из заголовка `(N)` |
-| `EngineHost.cs` | `EngineHosts` — реестр движков по папкам; `EngineHost` — один движок (окружение, процесс, подключение страниц, завершение, падение; профиль WebView2 **`main`**); `Engine` — движок открытого профиля (п. 66) |
-| `TabContext.cs`, `Core/PageStore.cs` | Владелец страницы: каким движком открывать и куда писать историю, значки, загрузки, звук сайтов (п. 66) |
-| `Native.cs` | `MakeOverlay` (окно-«всплывающее» без рамки + layered + DWM без рамки/тени), `SetClickThrough`, `Cloak`, мониторы, курсор, полноэкранное окно, `MouseWatcher` (хук мыши в своём потоке) |
-| `NotchShape.cs` | Контур «чёлки» (как `NotchGeometry`) одного строения для анимации пути; ломаная для проверки попадания |
-| `EdgePanelWindow.cs` | Всплывающая панель: окно размером с открытую панель + поле под тень; контур анимирует композиция (`PathKeyFrameAnimation`); тень, свет, иконки как в `EdgePanel.xaml` |
-| `EdgeController.cs` | Когда панель выезжает/прячется (как старый `EdgeController`), раскладки и место попапа, щелчок мимо — скрыть попап. Попап открывается от «якоря» `PopupAnchor` (всплывающая панель или боковая панель окна — `SidebarAnchor`, `OpenFromSidebar`); место запоминается отдельно для каждого |
-| `AppTile.cs` | Иконка приложения (подсветка, нажатие, «загружено», «открыто», счётчик) — общая для всплывающей и боковой панели; `TileLook.ForSidebar` |
-| `MainWindow.xaml(.cs)` | Окно браузера: своя шапка (`SetBorderAndTitleBar(true,false)`; заголовок — зоны `InputNonClientPointerSource`, `UpdateCaption`), кнопки окна, строка адреса (TextBox без оформления WinUI), стартовая страница (не вкладка), страница на каждую вкладку, адрес ссылки, боковая панель, горячие клавиши |
-| `TabStrip.cs` | Полоса вкладок на холсте: ширина как в старой (44–220), появление/закрытие/съезд/перетаскивание — анимации композиции. Высота вкладки — настройка `TabHeight` (26–41, по умолчанию 28). Отступы постоянные: сверху `TabTop` (5), снизу столько же даёт строка адреса (поле 32 в строке 42). Высота шапки (`RowHeight`) = вкладка + 5, под неё подгоняются кнопки шапки (`MainWindow.SizeTitleButtons`) |
-| `Core/Localization/`, `Locales/` | Тексты интерфейса по языкам, выбор языка, даты и числа — `docs/LOCALIZATION.md`, п. 75 |
-| `EmojiPicker.cs`, `Core/Emoji/` | Смайлики-реакции на вкладках (`UiSettings.TabReactions`): строка в меню вкладки и окно со всеми смайликами. Список и слова для поиска — `Locales/emoji/<язык>.txt`, последние выбранные — `AppConfig.RecentEmoji`. Смайлик хранится в `TabState.Reaction` только внутри `ProfileData.Windows`; в общий список вкладок (`CollectAllTabs`, уходит в синхронизацию) не пишется. Он свисает с вкладки на строку адреса, поэтому шапка в `Root` стоит после строки адреса |
-| `Apps.cs`, `IconFetch.cs` | Список приложений профиля (`Apps.All`, общий для обеих панелей), добавить/удалить/за «⋯», событие `Changed` перестраивает панели; поиск значка у самого сайта (WinRT-декодер, PNG до 128 px) |
-| `BookmarkIconFetch.cs` | Фоновая загрузка недостающих иконок закладок: после открытия профиля и правок закладок, по 4 сайта сразу. Запрашивается только корень сайта, не адрес закладки (GET по адресу запускал вебхуки пользователя); локальные сети пропускаются — и по адресу, и по ответу DNS. Неудачи — `bookmark-icon-misses.json` профиля, повтор через 3 дня |
-| `AppMenu.cs`, `MoreTile.cs`, `ExtraFlyout.cs` | Меню приложения (правая кнопка); кнопка «⋯»; карточка дополнительных приложений — своё окно поверх всех (у всплывающей панели окно маленькое), открывает и закрывает её `EdgeController.FlyoutTick` |
-| `FileDropHint.cs`, `MainWindow.Apps.cs`, `DialogHost.AddSite.cs` | Подсказка «Открыть в …» (сквозное окно у курсора); боковая панель: пересборка, «⋯», цели перетаскивания файлов, «Добавить приложение»; окно «Добавить сайт» с каталогом |
-| `ExtensionRuntime.cs`, `ExtensionBookmarks.cs`, `UiThread.cs` | Среда расширений профиля (перенесена из WPF почти без изменений: скрытая страница-мост, запросы из shim.js, chrome.tabs/bookmarks/downloads/notifications); `UiThread.Post` — в поток интерфейса из фона |
-| `ExtensionsHub.cs`, `ExtensionMenus.cs` | Список, вкл/выкл, закреплённые, установка/обновление/удаление, значки; пункты chrome.contextMenus для меню значка и меню страницы |
-| `ExtensionsPanel.cs`, `ExtensionPages.cs`, `DialogHost.Extensions.cs` | Менеджер (оба вида) слоем над страницей; попап/боковая панель расширения слоем; карточка «О расширении», окно импорта и окно установки из списка |
-| `MainWindow.Extensions.cs` | Кнопки у строки адреса, закреплённые (перетаскивание, бейджи), движок расширений профиля, окно-мост `ExtensionBridge`, `IExtensionUi` |
-| `SessionExtensions.cs`, `Core/IncognitoExtensions.cs`, `IncognitoCheck.cs`, `Core/ZoneMark.cs` | Расширения сессии инкогнито: свой мост и `ExtensionRuntime`, копия данных; кому можно работать; галочка с пояснением; метка скачанного файла без адресов |
-| `MainWindow.WebStore.cs`, `Core/Extensions/Bridge/webstore.js`, `Core/Extensions/PermissionText.cs` | Родная кнопка «Установить» в Chrome Web Store: подмена `chrome.webstorePrivate`, вопрос с правами, установка (п. 26) |
-| `Core/Extensions/ExtensionListFile.cs` | Список расширений в текстовом файле: «имя \| версия \| включено \| адрес Web Store или папка». Читается и набранный руками: обязателен только адрес или id. Сетевые папки не принимаются. Данные и настройки расширений в файл не входят. Сохраняется сразу в папку загрузок: WinRT `FileSavePicker` у пользователя здесь падал с `InvalidCastException` на `PickSaveFileAsync`, в отдельной пробе (окно на WinUI) не повторилось, причина не найдена |
-| `VideoWindow.cs`, `Assets/video-window.js` | Видео со страницы в отдельном окне: кнопка над видео, заглушка на его месте, окно с управлением (п. 57) |
-| `PageWindow.cs`, `MainWindow.PageWindows.cs` | Окно, которое открыл сайт (вход через Google, «картинка в картинке» звонка): шапка с сайтом, размер от сайта; что открыть окном, а что вкладкой (`TryOpenPageWindow`), и что подключается к странице окна. См. п. 43 |
-| `SiteWindow.cs` | Отдельное окно приложения (раскладка «Отдельным окном», как `AppWindow` WPF): своя шапка 34 с зоной заголовка, место и размер в `Site.Window`, `ShowOn(монитор)` (cloak до первого кадра, пересчёт места на другой монитор), страница — обычный элемент в `Host`. Правая кнопка по шапке и Alt+Пробел — своё меню (`ShowCaptionMenu`, `CaptionMenuHook`) вместо системного; в нём автообновление (пункт общий с вкладкой, `MainWindow.AutoReloadMenuItem`), отсчёт — рядом с названием, вырезан из зоны заголовка в `UpdateCaption`; живёт, пока открыто окно. `Site.MoveTo(Panel)` переносит страницу между попапом и окном |
-| `AppPopupWindow.cs` | Попап приложения (как `ServicePopup`): шапка, кнопки, меню раскладок, тень, ручки размера, страницы всех открытых приложений живут в окне |
-| `PopupGuests.cs` | Окна других программ, открывшиеся поверх попапа (редактор снимка ShareX): попап встаёт под них, щелчок по ним его не закрывает (п. 29) |
-| `SpellSuggestions.cs` | Варианты исправления слова из проверки орфографии Windows для меню страницы (п. 28) |
-| `Look.cs` | Кнопки-значки и меню в оформлении WPF-версии; `HandGrid` — курсор-рука; `BareTextBox` — поле без оформления WinUI |
-| `MainWindow.Suggest.cs`, `Core/SearchSuggest.cs` (запрос) | Подсказки строки адреса (закладки + поисковик) обычным элементом поверх страницы, кнопки поиска в строке |
-| `TabloPage.cs`, `Assets/tablo` | Встроенная стартовая страница: отдаёт её файлы из памяти, хранит её настройки в профиле, закладки для её поиска (п. 44) |
-| `AppLinks.cs` | Ссылки на приложения компьютера (`tg:`, `mailto:`, `videoplayer:`): запуск без вкладки или вопрос поверх страницы, разрешения «сайт — вид ссылки» (`UiSettings.AppLinks`); список разрешений — свой раздел настроек |
-| `OpenMeteo.cs` | Погода и поиск города для табло (Open-Meteo.com, без ключа, некоммерческое использование) |
-| `SiteSuggest.cs`, `SiteSuggest.Icons.cs` | Популярные сервисы («вк» → vk.ru) для строки адреса и поиска табло: ссылки на главные страницы сайтов из подсказок Google (`client=chrome`) и Яндекса (`suggest-browser`). Способ неофициальный: перестанет отвечать — просто не будет этих строк. Значки — `favicon.yandex.net`, сам сайт не запрашивается |
-| `ServiceList.cs` | Небольшой свой список для `SiteSuggest` — только сервисы, на которые поисковики ссылку не дают или дают чужую (Google Диск, Яндекс Почта, Steam). Стоит выше найденного поисковиками. Новый сервис — одна строка: название, адрес, как набирают |
-| `FileDrop.cs` | Файлы, которые тащат над страницей: страница получает их через DevTools, а не через движок (п. 54) |
-| `WheelGlide.cs` | Плавная прокрутка колесом: щелчок заменяется мелкими шагами колеса на каждый кадр (п. 55) |
-| `ZoomPopup.cs`, `PageView.Zoom.cs`, `ControllerCatch.cs` | Плашка масштаба справа вверху над страницей: проценты, слайдер, сброс (п. 59) |
-| `ImageDrag.cs` | Картинку со страницы тянут в другую программу файлом: скрипт в странице → картинка от движка → перетаскивание Windows (п. 53) |
-| `MainWindow.ImageSearch.cs`, `Core/ImageSearch.cs` (адреса и форма) | Поиск по картинке: вставка на стартовой (скрипт в странице → сообщение), пункты меню картинки, Google Lens/Яндекс |
-| `PageMenu.cs`, `QrHighlight.cs`, `Core/QrReader.cs` | Меню правой кнопки на странице (рисует программа), поиск QR-кодов на видимой части страницы, рамка вокруг кода |
-| `MainWindow.History.cs`, `HistoryPanel.cs` | Кнопка и панель истории поверх страницы (поиск, календарь, корзина, очистка), порционная подгрузка |
-| `PanelShadow.cs` | Тень панелей внутри окна — тем же способом, что у всплывающей панели (спрайт с маской) |
-| `TabIcons.cs` (`Icons`) | Значки сайтов в файлах профиля (`tab-icons/<хост>.png`); `Icons` — кэш для списков (подсказки, история) |
-| `MainWindow.Bookmarks.cs` | Панель закладок (кнопки не пересоздаются, лишнее — в «»»), звёздочка, меню, правка/добавление, перетаскивание адреса извне, автоимпорт по сроку, импорт/экспорт (файловые окна WinRT `FileOpenPicker`/`FileSavePicker` через `InitializeWithWindow`) |
-| `MainWindow.BookmarkPanels.cs` | Окна папок — карточки на слое `_folderLayer` поверх страницы (не отдельные окна); перетаскивание закладок указателем с захватом, копия на `_dragLayer`; `BuildTopLayers` (слой копии и `DialogHost`) |
-| `SyncHub.cs`, `MainWindow.SyncStatus.cs`, `MainWindow.DeviceTabs.cs`, `SettingsPage.Sync.cs` | Синхронизация между устройствами: ритм и доступ к данным программы (`SyncHost`), значок с окном на боковой панели, вкладки других устройств, раздел настроек |
-| `EngineWindows.cs` | Сторож окон, которые движок открывает сам (`about:blank` на панели задач): пустые прячет, виновника пишет в журнал (п. 33) |
-| `LoadGuard.cs` | Сторож загрузки страниц приложений: зависшую или пустую страницу перезагружает (п. 24) |
-| `ErrorPage.cs`, `Assets/error-page.js` | Своя страница ошибки вместо страницы Microsoft Edge (п. 56) |
-| `DialogHost.cs` | Свои окна-вопросы (затемнение + карточка): `Info`, `Choose`, `Bookmark`, `Custom` — вместо MessageBox |
-| `Hint.cs` | Свои подсказки — отдельное сквозное для мыши окно |
-| `Motion.cs` | Быстрые анимации композиции (наведение, нажатие, появление) |
-| `MainWindow.Screenshot.cs`, `Core/PageShot.cs`, `DialogHost.Screenshot.cs` | Скриншот всей страницы без прокрутки: пункт меню страницы, съёмка всей страницы и склейка, окно со снимком (п. 58) |
-| `MainWindow.Translate.cs`, `PageTranslation.cs` | Перевод страницы: кнопка-«пилюля» между строкой адреса и расширениями; состояние и работа перевода одной вкладки (`BrowserTab.Translation`) |
-| `Core/Translation/` | `PageLanguage` — язык текста средствами Windows (elscore.dll, без сети); `GoogleTranslator` (`IPageTranslator`) — Google без ключа; `page-translate.js` — скрипт страницы (встроенный ресурс) |
+| `Program.cs` | Own `Main`: single instance (mutex `Local\MyBrowser.SingleInstance`, shared with the old version), `--exit` switch (event), XAML startup |
+| `Downloads.cs` | Download manager (`DownloadRecord`, `DownloadList` is one owner's list, `Downloads`): hooking `DownloadStarting`, speed once a second, saving to the profile's `downloads.json` |
+| `LoadBar.cs` | Progress bar of profile and incognito opening under the caption (item 73), steps in `Core/OpenProgress.cs` |
+| `DownloadsPanel.cs` | Downloads list card on a layer over the page; `FileIcons` are file type icons from Windows |
+| `MainWindow.Downloads.cs` | Button with a counter on the navigation bar, "Downloading/Downloaded" message, `WireDownloads`, "Download again" via a background tab |
+| `Notifier.cs` | Notification queue (stack of up to 4), history of 10, sound via winmm (`Assets/notify.wav`), "Do not disturb", quiet mode during screen sharing |
+| `ToastWindow.cs` | Window of one notification (no focus, on top of everything); the gear opens the "Do not disturb" menu (`Look.Menu`, a popup window; items and value shared with settings, `SetDnd`): while the menu is open the notification does not go away; the window is not active, so a click outside is caught by polling the mouse button (`OnOutsideTick`, `Native.BelongsTo`) and removes the notification at once |
+| `NotifyPanel.cs` | Bell card: "Do not disturb" status, buttons, history |
+| `TrayIcon.cs` | Tray icon on Shell_NotifyIcon and an invisible window (no WinForms); the menu is the system `TrackPopupMenu`; the red dot is drawn in pixels |
+| `NotifyScripts.cs`, `ScreenShare.cs` | Script replacing the Notification API for apps (copy of the WPF version); detection of screen sharing |
+| `MainWindow.Notifications.cs` | Bell, "Do not disturb", handling notifications of apps and tabs, counter-based notification, closing to tray |
+| `App.xaml(.cs)` | Palette of the WPF version, tooltip style; startup (copying data → `Session` → window → panel → profile), `SwitchProfileAsync`, `ExitApp` |
+| `NextStore.cs` | One-time backup of the WPF version's data on the first launch of the new one (`MyBrowser.backup-wpf`) |
+| `Session.cs` | The open `config.json` and profile; saving at most once per half second (`SaveSoon`), asks the window for tabs |
+| `MainWindow.Session.cs` | Window placement, tab restoration (a page loads on first opening, `PendingUrl`), closed tabs, tab menu, profile menu |
+| `TabIcons.cs` | Site icons of tabs in the profile's files (`tab-icons/`) |
+| `ProfileBadge.cs`, `ColorText.cs` | Profile avatar; colors from settings and the letter color |
+| `OtherProfiles.cs`, `MainWindow.OtherProfiles.cs`, `Core/OtherProfileTabs.cs` | Another profile's tabs in the window of the open one (item 72) |
+| `MainWindow.ProfileWindow.cs`, `Core/ProfileWindows.cs` | Other profile's window and its handover when that profile is made the main one (item 77) |
+| `IncognitoSession.cs`, `MainWindow.Incognito.cs`, `Core/IncognitoFolders.cs` | Incognito window and session (item 69) |
+| `IncognitoMask.cs`, `Assets/licenses` | Incognito icon (a smiling mask, chosen by the user): `Line`, `ForTab` (gray, behind the site icon), `Badge` (white on a circle); colors are there too. Tuning stand: `development materials/incognito-color.html`. Licenses of third-party material included in the program |
+| `TabOwnerFrame.cs`, `SpecialTabSample.cs`, `Core/SpecialTab.cs` | Look of a special tab (incognito, another profile), its sizes and the preview in settings, item 67 |
+| `Site.cs` | `Site` is an app on top of `SiteConfig`: icon, letter, page, counter from the title `(N)` |
+| `EngineHost.cs` | `EngineHosts` is the registry of engines by folder; `EngineHost` is one engine (environment, process, connecting pages, shutdown, crash; WebView2 profile **`main`**); `Engine` is the engine of the open profile (item 66) |
+| `TabContext.cs`, `Core/PageStore.cs` | Page owner: which engine opens it and where history, icons, downloads and site sound are written (item 66) |
+| `Native.cs` | `MakeOverlay` (borderless "popup" window + layered + DWM without border/shadow), `SetClickThrough`, `Cloak`, monitors, cursor, fullscreen window, `MouseWatcher` (mouse hook on its own thread) |
+| `NotchShape.cs` | The "notch" outline (like `NotchGeometry`) with a single structure for path animation; polyline for hit testing |
+| `EdgePanelWindow.cs` | Edge panel: a window the size of the open panel + room for the shadow; composition animates the outline (`PathKeyFrameAnimation`); shadow, light, icons as in `EdgePanel.xaml` |
+| `EdgeController.cs` | When the panel slides out/hides (like the old `EdgeController`), popup layouts and placement, a click outside hides the popup. A popup opens from an "anchor" `PopupAnchor` (edge panel or the window's sidebar: `SidebarAnchor`, `OpenFromSidebar`); the placement is remembered separately for each |
+| `AppTile.cs` | App icon (highlight, press, "loaded", "open", counter), shared by the edge panel and the sidebar; `TileLook.ForSidebar` |
+| `MainWindow.xaml(.cs)` | Browser window: own title bar (`SetBorderAndTitleBar(true,false)`; the caption is `InputNonClientPointerSource` regions, `UpdateCaption`), window buttons, address bar (TextBox without WinUI styling), start page (not a tab), a page for each tab, link address, sidebar, hotkeys |
+| `TabStrip.cs` | Tab strip on a canvas: width as in the old one (44–220), appearing/closing/shifting/dragging are composition animations. Tab height is the `TabHeight` setting (26–41, default 28). Paddings are constant: `TabTop` (5) at the top, the same at the bottom is provided by the address bar (field 32 in a row of 42). Title bar height (`RowHeight`) = tab + 5, and the title bar buttons are fitted to it (`MainWindow.SizeTitleButtons`) |
+| `Core/Localization/`, `Locales/` | Interface texts by language, language selection, dates and numbers: `docs/LOCALIZATION.md`, item 75 |
+| `EmojiPicker.cs`, `Core/Emoji/` | Emoji reactions on tabs (`UiSettings.TabReactions`): a row in the tab menu and a window with all emoji. The list and search words are `Locales/emoji/<language>.txt`, recently chosen ones are `AppConfig.RecentEmoji`. An emoji is stored in `TabState.Reaction` only inside `ProfileData.Windows`; it is not written into the shared tab list (`CollectAllTabs`, which goes into sync). It hangs from the tab onto the address bar, so in `Root` the title bar comes after the address bar |
+| `Apps.cs`, `IconFetch.cs` | The profile's app list (`Apps.All`, shared by both panels), add/remove/behind "⋯", the `Changed` event rebuilds the panels; looking for the icon at the site itself (WinRT decoder, PNG up to 128 px) |
+| `BookmarkIconFetch.cs` | Background loading of missing bookmark icons: after the profile opens and after bookmark edits, 4 sites at a time. Only the site root is requested, not the bookmark address (a GET to the address was firing the user's webhooks); local networks are skipped, both by address and by DNS reply. Failures go to the profile's `bookmark-icon-misses.json`, retried after 3 days |
+| `AppMenu.cs`, `MoreTile.cs`, `ExtraFlyout.cs` | App menu (right button); the "⋯" button; the card of extra apps is its own window on top of everything (the edge panel's window is small), opened and closed by `EdgeController.FlyoutTick` |
+| `FileDropHint.cs`, `MainWindow.Apps.cs`, `DialogHost.AddSite.cs` | The "Open in …" hint (a click-through window at the cursor); sidebar: rebuild, "⋯", file drag targets, "Add app"; the "Add site" window with the catalog |
+| `ExtensionRuntime.cs`, `ExtensionBookmarks.cs`, `UiThread.cs` | Extension environment of the profile (moved from WPF almost unchanged: hidden bridge page, requests from shim.js, chrome.tabs/bookmarks/downloads/notifications); `UiThread.Post` goes to the UI thread from the background |
+| `ExtensionsHub.cs`, `ExtensionMenus.cs` | List, on/off, pinned, install/update/remove, icons; chrome.contextMenus items for the icon menu and the page menu |
+| `ExtensionsPanel.cs`, `ExtensionPages.cs`, `DialogHost.Extensions.cs` | Manager (both views) as a layer over the page; an extension's popup/side panel as a layer; the "About extension" card, the import window and the install-from-list window |
+| `MainWindow.Extensions.cs` | Buttons by the address bar, pinned ones (dragging, badges), the profile's extension engine, the `ExtensionBridge` bridge window, `IExtensionUi` |
+| `SessionExtensions.cs`, `Core/IncognitoExtensions.cs`, `IncognitoCheck.cs`, `Core/ZoneMark.cs` | Extensions of an incognito session: its own bridge and `ExtensionRuntime`, a copy of data; which ones may work; a checkbox with an explanation; the mark on a downloaded file without addresses |
+| `MainWindow.WebStore.cs`, `Core/Extensions/Bridge/webstore.js`, `Core/Extensions/PermissionText.cs` | Native "Install" button in the Chrome Web Store: replacing `chrome.webstorePrivate`, a question listing permissions, installation (item 26) |
+| `Core/Extensions/ExtensionListFile.cs` | List of extensions in a text file: "name \| version | enabled | Web Store address or folder". A hand-typed one is read too: only the address or id is required. Network folders are not accepted. Extension data and settings are not part of the file. Saved straight into the downloads folder: WinRT `FileSavePicker` crashed here for the user with `InvalidCastException` in `PickSaveFileAsync`, a separate probe (WinUI window) did not reproduce it, cause not found |
+| `VideoWindow.cs`, `Assets/video-window.js` | Video from a page in a separate window: a button over the video, a placeholder in its place, a window with controls (item 57) |
+| `PageWindow.cs`, `MainWindow.PageWindows.cs` | A window opened by a site (Google sign-in, a call's "picture in picture"): a title bar with the site, size from the site; what to open as a window and what as a tab (`TryOpenPageWindow`), and what gets connected to the window's page. See item 43 |
+| `SiteWindow.cs` | Separate window of an app (the "Separate window" layout, like WPF's `AppWindow`): own title bar 34 with a caption region, placement and size in `Site.Window`, `ShowOn(monitor)` (cloak until the first frame, placement recalculated for another monitor), the page is an ordinary element in `Host`. Right click on the title bar and Alt+Space show our own menu (`ShowCaptionMenu`, `CaptionMenuHook`) instead of the system one; it contains auto-refresh (item shared with tabs, `MainWindow.AutoReloadMenuItem`), the countdown is next to the name, cut out of the caption region in `UpdateCaption`; lives while the window is open. `Site.MoveTo(Panel)` moves the page between popup and window |
+| `AppPopupWindow.cs` | App popup (like `ServicePopup`): title bar, buttons, layout menu, shadow, resize handles; the pages of all open apps live in the window |
+| `PopupGuests.cs` | Other programs' windows that opened over the popup (ShareX screenshot editor): the popup goes under them, clicks on them do not close it (item 29) |
+| `SpellSuggestions.cs` | Correction options for a word from Windows spell checking for the page menu (item 28) |
+| `Look.cs` | Icon buttons and menus styled like the WPF version; `HandGrid` is the hand cursor; `BareTextBox` is a field without WinUI styling |
+| `MainWindow.Suggest.cs`, `Core/SearchSuggest.cs` (request) | Address bar suggestions (bookmarks + search engine) as an ordinary element over the page, search buttons in the bar |
+| `TabloPage.cs`, `Assets/tablo` | Built-in start page: serves its files from memory, keeps its settings in the profile, bookmarks for its search (item 44) |
+| `AppLinks.cs` | Links to computer applications (`tg:`, `mailto:`, `videoplayer:`): launch without a tab or a question over the page, "site – link kind" permissions (`UiSettings.AppLinks`); the permission list is its own settings section |
+| `OpenMeteo.cs` | Weather and city search for the tablo (Open-Meteo.com, no key, non-commercial use) |
+| `SiteSuggest.cs`, `SiteSuggest.Icons.cs` | Popular services ("вк" → vk.ru) for the address bar and tablo search: links to site home pages from Google (`client=chrome`) and Yandex (`suggest-browser`) suggestions. The method is unofficial: if it stops answering, those rows just disappear. Icons come from `favicon.yandex.net`, the site itself is not requested |
+| `ServiceList.cs` | A small own list for `SiteSuggest`: only services that search engines give no link to or give someone else's (Google Drive, Yandex Mail, Steam). Ranks above what search engines found. A new service is one line: name, address, how people type it |
+| `FileDrop.cs` | Files dragged over a page: the page receives them through DevTools, not through the engine (item 54) |
+| `WheelGlide.cs` | Smooth wheel scrolling: a notch is replaced with small wheel steps on every frame (item 55) |
+| `ZoomPopup.cs`, `PageView.Zoom.cs`, `ControllerCatch.cs` | Zoom badge at the top right over the page: percentage, slider, reset (item 59) |
+| `ImageDrag.cs` | A picture from a page is dragged into another program as a file: script in the page → picture from the engine → Windows drag and drop (item 53) |
+| `MainWindow.ImageSearch.cs`, `Core/ImageSearch.cs` (addresses and form) | Search by picture: pasting on the start page (script in the page → message), picture menu items, Google Lens/Yandex |
+| `PageMenu.cs`, `QrHighlight.cs`, `Core/QrReader.cs` | Right-click menu on a page (drawn by the program), looking for QR codes on the visible part of the page, a frame around the code |
+| `MainWindow.History.cs`, `HistoryPanel.cs` | History button and panel over the page (search, calendar, trash, clearing), loading in portions |
+| `PanelShadow.cs` | Shadow of panels inside the window, done the same way as for the edge panel (sprite with a mask) |
+| `TabIcons.cs` (`Icons`) | Site icons in the profile's files (`tab-icons/<host>.png`); `Icons` is the cache for lists (suggestions, history) |
+| `MainWindow.Bookmarks.cs` | Bookmarks bar (buttons are not recreated, the overflow goes into "»"), the star, menu, editing/adding, dragging an address from outside, auto-import on schedule, import/export (WinRT file windows `FileOpenPicker`/`FileSavePicker` via `InitializeWithWindow`) |
+| `MainWindow.BookmarkPanels.cs` | Folder windows are cards on the `_folderLayer` layer over the page (not separate windows); dragging bookmarks by pointer with capture, a copy on `_dragLayer`; `BuildTopLayers` (the copy layer and `DialogHost`) |
+| `SyncHub.cs`, `MainWindow.SyncStatus.cs`, `MainWindow.DeviceTabs.cs`, `SettingsPage.Sync.cs` | Sync between devices: rhythm and access to program data (`SyncHost`), the icon with a window on the sidebar, tabs of other devices, settings section |
+| `EngineWindows.cs` | Guard against windows the engine opens by itself (`about:blank` on the taskbar): hides empty ones, logs the culprit (item 33) |
+| `LoadGuard.cs` | Guard of app page loading: reloads a hung or empty page (item 24) |
+| `ErrorPage.cs`, `Assets/error-page.js` | Own error page instead of the Microsoft Edge page (item 56) |
+| `DialogHost.cs` | Own question windows (dimming + card): `Info`, `Choose`, `Bookmark`, `Custom`, instead of MessageBox |
+| `Hint.cs` | Own tooltips: a separate click-through window |
+| `Motion.cs` | Fast composition animations (hover, press, appearance) |
+| `MainWindow.Screenshot.cs`, `Core/PageShot.cs`, `DialogHost.Screenshot.cs` | Screenshot of the whole page without scrolling: page menu item, capture of the whole page and stitching, window with the shot (item 58) |
+| `MainWindow.Translate.cs`, `PageTranslation.cs` | Page translation: the "pill" button between the address bar and extensions; state and translation work of one tab (`BrowserTab.Translation`) |
+| `Core/Translation/` | `PageLanguage` is the text language via Windows (elscore.dll, no network); `GoogleTranslator` (`IPageTranslator`) is Google without a key; `page-translate.js` is the page script (embedded resource) |
 
-Позже появились (по названиям): `MainWindow.Windows.cs` (несколько окон браузера, вынос вкладки), `LaunchOptions.cs` (аргументы запуска; для пользователя — `docs/LAUNCH.md`),
-`BackgroundProfiles.cs` (уведомления профилей, пока открыт другой), `DialogHost.BookmarkIcon.cs` (выбор иконки закладки), `DomainIcon.cs` (запасной значок сайта),
-`ScriptDialogs.cs` (окна страниц), `ProfilePasswords.cs` / `ProfileSealing.cs` (пароль и шифрование профиля), `DpiGuard.cs` (окна при смене масштаба монитора),
-`LinkStatus.cs` (адрес ссылки под курсором), `SettingsPage*.cs` (вкладка «Настройки»), `CaptionMenuHook.cs` (меню шапки).
+Added later (by name): `MainWindow.Windows.cs` (several browser windows, tearing off a tab), `LaunchOptions.cs` (launch arguments; for the user see `docs/LAUNCH.md`),
+`BackgroundProfiles.cs` (profiles' notifications while another is open), `DialogHost.BookmarkIcon.cs` (choosing a bookmark icon), `DomainIcon.cs` (fallback site icon),
+`ScriptDialogs.cs` (page dialogs), `ProfilePasswords.cs` / `ProfileSealing.cs` (profile password and encryption), `DpiGuard.cs` (windows when a monitor's scale changes),
+`LinkStatus.cs` (address of the link under the cursor), `SettingsPage*.cs` (the "Settings" tab), `CaptionMenuHook.cs` (title bar menu).
 
-**Раскладка окон из команды запуска** (`--window N адрес…`, `MainWindow.OpenLayout`). Основным становится первое окно
-раскладки с адресами (`LaunchOptions.MainWindow`), пустые остаются пустыми. При запуске с аргументами прошлые вкладки не возвращаются
-(`LaunchOptions.RestoresSession`), их адреса попадают в список Ctrl+Shift+T.
-`--on-monitor N адрес…` — та же раскладка с `LaunchWindow.Existing`: вкладки идут в окно, которое уже есть на мониторе (`WindowOn`, свёрнутые
-тоже считаются), новое открывается, только если его там нет; основное окно переезжает, только когда все окна в трее.
+**Window layout from the launch command** (`--window N address…`, `MainWindow.OpenLayout`). The first window of the layout with addresses
+becomes the main one (`LaunchOptions.MainWindow`), empty ones stay empty. When launched with arguments previous tabs are not restored
+(`LaunchOptions.RestoresSession`), their addresses go into the Ctrl+Shift+T list.
+`--on-monitor N address…` is the same layout with `LaunchWindow.Existing`: tabs go into the window already on the monitor (`WindowOn`, minimized ones
+count too), a new one opens only if there is none; the main window moves only when all windows are in the tray.
 
-**Окна между запусками.** `ProfileData.Windows` (`WindowState`): место, вкладки по порядку, открытая вкладка; первое — основное. Собирает
-`MainWindow.CollectWindows` при каждом `Session.Save`, возвращают `RestoreSession` (основное) и `RestoreWindows` (остальные) — после запуска, смены
-профиля и падения движка. `ProfileData.Tabs` — те же вкладки одним списком: для синхронизации и данных прежних версий (`Windows` пуст — всё в основное).
-- Основное окно ставится до открытия профиля, поэтому нужное для него лежит в общем `config.json`: `MainWindow`, `SeveralWindows` (окон было несколько —
-  настройка «Где открывать окно браузера» не действует), `MainWindowAway` (основное закрыли крестиком, остались другие).
-- Запуск в трей: дополнительные окна тоже ждут в трее (`_inTray`, `_maximizeOnShow`) и показываются вместе с основным.
-- «--open ссылка» от Windows и «Новое окно» с панели задач аргументами пользователя не считаются: окна возвращаются.
-- Смена профиля: окно основное и общее для всех профилей, поэтому `CloseSecondaries(monitor)` переносит его на монитор окна, из которого
-  профиль выбрали (`SwitchMonitor`). Если в открываемом профиле было несколько окон и одно из них встанет на этот монитор, основное
-  возвращается на своё сохранённое место (`ReturnToPlace`) — иначе два окна оказались бы на одном мониторе.
-- Окрашивание рамки (`ShowFramePicture`, устройство — п. 62): `Motion.SetOpacity` обрывает идущее проявление, и его «готово» всё равно приходит. Поэтому обработчик
-  сверяет номер показа (`_frameShow`): раньше две картинки подряд быстрее 280 мс прятали друг друга, и рамка оставалась неокрашенной.
-- Сохранять окна нужно до их закрытия: `Session.Close()` всегда раньше `CloseSecondaries` / `ShutdownAll`.
+**Windows between launches.** `ProfileData.Windows` (`WindowState`): placement, tabs in order, the open tab; the first is the main one. `MainWindow.CollectWindows`
+collects them at every `Session.Save`; `RestoreSession` (main) and `RestoreWindows` (the others) bring them back, after startup, a profile
+switch and an engine crash. `ProfileData.Tabs` is the same tabs as one list: for sync and data of earlier versions (if `Windows` is empty, everything goes to the main one).
+- The main window is placed before the profile opens, so what it needs is in the common `config.json`: `MainWindow`, `SeveralWindows` (there were several
+  windows, so the "Where to open the browser window" setting does not apply), `MainWindowAway` (the main one was closed with the cross, others remain).
+- Launch into the tray: additional windows also wait in the tray (`_inTray`, `_maximizeOnShow`) and are shown together with the main one.
+- "--open link" from Windows and "New window" from the taskbar do not count as user arguments: windows come back.
+- Profile switch: the window is the main one and shared by all profiles, so `CloseSecondaries(monitor)` moves it to the monitor of the window from which
+  the profile was chosen (`SwitchMonitor`). If the profile being opened had several windows and one of them lands on that monitor, the main one
+  returns to its saved place (`ReturnToPlace`), otherwise two windows would end up on one monitor.
+- Tinting the frame (`ShowFramePicture`, design in item 62): `Motion.SetOpacity` breaks off a running fade-in, and its "done" still arrives. So the handler
+  checks the show number (`_frameShow`): before, two pictures in a row faster than 280 ms hid each other and the frame stayed untinted.
+- Windows must be saved before they are closed: `Session.Close()` always comes before `CloseSecondaries` / `ShutdownAll`.
 
-Все выборы цвета в настройках — одна функция `SettingsPage.ColorRow`: готовые цвета, ячейка «свой цвет» (радуга, а при цвете не из
-готовых — сам цвет в рамке акцента) и поле #RRGGBB. Ячейка открывает `ShowPalette` — `ColorPicker` WinUI в своём окошке (тёмная тема
-задаётся содержимому, `RequestedTheme = Dark`); цвет применяется, пока тянешь, не чаще раза в 60 мс, «Отмена» возвращает прежний.
-Прозрачность на палитре — только если среди готовых цветов строки есть #AARRGGBB. Новый выбор цвета добавлять через `ColorRow`.
+All color choices in settings are one function, `SettingsPage.ColorRow`: preset colors, a "custom color" cell (rainbow, and when the color is not among
+the presets, the color itself in an accent frame) and a #RRGGBB field. The cell opens `ShowPalette`, a WinUI `ColorPicker` in its own small window (dark theme
+is set on the content, `RequestedTheme = Dark`); the color is applied while dragging, no more often than every 60 ms, "Cancel" restores the previous one.
+Opacity on the palette appears only if the preset colors of the row include #AARRGGBB. Add a new color choice through `ColorRow`.
 
-## Синхронизация между устройствами
+## Sync between devices
 
-**Формат данных в облаке, шифрование и правила слияния — `docs/SYNC.md`** (по нему пишутся другие клиенты, в том числе Android), проверочные
-примеры — `docs/sync-vectors.json`. Меняется протокол — менять и их. Здесь — как это встроено в Windows-программу.
+**Cloud data format, encryption and merge rules: `docs/SYNC.md`** (other clients, including Android, are written from it), test
+examples: `docs/sync-vectors.json`. When the protocol changes, change them too. Here: how it is built into the Windows program.
 
-Через S3-хранилище пользователя (проверено на Cloud.ru: `https://s3.cloud.ru`, регион `ru-central-1`, path-style; ключ доступа там — `<tenant ID>:<Key ID>`,
-у остальных S3 tenant ID нет). Прежняя синхронизация закладок через расширение удалена.
+Through the user's S3 storage (verified on Cloud.ru: `https://s3.cloud.ru`, region `ru-central-1`, path-style; the access key there is `<tenant ID>:<Key ID>`,
+other S3 services have no tenant ID). The former bookmark sync via an extension has been removed.
 
-- **Ядро — `Core/Sync`**: `S3Client` (`IObjectStore`, подпись SigV4 без библиотек), `SyncCrypto` (AES-256-GCM, ключ из пароля синхронизации),
-  `SyncState` (записи, `Diff`, `Merge`), `SyncProfile` (данные профиля ↔ записи), `SyncEngine` (проход), `SyncSettings` (подключение; секреты под DPAPI).
-- **Каждое устройство пишет только в `<папка>/devices/<id>`** и держит там полную копию; чужие только читает. Файлы: `manifest` (версии, пишется последним),
-  `c` — общее, `p-/h-/t-/b-<профиль>` — данные, история, вкладки, указатель картинок, `k-*` — неизменяемые пачки картинок, `x-*` — данные расширений.
-- Всё разбито на записи «ключ → значение, время, устройство»; побеждает более позднее. **Удаляет только запись об удалении**, пропажа файлов в облаке
-  здесь ничего не удаляет. Записи об удалении живут 180 дней: устройство, молчавшее дольше, может вернуть удалённое.
-- `L`/`P` в записи — местное: чем здешнее отличается от общего и ждёт ли применения. Порядок: применить → сохранить данные → записать состояние
-  (`sync-p.json`, `sync-h.json` в файлах профиля, `sync\common.json` в `Store.Dir`).
-- Первая синхронизация с заполненным облаком: облачное главнее, у таких же приложений и закладок берутся облачные Id (`AdoptIds`), иначе они удвоились бы.
-- Разом пропало от 20 и не меньше половины закладок и приложений — вопрос пользователю, до ответа не отправляется. Профиль, удалённый на другом устройстве, — тоже вопрос.
-- **Расширения**: из магазина — только Id, название и значок (ставятся заново), распакованные — ещё и архивом. Приезжают выключенными; вкл/выкл не синхронизируется. Данные расширения
-  переносятся один раз при первой установке (LevelDB не сливается).
-- **Профиль с паролем** сверяется, только пока открыт; его файлы закрыты ещё и ключом профиля. Перед закрытием, шифрованием и удалением профиля —
-  обязательно `SyncHub.PauseAsync()`, иначе проход допишет файл в уже запечатанную папку.
-- **Прежние файлы профиля, которому задали пароль** (здесь его ещё не ввели или профиль закрыт), закрывает ключом профиля `SyncEngine.SealOwnAsync` — без открытия профиля, тем же проходом. Про какие файлы известно,
-  что они закрыты, — `Sealed` в `published.json`; чего там нет, один раз скачивается и проверяется. Правила — `docs/SYNC.md`, 5.1; тесты — `SealOwnSyncTests`.
-- Настройки, которые остаются своими у устройства, — `SyncHost.OwnSettings`. Новая настройка `UiSettings` синхронизируется сама; зависит от компьютера — добавить туда.
-- Cloud.ru: после смены ролей аккаунта одни и те же запросы какое-то время случайно получают 403 AccessDenied (права доходят не до всех серверов сразу;
-  одна проверка связи проходит, а десятки записей — нет). `S3Client` повторяет такой отказ до 6 раз. Подробности отказа (файл, размер, ответ) — в `errors.log`.
-- Ритм: 5 с после правки, проверка раз в минуту, список папок раз в 15 минут; после ошибки — реже, до 10 минут. История и вкладки (`Outgoing.Quiet`) уходят через 5 минут
-  после изменения и не попутно с другими; сразу — открыли окно синхронизации (`Call`) здесь или на другом устройстве, спрятали последнее окно в трей (`Leave`), выходят из программы (`FinishAsync`:
-  окна уже спрятаны, ждём до 6 с). Выключение Windows не перехватывается.
-- **Призыв** (`SyncHub.Call`, `SyncEngine.Call`, поле `Call` в `manifest`): открыли окно — остальные устройства при ближайшей проверке присылают и вкладки с историей. Пока окно открыто (не дольше двух минут),
-  проходы идут раз в 5 с; окно тогда не перерисовывается целиком, меняется только «Последняя проверка» (`SyncShown`), иначе прыгал бы журнал.
-- **Цвет**: белый — `_dirty` (правка закладок, приложений, настроек…) или идёт проход; история и вкладки его не меняют. Что сохранение — не только из-за вкладок, видно по
-  `SyncHost.Stamp()`; чужое применяется внутри `SyncHub.Applying`, иначе оно выглядело бы здешней правкой.
-- **Вкладки других устройств** (`MainWindow.DeviceTabs.cs`): капсула в шапке справа (первая в `_windowButtons`, левее кнопок и аватарки профиля) и `DeviceTabStrip` поверх погашенной своей полосы. Id вкладки — `BrowserTab.Id`, хранится в
-  `TabState`. Закрыть там — просьба в `sync-q.json` профиля (`Core/Sync/TabRequests.cs`) → файл `q-<профиль>`; нас просят — `MainWindow.CloseAsked`.
-- **Журнал** — `SyncEngine.Report` → `SyncJournal` (`sync\journal.json`, 50 записей, только количества).
-- **Статистика** — `Core/Sync/RequestStats.cs` (`sync\requests.json`): запросы к хранилищу за месяц, каждая попытка (`S3Client`, `onRequest`), с 1 числа — с нуля. Числа устройств едут
-  внутри `manifest` (`Requests`), только ради них ничего не отправляется; поэтому чужие — на момент последней отправки.
+- **Core in `Core/Sync`**: `S3Client` (`IObjectStore`, SigV4 signing without libraries), `SyncCrypto` (AES-256-GCM, key from the sync password),
+  `SyncState` (records, `Diff`, `Merge`), `SyncProfile` (profile data ↔ records), `SyncEngine` (a pass), `SyncSettings` (connection; secrets under DPAPI).
+- **Each device writes only to `<folder>/devices/<id>`** and keeps a full copy there; others' folders it only reads. Files: `manifest` (versions, written last),
+  `c` is common, `p-/h-/t-/b-<profile>` are data, history, tabs, picture index, `k-*` are immutable picture batches, `x-*` is extension data.
+- Everything is split into records "key → value, time, device"; the later one wins. **Only a tombstone deletes**, files disappearing from the cloud
+  delete nothing here. Tombstones live 180 days: a device silent longer may bring deleted things back.
+- `L`/`P` in a record is local: how the local value differs from the shared one and whether it waits to be applied. Order: apply → save data → write state
+  (`sync-p.json`, `sync-h.json` in the profile's files, `sync\common.json` in `Store.Dir`).
+- First sync with a filled cloud: the cloud wins, identical apps and bookmarks take the cloud Ids (`AdoptIds`), otherwise they would double.
+- If 20 or more and at least half of bookmarks and apps vanished at once, the user is asked, nothing is sent until answered. A profile deleted on another device is also a question.
+- **Extensions**: from the store only Id, name and icon (installed anew), unpacked ones also as an archive. They arrive turned off; on/off is not synced. Extension data
+  is carried over once at first installation (LevelDB is not merged).
+- **A password-protected profile** is synced only while open; its files are additionally encrypted with the profile key. Before closing, encrypting and deleting a profile,
+  `SyncHub.PauseAsync()` is mandatory, otherwise the pass would add a file to an already sealed folder.
+- **Former files of a profile that was given a password** (here it has not been entered yet or the profile is closed) are encrypted with the profile key by `SyncEngine.SealOwnAsync`, without opening the profile, in the same pass. Which files are known
+  to be encrypted is `Sealed` in `published.json`; what is not there is downloaded once and checked. Rules: `docs/SYNC.md`, 5.1; tests: `SealOwnSyncTests`.
+- Settings that stay a device's own are `SyncHost.OwnSettings`. A new `UiSettings` setting syncs by itself; if it depends on the computer, add it there.
+- Cloud.ru: after account roles change, the same requests randomly get 403 AccessDenied for some time (the rights do not reach all servers at once;
+  one connection check passes while dozens of writes do not). `S3Client` retries such a refusal up to 6 times. Details of a refusal (file, size, reply) are in `errors.log`.
+- Rhythm: 5 s after an edit, a check once a minute, the folder list once every 15 minutes; after an error less often, up to 10 minutes. History and tabs (`Outgoing.Quiet`) go out 5 minutes
+  after a change and not piggybacked on others; immediately when the sync window is opened (`Call`) here or on another device, the last window is hidden to tray (`Leave`), or the program is exiting (`FinishAsync`:
+  windows are already hidden, we wait up to 6 s). Windows shutdown is not intercepted.
+- **Call** (`SyncHub.Call`, `SyncEngine.Call`, the `Call` field in `manifest`): when the window is opened, other devices send tabs and history too at their next check. While the window is open (no longer than two minutes),
+  passes run every 5 s; the window is then not redrawn as a whole, only "Last checked" changes (`SyncShown`), otherwise the journal would jump.
+- **Color**: white means `_dirty` (an edit of bookmarks, apps, settings…) or a pass is running; history and tabs do not change it. Whether a save is not only because of tabs is seen from
+  `SyncHost.Stamp()`; others' changes are applied inside `SyncHub.Applying`, otherwise they would look like a local edit.
+- **Tabs of other devices** (`MainWindow.DeviceTabs.cs`): a capsule in the title bar on the right (first in `_windowButtons`, left of the buttons and the profile avatar) and a `DeviceTabStrip` over the dimmed own strip. A tab's id is `BrowserTab.Id`, stored in
+  `TabState`. Closing there is a request in the profile's `sync-q.json` (`Core/Sync/TabRequests.cs`) → file `q-<profile>`; when we are asked, `MainWindow.CloseAsked`.
+- **Journal**: `SyncEngine.Report` → `SyncJournal` (`sync\journal.json`, 50 entries, counts only).
+- **Statistics**: `Core/Sync/RequestStats.cs` (`sync\requests.json`): storage requests per month, every attempt (`S3Client`, `onRequest`), from zero on the 1st. Devices' numbers travel
+  inside `manifest` (`Requests`), nothing is sent for their sake alone; so others' numbers are as of their last upload.
 
-## Что выяснили пробами (не наступить снова)
+## What probes showed (do not step on it again)
 
-Пробы делались отдельным проектом во временной папке (WinUI-окно поверх красного окна, цвет пикселей с экрана) — при нужде написать заново, это 5 минут.
+Probes were done in a separate project in a temporary folder (a WinUI window over a red window, pixel color from the screen); write it again if needed, it takes 5 minutes.
 
-1. **Прозрачное окно:** `TransparentTintBackdrop` (WinUIEx) даёт прозрачный фон. Настройки WinUI
-   (`OverlappedPresenter.SetBorderAndTitleBar`, `IsResizable`…) оставляют окну рамку изменения размера — Windows рисует её
-   **белой полосой** по краю. Лечится только снятием стилей окна (`WS_POPUP` вместо caption/thickframe/sysmenu) +
-   `SWP_FRAMECHANGED` — **после** настроек presenter-а (`Native.MakeOverlay`).
-2. **Сквозные для мыши поля под тенью:** `WS_EX_LAYERED` + `SetLayeredWindowAttributes(255, LWA_ALPHA)` + переключаемый
-   `WS_EX_TRANSPARENT` (по положению курсора из хука мыши). Прозрачность, тень и WebView2 в таком окне рисуются верно.
-3. **Тень — не `LayerVisual` с `DropShadow`!** При частичной перерисовке (только прямоугольник вокруг анимации
-   наведения) содержимое такого слоя в этом прямоугольнике пропадает целиком (дыра/светлые квадраты). Рабочий способ —
-   `SpriteVisual` с `DropShadow`, у которого `Mask` = кисть из `CompositionVisualSurface` формы; сама форма — отдельным
-   визуалом поверх.
-4. **Свет под курсором** — заливка `ShapeVisual` той же формы (радиальный градиент), а не спрайт с геометрической обрезкой
-   (обрезка не срабатывала, свет ложился на тень).
-5. **Стандартная подсказка WinUI** (`ToolTipService`) в таких окнах иногда — пустая белая плашка, которая забирает щелчки.
-   Используем свою (`Hint`).
-6. Скругление страницы WebView2 — обычный `CornerRadius` контейнера (работает и геометрическая обрезка композиции).
-7. Входы в аккаунты старой версии лежат в профиле движка `main` (`EBWebView\WV2Profile_main`): нужен
+1. **Transparent window:** `TransparentTintBackdrop` (WinUIEx) gives a transparent background. WinUI settings
+   (`OverlappedPresenter.SetBorderAndTitleBar`, `IsResizable`…) leave the window a resize frame, which Windows draws
+   as a **white strip** along the edge. The only cure is removing the window styles (`WS_POPUP` instead of caption/thickframe/sysmenu) +
+   `SWP_FRAMECHANGED`, **after** the presenter settings (`Native.MakeOverlay`).
+2. **Click-through margins under the shadow:** `WS_EX_LAYERED` + `SetLayeredWindowAttributes(255, LWA_ALPHA)` + a toggled
+   `WS_EX_TRANSPARENT` (by cursor position from the mouse hook). Transparency, shadow and WebView2 in such a window render correctly.
+3. **Shadow is not a `LayerVisual` with `DropShadow`!** On partial redraw (only the rectangle around a hover
+   animation) the content of such a layer in that rectangle disappears entirely (a hole/light squares). The working way is
+   a `SpriteVisual` with a `DropShadow` whose `Mask` is a brush from a `CompositionVisualSurface` of the shape; the shape itself is a separate
+   visual on top.
+4. **Light under the cursor** is a `ShapeVisual` fill of the same shape (radial gradient), not a sprite with a geometric clip
+   (the clip did not work, light fell on the shadow).
+5. **The standard WinUI tooltip** (`ToolTipService`) in such windows is sometimes an empty white plate that swallows clicks.
+   We use our own (`Hint`).
+6. Rounding a WebView2 page is the container's ordinary `CornerRadius` (a geometric composition clip also works).
+7. The account sign-ins of the old version are in the engine profile `main` (`EBWebView\WV2Profile_main`): you need
    `CoreWebView2ControllerOptions.ProfileName = "main"`.
-8. `WindowFromPoint` возвращает дочерние окна — брать `GetAncestor(GA_ROOT)`.
-9. **Перетаскивание окна за шапку** — не своим `DragMove` из `PointerPressed` (WinUI уже забрал нажатие, и Windows
-   включала режим «окно едет за мышью до следующего щелчка»), а зонами заголовка
-   `InputNonClientPointerSource.SetRegionRects(Caption, …)`: тогда перетаскивание, прилипание, двойной щелчок и меню
-   окна делает Windows. Зона `Passthrough` у окна без заголовка **не работает** (кнопки внутри зоны заголовка
-   оставались заголовком) — поэтому заголовок задаётся только промежутками между вкладками и кнопками и
-   пересчитывается при каждой перекладке вкладок. Проверка без мыши: `WM_NCHITTEST` дочернему окну
-   `InputNonClientPointerSource` (2 — заголовок, 1 — нажимаемое).
-10. Сборка `dotnet build` без `-r win-x64` падает с `WMC9999` (из-за Win2D под AnyCPU) — собирать с `-r win-x64`, как `release.ps1`.
+8. `WindowFromPoint` returns child windows; take `GetAncestor(GA_ROOT)`.
+9. **Dragging the window by the title bar**: not with our own `DragMove` from `PointerPressed` (WinUI had already taken the press, and Windows
+   entered the "window follows the mouse until the next click" mode), but with caption regions
+   `InputNonClientPointerSource.SetRegionRects(Caption, …)`: then Windows does dragging, snapping, double click and the window
+   menu. A `Passthrough` region **does not work** in a window without a title bar (buttons inside a caption region
+   remained caption), so the caption is set only as the gaps between tabs and buttons and
+   recalculated at every tab relayout. Check without a mouse: `WM_NCHITTEST` to the child window
+   `InputNonClientPointerSource` (2 is caption, 1 is clickable).
+10. A `dotnet build` without `-r win-x64` fails with `WMC9999` (because of Win2D under AnyCPU); build with `-r win-x64`, like `release.ps1`.
 
-12. Проверить сохранение вкладок без мыши: `--exit`, вписать `Tabs` в `profile.json` профиля, запустить
-    через `explorer.exe`, снова `--exit` — вкладки и номер открытой должны сохраниться, у открытой — настоящий заголовок.
+12. Check tab saving without a mouse: `--exit`, write `Tabs` into the profile's `profile.json`, launch
+    via `explorer.exe`, `--exit` again: the tabs and the number of the open one must be preserved, the open one must have a real title.
 
-13. **WinUI-проекция `CoreWebView2`** (Windows App SDK) — не .NET-обёртка WPF: асинхронные методы (`ExecuteScriptAsync`,
-    `AddScriptToExecuteOnDocumentCreatedAsync`…) возвращают `IAsyncOperation` (ждать можно `await`, в списки задач — `.AsTask()`),
-    `CreateWebResourceRequest` берёт `IRandomAccessStream`, а не `Stream`. Лямбда `(_, e) =>` объявляет параметр `_`:
-    внутри него `_ = Task…` — это присваивание параметру, а не отбрасывание.
-14. **Нажатие клавиш в странице** до движка в WinUI-`WebView2` не перехватить (в WPF — `AcceleratorKeyPressed`). Вставку картинки на
-    стартовой ловит скрипт в странице (`paste`, `postMessage` → `WebMessageReceived`), а не горячая клавиша.
-15. **Панели поверх страницы и заголовок**: зоны заголовка окна (`InputNonClientPointerSource`, высота 38) Windows обрабатывает
-    раньше XAML — кнопки в панели, залезшей на шапку, не нажимались бы. Поэтому история и подсказки начинаются под шапкой
-    (строка адреса остаётся видна, в WPF-версии попап начинался с отступом 8 от верха окна).
+13. **The WinUI projection of `CoreWebView2`** (Windows App SDK) is not WPF's .NET wrapper: async methods (`ExecuteScriptAsync`,
+    `AddScriptToExecuteOnDocumentCreatedAsync`…) return `IAsyncOperation` (can be awaited with `await`, for task lists use `.AsTask()`),
+    `CreateWebResourceRequest` takes an `IRandomAccessStream`, not a `Stream`. A lambda `(_, e) =>` declares a parameter `_`:
+    inside it `_ = Task…` is an assignment to the parameter, not a discard.
+14. **Key presses in a page** cannot be intercepted before the engine in WinUI `WebView2` (in WPF it was `AcceleratorKeyPressed`). Pasting a picture on the
+    start page is caught by a script in the page (`paste`, `postMessage` → `WebMessageReceived`), not by a hotkey.
+15. **Panels over the page and the title bar**: the window's caption regions (`InputNonClientPointerSource`, height 38) are handled by Windows
+    before XAML, so buttons in a panel that crept onto the title bar would not be pressable. That is why history and suggestions start below the title bar
+    (the address bar stays visible; in the WPF version the popup started 8 below the top of the window).
 
-17. **Окна, которые ставим в пикселях сами, и смена масштаба.** При переезде окна на монитор с другим масштабом WinUI по `WM_DPICHANGED` сам меняет размер окна
-    (пропорцией масштабов), а `XamlRoot.RasterizationScale` — позже. Такие окна подключать к `DpiGuard.Attach` (вернуть посчитанный прямоугольник), содержимое постоянного
-    размера — через `PixelFit`, а не `ScaleTransform` с одним «размером панели».
+17. **Windows we place in pixels ourselves, and scale changes.** When a window moves to a monitor with a different scale, WinUI resizes the window itself on `WM_DPICHANGED`
+    (by the ratio of the scales), and `XamlRoot.RasterizationScale` comes later. Hook such windows to `DpiGuard.Attach` (restore the computed rectangle), lay out constant-size
+    content via `PixelFit`, not a `ScaleTransform` with a single "panel size".
 
-18. **Смена размера видимого окна WinUI — с запаздыванием содержимого.** Windows применяет новый прямоугольник окна сразу, WinUI перерисовывает позже — несколько кадров
-    видно прежнее содержимое, обрезанное новым окном. Если вид окна меняется целиком (панель у другого края) — готовить его под cloak и показывать после
-    двух `CompositionTarget.Rendering` и `Compositor.RequestCommitAsync()` (`EdgePanelWindow.RelayoutHidden`). Корень таких окон — `Canvas`, не `Grid`.
+18. **Resizing a visible WinUI window lags in content.** Windows applies the new window rectangle at once, WinUI redraws later: for several frames
+    the previous content is visible, clipped by the new window. If the window's look changes completely (panel at another edge), prepare it under cloak and show it after
+    two `CompositionTarget.Rendering` and `Compositor.RequestCommitAsync()` (`EdgePanelWindow.RelayoutHidden`). The root of such windows is a `Canvas`, not a `Grid`.
 
-16. **Прозрачность — только через `Motion`.** `Motion.Fade` меняет прозрачность композиции (`Visual.Opacity`), а `Opacity` разметки (XAML) — другое значение;
-    они перемножаются. Элемент, спрятанный `Opacity = 0` разметки, после `Motion.Fade(…, 1)` остаётся невидимым (так пропадали попапы расширений и отклик кнопок).
-    Прятать перед анимацией — `Motion.SetOpacity(e, 0)`.
+16. **Opacity only through `Motion`.** `Motion.Fade` changes composition opacity (`Visual.Opacity`), while markup `Opacity` (XAML) is a different value;
+    they multiply. An element hidden with markup `Opacity = 0` stays invisible after `Motion.Fade(…, 1)` (that is how extension popups and button feedback vanished).
+    Hide before an animation with `Motion.SetOpacity(e, 0)`.
 
-19. **Фоновые вкладки грузятся сразу, но молчат до показа.** Средняя кнопка / Ctrl+щелчок по ссылке, средняя кнопка по закладке и папке,
-    окно, которое страница открыла без щелчка, — `OpenTab(..., hold: true)`: страница создаётся спрятанной (`Visibility.Collapsed` →
-    `document.visibilityState === 'hidden'`) и сразу грузит адрес. Перед переходом добавляется `HoldMediaScript` (во всех рамках):
-    `play()` ждёт, autoplay ставится на паузу, `AudioContext` создаётся приостановленным, `resume()` ждёт. Показ вкладки
-    (`visibilitychange`, плюс `ReleaseHold` в `Activate` вызывает `__mbReleaseHold`) запускает отложенное, скрипт для новых страниц снимается.
-    Звук вкладки (`IsMuted`) не трогается — иначе на фоновой вкладке рисовался бы перечёркнутый динамик. Вкладки, восстановленные
-    при запуске, по-прежнему ленивые (`PendingUrl`): грузятся при первом открытии.
+19. **Background tabs load at once but stay silent until shown.** Middle button / Ctrl+click on a link, middle button on a bookmark or folder,
+    a window the page opened without a click: `OpenTab(..., hold: true)`: the page is created hidden (`Visibility.Collapsed` →
+    `document.visibilityState === 'hidden'`) and loads the address at once. Before navigation `HoldMediaScript` is added (in all frames):
+    `play()` waits, autoplay is paused, an `AudioContext` is created suspended, `resume()` waits. Showing the tab
+    (`visibilitychange`, plus `ReleaseHold` in `Activate` calls `__mbReleaseHold`) starts what was deferred, the script for new documents is removed.
+    The tab's sound (`IsMuted`) is not touched, otherwise a crossed-out speaker would be drawn on a background tab. Tabs restored
+    at startup are still lazy (`PendingUrl`): they load on first opening.
 
-20. **Отдельное окно: страница — после загрузки окна, закрытие — не только `AppWindow.Closing`.** В только что созданный и ещё не показанный
-    `Window` WebView2 не добавляется (`0x800F1000`, «Не обнаружено установленных компонентов»): `SiteWindow.Adopt` переносит страницу после
-    `ShowOn`, по `Loaded` корня, и сам делает её видимой (`Visibility`, `Motion.SetOpacity`): страница приходит свёрнутой — новая из `EnsureView`,
-    из попапа — после его закрытия; без этого в окне тёмный экран. `Window.Close()` (свой крестик в шапке) **не поднимает** `AppWindow.Closing` — тогда `EdgeController` не узнавал о
-    закрытии: плитка оставалась «открытой», следующее нажатие падало на закрытом окне (`AppWindow` уже null). Крестик идёт через
-    `CloseByUser`, запасной путь — `Window.Closed`; закрытое окно (`IsClosed`) при открытии заменяется новым.
+20. **Separate window: the page comes after the window loads; closing is not only `AppWindow.Closing`.** A WebView2 cannot be added to a just created, not yet shown
+    `Window` (`0x800F1000`, "no installed components were found"): `SiteWindow.Adopt` moves the page after
+    `ShowOn`, on the root's `Loaded`, and makes it visible itself (`Visibility`, `Motion.SetOpacity`): the page arrives collapsed (a new one from `EnsureView`,
+    one from a popup after the popup closes); without this the window shows a dark screen. `Window.Close()` (our own cross in the title bar) **does not raise** `AppWindow.Closing`: then `EdgeController` did not learn of
+    the closing: the tile stayed "open", the next press crashed on the closed window (`AppWindow` already null). The cross goes through
+    `CloseByUser`, the fallback path is `Window.Closed`; a closed window (`IsClosed`) is replaced with a new one on opening.
 
-21. **Перевод страницы.** Встроенного перевода у WebView2 нет, `Translator` API движка есть, но для en→ru отвечает `unavailable` (проверено на 157).
-    Переводим сами: текст уходит на `translate.googleapis.com/translate_a/t?client=gtx&format=html` (POST, много `q` за раз; неофициально — может закрыться,
-    тогда заменить реализацию `IPageTranslator`). Правила:
-    - кнопка видна, только если язык страницы не равен языку системы (`PageLanguage.Own` — `CurrentUICulture`); до нажатия текст никуда не уходит;
-      атрибуту `lang` не верим (часто неверен), решают «голоса» самых длинных строк; украинский/белорусский — по своим буквам, Windows путает их с русским;
-    - то же — в меню правой кнопки на странице вкладки (`AddTranslateItems`). Там перевод есть всегда: язык не определён — `From` пустой, переводчик определяет его сам (`sl=auto`);
-    - скрипт живёт в `Page.createIsolatedWorld` (сайт его не видит), программа сама забирает фразы: `Runtime.evaluate` с `awaitPromise` ждёт `next()`,
-      ответ кладёт `apply()`. При уходе со страницы ожидание завершается ошибкой — это штатный конец цикла;
-    - меняется только `nodeValue` текстовых узлов (React и обработчики сайта не ломаются), абзац со ссылками — одна фраза с метками `<a i=N>`;
-      Google переставляет метки — раскладку по узлам делает `GoogleTranslator.Decode`;
-    - переводится видимое и рядом (`IntersectionObserver`), изменения страницы ловит `MutationObserver`; фреймы (iframe) не переводятся.
-    - выпадающие списки (`pick`): пункты (`option`, подписи `label` и групп) ждут показа самого `<select>` — у пунктов закрытого списка места на странице нет. Пункт без `value`
-      отправляет сайту свой текст, поэтому на время перевода ему ставится `value` с исходным текстом (`pin`), «Оригинал» его убирает.
-    Проверка без программы: Edge `--headless=new --remote-debugging-port=0` со своим профилем и те же команды DevTools из node (порт — в файле `DevToolsActivePort`).
+21. **Page translation.** WebView2 has no built-in translation; the engine has a `Translator` API, but for en→ru it answers `unavailable` (checked on 157).
+    We translate ourselves: the text goes to `translate.googleapis.com/translate_a/t?client=gtx&format=html` (POST, many `q` at once; unofficial, may be closed,
+    then replace the `IPageTranslator` implementation). Rules:
+    - the button is visible only if the page language differs from the system language (`PageLanguage.Own` is `CurrentUICulture`); no text goes anywhere before the press;
+      we do not trust the `lang` attribute (often wrong), "votes" of the longest lines decide; Ukrainian/Belarusian are told by their own letters, Windows confuses them with Russian;
+    - the same in the right-click menu on a tab's page (`AddTranslateItems`). Translation is always there: if the language is undetermined, `From` is empty and the translator detects it itself (`sl=auto`);
+    - the script lives in `Page.createIsolatedWorld` (the site does not see it), the program pulls the phrases itself: `Runtime.evaluate` with `awaitPromise` waits for `next()`,
+      `apply()` puts the answer in. On leaving the page the wait ends with an error; this is the normal end of the loop;
+    - only the `nodeValue` of text nodes changes (React and site handlers do not break), a paragraph with links is one phrase with `<a i=N>` markers;
+      Google reorders the markers; laying them back onto nodes is done by `GoogleTranslator.Decode`;
+    - the visible part and nearby is translated (`IntersectionObserver`), page changes are caught by `MutationObserver`; frames (iframes) are not translated.
+    - drop-down lists (`pick`): items (`option`, `label`s of items and groups) wait for the `<select>` itself to be shown: items of a closed list have no place on the page. An item without `value`
+      sends its text to the site, so for the time of translation it gets a `value` with the original text (`pin`), "Original" removes it.
+    Check without the program: Edge `--headless=new --remote-debugging-port=0` with its own profile and the same DevTools commands from node (the port is in the `DevToolsActivePort` file).
 
-22. **Меню страницы рисует программа (`PageMenu`), QR-коды.** В открытое меню движка пункт не добавить, поэтому `ContextMenuRequested`
-    обрабатываем сами: пункты движка, наши и расширений собираются в `e.MenuItems` как раньше, `PageMenu` переносит их в `MenuFlyout`,
-    а выбранный отдаёт движку через `SelectedCommandId` (в том числе свои пункты — сработает их `CustomItemSelected`). Меню не удалось
-    показать — `Handled` не ставится, и меню рисует движок. Новые пункты по-прежнему добавлять в `e.MenuItems`.
-    - Значок своего пункта (аватарка профиля, значок расширения) — параметр `badge` у `PageMenu.Item`: хранится по `CommandId`. Проба: номер свой
-      у каждого созданного пункта, в том числе у подменю. У расширения значок стоит на верхнем пункте или на подменю с его именем, внутри — нет.
-    - Значки «Перевести страницу» и «Сделать скриншот с прокруткой» — белые картинки `Assets/menu-*.png` (`PageMenu.Picture`), тоже через `badge`.
-    - Порядок меняет `PageMenu.TuckRare` уже в готовом `MenuFlyout`: «Другие инструменты» движка (проба: имя `moreTools`, внутри `share`) — над «Проверить»
-      (`inspectElement`), «Сохранить как» (`saveAs`) и «Печать» (`print`) — внутри. `e.MenuItems` не меняем: команду движок выполняет по номеру, место пункта не важно.
-    - QR-коды ищутся только по правой кнопке: снимок (`CapturePreviewAsync`, PNG) делается сразу, меню его не ждёт; ищет zxing-cpp
-      (NuGet `ZXingCpp`) в два прохода — как есть и увеличенный вдвое (мелкие коды). На пробах: Full HD — около 0,2 с, 1440p — 0,4 с,
-      4K — 0,9 с (без снимка). Текст читаем как UTF-8, если байты это позволяют; ссылки сами не открываются и не проверяются.
-    - Рамка — элемент XAML рядом со страницей, а не скрипт: работает и над встроенными плеерами.
-    - Сайт со своим меню (плеер YouTube) событие не присылает: меню браузера там открывает второй щелчок правой кнопкой.
+22. **The page menu is drawn by the program (`PageMenu`), QR codes.** No item can be added to the engine's open menu, so we handle `ContextMenuRequested`
+    ourselves: items of the engine, ours and extensions' are collected into `e.MenuItems` as before, `PageMenu` moves them into a `MenuFlyout`,
+    and the chosen one is given to the engine via `SelectedCommandId` (our own items included: their `CustomItemSelected` fires). If the menu could not
+    be shown, `Handled` is not set and the engine draws the menu. New items should still be added to `e.MenuItems`.
+    - The icon of our own item (profile avatar, extension icon) is the `badge` parameter of `PageMenu.Item`: stored by `CommandId`. Probe: each created item has its own
+      number, submenu ones too. For an extension the icon stands on the top item or on the submenu with its name, not inside.
+    - The "Translate page" and "Take scrolling screenshot" icons are white pictures `Assets/menu-*.png` (`PageMenu.Picture`), also through `badge`.
+    - `PageMenu.TuckRare` changes the order in the finished `MenuFlyout`: the engine's "More tools" (probe: name `moreTools`, `share` inside) goes above "Inspect"
+      (`inspectElement`), with "Save as" (`saveAs`) and "Print" (`print`) inside. We do not change `e.MenuItems`: the engine runs a command by number, the item's place does not matter.
+    - QR codes are searched only on right click: a shot (`CapturePreviewAsync`, PNG) is taken at once, the menu does not wait for it; zxing-cpp
+      (NuGet `ZXingCpp`) searches in two passes: as is and enlarged twice (small codes). In probes: Full HD about 0.2 s, 1440p 0.4 s,
+      4K 0.9 s (without the shot). The text is read as UTF-8 if the bytes allow; links are not opened or checked by themselves.
+    - The frame is a XAML element next to the page, not a script: it works over embedded players too.
+    - A site with its own menu (YouTube player) sends no event: the browser menu there opens on the second right click.
 
-23. **Анимацию контура (`Path`) нельзя оборвать.** `StopAnimation("Path")` у `CompositionPathGeometry` замораживает промежуточный контур, а присвоенный следом
-    `Path` не применяется (проба: через 0–100 мс после начала закрытия панель оставалась на экране открытой на 100–2 %). Так всплывающая панель застревала
-    без иконок: программа для скриншотов накрывает экран → `FullscreenOn` → `HideNow` посреди закрытия. Контур без анимации ставится только новой
-    геометрией (`EdgePanelWindow.SetContour`). Новая анимация поверх идущей работает нормально.
+23. **A path (`Path`) animation cannot be broken off.** `StopAnimation("Path")` on a `CompositionPathGeometry` freezes an intermediate outline, and a `Path`
+    assigned right after is not applied (probe: 0–100 ms after the closing started the panel stayed on screen open by 100–2 %). That is how the edge panel got stuck
+    without icons: a screenshot program covers the screen → `FullscreenOn` → `HideNow` in the middle of closing. An outline without animation is set only with a new
+    geometry (`EdgePanelWindow.SetContour`). A new animation over a running one works fine.
 
-24. **Пустой тёмный экран в приложении после включения компьютера — зависшая загрузка (`LoadGuard`).** Программа из автозапуска открывает приложения «загружать
-    сразу», когда DNS/VPN ещё не работают; запрос виснет, `NavigationCompleted` не приходит вовсе — `Site.LoadFailed` не ставится, `RetryFailedApps` молчит.
-    Сторож у каждой страницы приложения: загрузка дольше 15 с (потом 30, 45, 60) и на странице пусто — перезагрузка; «загружена», открыта на экране и пуста
-    8 с — до 3 перезагрузок. Каждая пишется в `errors.log`. Как отличить по скриншоту: фон `#161616` — страница не показана (`Visibility`, `Opacity`, п. 20),
-    `#121212` — показана, но документ пустой (тёмный фон Chromium).
+24. **An empty dark screen in an app after the computer is turned on is a hung load (`LoadGuard`).** The program from autostart opens "load
+    right away" apps while DNS/VPN is not working yet; the request hangs, `NavigationCompleted` never comes, `Site.LoadFailed` is not set, `RetryFailedApps` stays silent.
+    A guard on every app page: loading longer than 15 s (then 30, 45, 60) with an empty page means reload; "loaded", open on screen and empty for
+    8 s: up to 3 reloads. Each is written to `errors.log`. How to tell from a screenshot: background `#161616` means the page is not shown (`Visibility`, `Opacity`, item 20),
+    `#121212` means shown but the document is empty (Chromium's dark background).
 
-25. **Спрятанная всплывающая панель помнит старый край (`EdgePanelWindow.Stale`).** Окон панелей несколько (по монитору плюс запасное), настройки у них общие: при
-    переносе за ручку `UiSettings.EdgeSide` меняется сразу, а `MoveTo` перестраивает только видимые панели. Спрятанная (на мониторе что-то во весь экран, снимок
-    экрана) оставалась собранной под прежний край и выходила срезанной: контур новый, а область рисования (`ShapeVisual.Size`) и ряд иконок — старые, видно ~38 px формы
-    без иконок. `EnsurePanel` берёт любое свободное окно, поэтому обрезанная панель «переходила» с монитора на монитор. Теперь `EnsurePanel` перестраивает
-    панель со старой раскладкой перед показом. Признак в будущем: форма ровно срезана на «глубина + тень» от края окна — раскладка не от того края.
+25. **A hidden edge panel remembers the old edge (`EdgePanelWindow.Stale`).** There are several panel windows (one per monitor plus a spare), their settings are shared: when
+    moved by the handle, `UiSettings.EdgeSide` changes at once, but `MoveTo` rebuilds only visible panels. A hidden one (something fullscreen on the monitor, a screen
+    shot) stayed built for the former edge and came out cut off: the outline new, but the drawing area (`ShapeVisual.Size`) and the icon row old, ~38 px of the shape visible
+    without icons. `EnsurePanel` takes any free window, so the cut panel "moved" from monitor to monitor. Now `EnsurePanel` rebuilds
+    a panel with the old layout before showing it. A sign for the future: the shape cut off exactly at "depth + shadow" from the window edge means the layout is for the wrong edge.
 
-26. **Родная кнопка Chrome Web Store.** Магазин ставит расширения через `chrome.webstorePrivate`. В WebView2 этот API на странице магазина есть и кнопка
-    активна, но по нажатию ничего не ставится. `webstore.js` до загрузки страницы заменяет методы установки и `chrome.management` (свойства `chrome`
-    перезаписываемые), остальное берёт у движка. Порядок вызовов (проба в отдельной программе с WebView2): `management.getAll` → `getExtensionStatus`
-    (`installable` / `enabled` / `disabled`) → по нажатию `beginInstallWithManifest3` (наш вопрос) → `completeInstall` (скачивание и установка) → снова
-    `getAll` и `getExtensionStatus`; «Удалить из Chrome» — `management.uninstall`. На каждый запрос нужен ответ, иначе кнопка остаётся неактивной.
-    - Баннер «перейдите на браузер Chrome» сервер магазина показывает по заголовку `Sec-CH-UA` («Microsoft Edge WebView2»); подмена
-      `navigator.userAgentData` и `getFullChromeVersion` на него не влияет. Заголовок меняется только для страниц магазина (`AttachStore`).
-    - Кнопка перестала работать — сравнить методы с открытой реализацией для Electron: `samuelmaddock/electron-browser-shell`, `electron-chrome-web-store`.
+26. **Native Chrome Web Store button.** The store installs extensions through `chrome.webstorePrivate`. In WebView2 this API exists on the store page and the button
+    is active, but pressing it installs nothing. Before the page loads, `webstore.js` replaces the installation methods and `chrome.management` (`chrome` properties
+    are overwritable), the rest it takes from the engine. Call order (probe in a separate WebView2 program): `management.getAll` → `getExtensionStatus`
+    (`installable` / `enabled` / `disabled`) → on press `beginInstallWithManifest3` (our question) → `completeInstall` (download and install) → again
+    `getAll` and `getExtensionStatus`; "Remove from Chrome" is `management.uninstall`. Every request needs a reply, otherwise the button stays inactive.
+    - The "switch to the Chrome browser" banner is shown by the store's server based on the `Sec-CH-UA` header ("Microsoft Edge WebView2"); replacing
+      `navigator.userAgentData` and `getFullChromeVersion` does not affect it. The header is changed only for store pages (`AttachStore`).
+    - If the button stops working, compare the methods with the open implementation for Electron: `samuelmaddock/electron-browser-shell`, `electron-chrome-web-store`.
 
-27. **«Отключить все расширения»** (переключатель в шапке менеджера) — отдельный слой: `ProfileData.ExtensionsPaused`, свой у профиля, переживает перезапуск.
-    `ExtensionProfileState.Enabled` не меняется, поэтому при включении возвращаются те же. `IsEnabled` — работает сейчас (для значков, меню, попапов),
-    `IsOn` — включено пользователем (для переключателей и порядка в списке).
+27. **"Turn off all extensions"** (a switch in the manager header) is a separate layer: `ProfileData.ExtensionsPaused`, per profile, survives restart.
+    `ExtensionProfileState.Enabled` does not change, so turning back on restores the same ones. `IsEnabled` means working now (for icons, menus, popups),
+    `IsOn` means turned on by the user (for switches and list order).
 
-28. **Исправления орфографии в меню страницы.** В `ContextMenuRequested` движок отдаёт до трёх пунктов `spellcheck` с пустой подписью и не заполняет их
-    и потом (проба: ждали больше секунды) — в нашем меню это было пустое место. Имя пункта — `spellcheck`, а не `spellCheck`, как в документации.
-    Варианты берутся у Windows (`ISpellChecker`, около 30 мс), слово движок уже выделил, замена — `Input.insertText` (DevTools): работает и на странице,
-    и во встроенном кадре другого источника. Проверяет движок только языки из `spellcheck.dictionaries` профиля WebView2 (у пользователя — `ru`).
-    - Проба должна запускаться через `explorer.exe`: из песочницы Claude проверка орфографии Windows не работает, ошибки не подчёркиваются.
+28. **Spelling corrections in the page menu.** In `ContextMenuRequested` the engine gives up to three `spellcheck` items with an empty label and never fills them
+    later (probe: waited more than a second); in our menu that was an empty space. The item name is `spellcheck`, not `spellCheck` as in the documentation.
+    The options are taken from Windows (`ISpellChecker`, about 30 ms), the engine has already selected the word, replacement is `Input.insertText` (DevTools): it works both in the page
+    and in an embedded frame of another origin. The engine checks only the languages in the WebView2 profile's `spellcheck.dictionaries` (for the user, `ru`).
+    - The probe must be launched through `explorer.exe`: from the Claude sandbox Windows spell checking does not work, errors are not underlined.
 
-29. **Окна других программ поверх попапа (`PopupGuests`).** Попап — «поверх всех», поэтому открывшееся окно (редактор ShareX) оказывалось под ним.
-    При открытии попапа запоминаются окна на экране; активным стало новое окно другой программы — попап и всплывающая панель встают сразу под него
-    (`SetWindowPos` под обычное окно само снимает «поверх всех»), активным стало что угодно другое — возвращаются наверх. Чужим окнам признак
-    «поверх всех» не ставим. Окно, открывшееся без активации, не поднимается. Щелчок по окнам такой программы попап не закрывает, по остальным — закрывает.
+29. **Other programs' windows over the popup (`PopupGuests`).** The popup is topmost, so a newly opened window (ShareX editor) ended up under it.
+    When the popup opens, the windows on screen are remembered; if a new window of another program became active, the popup and the edge panel go right under it
+    (`SetWindowPos` under an ordinary window removes topmost by itself), if anything else became active they return to the top. We do not set topmost
+    on others' windows. A window that opened without activation is not raised. A click on windows of such a program does not close the popup, on others it does.
 
-30. **Расширение думает, что открыта прежняя вкладка (Bitwarden: «Нет элементов для отображения» в поле, а в попапе логин есть).** Список для меню в поле
-    Bitwarden держит в памяти service worker и пересчитывает только по событиям вкладок и окон, спрашивая `tabs.query({active, windowId: CURRENT})`;
-    попап спрашивает сам при открытии. `shim.js` запоминает состояние вкладок на 50 мс (`stateMemo`): если перед переключением пришло любое событие
-    вкладки, на `tabActivated` расширение получало прежнюю вкладку (проба: 14 из 28 переключений, после правки 0). Теперь любое событие от MyBrowser
-    сбрасывает запомненное, а событие о неизвестной вкладке переспрашивает состояние.
-    - Порядок при закрытии вкладки — как в Chrome: сначала `onRemoved` (сразу, без запроса состояния), потом `onActivated` (`_closingTab` в `CloseTab`).
-      Иначе Bitwarden спрашивает `tabs.get` закрытой вкладки; по его коду одна такая ошибка останавливает обновление списка до перезапуска service worker.
-    - Новая вкладка получает номер окна движка позже, чем открывается, поэтому `RegisterExtHostAsync` для открытой вкладки сам шлёт `TabActivated`.
+30. **An extension thinks the previous tab is open (Bitwarden: "No items to show" in the field although the popup has a login).** Bitwarden keeps the list for the field menu
+    in its service worker's memory and recalculates it only on tab and window events, asking `tabs.query({active, windowId: CURRENT})`;
+    the popup asks by itself on opening. `shim.js` memorizes the tab state for 50 ms (`stateMemo`): if any tab event came before the switch,
+    on `tabActivated` the extension got the previous tab (probe: 14 of 28 switches, 0 after the fix). Now any event from MyBrowser
+    resets the memorized state, and an event about an unknown tab asks for the state again.
+    - Order on tab close is like Chrome: first `onRemoved` (at once, without asking for state), then `onActivated` (`_closingTab` in `CloseTab`).
+      Otherwise Bitwarden asks `tabs.get` for the closed tab; judging by its code, one such error stops list updates until the service worker restarts.
+    - A new tab gets its engine window number later than it opens, so `RegisterExtHostAsync` itself sends `TabActivated` for the open tab.
 
-31. **Номер окна из `sender.tab` — номер движка, а не MyBrowser.** Вкладки из `tabs.query` прослойка исправляет, а `sender.tab` в сообщениях и портах — нет
-    (он приходит синхронно, состояние — нет). Bitwarden по значку с замком в поле вызывает `windows.get(sender.tab.windowId)`, получал ошибку и окно
-    разблокировки не открывал. Поэтому все методы с номером окна в `shim.js` переводят его через `realWindow`.
-    - Страница отдельного окна расширения (`ExtensionWindow`) — вкладка этого окна в `BuildState`: Bitwarden ищет её через `tabs.query({url})`, чтобы
-      не открыть вторую и закрыть после разблокировки. Место окна — `left`/`top` из `windows.create`, с прижатием к монитору.
-    - Фокус окно забирает само (`ForceForeground` в `Start`), а его страница — после подключения к движку (`ExtensionPage.Attached` → `FocusPage`).
-      Поле ввода внутри страницы программа не выбирает: рассчитано, что это делает само расширение.
-32. **Пока закладку несут, окно папки, откуда её взяли, нельзя убирать из дерева.** Захват мыши держит сама строка (`AttachNodeInput`): убрали её
-    или спрятали слой (`Collapsed`) — приходит `PointerCaptureLost` и перетаскивание отменяется. Раскрытие другой папки закрывает прежнюю, поэтому
-    `ClosePanelsFrom` такое окно не удаляет, а делает невидимым (`_parkedHost`, из `_panels` оно уже убрано), и удаляет его `DropParked`, когда закладку
-    отпустили или отменили перенос. Если закладку вынесли за окно программы — после конца перетаскивания Windows: оно начинается от той же строки.
-33. **Окно `about:blank` на панели задач и серые страницы после его закрытия.** Это окно открывает сам движок, в обход программы. Пробы (отдельный движок,
-    версия 157): своё окно Chromium появляется, если `window.open` вызвала скрытая (offscreen) страница расширения (`about:blank`), если у страницы нет обработчика
-    `NewWindowRequested` (`about:blank`), при `identity.launchWebAuthFlow` и при удалении расширения с `setUninstallURL` (адрес страницы прощания; следы двух таких
-    окон — в `WV2Profile_main\Sessions`). `browser.*` и `chrome.*` — одни и те же объекты, мимо прослойки вызовы через `browser` не проходят.
-    - 23.12.2026 после закрытия такого окна через панель задач процесс движка упал (`CHECK` в `msedge.dll`, дамп в `EBWebView\Crashpad\reports`), все страницы стали
-      серыми. В пробах закрытие движок не роняло; кто открыл окно в тот раз, не установлено. Поэтому `EngineWindows` пустое окно прячет, а не закрывает, и пишет
-      в `errors.log` «Движок сам открыл окно…» со списком страниц и тем, кто их открыл, — по этой записи искать виновника.
-    - Пока у движка есть своё окно (даже спрятанное), он не завершается после закрытия страниц и держит папку профиля: `EngineHost.Release` при закрытии
-      профиля и выходе.
-    - Движок упал — `Engine.Died` (`BrowserProcessExited` при открытом профиле): `App.RecoverEngineAsync` открывает профиль заново, как при смене профиля
-      (дополнительные окна закрываются, их вкладки остаются). Больше трёх падений за 5 минут — сообщение вместо повторов.
-34. **Браузер по умолчанию** (`DefaultBrowser.cs`). Программа только записывает себя в реестр пользователя (`StartMenuInternet`, `RegisteredApplications`, свои
-    ProgId) по кнопке в «Общих» и открывает `ms-settings:defaultapps?registeredAppUser=MyBrowser`: сам выбор (`UserChoice`) подписан хешем, менять его программам
-    Windows не даёт — хеш не подделывать. При запуске запись только обновляется, если exe переехал.
-    - Windows запускает `MyBrowser.exe --open "%1"`: `LaunchOptions.Clean` берёт один аргумент, остальное отбрасывает (ссылка с кавычкой не подсунет `--exit`).
-    - Ссылку открыли из программы в MSIX (Claude Desktop), а MyBrowser не запущен: процесс унаследовал бы её песочницу (подменённый AppData). `Native.InsidePackage` →
-      `Program.RelaunchOutside`: программу запускает Проводник, ссылка уходит по каналу. Ссылки, пришедшие до готовности профиля, ждут в `_earlyLaunches`.
-    - Путь к файлу в строке адреса (`S:/…`, `C:\…`, `\\сервер\…`, в кавычках) — `UrlUtil.FilePathUrl`: открывается как `file://`, поисковикам за подсказками не уходит.
-      Из поиска на табло путь открывает тоже программа (сообщение `file`), но только с диска (`UrlUtil.DiskFileUrl`): сетевой адрес по просьбе страницы не открываем.
-    - Вкладки `file:` запоминаются между запусками, но в облако (вкладки других устройств) и в историю не идут.
-    Значок файлов `.html` и `.htm` — свой, `Assets/html.ico` (у ссылок и самой программы — `app.ico`); при запуске `Refresh` перезаписывает запись, если путь к нему в реестре другой.
-35. **Скрытая боковая панель** (`UiSettings.ShowSidebarPanel`; `ShowSidebar` — только приложения на ней). `MainWindow.PlaceSideButtons` переносит одни и те же кнопки
-    между панелью и шапкой (`_titleButtons` внутри `_windowButtons`, поэтому `UpdateCaption` учитывает их сам) и убирает скругление страницы. История, уведомления
-    и окно синхронизации тогда открываются справа (`AtRight`).
-    `UiSettings.ShowQuickButtons` убирает кнопки синхронизации, настроек, уведомлений и истории в обоих местах; в меню профиля (`ShowProfileMenu`) они есть всегда,
-    а состояние синхронизации тогда показывает кольцо вокруг значка профиля (`_syncRing`). Синхронизация выключена — нет ни кнопки, ни пункта, ни кольца.
-36. **Фокус в страницу отключённого окна роняет программу** (`ucrtbase.dll`, `c0000409`, смещение `a527e`; в `errors.log` ничего). Пока открыт системный
-    диалог, Windows отключает окно-владельца (`EnableWindow(false)`). Если в это время перевести фокус на WebView2, `MoveFocus` движка отвечает `E_INVALIDARG`,
-    WinUI эту ошибку не ловит. Проба повторяет падение один в один; `GettingFocus` + `TryCancel` его убирает (`PageView.OnGettingFocus`).
-    Безопасно: окно спрятано; окно отключили и активировали, когда страница уже была в фокусе.
-    - **24.12.2026 упало снова** (2.0.112, открыли подряд два приложения отдельными окнами), хотя проверка отключённого окна уже была. Проба с прямым вызовом
-      `MoveFocus`: `E_INVALIDARG` бывает, когда окно, где стоит **окно движка** страницы (`Chrome_WidgetWin_0`, п. 42), отключено **или свёрнуто**; спрятанное,
-      неактивное и чужое — безопасно, уничтоженное даёт другую ошибку, её WinUI ловит. Поэтому `PageHost.CanFocus` проверяет и окно страницы, и окно, где стоит
-      её окно движка. Какой именно случай был у пользователя, дамп не показывает.
-    - `GotFocus` приходит позже `GettingFocus`: за это время окно могут отключить, а отменить переход уже нельзя (проба: старый код падает). `PageHost.Shelter` в нашем
-      `GotFocus` (он раньше обработчика WebView2) на время уводит окно движка в служебное (`Native.HiddenOwner`) и возвращает следующим шагом очереди.
-    - Чьё окно движка какое, узнаётся сразу при подключении (`PageHost.Claim` в `EngineHost.AttachAsync`), а не по первому фокусу.
-    - **Системный диалог из попапа** («Сохранить как») открывается от окна страницы или открытого попапа (`Downloads.PickPathAsync`, `Downloads.OpenPopup`): попап поверх
-      всех, и диалог от окна браузера оказывался под ним. Пока диалог открыт, щелчок мимо попап не закрывает; спрятать окно-владельца (cloak) нельзя — пропал бы и диалог.
-    - Пробы фокуса запускать по одной и проверять, что окно на переднем плане: у неактивного окна XAML фокус движку не передаёт, и проба ничего не показывает.
-    - **Мышь тормозит во всей системе, пока программа падает.** Windows замораживает процесс и пишет дамп (`%LOCALAPPDATA%\CrashDumps`, 23.12.2026 — 50 секунд),
-      а в процессе живёт системный хук мыши (`Native.MouseWatcher`, `WH_MOUSE_LL`): каждое движение ждёт ответа замороженного потока.
-37. **Прячут элемент с фокусом — WinUI сам отдаёт фокус соседу**, у нас это была строка адреса: при переключении вкладок в ней мелькал полный адрес,
-    а отложенный `SelectAll` оставлял выделение. Поэтому `MainWindow.Activate` до смены страниц переводит фокус в невидимый `_focusHolder`, а потом в новую страницу.
-    Страница ещё подключается к движку и фокус не берёт — он ждёт там же, `FocusAttachedPage` отдаёт его после подключения.
-    При запуске окна WinUI тоже отдаёт фокус первому подходящему элементу. Поэтому строка адреса берёт его только от человека (`GuardAddressFocus`):
-    щелчок, Tab, сочетание клавиш, «+». Программно ставить туда курсор — только через `TakeAddressFocus`, обычный `_address.Focus` будет отклонён.
-38. **Курсор-рука (`ProtectedCursor`) не работает в попапах отдельным окном** (`ShouldConstrainToRootBounds = false`): остаётся стрелка. Проба: в окне и в попапе
-    внутри окна рука есть, в отдельном — нет; `SetCursor` из `PointerMoved` и перехват `WM_SETCURSOR` не помогают. Поэтому меню профиля открывается внутри
-    окна (`Look.Menu(…, inside: true)`); остальные меню пока отдельными окнами, со стрелкой.
-39. **Мелкая картинка из большой выходит рваной**: видеокарта уменьшает в несколько раз без сглаживания. Раскодировать сразу в видимый размер в пикселях
-    (`DecodePixelWidth` × масштаб монитора) — см. `ProfileBadge`.
-40. **Подпись на панели задач короче заголовка окна.** Windows 11 отрезает от заголовка всё после последнего « - » (и « — »), считая это названием программы:
-    «geisha - slowed • 9T4» превращалось в «geisha». Поэтому у окна с открытой вкладкой заголовок кончается на « - MyBrowser» (`MainWindow.TitleOf`), у стартовой — просто «MyBrowser».
-    Настройки Windows, которая это отключает, не нашлось.
-41. **Одна страница Notion — разные адреса.** `www.notion.so/команда/Имя-номер` переадресуется на `app.notion.com/p/команда/Имя-номер?__dm_a=1`, поэтому по адресу
-    закладка во вкладке не узнавалась и её иконка не сохранялась. Для иконок страницы сравниваются по номеру (`UrlUtil.NotionPageId`, `BookmarkStore.SamePage`).
-    Без входа Notion отдаёт только общий значок — иконка самой страницы появляется, когда её открыли во вкладке.
-42. **Перенесённая вкладка поднимала прежнее окно.** У страницы есть окно движка `Chrome_WidgetWin_0` внутри окна программы (в `DesktopChildSiteBridge`), ему движок
-    отдаёт фокус. WebView2 из WinUI ставит его туда один раз, при создании: страницу перенесли в другое окно, а оно осталось в старом. Щелчок по странице активировал
-    старое окно, и оба окна несколько раз перехватывали активность друг у друга. Проба повторяет это один в один, `SetParent` лечит. Поэтому после каждого переноса
-    страницы между окнами (вкладка, попап ↔ отдельное окно) — `PageHost.MoveTo`, до передачи фокуса.
-    - Чьё это окно, WebView2 не говорит (видимость страницы на нём не отражается). `PageHost` запоминает его при первом фокусе страницы (хук `WH_CBT` своего потока).
-      Страницу перенесли раньше первого фокуса — окно переставляется через 0,3 с после него, один раз окна успевают переключиться.
-    - В самом хуке нельзя ни отменять переход фокуса, ни звать `SetParent`: движок и программа зависают.
-    - **Выпадающий список (`<select>`) открывался над прежним окном.** Место списков, выбора даты и подсказок движок считает от `ParentWindow` контроллера страницы, а WebView2 из
-      WinUI меняет его только у страниц, созданных до показа. Поэтому `PageHost.MoveTo` задаёт его сам (`PageView.SetParentWindow`, контроллер — из `ControllerCatch`, п. 59); окно
-      движка переезжает следом. Проба с двумя окнами: до — список в координатах прежнего окна, после — на месте, и когда окно двигают, и когда прежнее закрыто.
-43. **Окна, которые открывают сайты, и демонстрация экрана.** Всплывающее окно (`window.open` с размером или `popup`: вход через Google, оплата) и «картинка в картинке»
-    открываются окном `PageWindow`, обычные ссылки — вкладкой. Пробы (движок 157):
-    - всплывающее окно узнаётся по `WindowFeatures.ShouldDisplayToolbar == false`; `HasSize` бывает `false` (`popup` без размера);
-    - `documentPictureInPicture.requestWindow` (Google Meet открывает его при демонстрации) приходит в `NewWindowRequested` как пустая вкладка: `about:blank`, без имени и размера.
-      Скрипт `PictureHint` заранее шлёт `pip|ширина|высота`, но **Google Meet зовёт функцию в обход него** (проверено в настоящем звонке: скрипт на странице есть,
-      сообщение не приходит; на пробных страницах приходит). Поэтому любую пустую вкладку без имени открывает `OpenBlankAsync`: страница создаётся спрятанной и
-      отдаётся движку, и сразу после этого открывшая страница отвечает, есть ли у неё `documentPictureInPicture.window`: есть — страница переезжает в `PageWindow`,
-      нет — становится вкладкой. Спросить раньше нельзя: пока отсрочка `NewWindowRequested` не завершена, скрипты открывшей страницы стоят;
-    - повторный `EnsureCoreWebView2Async` с новыми параметрами бросает `already initialized with different CoreWebView2ControllerOptions` — `EngineHost.AttachAsync` пропускает подключённую страницу;
-    - страница переезжает раньше первого фокуса, поэтому её окно движка узнаётся сразу при создании (`PageHost.HostsIn` до, `PageHost.Claim` после);
-    - закрытие `WebView2` такого окна страница видит как обычное (`pagehide`, `closed === true`). Когда уходит открывшая страница, движок о закрытии не сообщает —
-      `PageWindow.ClosePictureOf` (по `ContentLoading`, закрытию вкладки и выгрузке приложения);
-    - `window.close()` приходит в `WindowCloseRequested`, без обработчика ничего не происходит (вкладки после входа оставались открытыми).
-    - Список «Выберите, чем поделиться» строит движок: в него попадают все видимые окна верхнего уровня без владельца, даже с `WS_EX_TOOLWINDOW`. Поэтому служебным окнам
-      `Native.MakeOverlay(noActivate: true)` даёт невидимого владельца (`HiddenOwner`), а `Native.BelongsTo` идёт по цепочке владельцев. Окна других программ
-      (прозрачное окно уведомлений Slack — чёрная полоса) и окна самого движка (страницы без рамки, `MyBrowser extensions`) из списка не убрать.
-    - Окна движка на панели задач («…предоставляет доступ к вашему экрану», инструменты разработчика) получают значок программы в `EngineWindows` (`WM_SETICON` + AppUserModelID).
-    - **Значок на панели задач.** У закреплённого ярлыка и ярлыка в «Пуске» AppUserModelID `MyBrowser.Browser`, поэтому такой же задан всему процессу до первого окна
-      (`AppIdentity.ApplyToProcess`). Раньше у окон ID не было, Windows подбирала его по пути к exe и иногда не находила: рядом с окном оставался лишний закреплённый значок.
-44. **Встроенное табло.** Стартовая по умолчанию — `Assets/tablo`, но адрес у неё прежний (`UiSettings.DefaultStartUrl`, github.io): запросы к `…/TabloPage/*` во вкладках и на стартовой
-    перехватывает `WebResourceRequested`, сеть не нужна. Адрес не менять: по нему у пользователя лежат старые настройки (localStorage), и `StartUrl` синхронизируется. Копия на сайте
-    живёт отдельно — правки в `Assets/tablo` туда не попадают и наоборот.
-    - Настройки и обои — файлы профиля `tablo/settings.json`, `tablo/wallpaper` (сами попадают в экспорт, в синхронизации — записи `f/tablo/…`). Из localStorage страница переносит их
-      один раз (`moveOldSettings`), старое не стирает. Впервые появившаяся запись получает `s = 0`: иначе ПК, обновлённый последним, затёр бы настройки остальных.
-    - Данные вписываются в HTML (`<!--mb-data-->`), а не отдельным скриптом: скрипт по известному адресу мог бы подключить и прочитать любой сайт.
-    - Адрес закладки открывает программа (сообщение `open`, только адреса из закладок; путь из поиска — сообщение `file`): странице https нельзя перейти на `file://`.
-    - Поисковик, кнопки поиска и подсказки поисковика у табло не свои, а из настроек браузера (`SearchJson`, `SearchChanged`): страница их только показывает. Старые `search.engine` и `search.buttons` из её настроек выбрасываются.
-    - **Погода под датой** (настройки табло → «Погода», по умолчанию выключена) — Open-Meteo: страница просит (`weather`, `cities`), спрашивает программа (`OpenMeteo.cs`), раз в 30 минут и только пока погоду видно.
-      Город и вид — в `tablo/settings.json` (`weather`), значит, общие для ПК с синхронизацией; последний ответ — в localStorage, чтобы новая вкладка показала его сразу. Open-Meteo требует ссылку на себя и
-      на лицензию — они на той же вкладке. Поиск и плитки не сдвигаются, пока погода помещается в свободное место под датой (`renderWeather`). Нажатие — `weatherPage`. На телефоне то же: `MyBrowserAndroid/docs/agents/WEATHER.md`.
-    - **Настройки табло меняются в двух местах:** под шестерёнкой на нём и в настройках браузера («Стартовая вкладка», `SettingsPage.Start.cs`). Строки, пределы, варианты, шрифты, умолчания и
-      стандартные плитки описаны один раз — `Assets/tablo/panel.js` (внутри строгий JSON, его читает и программа: `TabloPage.Panel`). Новую настройку добавлять туда; то, что строкой не описать, — `custom`, его рисует
-      каждая сторона сама (`CUSTOM` в `tablo.js`, `BuildTabloCustom`). Менять из программы — только `TabloPage.Edit`: пишет и рассылает открытым страницам. Окно «Вид плитки» есть лишь на табло, настройки его открывают (`TabloPage.Show`).
-    - **Шрифт часов по умолчанию — Special Sans Digits** (`Assets/tablo/fonts`): в нём только цифры и двоеточие, начертание одно, поэтому выбрать его можно лишь для часов — третий элемент
-      строки в `fonts` из `panel.js`. Прежний Special Sans удалён; где он сохранён в настройках, подставляется стандартный шрифт (`loadSettings` в `tablo.js`, `TabloPage.FixFonts`).
-    - **Полосы прокрутки у табло нет** (`scrollbar-width:none` на `<html>`): появляясь, она сдвигала страницу. Плитки, не вошедшие в окно, листаются колесом. Список подсказок не выходит
-      за нижний край окна и листается внутри себя (`fitSuggestions`). Своих стартовых страниц по адресу это не касается.
-45. **Ссылки на приложения (`videoplayer://…`).** `window.open` с такой ссылкой приходит в `NewWindowRequested` — вкладку создавать нельзя, останется пустой. Остальные переходы
-    (`location.href`, ссылка, кадр) — в `LaunchingExternalUriScheme`: `Cancel = true`, иначе движок покажет своё окно; `NavigationCompleted` при этом приходит с ошибкой `ConnectionAborted`.
-    Новое место, где создаётся страница, должно вызывать `AppLinks.Attach` и проверять `AppLinks.Is` в `NewWindowRequested`. Ссылку перед запуском не пропускать через `Uri`: он меняет её
+31. **The window number from `sender.tab` is the engine's number, not MyBrowser's.** The shim fixes tabs from `tabs.query`, but not `sender.tab` in messages and ports
+    (it arrives synchronously, the state does not). On the padlock icon in a field Bitwarden calls `windows.get(sender.tab.windowId)`, got an error and did not
+    open the unlock window. So all methods with a window number in `shim.js` translate it through `realWindow`.
+    - The page of an extension's separate window (`ExtensionWindow`) is a tab of that window in `BuildState`: Bitwarden looks for it via `tabs.query({url})` so as
+      not to open a second one and to close it after unlocking. The window placement is `left`/`top` from `windows.create`, clamped to the monitor.
+    - The window takes focus itself (`ForceForeground` in `Start`), and its page after connecting to the engine (`ExtensionPage.Attached` → `FocusPage`).
+      The program does not choose an input field inside the page: the extension is expected to do that itself.
+32. **While a bookmark is being carried, the folder window it was taken from must not be removed from the tree.** The row itself holds the mouse capture (`AttachNodeInput`): remove it
+    or hide the layer (`Collapsed`) and `PointerCaptureLost` arrives and the drag is cancelled. Opening another folder closes the previous one, so
+    `ClosePanelsFrom` does not remove such a window but makes it invisible (`_parkedHost`, already removed from `_panels`), and `DropParked` removes it when the bookmark
+    is dropped or the move is cancelled. If the bookmark was taken outside the program window, after the Windows drag ends: it starts from the same row.
+33. **An `about:blank` window on the taskbar and gray pages after closing it.** The engine opens this window itself, bypassing the program. Probes (separate engine,
+    version 157): a Chromium window of its own appears if `window.open` was called by a hidden (offscreen) extension page (`about:blank`), if a page has no
+    `NewWindowRequested` handler (`about:blank`), on `identity.launchWebAuthFlow` and when an extension with `setUninstallURL` is removed (the farewell page address; traces of two such
+    windows are in `WV2Profile_main\Sessions`). `browser.*` and `chrome.*` are the same objects, calls through `browser` do not bypass the shim.
+    - On 23.12.2026, after closing such a window via the taskbar, the engine process crashed (`CHECK` in `msedge.dll`, dump in `EBWebView\Crashpad\reports`), all pages turned
+      gray. In probes closing did not crash the engine; who opened the window that time is not established. So `EngineWindows` hides an empty window instead of closing it, and writes
+      to `errors.log` "The engine opened a window itself…" with the list of pages and who opened them; look for the culprit by that entry.
+    - While the engine has its own window (even hidden), it does not exit after pages close and holds the profile folder: `EngineHost.Release` on profile
+      close and exit.
+    - Engine crashed: `Engine.Died` (`BrowserProcessExited` with an open profile): `App.RecoverEngineAsync` opens the profile again, as on a profile switch
+      (additional windows close, their tabs remain). More than three crashes in 5 minutes: a message instead of retries.
+34. **Default browser** (`DefaultBrowser.cs`). The program only registers itself in the user's registry (`StartMenuInternet`, `RegisteredApplications`, its own
+    ProgIds) by a button in "General" and opens `ms-settings:defaultapps?registeredAppUser=MyBrowser`: the choice itself (`UserChoice`) is signed with a hash, Windows does not let
+    programs change it; do not forge the hash. At startup the registration is only updated if the exe moved.
+    - Windows launches `MyBrowser.exe --open "%1"`: `LaunchOptions.Clean` takes one argument and drops the rest (a link with a quote cannot slip in `--exit`).
+    - A link was opened from an MSIX program (Claude Desktop) while MyBrowser is not running: the process would inherit its sandbox (substituted AppData). `Native.InsidePackage` →
+      `Program.RelaunchOutside`: Explorer launches the program, the link goes through the pipe. Links that arrived before the profile is ready wait in `_earlyLaunches`.
+    - A file path in the address bar (`S:/…`, `C:\…`, `\\server\…`, in quotes) is `UrlUtil.FilePathUrl`: opened as `file://`, not sent to search engines for suggestions.
+      From the tablo search the program also opens a path (message `file`), but only from a disk (`UrlUtil.DiskFileUrl`): we do not open a network address at a page's request.
+    - `file:` tabs are remembered between launches but do not go to the cloud (other devices' tabs) or history.
+    The icon of `.html` and `.htm` files is its own, `Assets/html.ico` (links and the program itself use `app.ico`); at startup `Refresh` rewrites the registration if its path in the registry differs.
+35. **Hidden sidebar** (`UiSettings.ShowSidebarPanel`; `ShowSidebar` is only the apps on it). `MainWindow.PlaceSideButtons` moves the same buttons
+    between the sidebar and the title bar (`_titleButtons` inside `_windowButtons`, so `UpdateCaption` accounts for them itself) and removes the page rounding. History, notifications
+    and the sync window then open on the right (`AtRight`).
+    `UiSettings.ShowQuickButtons` removes the sync, settings, notification and history buttons in both places; the profile menu (`ShowProfileMenu`) always has them,
+    and the sync state is then shown by a ring around the profile icon (`_syncRing`). Sync turned off: no button, no item, no ring.
+36. **Focus into a page of a disabled window crashes the program** (`ucrtbase.dll`, `c0000409`, offset `a527e`; nothing in `errors.log`). While a system
+    dialog is open, Windows disables the owner window (`EnableWindow(false)`). If focus is moved to a WebView2 at that time, the engine's `MoveFocus` answers `E_INVALIDARG`,
+    and WinUI does not catch that error. A probe reproduces the crash exactly; `GettingFocus` + `TryCancel` removes it (`PageView.OnGettingFocus`).
+    Safe: the window is hidden; the window was disabled and activated when the page already had focus.
+    - **On 24.12.2026 it crashed again** (2.0.112, two apps were opened in separate windows one after another), although the disabled window check already existed. A probe calling
+      `MoveFocus` directly: `E_INVALIDARG` happens when the window holding the page's **engine window** (`Chrome_WidgetWin_0`, item 42) is disabled **or minimized**; hidden,
+      inactive and another program's are safe, a destroyed one gives another error, which WinUI catches. So `PageHost.CanFocus` checks both the page's window and the window holding
+      its engine window. Which case the user had, the dump does not show.
+    - `GotFocus` comes later than `GettingFocus`: in that time the window may be disabled, and the transition can no longer be cancelled (probe: the old code crashes). `PageHost.Shelter` in our
+      `GotFocus` (it runs before the WebView2 handler) temporarily moves the engine window into an internal one (`Native.HiddenOwner`) and returns it on the next queue step.
+    - Which engine window belongs to whom is learned right at connection (`PageHost.Claim` in `EngineHost.AttachAsync`), not at first focus.
+    - **A system dialog from a popup** ("Save as") is opened from the page's window or the open popup (`Downloads.PickPathAsync`, `Downloads.OpenPopup`): the popup is on top of
+      everything, and a dialog from the browser window ended up under it. While the dialog is open, a click outside does not close the popup; the owner window must not be hidden (cloak), the dialog would vanish too.
+    - Run focus probes one at a time and check that the window is in the foreground: an inactive XAML window does not pass focus to the engine, and the probe shows nothing.
+    - **The mouse lags system-wide while the program is crashing.** Windows freezes the process and writes a dump (`%LOCALAPPDATA%\CrashDumps`, 50 seconds on 23.12.2026),
+      and the process hosts a system mouse hook (`Native.MouseWatcher`, `WH_MOUSE_LL`): every movement waits for a reply from the frozen thread.
+37. **Hide an element with focus and WinUI gives the focus to a neighbor**, for us that was the address bar: on tab switch the full address flashed in it,
+    and the deferred `SelectAll` left a selection. So `MainWindow.Activate` moves focus to the invisible `_focusHolder` before swapping pages, and then to the new page.
+    A page still connecting to the engine does not take focus; it waits there, `FocusAttachedPage` hands it over after connection.
+    At window startup WinUI also gives focus to the first suitable element. So the address bar takes it only from a person (`GuardAddressFocus`):
+    click, Tab, keyboard shortcut, "+". To put the cursor there from code, only via `TakeAddressFocus`; an ordinary `_address.Focus` will be rejected.
+38. **The hand cursor (`ProtectedCursor`) does not work in popups with their own window** (`ShouldConstrainToRootBounds = false`): the arrow remains. Probe: in a window and in a popup
+    inside a window the hand is there, in a separate one it is not; `SetCursor` from `PointerMoved` and intercepting `WM_SETCURSOR` do not help. So the profile menu opens inside
+    the window (`Look.Menu(…, inside: true)`); other menus are still separate windows, with the arrow.
+39. **A small picture made from a large one comes out ragged**: the video card scales down by several times without smoothing. Decode straight to the visible size in pixels
+    (`DecodePixelWidth` × monitor scale), see `ProfileBadge`.
+40. **The taskbar label is shorter than the window title.** Windows 11 cuts off everything after the last " - " (and " — ") in the title, taking it for the program name:
+    "geisha - slowed • 9T4" became "geisha". So the title of a window with an open tab ends with " - MyBrowser" (`MainWindow.TitleOf`), the start page's is just "MyBrowser".
+    No Windows setting that turns this off was found.
+41. **One Notion page, different addresses.** `www.notion.so/team/Name-number` redirects to `app.notion.com/p/team/Name-number?__dm_a=1`, so by address
+    a bookmark was not recognized in the tab and its icon was not saved. For icons pages are compared by number (`UrlUtil.NotionPageId`, `BookmarkStore.SamePage`).
+    Without sign-in Notion gives only a generic icon; the page's own icon appears once it has been opened in a tab.
+42. **A moved tab raised the former window.** A page has an engine window `Chrome_WidgetWin_0` inside a program window (in `DesktopChildSiteBridge`), and the engine
+    gives focus to it. WinUI's WebView2 puts it there once, at creation: the page was moved to another window, but it stayed in the old one. A click on the page activated
+    the old window, and the two windows stole activation from each other several times. A probe reproduces this exactly, `SetParent` cures it. So after every move of a
+    page between windows (tab, popup ↔ separate window): `PageHost.MoveTo`, before passing focus.
+    - WebView2 does not say which window this is (page visibility does not reflect on it). `PageHost` remembers it at the page's first focus (`WH_CBT` hook of its own thread).
+      If the page was moved before its first focus, the window is re-parented 0.3 s after it, once the windows have had time to switch.
+    - In the hook itself you can neither cancel the focus transition nor call `SetParent`: the engine and the program hang.
+    - **A drop-down list (`<select>`) opened over the former window.** The engine computes the place of lists, date pickers and tooltips from the page controller's `ParentWindow`, and WinUI's WebView2
+      changes it only for pages created before showing. So `PageHost.MoveTo` sets it itself (`PageView.SetParentWindow`, the controller from `ControllerCatch`, item 59); the engine
+      window moves along. A probe with two windows: before, the list at the former window's coordinates; after, in place, both when the window is moved and when the former one is closed.
+43. **Windows opened by sites, and screen sharing.** A popup window (`window.open` with a size or `popup`: Google sign-in, payment) and "picture in picture"
+    open as a `PageWindow`, ordinary links as a tab. Probes (engine 157):
+    - a popup window is recognized by `WindowFeatures.ShouldDisplayToolbar == false`; `HasSize` may be `false` (`popup` without a size);
+    - `documentPictureInPicture.requestWindow` (Google Meet opens it when sharing) arrives in `NewWindowRequested` as an empty tab: `about:blank`, no name or size.
+      The `PictureHint` script sends `pip|width|height` in advance, but **Google Meet calls the function bypassing it** (checked in a real call: the script is on the page,
+      the message does not arrive; on test pages it does). So any empty tab without a name is opened by `OpenBlankAsync`: the page is created hidden and
+      given to the engine, and right after that the opener page answers whether it has `documentPictureInPicture.window`: if so, the page moves to a `PageWindow`,
+      if not, it becomes a tab. Asking earlier is impossible: while the `NewWindowRequested` deferral is not completed, the opener's scripts stand still;
+    - a repeated `EnsureCoreWebView2Async` with new options throws `already initialized with different CoreWebView2ControllerOptions`; `EngineHost.AttachAsync` skips a connected page;
+    - the page moves before its first focus, so its engine window is learned right at creation (`PageHost.HostsIn` before, `PageHost.Claim` after);
+    - closing the `WebView2` of such a window is seen by the page as ordinary (`pagehide`, `closed === true`). When the opener page goes away, the engine does not report the closing:
+      `PageWindow.ClosePictureOf` (on `ContentLoading`, tab close and app unload);
+    - `window.close()` arrives in `WindowCloseRequested`, without a handler nothing happens (tabs stayed open after sign-in).
+    - The "Choose what to share" list is built by the engine: it includes all visible top-level windows without an owner, even with `WS_EX_TOOLWINDOW`. So for internal windows
+      `Native.MakeOverlay(noActivate: true)` gives an invisible owner (`HiddenOwner`), and `Native.BelongsTo` walks the owner chain. Other programs' windows
+      (the transparent Slack notification window is a black strip) and the engine's own windows (borderless pages, `MyBrowser extensions`) cannot be removed from the list.
+    - The engine's windows on the taskbar ("…is sharing your screen", developer tools) get the program icon in `EngineWindows` (`WM_SETICON` + AppUserModelID).
+    - **Taskbar icon.** The pinned shortcut and the Start shortcut have AppUserModelID `MyBrowser.Browser`, so the same one is set for the whole process before the first window
+      (`AppIdentity.ApplyToProcess`). Before, windows had no ID, Windows picked it by the exe path and sometimes failed to: a spare pinned icon remained next to the window.
+44. **Built-in tablo.** The default start page is `Assets/tablo`, but its address is the former one (`UiSettings.DefaultStartUrl`, github.io): requests to `…/TabloPage/*` in tabs and on the start page
+    are intercepted by `WebResourceRequested`, no network is needed. Do not change the address: the user's old settings are kept under it (localStorage), and `StartUrl` is synced. The copy on the site
+    lives separately: edits in `Assets/tablo` do not reach it and vice versa.
+    - Settings and wallpaper are profile files `tablo/settings.json`, `tablo/wallpaper` (they get into export by themselves, in sync they are `f/tablo/…` records). The page moves them from localStorage
+      once (`moveOldSettings`), the old data is not erased. A record appearing for the first time gets `s = 0`: otherwise the PC updated last would overwrite the others' settings.
+    - The data is written into the HTML (`<!--mb-data-->`), not as a separate script: a script at a known address could be included and read by any site.
+    - The program opens a bookmark address (message `open`, only addresses from bookmarks; a path from search is message `file`): an https page cannot navigate to `file://`.
+    - The tablo's search engine, search buttons and search suggestions are not its own but from browser settings (`SearchJson`, `SearchChanged`): the page only shows them. Old `search.engine` and `search.buttons` from its settings are thrown away.
+    - **Weather under the date** (tablo settings → "Weather", off by default) is Open-Meteo: the page asks (`weather`, `cities`), the program requests (`OpenMeteo.cs`), once per 30 minutes and only while the weather is visible.
+      City and view are in `tablo/settings.json` (`weather`), so shared between PCs with sync; the last reply is in localStorage so a new tab shows it at once. Open-Meteo requires a link to itself and
+      to its license; they are on the same tab. Search and tiles do not shift as long as the weather fits in the free space under the date (`renderWeather`). Press: `weatherPage`. The same on the phone: `MyBrowserAndroid/docs/agents/WEATHER.md`.
+    - **Tablo settings are changed in two places:** under the gear on it and in browser settings ("Start page", `SettingsPage.Start.cs`). Strings, limits, options, fonts, defaults and
+      standard tiles are described once, `Assets/tablo/panel.js` (strict JSON inside, the program reads it too: `TabloPage.Panel`). Add a new setting there; what cannot be described by a line is `custom`, each
+      side draws it itself (`CUSTOM` in `tablo.js`, `BuildTabloCustom`). Change from the program only via `TabloPage.Edit`: it writes and notifies open pages. The "Tile appearance" window exists only on the tablo, settings open it (`TabloPage.Show`).
+    - **The default clock font is Special Sans Digits** (`Assets/tablo/fonts`): it has only digits and the colon, a single style, so it can be chosen only for the clock: the third element
+      of the line in `fonts` in `panel.js`. The former Special Sans is removed; where it is saved in settings, the standard font is substituted (`loadSettings` in `tablo.js`, `TabloPage.FixFonts`).
+    - **The tablo has no scrollbars** (`scrollbar-width:none` on `<html>`): when it appeared, it shifted the page. Tiles that do not fit the window are scrolled with the wheel. The suggestion list does not go
+      beyond the bottom edge of the window and scrolls inside itself (`fitSuggestions`). This does not concern custom start pages given by address.
+45. **Application links (`videoplayer://…`).** `window.open` with such a link arrives in `NewWindowRequested`: no tab may be created, it would stay empty. Other navigations
+    (`location.href`, link, frame) arrive in `LaunchingExternalUriScheme`: `Cancel = true`, otherwise the engine shows its own window; `NavigationCompleted` then arrives with the `ConnectionAborted` error.
+    A new place where a page is created must call `AppLinks.Attach` and check `AppLinks.Is` in `NewWindowRequested`. Do not pass the link through `Uri` before launching: it changes
     (`download?url=` → `download/?url=`).
 
-46. **Полный экран — свой, не `FullScreenPresenter`.** На втором мониторе (Windows 11 сборки 26300) он оставлял рамку и дважды сбрасывал окно на
-    стандартные 1440×753: видна панель задач, видео дёргается. `FullScreenGuard` убирает `WS_CAPTION | WS_THICKFRAME`, один раз ставит окно на монитор,
-    на `WM_NCCALCSIZE` отдаёт содержимому всё окно и помечает окно для панели задач (`ITaskbarList2.MarkFullscreenWindow`). Презентер не меняется.
-    `WS_MAXIMIZE` тоже снимается: у развёрнутого окна размер тут же возвращался к рабочей области (1936×1048), и панель задач оставалась видна.
-    Размер после перехода сверяется (сразу, через 50 и 300 мс) и, если окно не на весь монитор, исправляется.
-    Открыли другую вкладку (в том числе ссылкой из другой программы) — `Activate` сам выходит из полного экрана (`LeavePageFullScreen`): страница, которая его
-    попросила, спрятана, Esc до неё не дойдёт, и новая осталась бы на весь монитор без панелей.
-    **Осторожно с пробами:** 2026-12-23 вскоре после запуска пробы с окнами во весь экран (оба способа, два монитора) Windows упала в синий экран
-    (0x139, параметр 0xA). Связь не доказана (падения бывали и раньше), дамп не разбирали. Повторять такую пробу без согласия пользователя не надо.
+46. **Fullscreen is our own, not `FullScreenPresenter`.** On the second monitor (Windows 11 build 26300) it left a frame and twice reset the window to the
+    standard 1440×753: the taskbar is visible, the video jerks. `FullScreenGuard` removes `WS_CAPTION | WS_THICKFRAME`, places the window on the monitor once,
+    on `WM_NCCALCSIZE` gives the whole window to the content and marks the window for the taskbar (`ITaskbarList2.MarkFullscreenWindow`). The presenter does not change.
+    `WS_MAXIMIZE` is removed too: a maximized window had its size returned to the work area at once (1936×1048), and the taskbar stayed visible.
+    The size is verified after the transition (at once, after 50 and 300 ms) and, if the window does not cover the whole monitor, corrected.
+    If another tab is opened (including by a link from another program), `Activate` leaves fullscreen itself (`LeavePageFullScreen`): the page that
+    asked for it is hidden, Esc will not reach it, and the new one would stay on the whole monitor without panels.
+    **Careful with probes:** on 2026-12-23, shortly after running a probe with fullscreen windows (both methods, two monitors), Windows crashed into a blue screen
+    (0x139, parameter 0xA). The link is not proven (crashes happened before too), the dump was not analyzed. Do not repeat such a probe without the user's consent.
 
-47. **Рамка окна не окрашена после медленного запуска.** Снимок стартовой фиксировался, пока обои ещё не пришли (почти сплошной серый), — и до
-    перезапуска. Табло шлёт `shown`, когда обои раскодированы, и снимок делается заново (`RetakeFrame`).
+47. **Window frame untinted after a slow start.** The start page shot was taken while the wallpaper had not arrived yet (almost solid gray), and stayed so until
+    restart. The tablo sends `shown` when the wallpaper is decoded, and the shot is retaken (`RetakeFrame`).
 
-48. **Медиаклавиши из расширений.** Скрипт расширения вызывает `navigator.mediaSession.setActionHandler` в своём мире, а `MediaControls` перехватывает его
-    в мире страницы — перемотка из «YouTube UI Improvements» не срабатывала. `Bridge/media.js` подключается первым к скриптам расширения, где есть
-    `mediaSession` (`ExtensionPackage.HookMedia`), и передаёт обработчики событиями `mb-media-set` / `mb-media-run`. Последний, кто поставил обработчик, и прав — как в Chrome.
+48. **Media keys from extensions.** An extension script calls `navigator.mediaSession.setActionHandler` in its own world, while `MediaControls` intercepts it
+    in the page's world, so seeking from "YouTube UI Improvements" did not work. `Bridge/media.js` is added first to extension scripts that use
+    `mediaSession` (`ExtensionPackage.HookMedia`) and passes handlers as `mb-media-set` / `mb-media-run` events. Whoever set the handler last is right, as in Chrome.
 
-49. **Чёрная страница после переноса вкладки в другое окно.** Причина найдена по исходникам WebView2 (`WebView2.cpp`, WinAppSDK 1.8), а не пробой: «спрячь»
-    элемент передаёт движку через 200 мс (`UpdateCoreWebViewVisibility`), причём то состояние, какое будет к тому моменту. При переносе страницу тут же
-    показывали снова — движок не узнавал, что её прятали, хотя место вывода (`RootVisualTarget`) уже новое, и ничего туда не рисовал. Переключение вкладок
-    помогало, потому что там пауза дольше. Поэтому `DetachTab` ставит `BrowserTab.Settling`, `Activate` такую страницу не показывает, а `SettleAsync`
-    показывает через 260 мс, когда она уже стоит в новом окне. У приложений (`Site.MoveTo`: попап ↔ отдельное окно) этой паузы нет.
+49. **Black page after moving a tab to another window.** The cause was found in the WebView2 sources (`WebView2.cpp`, WinAppSDK 1.8), not by a probe: an element's
+    "hide" is passed to the engine after 200 ms (`UpdateCoreWebViewVisibility`), and it is the state at that moment. On a move the page was
+    shown again right away: the engine never learned it had been hidden, although the output target (`RootVisualTarget`) was already new, and drew nothing there. Switching tabs
+    helped because the pause there is longer. So `DetachTab` sets `BrowserTab.Settling`, `Activate` does not show such a page, and `SettleAsync`
+    shows it after 260 ms, when it is already in the new window. Apps (`Site.MoveTo`: popup ↔ separate window) have no such pause.
 
-50. **Карточка вкладки при наведении (`TabPreview.cs`).** Снимок — `Page.captureScreenshot` (JPEG, качество 20) без `clip`: с ним движок меняет размер
-    самой страницы. Спрятанные страницы не рисуются, поэтому снимается открытая: через 1,5 с после загрузки, когда курсор пришёл на полосу вкладок и при уходе
-    со вкладки. Снимок уменьшается до 360 px и живёт только в памяти. Вкладка, которую ещё не показывали, может остаться без снимка — тогда только подписи.
-    Память — сумма `PrivateMemorySize64` процессов отрисовки, где живут кадры вкладки: `GetProcessExtendedInfosAsync`, от каждого кадра вверх по
-    `ParentFrameInfo` до главного и сравнение с `CoreWebView2.FrameId`. Общий на несколько вкладок процесс виден у каждой целиком. Пока карточка открыта — замер раз в 2 с.
+50. **Tab card on hover (`TabPreview.cs`).** The shot is `Page.captureScreenshot` (JPEG, quality 20) without `clip`: with it the engine resizes
+    the page itself. Hidden pages are not drawn, so the open one is shot: 1.5 s after loading, when the cursor comes onto the tab strip and on leaving
+    the tab. The shot is scaled to 360 px and lives only in memory. A tab not yet shown may have no shot, then only labels.
+    Memory is the sum of `PrivateMemorySize64` of the renderer processes where the tab's frames live: `GetProcessExtendedInfosAsync`, from each frame up via
+    `ParentFrameInfo` to the main one and comparison with `CoreWebView2.FrameId`. A process shared by several tabs is counted in full for each. While the card is open, a measurement every 2 s.
 
-51. **Правая кнопка на табло** (`TryShowTabloMenu`): вместо меню страницы — пункты меню профиля (`ProfileMenuItems`, общие с кнопкой профиля) и версия.
-    В поле ввода, на выделенном тексте и ссылке — обычное меню; у плиток и папок табло своё меню (`tablo.js`), до программы событие не доходит.
+51. **Right button on the tablo** (`TryShowTabloMenu`): instead of the page menu, the profile menu items (`ProfileMenuItems`, shared with the profile button) and the version.
+    In an input field, on selected text and a link, the usual menu; tiles and folders of the tablo have their own menu (`tablo.js`), the event does not reach the program.
 
-52. **Свои пункты в меню страницы — только через `PageMenu.Item`.** Пункт `CreateContextMenuItem`, на который в программе никто не ссылается, сборщик мусора убирает
-    вместе с `CustomItemSelected`, хотя в меню он остаётся: «Открыть картинку в новой вкладке» срабатывало через раз. Проба: сборка мусора, пока меню открыто, — 0 из 15 нажатий,
-    без неё — 15 из 15, со ссылкой — всегда. `PageMenu` держит пункты до следующего меню той же страницы;
-    прежние он забывает в `PageMenu.Attach` — подключать его первым, до расширений: во вкладках очистка шла после них и стирала их значки и пункты. Так же держать `CoreWebView2Frame`, на чьи события подписались.
+52. **Own items in the page menu only via `PageMenu.Item`.** A `CreateContextMenuItem` item that nothing in the program references is removed by the garbage collector
+    together with `CustomItemSelected`, although it stays in the menu: "Open image in new tab" worked every other time. Probe: garbage collection while the menu is open: 0 of 15 presses;
+    without it: 15 of 15, with a reference: always. `PageMenu` holds items until the next menu of the same page;
+    it forgets the previous ones in `PageMenu.Attach`: attach it first, before extensions; in tabs the cleanup ran after them and erased their icons and items. Likewise hold a `CoreWebView2Frame` whose events were subscribed to.
 
-53. **Картинка со страницы — в другую программу (`ImageDrag.cs`).** `WebView2` из WinUI наружу не перетаскивает и `CompositionController` не отдаёт. Скрипт ловит `dragstart` у `<img>`,
-    отменяет его и присылает адрес (`blob:` — сразу содержимое); сайт переносит картинку сам (`draggable="true"`, свои данные, отменил событие) — не вмешивается. Содержимое — `Page.getResourceContent`
-    (без нового запроса), не вышло — скачиваем. Дальше `StartDragAsync` от точки нажатой кнопки (`PointerPoint` запоминается на странице). Тип файла — по содержимому, WebP и AVIF становятся PNG.
-    Файлы — `%TEMP%\MyBrowser-drag`, удаляются через час при следующем переносе и при запуске. На ту же страницу картинка не бросается (`PageView.DragSource`): движок открыл бы файл вместо сайта.
-    После переноса движку отправляется отпускание кнопки, а щелчок от него скрипт гасит.
-    Панели с приложениями узнают о таком переносе по `ImageDrag.Active` (`EdgeController.Tick`), а не по курсору, и ведут себя как с файлами из Проводника. Проба: у `DataPackage` в том же процессе
-    есть `IDataObject` с `CF_HDROP`, то есть страница-приёмник получает обычный файл. Страницу, из которой тащат, до конца переноса не прячем и не переставляем (`ImageDrag.WhenFree`) — предосторожность, не проба.
+53. **A picture from a page into another program (`ImageDrag.cs`).** WinUI's `WebView2` does not drag outward and does not give out the `CompositionController`. A script catches `dragstart` on `<img>`,
+    cancels it and sends the address (`blob:` means the content right away); if the site moves the picture itself (`draggable="true"`, own data, cancelled the event), it does not interfere. The content is `Page.getResourceContent`
+    (without a new request); if that fails, we download. Then `StartDragAsync` from the point of the pressed button (`PointerPoint` is remembered on the page). The file type is by content, WebP and AVIF become PNG.
+    Files are in `%TEMP%\MyBrowser-drag`, deleted after an hour on the next drag and at startup. A picture is not dropped on the same page (`PageView.DragSource`): the engine would open the file instead of the site.
+    After the drag a button release is sent to the engine, and the script suppresses the resulting click.
+    Panels with apps learn about such a drag from `ImageDrag.Active` (`EdgeController.Tick`), not from the cursor, and behave as with files from Explorer. Probe: a `DataPackage` in the same process
+    has an `IDataObject` with `CF_HDROP`, i.e. the receiving page gets an ordinary file. The page being dragged from is not hidden or moved until the drag ends (`ImageDrag.WhenFree`): a precaution, not a probe.
 
-54. **Файл над страницей: две картинки у курсора и рывки (`FileDrop.cs`).** Замеры на стенде из окон с разными способами приёма, перенос мышью:
-    - WinUI принимает перенос не через `RegisterDragDrop` (на её окнах приёмника нет), а через системную службу: `DataExchangeHost.exe` открывает прозрачное окно `DragVisualWindow`
-      на все мониторы и рисует картинку с подписью «Копировать». Вход в окно WinUI занимает 0,27–0,33 с, даже если `AllowDrop` нигде нет; `DragUIOverride.Is…Visible = false` окно не убирает.
-    - Если событие дошло до WebView2, движок рисует ещё одну, свою картинку (`SysDragImage`, процесс `msedgewebview2`). Она и отставала. Так и без нашего ограничения в 20 раз в секунду.
-    - Свой `IDropTarget` на окне: вход 0,01 с, окна `DragVisualWindow` нет. Пользователю больше понравился вид WinUI без второй картинки, поэтому в программе он; способ остаётся в запасе, если заминка на входе будет мешать.
+54. **A file over a page: two pictures at the cursor and jerks (`FileDrop.cs`).** Measurements on a stand of windows with different receive methods, dragging with the mouse:
+    - WinUI accepts a drag not through `RegisterDragDrop` (there is no drop target on its windows) but through a system service: `DataExchangeHost.exe` opens a transparent window `DragVisualWindow`
+      over all monitors and draws a picture with the "Copy" label. Entering a WinUI window takes 0.27–0.33 s even if `AllowDrop` is nowhere; `DragUIOverride.Is…Visible = false` does not remove the window.
+    - If the event reached WebView2, the engine draws one more picture of its own (`SysDragImage`, process `msedgewebview2`). That one lagged. Also without our 20-per-second limit.
+    - An own `IDropTarget` on the window: entry 0.01 s, no `DragVisualWindow`. The user liked the look of WinUI without the second picture better, so the program has that; the method is kept in reserve in case the entry delay becomes a nuisance.
 
-    Поэтому файлы с диска (`CF_HDROP`) до движка не доходят (`Handled`), странице их передаёт `Input.dispatchDragEvent`: события настоящие, файлы и папки читаются, рамки с других сайтов и `<input type=file>` работают,
-    вызов около 1 мс. Тонкости: `dragCancel` не делает ничего (нет `dragleave`, следующий `dragenter` пропадает) — перенос завершается `drop` со всеми клавишами-модификаторами, скрипт прячет его от сайта
-    и отправляет `dragleave`; координаты — в единицах страницы, на увеличенной делим на масштаб; примет ли страница файл, сообщает скрипт (`yes`/`no`/`open`), при `open` файл открывается вместо страницы.
-    Текст, ссылки и файлы не с диска идут через движок, как раньше.
-    На стартовой вместо `open` — поиск по картинке (`FileDrop.Unwanted`, `SearchDroppedImage`): в Яндекс Картинки файл бросает сама программа (`FileDrop.GiveAsync`), буфер обмена не трогается; в Google — форма Lens.
+    So files from disk (`CF_HDROP`) do not reach the engine (`Handled`), `Input.dispatchDragEvent` passes them to the page: the events are real, files and folders are read, frames from other sites and `<input type=file>` work,
+    a call takes about 1 ms. Subtleties: `dragCancel` does nothing (no `dragleave`, the next `dragenter` is lost), so the drag is finished with a `drop` with all modifier keys, the script hides it from the site
+    and sends `dragleave`; coordinates are in page units, on a zoomed page divide by the zoom; whether the page will take the file is reported by the script (`yes`/`no`/`open`); on `open` the file opens instead of the page.
+    Text, links and files not from disk go through the engine as before.
+    On the start page, instead of `open`, search by picture (`FileDrop.Unwanted`, `SearchDroppedImage`): the program itself drops the file into Yandex Images (`FileDrop.GiveAsync`), the clipboard is not touched; in Google, the Lens form.
 
-55. **Плавная прокрутка колесом (`WheelGlide.cs`).** Вариант выбран пользователем из ~40 на стенде; ровность мерили чтением пикселя-метки с экрана на каждом кадре (мониторы 165 и 120 Гц).
-    - Скрипт в странице (прежний `SmoothScroll`) ждёт её код: на тяжёлой странице замирания ~36 мс и скачки 60–110 px; ещё прокрутка застревает в блоках, проезжающих под курсором.
-    - Дрожь — это шаги вразнобой от кадра к кадру («7 9 7 8 6») и долгий хвост по пикселю. Поэтому у торможения есть конец (квадратичное, не экспонента и не пружина), а время считается целыми кадрами.
-    - Мелкие шаги колеса (`SendInput`, не кратные 120) движок **сам сглаживает**, и это убирает дрожь. С `--disable-smooth-scrolling` те же шаги дрожат — не выключать. Если в Windows выключены «Эффекты анимации»,
-      движок, вероятно, не сглаживает и тогда (не проверялось).
-    - `Input.dispatchMouseEvent` (DevTools) не годится: каждый шаг — новая прокрутка, она застревает во вложенных блоках. Ключ `--cc-scroll-animation-duration-in-seconds` на колесо не действует.
-    - Свои шаги возвращаются к нам же через `PointerWheelChanged`, могут склеиться друг с другом и с настоящим щелчком, а изредка и потеряться. Узнаются по значению: настоящие кратны 120, свои — никогда
-      (`Recognizable`). Полагаться только на порядок отправленных нельзя: один потерянный шаг — и свои шаги принимались за щелчки, прокрутка раскручивала сама себя (`Split`). Сомнительное считается своим.
-    - Колесо без отсечек (Razer Basilisk, Logitech) даёт 100–300 щелчков в секунду. От 30 в секунду (`_spin`) своего торможения и ограничения на кадр нет, всё уходит движку сразу: раньше страница
-      проезжала треть пути и ехала ещё секунду после остановки колеса.
-    - Карты и редакторы забирают колесо сами (`preventDefault`): скрипт сообщает `mb:wheel:own|free` и помнит места, туда щелчки идут как обычно. Самый первый щелчок в новом месте может выйти слабее.
-    - Остаток прокрутки сбрасывается, если курсор ушёл со страницы (шаги достались бы другому окну) или нажали Ctrl, Shift, Alt.
+55. **Smooth wheel scrolling (`WheelGlide.cs`).** The variant was chosen by the user out of ~40 on a stand; evenness was measured by reading a marker pixel from the screen on every frame (165 and 120 Hz monitors).
+    - A script in the page (the former `SmoothScroll`) waits for the page's code: on a heavy page stalls of ~36 ms and jumps of 60–110 px; also scrolling gets stuck in blocks passing under the cursor.
+    - Jitter is steps that vary from frame to frame ("7 9 7 8 6") and a long one-pixel tail. So the deceleration has an end (quadratic, not exponential and not a spring), and time is counted in whole frames.
+    - Small wheel steps (`SendInput`, not multiples of 120) the engine **smooths itself**, and this removes the jitter. With `--disable-smooth-scrolling` the same steps jitter: do not turn it off. If "Animation effects" is off in Windows,
+      the engine probably does not smooth then either (not checked).
+    - `Input.dispatchMouseEvent` (DevTools) is unsuitable: each step is a new scroll, it gets stuck in nested blocks. The `--cc-scroll-animation-duration-in-seconds` switch does not affect the wheel.
+    - Our own steps come back to us through `PointerWheelChanged`, may merge with each other and with a real notch, and occasionally get lost. They are recognized by value: real ones are multiples of 120, ours never
+      (`Recognizable`). Relying only on the order of what was sent is impossible: one lost step and our steps were taken for notches, scrolling spun itself up (`Split`). The doubtful is considered ours.
+    - A free-spinning wheel (Razer Basilisk, Logitech) gives 100–300 notches a second. From 30 a second (`_spin`) there is no own deceleration or per-frame limit, everything goes to the engine at once: before, the page
+      covered a third of the way and kept moving for a second after the wheel stopped.
+    - Maps and editors take the wheel themselves (`preventDefault`): the script reports `mb:wheel:own|free` and remembers the places, notches there go as usual. The very first notch in a new place may come out weaker.
+    - The remaining scroll is dropped if the cursor left the page (the steps would go to another window) or Ctrl, Shift or Alt was pressed.
 
-    Настройки — `UiSettings.WheelGlide*`; имена новые нарочно: старое «выключено» не должно прийти из файла или синхронизации.
+    Settings are `UiSettings.WheelGlide*`; the names are new on purpose: the old "off" must not arrive from a file or sync.
 
-56. **Страница ошибки (`ErrorPage.cs`, `Assets/error-page.js`).** Скрипт выполняется при создании каждого документа, но работает только при `chrome-error:` — страницу движка прячет
-    до разбора (`adoptedStyleSheets`: стиль на `<html>` в этот момент ещё теряется) и кладёт поверх свою. Правила:
-    - `IsBuiltInErrorPageEnabled = false` не подходит: страница становится пустой, а точного кода нет — `WebErrorStatus` для прокси, отказа в подключении и SSL равен `Unknown`;
-      код читается из `.error-code` спрятанной страницы (после проверки DNS он меняется — следит `MutationObserver`);
-    - `certificateErrorPageController` есть на всех страницах ошибок; предупреждение о сертификате узнаётся по `body.ssl`. «Всё равно открыть» — штатный `proceed()` движка,
-      кнопка есть, только если его предлагает сам движок (`#proceed-link`; у сайтов с HSTS её нет);
-    - кода не нашлось за секунду (предупреждение об опасном сайте) — показывается страница движка как есть. Код 4xx/5xx со своей страницей сайта сюда не попадает;
-    - сообщений программе страница не шлёт: `WebMessageReceived` видит у неё адрес сайта, и отличить её от самого сайта нельзя;
-    - упавший процесс страницы этим не закрыт: скрипты там не выполняются.
+56. **Error page (`ErrorPage.cs`, `Assets/error-page.js`).** The script runs at every document creation but works only on `chrome-error:`: it hides the engine's page
+    before parsing (`adoptedStyleSheets`: a style on `<html>` still gets lost at that moment) and puts ours on top. Rules:
+    - `IsBuiltInErrorPageEnabled = false` is unsuitable: the page becomes empty and there is no exact code; `WebErrorStatus` for proxy, connection refused and SSL equals `Unknown`;
+      the code is read from `.error-code` of the hidden page (after the DNS check it changes, a `MutationObserver` watches);
+    - `certificateErrorPageController` exists on all error pages; a certificate warning is recognized by `body.ssl`. "Open anyway" is the engine's standard `proceed()`,
+      the button exists only if the engine itself offers it (`#proceed-link`; HSTS sites do not have it);
+    - if no code is found within a second (dangerous site warning), the engine's page is shown as is. A 4xx/5xx code with the site's own page does not get here;
+    - the page sends no messages to the program: `WebMessageReceived` sees the site's address for it, and it cannot be told from the site itself;
+    - a crashed page process is not covered by this: scripts do not run there.
 
-57. **Видео в отдельном окне (`VideoWindow.cs`, `Assets/video-window.js`).** Скрипт стоит в каждом документе, включая вложенные кадры. По кнопке он открывает `window.open('about:blank', 'mbvideo-<метка>')`;
-    программа узнаёт окно по имени (`VideoWindow.TryOpen`, раньше разбора остальных окон), а всё содержимое рисует скрипт страницы: окно того же сайта, доступ к нему прямой. Пробы (движок 157):
-    - **Сам `<video>` не переносится.** В окно из `window.open` плеер переезжает со сбросом, MSE (YouTube и почти все) после этого не играет. В `documentPictureInPicture` переезжает без сброса, но оттуда
-      его не открыть из вложенного кадра. Поэтому видео остаётся в плеере сайта (там же и звук), а в окне — `canvas`: на каждое обновление экрана туда рисуется текущий кадр (`drawImage`).
-    - **Не `captureStream()`** (так было до 2.0.185): он берёт кадры по своему таймеру и часть теряет — на экране 40 из 60 к/с, 20 из 25, а со спрятанной вкладкой 28 из 60. Кроме того, слой `<video>`
-      в новом окне секунду-две оставался размером 480×270 в углу. Счётчики движка (`requestVideoFrameCallback`) потерь почти не показывали: считать надо разные картинки на экране.
-    - **Кадр рисовать всегда, не сверяясь со счётчиком кадров.** Пока вкладка спрятана или окно свёрнуто, движок меняет кадр, только когда его берут, и не чаще 60 раз в секунду: с проверкой «кадр новый?»
-      выходило 39 из 60 к/с. На мониторе 60 Гц кадр по той же причине берётся дважды за обновление (`draw`). Итог: 55–58 к/с из 60 (предел замера) с вкладкой видимой, спрятанной и в свёрнутом окне, в том числе 4K.
-    - Файлы с чужого сайта и потоки (`srcObject`) рисуются так же. Защищённое видео (`mediaKeys`) вышло бы чёрным; для него и при запрете окон у кадра — `requestPictureInPicture` самого движка,
-      с его кнопками (этот запасной путь пробой не проверен).
-    - На паузе рисуем только после событий (пауза, перемотка, новый ролик, размер окна) — `refresh`.
-    - Сбой выноса снаружи — только пустое белое окно, которое само закрывается через 6 с. Поэтому причину скрипт шлёт программе (`mbvideo-log|`, `report`), она в `errors.log`; адресов там нет (инкогнито).
-      В настоящей программе движок **каждый раз** подменяет страницу только что открытого окна (журнал 2.0.186): рисунок стирался, окно оставалось белым (2.0.185). Поэтому `fill` рисует его заново,
-      в журнал пишется только повторная подмена. Отчего она, не выяснено: в пробе её нет, смена User-Agent (`FixUserAgent`) ни при чём. Пока рисунка нет, виден тёмный фон (`PageView.AlwaysDark`).
-    - `chrome.webview` в новом окне появляется не сразу, сообщения до этого ждут в очереди (`post`, `link`).
-    - YouTube между источниками остаётся пустым несколько секунд — окно закрывается, только если пусто около 20 с или видео убрали со страницы.
-    - Нажатия на кнопки ловятся на `window` раньше сайта, кнопка заглушки — ещё и по месту: поверх неё бывает прозрачный слой плеера.
-    - Окно двигает и тянет таймер по курсору (`Drag`), а не `SC_MOVE`: тот забирает мышь, и страница не узнала бы, что кнопку отпустили. Пропорции держит `Fit` (и для рамки Windows — `WM_SIZING`).
+57. **Video in a separate window (`VideoWindow.cs`, `Assets/video-window.js`).** The script is in every document, including nested frames. On a button it opens `window.open('about:blank', 'mbvideo-<token>')`;
+    the program recognizes the window by name (`VideoWindow.TryOpen`, before the other windows are sorted out), and all content is drawn by the page's script: a window of the same site, direct access to it. Probes (engine 157):
+    - **The `<video>` itself is not moved.** Into a `window.open` window the player moves with a reset, MSE (YouTube and almost all) does not play after that. Into `documentPictureInPicture` it moves without a reset, but
+      that cannot be opened from a nested frame. So the video stays in the site's player (sound too), and the window has a `canvas`: on every screen refresh the current frame is drawn there (`drawImage`).
+    - **Not `captureStream()`** (that was so until 2.0.185): it takes frames on its own timer and loses some: 40 of 60 fps on screen, 20 of 25, and 28 of 60 with the tab hidden. Besides, the `<video>` layer
+      in a new window stayed 480×270 in the corner for a second or two. The engine's counters (`requestVideoFrameCallback`) showed almost no losses: you have to count distinct pictures on screen.
+    - **Always draw the frame, without checking the frame counter.** While the tab is hidden or the window minimized, the engine changes the frame only when it is taken, and no more often than 60 times a second: with a "new frame?" check
+      it gave 39 of 60 fps. On a 60 Hz monitor, for the same reason, the frame is taken twice per refresh (`draw`). Result: 55–58 fps of 60 (the measurement limit) with the tab visible, hidden and in a minimized window, 4K included.
+    - Files from another site and streams (`srcObject`) are drawn the same way. Protected video (`mediaKeys`) would come out black; for it, and when the frame is forbidden windows, the engine's own `requestPictureInPicture`,
+      with its buttons (this fallback path was not checked by a probe).
+    - On pause we draw only after events (pause, seek, new video, window size): `refresh`.
+    - A failed pop-out looks from outside only as an empty white window that closes itself after 6 s. So the script sends the reason to the program (`mbvideo-log|`, `report`), it goes to `errors.log`; no addresses there (incognito).
+      In the real program the engine **every time** replaces the page of a just opened window (2.0.186 log): the drawing was erased, the window stayed white (2.0.185). So `fill` draws it again,
+      only a repeated replacement is logged. Why it happens is not found out: the probe does not have it, changing the User-Agent (`FixUserAgent`) is not the reason. While there is no drawing, a dark background shows (`PageView.AlwaysDark`).
+    - `chrome.webview` does not appear in a new window at once, messages wait in a queue until then (`post`, `link`).
+    - YouTube stays empty between sources for a few seconds: the window closes only if empty for about 20 s or the video was removed from the page.
+    - Button presses are caught on `window` before the site; the placeholder button also by position: a transparent player layer can be on top of it.
+    - The window is moved and resized by a timer following the cursor (`Drag`), not `SC_MOVE`: that takes the mouse, and the page would not learn the button was released. Proportions are kept by `Fit` (and for the Windows frame, `WM_SIZING`).
 
-58. **Скриншот всей страницы (`Core/PageShot.cs`).** `Page.captureScreenshot` с `captureBeyondViewport` и `clip` снимает и то, что ниже окна; `100vh` не растягивается.
-    Проверено пробой на WebView2 (куски, масштаб страницы 150 %, склейка).
-    - **Страница не прокручивается** (решение пользователя 25.12.2026): раньше её листали до низа ради ленивых картинок, и бесконечная лента не кончалась. Снимается только загруженное,
-      высота берётся один раз; картинки, которые сайт ещё не загрузил, останутся пустыми. 6000 px — около 0,15 с.
-    - Снимок делается с места, где стоит страница, поэтому прилипшая шапка и закреплённые кнопки оказались бы посреди него: `shot.flat()` на время съёмки ставит `sticky` на своё место,
-      `fixed` — к верху или низу страницы, потом стили возвращаются. Внутри shadow DOM не ищет.
-    - Полосы прокрутки спрятаны, но в `cssContentSize` их место не входит — ширина берётся не меньше `innerWidth`, иначе справа срезается 15 px.
-    - Видеокарта не рисует больше 16384 точек за раз — страница снимается кусками по 8000 и склеивается в один PNG; граница куска — на целой точке.
-    - `clip` считается в CSS-пикселях × масштаб страницы (`cssVisualViewport.zoom`), масштаб экрана в него не входит.
-    - Документ не длиннее окна, а прокручивается блок внутри (почта, чаты) — на время съёмки `Emulation.setDeviceMetricsOverride` делает окно страницы таким высоким, что блок
-      помещается целиком (один раз; лента при этом может подгрузить одну порцию, в снимок она не входит). Блок с высотой, не зависящей от окна, останется снят только видимой частью.
-    - Пределы: 50 000 CSS-пикселей длины, 100 млн точек и 65 000 точек высоты — дальше снимок делается мельче.
-    - Спрятанная страница на съёмку не отвечает вообще, поэтому у каждой команды предел 20 с.
+58. **Screenshot of the whole page (`Core/PageShot.cs`).** `Page.captureScreenshot` with `captureBeyondViewport` and `clip` shoots what is below the window too; `100vh` does not stretch.
+    Checked by a probe on WebView2 (pieces, page zoom 150 %, stitching).
+    - **The page is not scrolled** (user's decision, 25.12.2026): before, it was scrolled to the bottom for lazy images, and an infinite feed never ended. Only what is loaded is shot,
+      the height is taken once; pictures the site has not loaded yet stay empty. 6000 px: about 0.15 s.
+    - The shot is taken from where the page is, so a stuck header and fixed buttons would end up in the middle of it: for the time of the shot `shot.flat()` puts `sticky` in its place,
+      `fixed` to the top or bottom of the page, then the styles return. It does not search inside shadow DOM.
+    - Scrollbars are hidden, but their space is not included in `cssContentSize`: the width is taken no less than `innerWidth`, otherwise 15 px are cut off on the right.
+    - The video card draws no more than 16384 points at once: the page is shot in pieces of 8000 and stitched into one PNG; a piece boundary is on a whole point.
+    - `clip` is in CSS pixels × page zoom (`cssVisualViewport.zoom`), the screen scale is not part of it.
+    - The document is no longer than the window but a block inside scrolls (mail, chats): for the time of the shot `Emulation.setDeviceMetricsOverride` makes the page window so tall that the block
+      fits entirely (once; the feed may load one portion meanwhile, it is not in the shot). A block whose height does not depend on the window is shot only in its visible part.
+    - Limits: 50,000 CSS pixels of length, 100 million points and 65,000 points of height; beyond that the shot is made smaller.
+    - A hidden page does not answer capture at all, so every command has a 20 s limit.
 
-59. **Плашка масштаба (`ZoomPopup.cs`, `PageView.Zoom.cs`, `ControllerCatch.cs`).** Видна, пока масштаб не 100 %; слайдер ходит по ступеням движка (25…500 %).
-    - `ZoomFactor` есть только у `CoreWebView2Controller`, а `WebView2` из WinUI его не отдаёт. `ControllerCatch` подменяет у нашего объекта окружения одну функцию —
-      создание контроллера (таблица функций копируется, меняется только этот объект), и запоминает, что она вернула. Чей контроллер — по `CoreWebView2.FrameId`: сами объекты
-      `CoreWebView2` каждый раз новые. После обновления Windows App SDK проверить: не поймали — в `errors.log` «Контроллер страницы не пойман», плашки нет, остальное работает.
-    - Не годится: `Input.dispatchMouseEvent` и `dispatchKeyEvent` масштаб не меняют (проба, движок 157); нажимать Ctrl+плюс/0 через `SendInput` — работало через раз.
-    - `ZoomFactorChanged` приходит на колесо и на сброс при переходе, на свою установку — нет.
-    - Накрученное колесом движок сбрасывает при переходе, поставленное через `ZoomFactor` — нет, и Ctrl+0 возвращает к нему. Поэтому своё сбрасываем сами, а Ctrl+0 перехватываем.
+59. **Zoom badge (`ZoomPopup.cs`, `PageView.Zoom.cs`, `ControllerCatch.cs`).** Visible while the zoom is not 100 %; the slider walks the engine's steps (25…500 %).
+    - `ZoomFactor` exists only on `CoreWebView2Controller`, and WinUI's `WebView2` does not give it out. `ControllerCatch` replaces one function on our environment object:
+      controller creation (the function table is copied, only this object changes), and remembers what it returned. Whose controller it is, by `CoreWebView2.FrameId`: the `CoreWebView2`
+      objects themselves are new every time. After a Windows App SDK update check: if not caught, `errors.log` has "Page controller not caught", there is no badge, the rest works.
+    - Unsuitable: `Input.dispatchMouseEvent` and `dispatchKeyEvent` do not change the zoom (probe, engine 157); pressing Ctrl+plus/0 via `SendInput` worked every other time.
+    - `ZoomFactorChanged` arrives for the wheel and for a reset on navigation, not for our own setting.
+    - The engine resets wheel zoom on navigation, but not zoom set via `ZoomFactor`, and Ctrl+0 returns to the latter. So we reset our own ourselves and intercept Ctrl+0.
 
-60. **EFS, приватный режим и два окружения WebView2** (пробы 26.12.2026, движок 157; числа — в удалённом журнале, см. начало файла).
-    - В папке EFS дорого **создать** файл — около 8 мс на каждый при любом размере, сами данные шифруются почти даром. Время распаковки профиля с паролем задаёт
-      число файлов; запись в 8 потоков быстрее в 5–6 раз, в 16 — в 7. Шифровать готовые файлы (`File.Encrypt`) вдвое дольше, чем создавать их сразу в такой папке.
-    - `IsInPrivateModeEnabled`: данные общие у всех приватных страниц профиля и исчезают с закрытием последней, даже если движок жив из-за обычных страниц.
-      Адресов и содержимого страниц на диске поиск не нашёл; служебные файлы движка в папке остаются.
-    - **Расширения в приватном профиле не работают**, хотя `AddBrowserExtensionAsync` проходит и расширение числится включённым. Правка `Secure Preferences` их удаляет.
-    - Два `CoreWebView2Environment` в одной папке с одинаковыми параметрами делят один процесс, данные и расширения; с другими параметрами — `0x8007139F`.
+60. **EFS, private mode and two WebView2 environments** (probes 26.12.2026, engine 157; numbers are in the deleted journal, see the start of the file).
+    - In an EFS folder **creating** a file is expensive: about 8 ms each at any size, the data itself is encrypted almost for free. The unpack time of a password-protected profile is set by the
+      number of files; writing in 8 threads is 5–6 times faster, in 16 7 times. Encrypting ready files (`File.Encrypt`) takes twice as long as creating them in such a folder right away.
+    - `IsInPrivateModeEnabled`: the data is shared by all private pages of the profile and disappears when the last one closes, even if the engine is alive because of ordinary pages.
+      No addresses or page contents were found on disk by search; the engine's service files remain in the folder.
+    - **Extensions do not work in a private profile**, although `AddBrowserExtensionAsync` succeeds and the extension is listed as enabled. Editing `Secure Preferences` removes them.
+    - Two `CoreWebView2Environment`s in one folder with identical options share one process, data and extensions; with different options, `0x8007139F`.
 
-61. **Профиль с паролем: открытие и закрытие** (`WorkFolder`, `ProfileSealing`, `App.SwitchAsync`, `Engine.Open(ready)`).
-    - Открытие: `data.vault` расшифровывается, пока прежний профиль ещё на экране → прежний закрывается → интерфейс нового → движок распаковывается в фоне
-      (`WorkFolder.Unpacked`). Страницы ждут в `EngineHost.AttachAsync`. Профиль или вкладку закрыли раньше — `OperationCanceledException`, это не ошибка: не писать в журнал и не трогать вкладку.
-    - Рабочая папка до конца распаковки помечена `unpacking.flag` (кладётся до первого файла). `SealFolder` на такой папке бросает исключение, `SealOrphans` и сторож её удаляют.
-      Порядок в конце: `*.recovery.vault` становится основным → `owner.json` → отметка снимается. Не менять: по нему после падения решается, спасать папку или выбросить.
-    - Закрытие: `App.CloseNow` забирает профиль одним куском без `await` (второй вызвавший, например выход, увидит, что закрывать нечего), остальное — в фоне:
-      движок завершился → `VaultFiles.Close` → запечатывание. Новое открытие того же профиля: интерфейс ждёт записи данных, распаковка — ещё и запечатывания (`EnsureAsync`).
-    - Перед закрытием `Engine.SettleAsync` ждёт страниц, которые как раз подключаются: иначе движок мог бы запуститься уже после начала запечатывания.
-      Свои `EnsureCoreWebView2Async` в движке открытого профиля — только через `AttachAsync` или `EngineHost.TrackAsync`.
-    - Рабочая папка прошлого запуска, оставшаяся незапечатанной, новее архива. Поэтому `UnpackAsync` и снятие пароля сначала запечатывают её (`ProfileRecovery.SealLeftovers`);
-      движок её держит — `PreviousSessionException`, профиль не открывается. Папок несколько — свежая по времени создания и последней записи уходит в `*.recovery.vault`
-      (последней, чтобы обрыв ничего не испортил), старые удаляются; порядок не ясен — вторая остаётся файлом `<id>.<папка>.old.vault`, сам он не открывается.
-      Сторож не трогает профиль, если есть папка новее его: её могла открыть уже новая программа.
-    - Движок держит `EBWebView\lockfile` дольше 30 с — папка не запечатывается, а остаётся до повтора (новое открытие, сторож, следующий запуск).
-    - Ошибки: `PrivateJournal`. Пока профиль с паролем открыт или закрывается — в его зашифрованный журнал; о самом запечатывании — в общий, только тип и код (`LogGeneral`):
-      в путях движка бывают адреса сайтов.
-    - Полоска хода распаковки — `LoadBar` под надписью о подготовке профиля, считает `Core/UnpackProgress.cs`: доля прочитанного архива × доля записанного из прочитанного
-      (чтение обгоняет запись на десятки МБ, а сколько всего байт внутри, заранее неизвестно). Случайный хвост архива в расчёт не входит: конец данных находится по заголовкам
-      блоков. Окно само спрашивает долю 14 раз в секунду, распаковка его не зовёт. `null` — ещё ждёт прошлого запечатывания, полоски нет.
-    - Распаковка 561 файла (84 МБ) в EFS — 1,2–1,5 с вместо 8; из них ~0,2 с — запись до самого диска, на случай пропажи питания.
+61. **Password-protected profile: opening and closing** (`WorkFolder`, `ProfileSealing`, `App.SwitchAsync`, `Engine.Open(ready)`).
+    - Opening: `data.vault` is decrypted while the previous profile is still on screen → the previous one closes → the new one's interface → the engine is unpacked in the background
+      (`WorkFolder.Unpacked`). Pages wait in `EngineHost.AttachAsync`. A profile or tab closed earlier gives `OperationCanceledException`, not an error: do not log it and do not touch the tab.
+    - A work folder is marked with `unpacking.flag` until unpacking ends (put down before the first file). `SealFolder` on such a folder throws an exception, `SealOrphans` and the watchdog delete it.
+      Order at the end: `*.recovery.vault` becomes the main one → `owner.json` → the mark is removed. Do not change: after a crash it decides whether to rescue the folder or throw it away.
+    - Closing: `App.CloseNow` takes the profile in one piece without `await` (a second caller, e.g. exit, sees there is nothing to close), the rest is in the background:
+      engine has exited → `VaultFiles.Close` → sealing. A new opening of the same profile: the interface waits for the data to be written, unpacking also waits for sealing (`EnsureAsync`).
+    - Before closing, `Engine.SettleAsync` waits for pages that are just connecting: otherwise the engine could start after sealing had already begun.
+      Own `EnsureCoreWebView2Async` calls in the open profile's engine only through `AttachAsync` or `EngineHost.TrackAsync`.
+    - A work folder of the previous run left unsealed is newer than the archive. So `UnpackAsync` and password removal first seal it (`ProfileRecovery.SealLeftovers`);
+      if the engine holds it, `PreviousSessionException`, the profile does not open. If there are several folders, the freshest by creation and last write time goes into `*.recovery.vault`
+      (last, so that an interruption spoils nothing), the old ones are deleted; if the order is unclear, the second remains as a file `<id>.<folder>.old.vault`, which does not open by itself.
+      The watchdog does not touch a profile if there is a folder newer than it: a new program may already have opened it.
+    - If the engine holds `EBWebView\lockfile` longer than 30 s, the folder is not sealed but stays until a retry (new opening, watchdog, next launch).
+    - Errors: `PrivateJournal`. While a password-protected profile is open or closing, into its encrypted journal; about the sealing itself, into the common one, only type and code (`LogGeneral`):
+      engine paths may contain site addresses.
+    - Unpacking progress bar: `LoadBar` under the profile preparation caption, computed by `Core/UnpackProgress.cs`: the share of the archive read × the share written of what was read
+      (reading runs tens of MB ahead of writing, and how many bytes are inside is not known in advance). The random tail of the archive is not counted: the end of data is found by the block
+      headers. The window itself asks for the share 14 times a second, unpacking does not call it. `null` means still waiting for the previous sealing, no bar.
+    - Unpacking 561 files (84 MB) into EFS takes 1.2–1.5 s instead of 8; of it ~0.2 s is writing through to the disk, in case power is lost.
 
-62. **Порядок запуска и смены профиля, рамка без мерцания** (`App.OnLaunched`, `App.SwitchAsync`, `MainWindow.LoadRestAsync`, `FramePicture.cs`).
-    - **Смена профиля — один кадр.** Окно перерисовывается, только когда поток интерфейса свободен. Поэтому всё, чего надо ждать, делается, пока прежний профиль на экране
-      (`Session.PrepareAsync` читает данные нового, `PrepareCloseAsync` останавливает синхронизацию), а `CloseNow` и `OpenProfile` идут подряд **без единого `await`**. Вставить между ними
-      ожидание — вернётся пустое серое окно. `Motion.Instantly()` на это время выключает анимации (вкладки не исчезают и не появляются по одной).
-    - Отложенные действия (`TryEnqueue`) закрытых страниц могут выполниться уже в новом профиле: в них проверять `_home == home` или `tab.Removed`.
-    - **Окно выходит на экран нарисованным:** `CloakUntilDrawn` (DWM cloak) до `Maximize`, который сам показывает окно, и `RevealWhenDrawn` на третьем `CompositionTarget.Rendering`. Запасные
-      таймеры 1 и 5 с — чтобы окно не осталось невидимым.
-    - **Порядок запуска:** вид окна, рамка, закладки, вкладки — первый кадр → первая страница → панель у края (`EdgeController`, до 0,9 с в потоке интерфейса) → стартовая, если открыта вкладка
-      → приложения «загружать сразу» → расширения → фоновые профили. Каждый шаг ждёт предыдущего, но с пределом. `_edge` в первые секунды — null: ждать через `EdgeReadyAsync`.
-    - `TaskCompletionSource`, которых ждёт порядок запуска, — с `RunContinuationsAsynchronously`: иначе продолжение выполняется внутри `TrySetResult`, и тяжёлый шаг держит обработчик страницы.
-    - Расширения, уже установленные в движок, действуют и до моста: content script и `declarativeNetRequest` сработали на самой первой странице в 5 запусках из 5 (отдельная проба,
-      движок 157). Моста ждут только фон расширения и его значок; щелчок по значку до готовности запоминается (`_clickWhenReady`).
-    - **Рамка:** картинка из `frame.png` ставится до первого кадра без проявления. Снимок стартовой заменяет её, только когда страница дорисована (2,5 с после загрузки или показа, 1,5 с после обоев),
-      два снимка подряд одинаковы и на видимых краях он отличается (`FramePicture.Same`: среднее до 4, наибольшее до 32 из 255). Дополнительное окно другого размера
-      картинку основного не переписывает.
-    - Картинок рамки две: `frame.png` — развёрнутого окна, `frame-window.png` — окна обычного размера (`SavedFrames`). Стартовая в них правда разная: обои обрезаются по пропорциям
-      окна. С одной картинкой на всех рамка менялась на 5-й секунде каждый раз, когда профиль открывали окном другого вида (среднее отличие 9,6, наибольшее 111; в окне того же вида — 0,0–0,8).
-    - Надпись с полоской (`UpdateLoading`) — только пока открывается профиль или инкогнито (п. 73). При загрузке страниц, в новых вкладках и в ещё одном окне того же профиля по центру ничего не показывается:
-      о ней говорит значок вкладки. Лежит **над** страницей: подключённая, но пустая страница закрыла бы её.
+62. **Startup and profile switch order, flicker-free frame** (`App.OnLaunched`, `App.SwitchAsync`, `MainWindow.LoadRestAsync`, `FramePicture.cs`).
+    - **A profile switch is one frame.** The window is redrawn only when the UI thread is free. So everything that must be waited for is done while the previous profile is on screen
+      (`Session.PrepareAsync` reads the new one's data, `PrepareCloseAsync` stops sync), and `CloseNow` and `OpenProfile` run back to back **without a single `await`**. Insert a wait between
+      them and an empty gray window returns. `Motion.Instantly()` turns animations off meanwhile (tabs do not disappear and appear one by one).
+    - Deferred actions (`TryEnqueue`) of closed pages may run already in the new profile: check `_home == home` or `tab.Removed` in them.
+    - **The window appears on screen already drawn:** `CloakUntilDrawn` (DWM cloak) before `Maximize`, which itself shows the window, and `RevealWhenDrawn` on the third `CompositionTarget.Rendering`. Fallback
+      timers of 1 and 5 s so that the window does not stay invisible.
+    - **Startup order:** window look, frame, bookmarks, tabs: first frame → first page → edge panel (`EdgeController`, up to 0.9 s on the UI thread) → start page if a tab is open
+      → "load right away" apps → extensions → background profiles. Each step waits for the previous one, but with a limit. `_edge` is null in the first seconds: wait via `EdgeReadyAsync`.
+    - `TaskCompletionSource`s that the startup order waits for are created with `RunContinuationsAsynchronously`: otherwise the continuation runs inside `TrySetResult`, and a heavy step holds up the page's handler.
+    - Extensions already installed in the engine act before the bridge too: the content script and `declarativeNetRequest` fired on the very first page in 5 runs of 5 (separate probe,
+      engine 157). Only the extension's background and its icon wait for the bridge; a click on the icon before readiness is remembered (`_clickWhenReady`).
+    - **Frame:** the picture from `frame.png` is set before the first frame without a fade-in. A shot of the start page replaces it only when the page has finished drawing (2.5 s after load or show, 1.5 s after wallpaper),
+      two shots in a row are identical and at the visible edges it differs (`FramePicture.Same`: average up to 4, maximum up to 32 of 255). An additional window of another size
+      does not overwrite the main one's picture.
+    - There are two frame pictures: `frame.png` for the maximized window, `frame-window.png` for a normal-size one (`SavedFrames`). The start page really differs between them: the wallpaper is cropped to the window's
+      proportions. With one picture for all, the frame changed on the 5th second every time the profile was opened in a window of another kind (average difference 9.6, maximum 111; in a window of the same kind 0.0–0.8).
+    - The caption with a bar (`UpdateLoading`) is only while a profile or incognito is opening (item 73). During page loading, in new tabs and in another window of the same profile nothing is shown in the center:
+      the tab icon says it. It lies **over** the page: a connected but empty page would cover it.
 
-63. **Цвет профиля** (`Core/ProfileColor.cs`; расчёт и обмен — `docs/SYNC.md`, 5.1). `ProfileInfo.Color` — только выбранный руками; показывать всегда `ProfileColor.Of(p)`.
-    - Виден на букве-аватарке (`ProfileBadge`) и в ячейке «Настройки → Профили». Лежит открыто в `config.json`, как имя, и у профиля с паролем.
-    - Набор подобран так: любые два цвета различаются (ΔE2000 около 18 и больше), до цвета инкогнито — больше 20, контраст с белым и с тёмной рамкой — не ниже 2,5. Менять его нельзя: это протокол.
-    - «Отмена» в палитре возвращает показанный цвет; если он был вычисленным, `Color` остаётся null — иначе появилась бы лишняя запись.
-    - **Прежняя версия на тех же данных** (рабочая папка пользователя бывает старше `publish`) переписывает `config.json` без цвета. Чтобы это не стало удалением на всех устройствах:
-      запись лежит в `common.json` под видом неизвестной (`SyncState.ForDisk`), а нет отметки `AppConfig.KnowsProfileColors` — цвета возвращаются из состояния (`ProfileColor.Restore`).
-      Без синхронизации такой запуск цвета теряет. Новой записи в разделе `c` нужна защита, но **без `own`** (как у `pname`, ниже); у настроек `ui/` её нет.
-    - **Имя основного профиля** (`Core/MainName.cs`; правила — `docs/SYNC.md`, 5.1). В `config.json` лежит слово, с которым профиль создали (`ProfileInfo.StoredName`), показывается `ProfileInfo.Name`: нетронутое — `profiles.default_name` на языке
-      интерфейса. Переименовывать — только `MainName.Rename`: набранное слово «Основной» / "Main" отмечается в `TypedName` (запись `pname/default`). Перевода данных при обновлении нет.
-      `MainName.Words` — часть протокола, новые языки туда не добавлять.
-    - `pname/default` лежит в `common.json` как неизвестная без отметок `own`: версии 2.0.151–2.0.181 понимают `own` у любой записи, сочли бы её применённой и удалили на всех устройствах. Нашёл прогон с настоящим кодом 2.0.181;
-      подделка «старого устройства» в тестах этого не показала. Меняя протокол, проверяй с настоящим прежним кодом обеих программ (`git worktree`, общая папка вместо облака).
+63. **Profile color** (`Core/ProfileColor.cs`; computation and exchange: `docs/SYNC.md`, 5.1). `ProfileInfo.Color` is only the hand-picked one; always show `ProfileColor.Of(p)`.
+    - Visible on the letter avatar (`ProfileBadge`) and in the "Settings → Profiles" cell. Stored in the open in `config.json`, like the name, for password-protected profiles too.
+    - The set is chosen so that any two colors are distinguishable (ΔE2000 about 18 and more), more than 20 from the incognito color, contrast with white and with the dark frame no lower than 2.5. It must not be changed: it is protocol.
+    - "Cancel" in the palette returns the shown color; if it was computed, `Color` stays null, otherwise a spare record would appear.
+    - **An earlier version on the same data** (the user's working folder is sometimes older than `publish`) rewrites `config.json` without the color. So that this does not become a deletion on all devices:
+      the record lies in `common.json` disguised as unknown (`SyncState.ForDisk`), and when there is no `AppConfig.KnowsProfileColors` mark, colors are restored from the state (`ProfileColor.Restore`).
+      Without sync such a launch loses the colors. A new record in section `c` needs protection, but **without `own`** (as with `pname`, below); `ui/` settings have none.
+    - **Main profile name** (`Core/MainName.cs`; rules: `docs/SYNC.md`, 5.1). `config.json` holds the word the profile was created with (`ProfileInfo.StoredName`), `ProfileInfo.Name` is shown: untouched, it is `profiles.default_name` in the interface
+      language. Rename only via `MainName.Rename`: a typed word «Основной» / "Main" is marked in `TypedName` (record `pname/default`). There is no data conversion on update.
+      `MainName.Words` is part of the protocol, do not add new languages there.
+    - `pname/default` lies in `common.json` as unknown without `own` marks: versions 2.0.151–2.0.181 understand `own` on any record, would consider it applied and delete it on all devices. Found by a run with the real 2.0.181 code;
+      a fake "old device" in tests did not show it. When changing the protocol, check with the real former code of both programs (`git worktree`, a shared folder instead of the cloud).
 
-64. **Кнопка окна на панели задач без подписи** (видели один раз, 2.0.150, первый показ из трея; **причина не найдена, ошибка не воспроизведена**).
-    - На снимке кнопка обрезана ровно по ширине закреплённого значка (44 px): подпись есть, а кнопка не расширилась.
-    - Предположение «виновато накрытое окно (cloak)» **не подтвердилось**: пробы 26.12.2026 (отдельная программа, около 200 случайных порядков cloak / показ / скрытие / пустой заголовок / перенос / второе
-      окно и 8 сценариев на WinUI) дали правильную ширину — и накрытому окну тоже. Один раз кнопка в момент проверки не нашлась, почему — неизвестно. Окна проб не получали фокус, а настоящее получает;
-      в большинстве проб соседняя кнопка не сверялась. По журналу основное окно в тот раз, похоже, вообще не накрывалось: оно было обычного размера.
-    - Исправление страхующее: через 1,2 с после выхода окна на экран заголовок на 0,3 с становится длиннее на неразрывный пробел (`MainWindow.RefreshTaskbarButton`). Смена заголовка заставляет
-      панель пересчитать ширину (проверено на исправной кнопке; на застрявшей проверить было не на чем). Убирать и заново добавлять кнопку (`ITaskbarList`) не стали: она мигала бы, меняла место и могла не вернуться.
-    - Повторится — смотреть в `open-trace.log` строки «кнопка окна»: накрыто ли, показано ли, вид окна, длина заголовка.
-    - **Пробы с окнами на панели задач на компьютере пользователя не запускать:** от них у него зависали Проводник и весь интерфейс.
+64. **Taskbar window button without a label** (seen once, 2.0.150, first show from the tray; **cause not found, the bug not reproduced**).
+    - In the picture the button is cut exactly to the width of a pinned icon (44 px): the label exists, but the button did not widen.
+    - The assumption "the covered (cloaked) window is to blame" **was not confirmed**: probes on 26.12.2026 (separate program, about 200 random orders of cloak / show / hide / empty title / move / second
+      window and 8 scenarios on WinUI) gave the correct width, for a cloaked window too. Once the button was not found at the moment of checking, why is unknown. Probe windows did not get focus, the real one does;
+      in most probes the neighboring button was not compared. Judging by the log, the main window that time apparently was not cloaked at all: it was of normal size.
+    - The fix is a safety net: 1.2 s after the window appears on screen the title gets a non-breaking space longer for 0.3 s (`MainWindow.RefreshTaskbarButton`). A title change makes
+      the taskbar recalculate the width (checked on a healthy button; there was no stuck one to check on). Removing and re-adding the button (`ITaskbarList`) was not done: it would blink, change place and might not come back.
+    - If it recurs, look in `open-trace.log` for the "window button" lines: whether cloaked, whether shown, window kind, title length.
+    - **Do not run probes with taskbar windows on the user's computer:** they made his Explorer and the whole interface hang.
 
-65. **Смена пароля профиля и выход** (`Core/PasswordChange.cs`, `ProfilePasswords`, `App.RunAloneAsync`).
-    - Действующую копию определяют ключи профиля в `config.json`. Рядом — отметка `Profiles\<id>.change.json`: появляется до первого файла смены, уходит последней; в ней отпечатки SHA-256 архивов, проверенных ключом,
-      и время проверки. При запуске ключа нет, и целость архива проверяется только по отпечатку.
-    - `PasswordChange.SettleAll` при запуске (после `ProfileRecovery.SealOrphans`, до `Session.Load`) доводит или откатывает прерванное. Открытое удаляется, только если отпечаток архива сошёлся и открытые файлы не новее проверки.
-      Сомнение (битый архив, другие ключи, настройки из `.bak`, открытые файлы без отметки) — ничего не удаляется, причина в `errors.log` без имён.
-    - Архив переписали, пока отметка жива, — `ProfileVault.WriteVault` добавляет отпечаток нового (`Replacing`) до подмены файла. Новый способ записи архива обязан делать так же.
-    - Установка, снятие пароля и удаление профиля идут через `App.RunAloneAsync`: другой профиль не откроется, выход ждёт до 10 минут. Вопросов внутри не задавать — выход ждал бы ответа.
-    - Последний сеанс не записался (нет места) — при выходе своё окно «Повторить / Выйти всё равно» (`App.AskUnsavedAsync`), без ответа 3 минуты — выход. Завершение Windows не держим: обработчиков `WM_QUERYENDSESSION` нет.
-    - Записи синхронизации, принадлежащие профилю, — `Core/Sync/ProfileRecords.cs`; новую добавлять туда (`docs/SYNC.md`, 7.5).
-66. **Владелец страницы и движки по папкам** (`TabContext`, `PageStore`, `EngineHost`).
-    - У каждой `PageView` есть `Context` — он задаётся при создании и не меняется. У вкладки — `BrowserTab.Context`, у приложения — `Site.Context`, у окна сайта — `PageWindow.View.Context`.
-      Вкладку переносят в другое окно — владелец едет с ней.
-    - Кого передавать: страницу открыли **со страницы** (ссылка, `window.open`, копия, поиск) — её владелец; открывает **само окно** («+», строка адреса, закладки, история, расширения) — `WindowContext`.
-      Значения по умолчанию нет намеренно: забытый вызов в инкогнито молча записал бы историю в профиль.
-    - Со страницы в `Session.History`, `Session.Files`, `Session.Bookmarks`, `Downloads.Open` не писать: только `Context.Store` и `Context.Downloads`. `Session.History` и `Session.Bookmarks` — одни объекты
-      на программу, после смены профиля в них чужие данные; поэтому закрытый `PageStore` записи отбрасывает, а значки (`Store.Files`) дописывает в свой профиль. `Store.Files` спрашивать перед записью, после всех ожиданий.
-    - После `await` — проверять `Context.IsClosed`: `TabContext.Open` к этому времени может быть уже другим. Между закрытием и открытием профиля в `Open` остаётся закрытый.
-    - `EngineHosts.Open(папка, isPrivate, …)` отдаёт работающий движок папки или запускает новый; каждому `Open` — свой `Release`. Закрытый, упавший и не запустившийся не переиспользуются: новый ждёт выхода прежнего
-      до 15 с. Не дождался — запускается с аргументами прежнего: у движков одной папки они обязаны совпадать (0x8007139F). Окружение создавать только здесь.
-    - Процесс закрытого движка запоминается сразу при `Release` (номер мог бы достаться другой программе); ждать его — `ExitedAsync`.
-    - `ControllerCatch` различает страницы по номеру **и процессу**: у разных движков номера совпадают. По той же причине вкладки не открытого профиля не регистрируются у расширений
-      (`RegisterExtHostAsync`). То же — у окон сайтов и приложений.
-    - Движок упал, а окружение живо: новая страница запускает новый процесс. `PageCreated` видит другой номер процесса и снова считает хост живым — иначе второе падение не заметили бы.
-    - Перед удалением папки движка — `EngineHosts.ExitedAsync(папка, секунды)`.
-    - `Engine` — только открытый профиль; страницы через него не подключаются.
+65. **Changing a profile password and exiting** (`Core/PasswordChange.cs`, `ProfilePasswords`, `App.RunAloneAsync`).
+    - The valid copy is determined by the profile keys in `config.json`. Next to it, the mark `Profiles\<id>.change.json`: appears before the first file of the change, goes away last; it holds SHA-256 fingerprints of the archives verified with the key
+      and the verification time. At startup there is no key, and an archive's integrity is checked only by the fingerprint.
+    - `PasswordChange.SettleAll` at startup (after `ProfileRecovery.SealOrphans`, before `Session.Load`) completes or rolls back an interrupted change. Plaintext is deleted only if the archive's fingerprint matched and the plaintext files are not newer than the verification.
+      In doubt (broken archive, other keys, settings from `.bak`, plaintext files without a mark) nothing is deleted, the reason goes to `errors.log` without names.
+    - If the archive is rewritten while the mark is alive, `ProfileVault.WriteVault` adds the new one's fingerprint (`Replacing`) before replacing the file. A new way of writing the archive must do the same.
+    - Setting and removing a password and deleting a profile go through `App.RunAloneAsync`: another profile will not open, exit waits up to 10 minutes. Do not ask questions inside: exit would wait for the answer.
+    - If the last session was not written (no space), on exit our own window "Retry / Exit anyway" (`App.AskUnsavedAsync`); without an answer for 3 minutes, exit. We do not hold up Windows shutdown: there are no `WM_QUERYENDSESSION` handlers.
+    - Sync records belonging to a profile are in `Core/Sync/ProfileRecords.cs`; add a new one there (`docs/SYNC.md`, 7.5).
+66. **Page owner and engines by folder** (`TabContext`, `PageStore`, `EngineHost`).
+    - Every `PageView` has a `Context`, set at creation and never changed. For a tab it is `BrowserTab.Context`, for an app `Site.Context`, for a site window `PageWindow.View.Context`.
+      A tab moved to another window takes its owner with it.
+    - Which one to pass: a page opened **from a page** (link, `window.open`, copy, search) gets its owner; opened by **the window itself** ("+", address bar, bookmarks, history, extensions) gets `WindowContext`.
+      There is deliberately no default value: a forgotten call in incognito would silently write history into the profile.
+    - From a page do not write into `Session.History`, `Session.Files`, `Session.Bookmarks`, `Downloads.Open`: only `Context.Store` and `Context.Downloads`. `Session.History` and `Session.Bookmarks` are single objects
+      for the program, after a profile switch they hold another's data; so a closed `PageStore` discards writes, and writes icons (`Store.Files`) into its own profile. Ask for `Store.Files` right before writing, after all waits.
+    - After an `await` check `Context.IsClosed`: `TabContext.Open` may already be different by then. Between closing and opening a profile, `Open` still holds the closed one.
+    - `EngineHosts.Open(folder, isPrivate, …)` returns the folder's running engine or starts a new one; each `Open` needs its own `Release`. A closed, crashed or failed-to-start one is not reused: the new one waits for the former to exit
+      up to 15 s. If it did not, it starts with the former's arguments: engines of one folder must have matching ones (0x8007139F). Create the environment only here.
+    - The process of a closed engine is remembered right at `Release` (the number could go to another program); wait for it with `ExitedAsync`.
+    - `ControllerCatch` tells pages apart by number **and process**: numbers of different engines coincide. For the same reason tabs of a profile that is not open are not registered with extensions
+      (`RegisterExtHostAsync`). The same for site and app windows.
+    - The engine crashed but the environment is alive: a new page starts a new process. `PageCreated` sees another process number and considers the host alive again, otherwise a second crash would not be noticed.
+    - Before deleting an engine folder: `EngineHosts.ExitedAsync(folder, seconds)`.
+    - `Engine` is only the open profile's; pages are not connected through it.
 
-67. **Вид особых вкладок** (`SpecialTabLook` в `Core/SpecialTab.cs`, `TabOwnerFrame`, `TabStrip.SpecialOwner`).
-    - Особая — вкладка, чей владелец не владелец окна (`SpecialTabLook.IsSpecial`): в окне инкогнито свои вкладки обычные. «Настройки» — никогда.
-    - Один слой `TabOwnerFrame` рисует вид в полосе, у копии под курсором (`TabGhost`) и в предпросмотре настроек. Чей вид — `TabOwner` (имя, цвет, `Badge(размер)`); он есть у `TabContext.Owner`.
-    - Значок выглядывает **слева**, прямо по середине высоты: справа название, динамик, крестик и смайлик, а сверху и снизу на низкой вкладке с большой иконкой всего 2 px. Иконка сайта сдвигается вправо на 0–5 px.
-    - Под иконкой значок вырезан (`CompositionGeometricClip`, просвет 1,5): иконки бывают прозрачные, фон вкладки полупрозрачный — подложкой не закрыть. Иконки сайта нет — значок виден целиком.
-    - Маска залита цветом, глаза белые: контуром, наполовину закрытая, она не узнаётся. Буква аватарки стоит посередине видимой части круга.
-    - Все размеры — в `SpecialTabLook`, их держат `SpecialTabTests`: ширина 44–400, высота 26–41, закругление 0–14, иконка 12–22. Меняешь отступы — прогнать.
-    - Соседняя с обведённой вкладкой черта-разделитель не рисуется. В карточке при наведении — строка с именем владельца.
-    - Сменились цвет, имя или аватарка любого профиля — `MainWindow.RefreshTabOwners()`.
-    - Настройка `UiSettings.SpecialTabs` — `null`, пока не выбрали (обводка). Почему не значение по умолчанию — `docs/SYNC.md`, 6.6; «Сбросить» пишет обводку явно.
-68. **Удаление профиля и запоздавшие файлы.** `ProfileStore.DeleteAll` ставит отметку `Profiles\<id>.deleted`; она уходит, когда удалено всё, иначе доделывает запуск (`FinishDeleted` из `PasswordChange.SettleAll`).
-    Без отметки папку профиля, которого нет в списке, не удалять никогда: список мог пропасть вместе с настройками, и это единственная копия.
-    Профиль закрывают ради смены пароля (`CloseForEdit`) или смена не закончена — `Store.Files` сразу null: файл новее проверенных копий не дал бы удалить открытые.
+67. **Look of special tabs** (`SpecialTabLook` in `Core/SpecialTab.cs`, `TabOwnerFrame`, `TabStrip.SpecialOwner`).
+    - Special is a tab whose owner is not the window's owner (`SpecialTabLook.IsSpecial`): in an incognito window its own tabs are ordinary. "Settings" never is.
+    - One `TabOwnerFrame` layer draws the look in the strip, on the copy under the cursor (`TabGhost`) and in the settings preview. Whose look it is: `TabOwner` (name, color, `Badge(size)`); it is in `TabContext.Owner`.
+    - The icon peeks out **on the left**, at mid-height: on the right are the title, speaker, cross and emoji, and above and below on a low tab with a big icon there are only 2 px. The site icon shifts right by 0–5 px.
+    - The badge is cut out under the icon (`CompositionGeometricClip`, gap 1.5): icons may be transparent, the tab background is semi-transparent, a backing cannot hide it. With no site icon the badge is fully visible.
+    - The mask is filled with color, the eyes white: as an outline, half covered, it is not recognizable. The avatar letter stands in the middle of the visible part of the circle.
+    - All sizes are in `SpecialTabLook`, held by `SpecialTabTests`: width 44–400, height 26–41, rounding 0–14, icon 12–22. If you change paddings, run them.
+    - The separator line next to an outlined tab is not drawn. The hover card has a line with the owner's name.
+    - If the color, name or avatar of any profile changed, call `MainWindow.RefreshTabOwners()`.
+    - The `UiSettings.SpecialTabs` setting is `null` until chosen (outline). Why it is not a default value: `docs/SYNC.md`, 6.6; "Reset" writes the outline explicitly.
+68. **Profile deletion and late files.** `ProfileStore.DeleteAll` puts the mark `Profiles\<id>.deleted`; it goes away when everything is deleted, otherwise startup finishes it (`FinishDeleted` from `PasswordChange.SettleAll`).
+    Without the mark, never delete the folder of a profile missing from the list: the list could be lost along with settings, and this is the only copy.
+    While a profile is closed for a password change (`CloseForEdit`) or a change is unfinished, `Store.Files` is null at once: a file newer than the verified copies would prevent deleting the plaintext.
 
-69. **Окно инкогнито** (`IncognitoSession`, `MainWindow.Incognito.cs`, `Core/IncognitoFolders.cs`).
-    - Сессия одна: владелец страниц (`TabContext`), движок и список загрузок общие у всех окон. Каждый пользователь (окно или вкладка в обычном окне, п. 70) — `Enter(кто)` и `Leave(кто)`, повтор не считается; ушёл последний — страницы закрыты, папка удаляется
-      после выхода движка. Не успели (выход ждёт до 5 с) — папку удалит следующий запуск. Папки — `Store.WebDataDir\Incognito\i-…`; чужие имена и ссылки уборка не трогает, в экспорт они не входят. Рядом — заготовки (п. 71).
-    - Способ хранения (`IncognitoStorage`) выбирается при начале сессии. Нет расширений, включённых и разрешённых в инкогнито, — приватный режим WebView2: страницы только в памяти, в папке остаются служебные файлы без адресов.
-      Есть хоть одно — `TempFolder`: обычный профиль под EFS, приватный режим расширения не запускает (п. 71).
-    - **Две выборки окон.** `Focused`, `Regular`, `RegularHidden` — только обычные окна: туда идут ссылки из других программ, приложения, расширения, сохранение вкладок. `FocusedAny` — любое: вопросы программы,
-      место нового окна. `HostFor(владелец)` — окно для страницы без своего окна. Для расширений и сохранения `All` не использовать.
-    - Заголовок окна ставит только `SetTitle`: у инкогнито он один. Окна страниц (`PageWindow`, `VideoWindow`) и медиапанель Windows проверяют владельца сами.
-    - Смена профиля окно не закрывает. `ProfileChangedInIncognito` меняет закладки, приложения, рамку и табло; ожиданий в нём нет — закрытие и открытие профиля идут в одном кадре.
-    - Пока жива сессия или её движок, `PrivateJournal.Incognito`: отчёты об ошибках не отправляются, из сообщений в `errors.log` убираются адреса, пути и имена.
-    - Движок упал — новая сессия, вкладки открываются в ней заново, входы пропадают. Четвёртое падение за 5 минут — сообщение, без перезапуска.
-    - Незаконченная загрузка: последнее окно или вкладка, смена профиля из меню и выход из меню или трея спрашивают. `--exit` не спрашивает: его зовёт `release.ps1`.
-70. **Вкладка инкогнито в обычном окне и меню ссылки** (`MainWindow.Incognito.cs`, `Core/IncognitoRules.cs`).
-    - Вкладка в обычном окне сама держит сессию: `Enter(tab)` в `OpenTab` и `AdoptTab`, `Leave(tab)` в `RemoveTab`. В окне инкогнито её держит окно. При переносе новый входит раньше, чем уходит прежний, — иначе сессия оборвалась бы.
-    - `WindowContext` — владелец окна (кнопка «+», Ctrl+T, история, закладка новой вкладкой). `ActiveContext` — владелец открытой страницы: строка адреса, подсказки, загрузки, ссылки на программы. Новое место в окне — выбрать из двух явно.
-    - Открыта вкладка инкогнито: заголовок окна «Инкогнито - MyBrowser», у строки адреса — только расширения, разрешённые в инкогнито (п. 71), кнопка и панель загрузок показывают загрузки сессии (`ShowOwnerParts` при каждом `Activate`).
-    - Не вышло начать сессию — сообщение. В профиле вместо инкогнито не открывать никогда. Поиск уже открытой вкладки по адресу (`OpenUrls`, `RestoredStart`) смотрит только вкладки владельца окна.
-    - Обычная вкладка в окно инкогнито не переносится (`TabMoves`). Полосы двух окон одна над другой — решает верхнее (`Native.Highest`).
-    - Пункты ссылки — `AddLinkItems`, один обработчик на все страницы. `file:` — только со страницы, которая сама из файла: иначе меню обходило бы запрет движка, а `file://сервер/…` отдал бы чужому серверу данные для входа в Windows.
-    - Движок профиля упал — его окна закрываются и открываются заново, вкладки инкогнито в них пропадают, как при смене профиля. Упал движок инкогнито — `MoveTabsToSession`: вкладки на тех же местах в новой сессии.
-    - Метка «из интернета» у скачанного файла (`Zone.Identifier`): в приватном режиме движок пишет `ZoneId=3` и `HostUrl=about:internet`, без адресов. Обычный профиль, а значит и `IncognitoStorage.TempFolder`,
-      пишет полные `HostUrl` и `ReferrerUrl`: у файлов инкогнито адреса убирает `ZoneMark` (п. 71).
-71. **Расширения в инкогнито** (`SessionExtensions`, `Core/IncognitoExtensions.cs`).
-    - Галочка — `ExtensionProfileState.Incognito`, своя у профиля, по умолчанию выключена, в облако не уходит. Работает включённое, разрешённое и не запрещённое манифестом (`"incognito": "not_allowed"`).
-    - Способ хранения до конца сессии не меняется: галочка, поставленная при открытой приватной сессии, заработает со следующей (`ExtensionsHub.IncognitoNote`). Снятая и выключение действуют сразу.
-    - **Номера вкладок и окон у двух движков совпадают.** Среду брать только у владельца страницы — `TabContext.Extensions`; `ExtensionsHub.Runtime` — среда профиля. `ExtUi` создаётся на владельца и видит только его страницы;
-      своих словарей «номер → вкладка» нет, вкладка ищется в полосах по владельцу и номеру. Кэш значков различает движки (`IconKey`).
-    - Данные расширения копируются из папки профиля перед установкой в движок сессии (`ExtensionImport.CopyData`: только чтение, работающему движку не мешает). Обратно не пишется ничего. Профиль с паролем — только если папка сессии
-      зашифрована EFS. Сменили профиль — прежние расширения удаляются с данными, потом ставятся разрешённые в новом.
-    - Папки расширений библиотеки общие: удалять старые (`CleanupFolders`) только после `ExtensionsHub.SyncAsync` — он приводит оба движка.
-    - Первая страница сессии ждёт расширения до 3 с (`ReadyAsync`), иначе блокировщик пропустил бы её.
-    - **Заготовка** (`Core/IncognitoTemplate.cs`, `IncognitoTemplates`): папка движка `Incognito\t-<id профиля>`, где разрешённые расширения уже установлены, а сайтов не открывали. Сессия берёт её копию и потом удаляется
-      целиком; обратно в заготовку не попадает ничего. Запасная копия `s-<id>` готовится заранее: взять её — перенос папки, ~0,05 с, а копировать 470 файлов в EFS — ~1,8 с. Без заготовки 15 расширений ставились 14–18 с
-      (один AdBlock — 8–9 с) каждую сессию, с заготовкой они готовы через ~1,2 с.
-    - Почему не одна постоянная папка с очисткой: AdBlock сам пишет адреса посещённых сайтов в `Local Extension Settings`. Сохранять данные расширений между сессиями — значит сохранять следы сайтов.
-    - Заготовка собирается в фоне без окон: через 30 с после запуска, через 15 с после смены галочек или копий расширений, после закрытия инкогнито. Пересобирается, если поменялись набор, копии или версия движка. При открытом
-      инкогнито не собирается. Расширения 15 с работают в ней вхолостую, чтобы первый запуск не повторялся. Есть только у профиля без пароля; удаление профиля, установка пароля и снятые галочки её удаляют, остатки — запуск.
-    - В заготовке есть расширение, которое сейчас не разрешено, — сессия её не берёт и ставит расширения с нуля.
-    - `Local State` новой папки сразу содержит `background_mode.enabled=false`: иначе расширение с разрешением `background` (Steam Inventory Helper) не даёт движку завершиться, и папку не удалить. Аргумент `--disable-background-mode` не помогает.
-    - Расширение, поставленное в самой сессии, получает `onInstalled` с `install`. Вкладки, которые оно открывает само в первую минуту, не открываются (`IsWelcome`; 8 с не хватало: AdBlock открывает через 9–11 с после начала установки).
-    - `setUninstallURL` до движка не доходит (п. 33). Service worker из заготовки запускается раньше моста, поэтому `shim.js` держит адрес, пока не узнает, инкогнито ли это: иначе при удалении расширения движок открывал
-      своё видимое окно и не завершался.
-    - Закладки — только чтение. Не умеют: `chrome.commands` (в WebView2 нет нигде), `sender.tab.incognito` остаётся `false`.
-    - Автозаполнение форм движок включает сам в обоих способах хранения, сохранение паролей — нет; `EngineHost.PageCreated` выключает оба явно.
-    - Копирование Ctrl+C делает движок: в `TempFolder` скопированное попадает в журнал буфера обмена Windows, если он включён. Наши кнопки «Копировать» — нет (`CopyBuffer`).
-72. **Вкладки другого профиля в окне открытого** (`OtherProfiles.cs`, `MainWindow.OtherProfiles.cs`, `Core/OtherProfileTabs.cs`).
-    - `OtherProfile` — один на профиль, живёт, пока есть его вкладки: каждая входит в `Hold` (`OpenTab`, `RestoreTabs`, `MoveTabsToSession`) и уходит в `RemoveTab`. Переносы держателя не меняют. Признак такой страницы — `TabContext.Other != null`.
-    - Движок и чтение файлов начинаются при первом обращении к `TabContext.Engine`, то есть с первой показанной вкладки: восстановленная, но не открытая ничего не запускает. Поэтому `Engine` не спрашивать «на всякий случай»
-      (`IsNone` — для «владельца нет»). Файлы читаются в фоне параллельно с запуском движка, `LoadTabAsync` ждёт оба (`ReadyAsync`).
-    - **Кто пишет файлы профиля.** `history.json` и `downloads.json`: открытый профиль — `Session`; есть вкладки и данные прочитаны — `OtherProfile`; иначе — синхронизация прямо на диске. Пока `OtherProfile` читает (`IsLoading`),
-      синхронизация этот профиль пропускает, а живую историю берёт и меняет через `LiveHistory`. `profile.json` и закладки `OtherProfile` в памяти не держит; пишут их только «прочитал и записал разом» в потоке интерфейса.
-      Уведомления и вкладок, и фоновых приложений идут через `ClosedNotifications`: своего списка у `BackgroundProfiles` больше нет.
-    - **Передача файлов.** Профиль делают основным: `OtherProfiles.Release` до `Session.PrepareAsync` — всё дописано, вкладки ещё на экране, но уже никуда не пишут; закроются в `CloseNow`, успев сохраниться в прежнем профиле. Поэтому
-      `CollectWindows` смотрит на `Context.Other`, а не на `IsClosed`. Удаление и пароль — `OtherProfiles.CloseAsync`: вкладки закрываются во всех окнах, движок отпускает папку. Приехавшее с другого устройства удаление идёт
-      тем же `DeleteProfileAsync`. Экспорт и импорт работают отдельным запуском после выхода; выход дописывает всё в `CloseAll`.
-    - Синхронизация сверяет закрытый профиль один раз, пока в облаке нет нового: изменение истории вкладкой отмечает `SyncHub.OtherChanged`, отметка снимается перед самым проходом.
-    - **Сохранение.** Только в `WindowState.Tabs`: `Url` пуст, адрес — в `OtherUrl`, id — в `ProfileId`. Прежняя версия такую вкладку пропускает; будь адрес в `Url`, она открыла бы его в текущем профиле. В `Data.Tabs` и облако не попадает
-      (`IsSaved(tab)` — только открытый профиль). «Закрытые вкладки» помнят профиль, а не контекст: контекст кончается с последней вкладкой.
-    - Последняя вкладка закрыта, а файл качается — движок держит невидимая страница (`KeepAsync`), пока файл не скачается. Смена на этот профиль и выход загрузку прерывают, как и у открытого.
-    - Движок упал — `OnDied`: данные дописаны, вкладки этого профиля открываются заново на своих местах, его фоновые приложения запускаются снова. Больше трёх раз за 5 минут — сообщение.
-    - Уведомление вкладки не показывается, если о том же сайте уведомляет работающее фоновое приложение того же профиля (`BackgroundProfiles.Notifies`).
-    - Расширения профиля работают на странице сами, моста и кнопок нет. Меню — `OtherProfilesItem`; аватарку в пункт ставит `PageMenu.SetBadge`: `Icon` пункта WinUI принимает только глифы и картинки, поэтому меняется содержимое `IconContent`.
-    - **Профиль с паролем во вкладке** (`Core/OpenedVault.cs`). Расшифрованный профиль — один объект `OpenedVault` (файлы, рабочая папка, ключ), кем бы он ни был открыт: окном (`App._sealed`) или вкладками (`OtherProfile.Vault`).
-      Второй на тот же профиль не создаётся (исключение, `OpenFilesAsync` — null). Конец всегда один — `ProfileSealing.Start`: кто позвал первым, тот и запечатывает, повторный вызов ничего не делает. Поэтому выход просто
-      проходит по `OpenedVault.All` и ждёт `PendingIds`. Отдельного порядка или отметок у вкладок нет: папка, сторож и восстановление — те же, что в п. 61, на каждую папку свой сторож.
-      - Открытие — `OtherProfiles.UnlockAsync`: пароль, расшифровка внутри `RunAloneAsync`, движок сразу ждёт распаковки. `Enter` пускает к профилю с паролем, только пока он расшифрован.
-      - Вкладка → окно: `OtherProfiles.Take` отдаёт `OpenedVault` целиком, пароль не спрашивается, распаковка не повторяется; старый движок завершается вместе с вкладками, новый в той же папке его ждёт. До передачи окну за профиль отвечает
-        `SwitchAsync` (finally закрывает вкладки и запечатывает).
-      - Окно → вкладка и «закрыл — открыл снова»: обычное открытие с паролем, данные ждут записи прошлого сеанса, распаковка — запечатывания.
-      - Движок упал — новый `OtherProfile` забирает `OpenedVault` у прежнего; больше трёх раз — вкладки закрываются, профиль запечатывается.
-      - Качается файл — профиль остаётся расшифрованным до конца загрузки, хотя вкладок уже нет.
-      - Наружу не пишется: `OtherProfileTabs.CanRemember` — ни `WindowState`, ни «закрытые вкладки»; звук сайтов живёт в памяти (`ProfilePageStore._muted`); «Всегда открывать» для ссылок на приложения не предлагается; уведомления — только в его файлы,
-        после запечатывания выбрасываются; журнал — `PrivateJournal.OpenedInTab`, а если профилей с паролем несколько, без подробностей. Закладку звёздочкой пишет в профиль окна, как и у других чужих вкладок, — это делает сам человек.
-73. **Подключение страницы, ход открытия и работа движка в фоне** (`EngineHost.AttachAsync`, `Core/OpenProgress.cs`, `Core/EngineSettings.cs`; пробы 26.12.2026).
-    - **`Parent` у только что добавленной страницы — null**, пока окно не разложено в первый раз (через ~5 мс после показа приходит `Loaded`). Раньше по нему решали, что страницу закрыли, и молча отменяли подключение: если окружение
-      движка было готово раньше первой раскладки (быстрое инкогнито с 2.0.160), стартовая оставалась чёрной, а в журнале не было ничего. Теперь закрытая страница говорит о себе сама (`PageView.Gone`; `PageView.Close` скрывает
-      `WebView2.Close`, поэтому страницы держать в переменных типа `PageView`), а подключение ждёт `Loaded`. Он приходит и у `Collapsed`, и в окне, которое ни разу не показывали. Сам `EnsureCoreWebView2Async` работает и до `Loaded`.
-    - Не подключилась за 20 с или с ошибкой — запись в журнал и вторая попытка, потом исключение и текст на месте страницы. Отмена у живой страницы (`LeftAlone`) — тоже ошибка и пишется в журнал.
-    - Мост расширений бывает единственной страницей движка, поэтому номер процесса берётся и у него (`TrackAsync`). Без него `ExitedAsync` не ждал движка («завершился» за 9–12 мс); папку инкогнито при этом спасал `lockfile`: её удаление ждёт его отдельно.
-    - **Ход открытия** (`MainWindow.StartOpening`): данные, движок, расширения (только инкогнито, стартовая их ждёт), страница. Полоска стоит на сделанных шагах, внутри шага движется только распаковка. Надпись — через 0,3 с после начала
-      (распаковка — сразу), снимается, когда первой странице окна есть что показать.
-    - **Разрешение расширения `background`** включает «работу в фоне» Chromium: движок живёт после закрытия всех страниц и самой программы (проба: больше 35 с; следующий запуск подключается к нему же), а Windows показывает «Добавлено новое фоновое
-      приложение». Обычный профиль и профиль с паролем это касалось так же, как инкогнито: папку с паролем было бы не запечатать. Поэтому разрешение убирается из копии (`ExtensionPackage.DropBackground`: при установке, у поставленных раньше —
-      в `UpgradeShims`, переписывается только такая копия, id и данные прежние), а в `Local State` каждой папки перед запуском движка дописывается `background_mode.enabled=false` (`EngineSettings`; остальное не меняется: там ключ от cookie).
-      Движок завершается за ~0,3 с, записанное прямо перед закрытием на месте.
+69. **Incognito window** (`IncognitoSession`, `MainWindow.Incognito.cs`, `Core/IncognitoFolders.cs`).
+    - There is one session: the page owner (`TabContext`), engine and download list are shared by all windows. Every user (window or tab in an ordinary window, item 70) does `Enter(who)` and `Leave(who)`, repeats do not count; when the last one left, pages are closed and the folder is deleted
+      after the engine exits. If there was no time (exit waits up to 5 s), the next launch deletes the folder. Folders are `Store.WebDataDir\Incognito\i-…`; cleanup does not touch others' names and links, they are not part of export. Next to them are templates (item 71).
+    - The storage method (`IncognitoStorage`) is chosen when the session starts. No extensions turned on and allowed in incognito: WebView2 private mode, pages only in memory, the folder keeps service files without addresses.
+      If there is at least one, `TempFolder`: an ordinary profile under EFS, private mode does not run extensions (item 71).
+    - **Two window selections.** `Focused`, `Regular`, `RegularHidden` are only ordinary windows: links from other programs, apps, extensions and tab saving go there. `FocusedAny` is any: program questions,
+      the place of a new window. `HostFor(owner)` is the window for a page without its own window. Do not use `All` for extensions and saving.
+    - The window title is set only by `SetTitle`: incognito has a single one. Page windows (`PageWindow`, `VideoWindow`) and the Windows media panel check the owner themselves.
+    - A profile switch does not close the window. `ProfileChangedInIncognito` changes bookmarks, apps, frame and tablo; there are no waits in it: closing and opening a profile happen in one frame.
+    - While the session or its engine lives, `PrivateJournal.Incognito`: error reports are not sent, addresses, paths and names are removed from messages in `errors.log`.
+    - Engine crashed: a new session, tabs open in it again, sign-ins are lost. A fourth crash in 5 minutes: a message, no restart.
+    - Unfinished download: the last window or tab, a profile switch from the menu and exit from the menu or tray ask. `--exit` does not ask: `release.ps1` calls it.
+70. **Incognito tab in an ordinary window and the link menu** (`MainWindow.Incognito.cs`, `Core/IncognitoRules.cs`).
+    - A tab in an ordinary window holds the session itself: `Enter(tab)` in `OpenTab` and `AdoptTab`, `Leave(tab)` in `RemoveTab`. In an incognito window the window holds it. On a move the new one enters before the former leaves, otherwise the session would break off.
+    - `WindowContext` is the window's owner ("+" button, Ctrl+T, history, a bookmark in a new tab). `ActiveContext` is the owner of the open page: address bar, suggestions, downloads, application links. For a new place in the window, choose explicitly between the two.
+    - When an incognito tab is open: window title "Incognito - MyBrowser", by the address bar only extensions allowed in incognito (item 71), the downloads button and panel show the session's downloads (`ShowOwnerParts` at every `Activate`).
+    - If the session could not start, a message. Never open in the profile instead of incognito. Search for an already open tab by address (`OpenUrls`, `RestoredStart`) looks only at tabs of the window's owner.
+    - An ordinary tab is not moved into an incognito window (`TabMoves`). If two windows' strips overlap, the upper one decides (`Native.Highest`).
+    - Link items are `AddLinkItems`, one handler for all pages. `file:` only from a page that itself is from a file: otherwise the menu would bypass the engine's ban, and `file://server/…` would give another server the Windows sign-in data.
+    - The profile's engine crashed: its windows close and reopen, incognito tabs in them are lost, as on a profile switch. The incognito engine crashed: `MoveTabsToSession`, tabs go to the same places in a new session.
+    - The "from the internet" mark of a downloaded file (`Zone.Identifier`): in private mode the engine writes `ZoneId=3` and `HostUrl=about:internet`, without addresses. An ordinary profile, hence `IncognitoStorage.TempFolder` too,
+      writes full `HostUrl` and `ReferrerUrl`: `ZoneMark` removes the addresses from incognito files (item 71).
+71. **Extensions in incognito** (`SessionExtensions`, `Core/IncognitoExtensions.cs`).
+    - The checkbox is `ExtensionProfileState.Incognito`, per profile, off by default, not sent to the cloud. An extension works if enabled, allowed and not forbidden by the manifest (`"incognito": "not_allowed"`).
+    - The storage method does not change until the session ends: a checkbox set with an open private session takes effect from the next one (`ExtensionsHub.IncognitoNote`). Unchecking and turning off act at once.
+    - **Tab and window numbers of two engines coincide.** Take the environment only from the page owner, `TabContext.Extensions`; `ExtensionsHub.Runtime` is the profile's environment. `ExtUi` is created for an owner and sees only its pages;
+      there are no own "number → tab" dictionaries, a tab is looked up in the strips by owner and number. The icon cache tells engines apart (`IconKey`).
+    - An extension's data is copied from the profile folder before installation into the session's engine (`ExtensionImport.CopyData`: read only, does not disturb a running engine). Nothing is written back. A password-protected profile only if the session folder
+      is encrypted with EFS. On a profile switch the former extensions are removed with their data, then the ones allowed in the new profile are installed.
+    - Library extension folders are shared: delete old ones (`CleanupFolders`) only after `ExtensionsHub.SyncAsync`: it brings both engines up to date.
+    - The session's first page waits for extensions up to 3 s (`ReadyAsync`), otherwise a blocker would miss it.
+    - **Template** (`Core/IncognitoTemplate.cs`, `IncognitoTemplates`): an engine folder `Incognito\t-<profile id>` where the allowed extensions are already installed and no sites were opened. A session takes a copy of it and deletes it
+      entirely afterwards; nothing goes back into the template. A spare copy `s-<id>` is prepared in advance: taking it is a folder move, ~0.05 s, while copying 470 files into EFS is ~1.8 s. Without a template 15 extensions took 14–18 s to install
+      (AdBlock alone 8–9 s) each session, with a template they are ready in ~1.2 s.
+    - Why not one permanent folder with cleanup: AdBlock itself writes visited site addresses into `Local Extension Settings`. Keeping extension data between sessions means keeping traces of sites.
+    - The template is built in the background without windows: 30 s after startup, 15 s after checkboxes or extension copies change, after incognito closes. Rebuilt if the set, copies or engine version changed. It is not built while
+      incognito is open. Extensions run idle in it for 15 s so that the first run is not repeated. Only for a profile without a password; deleting the profile, setting a password and unchecking the boxes delete it, leftovers are removed at startup.
+    - If the template has an extension that is not allowed now, the session does not take it and installs extensions from scratch.
+    - The new folder's `Local State` contains `background_mode.enabled=false` from the start: otherwise an extension with the `background` permission (Steam Inventory Helper) keeps the engine from exiting and the folder cannot be deleted. The `--disable-background-mode` switch does not help.
+    - An extension installed in the session itself gets `onInstalled` with `install`. Tabs it opens by itself in the first minute are not opened (`IsWelcome`; 8 s was not enough: AdBlock opens one 9–11 s after installation starts).
+    - `setUninstallURL` does not reach the engine (item 33). A service worker from the template starts before the bridge, so `shim.js` holds the address until it learns whether it is incognito: otherwise on extension removal the engine opened
+      its own visible window and did not exit.
+    - Bookmarks are read only. Not supported: `chrome.commands` (nowhere in WebView2), `sender.tab.incognito` stays `false`.
+    - The engine turns on form autofill itself in both storage methods, password saving not; `EngineHost.PageCreated` turns both off explicitly.
+    - Ctrl+C copying is done by the engine: in `TempFolder` the copied text gets into the Windows clipboard history if it is on. Our "Copy" buttons do not (`CopyBuffer`).
+72. **Another profile's tabs in the window of the open one** (`OtherProfiles.cs`, `MainWindow.OtherProfiles.cs`, `Core/OtherProfileTabs.cs`).
+    - `OtherProfile` is one per profile and lives while it has tabs: each enters `Hold` (`OpenTab`, `RestoreTabs`, `MoveTabsToSession`) and leaves in `RemoveTab`. Moves do not change holders. Such a page is told by `TabContext.Other != null`.
+    - The engine and file reading start at the first access to `TabContext.Engine`, i.e. with the first shown tab: a restored but unopened one starts nothing. So do not ask for `Engine` "just in case"
+      (`IsNone` is for "no owner"). Files are read in the background in parallel with the engine start, `LoadTabAsync` waits for both (`ReadyAsync`).
+    - **Who writes the profile's files.** `history.json` and `downloads.json`: the open profile, `Session`; there are tabs and data is read, `OtherProfile`; otherwise sync directly on disk. While `OtherProfile` is reading (`IsLoading`),
+      sync skips this profile, and takes and changes live history through `LiveHistory`. `OtherProfile` does not keep `profile.json` and bookmarks in memory; only "read and write at once" on the UI thread writes them.
+      Notifications of both tabs and background apps go through `ClosedNotifications`: `BackgroundProfiles` no longer has its own list.
+    - **Handing over files.** The profile is made the main one: `OtherProfiles.Release` before `Session.PrepareAsync`: everything is written, tabs are still on screen but write nowhere any more; they close in `CloseNow`, having managed to be saved in the former profile. So
+      `CollectWindows` looks at `Context.Other`, not at `IsClosed`. Deletion and password: `OtherProfiles.CloseAsync`: tabs close in all windows, the engine releases the folder. A deletion arriving from another device goes
+      through the same `DeleteProfileAsync`. Export and import run as a separate launch after exit; exit writes everything in `CloseAll`.
+    - Sync checks a closed profile once, as long as the cloud has nothing new: a tab's change to history is marked by `SyncHub.OtherChanged`, the mark is removed right before the pass.
+    - **Saving.** Only in `WindowState.Tabs`: `Url` is empty, the address is in `OtherUrl`, the id in `ProfileId`. An earlier version skips such a tab; if the address were in `Url`, it would open it in the current profile. It does not get into `Data.Tabs` or the cloud
+      (`IsSaved(tab)` is only the open profile). "Closed tabs" remember the profile, not the context: the context ends with the last tab.
+    - The last tab is closed while a file is downloading: an invisible page holds the engine (`KeepAsync`) until the file is downloaded. Switching to that profile and exit interrupt the download, as for the open one.
+    - Engine crashed: `OnDied`: data written, this profile's tabs reopen in their places, its background apps are started again. More than three times in 5 minutes: a message.
+    - A tab's notification is not shown if a running background app of the same profile notifies about the same site (`BackgroundProfiles.Notifies`).
+    - The profile's extensions work on the page by themselves, without bridge or buttons. The menu is `OtherProfilesItem`; `PageMenu.SetBadge` puts the avatar into the item: a WinUI item's `Icon` accepts only glyphs and pictures, so the content of `IconContent` is changed.
+    - **A password-protected profile in a tab** (`Core/OpenedVault.cs`). A decrypted profile is one `OpenedVault` object (files, work folder, key), whoever opened it: the window (`App._sealed`) or tabs (`OtherProfile.Vault`).
+      A second one for the same profile is not created (exception, `OpenFilesAsync` gives null). The end is always the same, `ProfileSealing.Start`: whoever calls first seals, a repeated call does nothing. So exit simply
+      goes over `OpenedVault.All` and waits for `PendingIds`. Tabs have no separate order or marks: folder, watchdog and recovery are the same as in item 61, each folder has its own watchdog.
+      - Opening: `OtherProfiles.UnlockAsync`: password, decryption inside `RunAloneAsync`, the engine immediately waits for unpacking. `Enter` lets into a password-protected profile only while it is decrypted.
+      - Tab → window: `OtherProfiles.Take` hands over the whole `OpenedVault`, the password is not asked, unpacking is not repeated; the old engine exits with the tabs, the new one in the same folder waits for it. Until handover to the window,
+        `SwitchAsync` is responsible for the profile (finally closes the tabs and seals).
+      - Window → tab and "closed, opened again": ordinary password opening, the data waits for the previous session to be written, unpacking for sealing.
+      - Engine crashed: a new `OtherProfile` takes the `OpenedVault` from the former; more than three times: tabs are closed, the profile is sealed.
+      - A file is downloading: the profile stays decrypted until the download ends, although there are no tabs.
+      - Nothing is written outside: `OtherProfileTabs.CanRemember` covers neither `WindowState` nor "closed tabs"; site sound lives in memory (`ProfilePageStore._muted`); "Always open" for application links is not offered; notifications only into its files,
+        after sealing they are dropped; the log is `PrivateJournal.OpenedInTab`, and if there are several password-protected profiles, without details. A star bookmark is written into the window's profile, as for other foreign tabs: the person does it himself.
+73. **Connecting a page, opening progress and engine background work** (`EngineHost.AttachAsync`, `Core/OpenProgress.cs`, `Core/EngineSettings.cs`; probes 26.12.2026).
+    - **`Parent` of a just added page is null** until the window is laid out for the first time (`Loaded` arrives ~5 ms after showing). Before, it was taken to mean the page was closed, and the connection was silently cancelled: if the engine
+      environment was ready before the first layout (fast incognito since 2.0.160), the start page stayed black and the log had nothing. Now a closed page says so itself (`PageView.Gone`; `PageView.Close` hides
+      `WebView2.Close`, so keep pages in variables of type `PageView`), and connection waits for `Loaded`. It arrives for a `Collapsed` one too, and in a window never shown. `EnsureCoreWebView2Async` itself works before `Loaded` too.
+    - If it did not connect within 20 s or failed with an error: a log entry and a second attempt, then an exception and text in place of the page. A cancellation on a live page (`LeftAlone`) is an error too and is logged.
+    - The extension bridge is sometimes the engine's only page, so the process number is taken from it too (`TrackAsync`). Without it `ExitedAsync` did not wait for the engine ("exited" in 9–12 ms); the incognito folder was still saved by `lockfile`: its deletion waits for it separately.
+    - **Opening progress** (`MainWindow.StartOpening`): data, engine, extensions (incognito only, the start page waits for them), page. The bar stands on completed steps, within a step only unpacking moves. The caption appears 0.3 s after the start
+      (unpacking: at once) and is removed when the window's first page has something to show.
+    - **The `background` extension permission** turns on Chromium's "background mode": the engine lives after all pages and the program itself are closed (probe: more than 35 s; the next launch connects to the same one), and Windows shows "A new background
+      app was added". This concerned the ordinary and password-protected profile just like incognito: a password folder could not be sealed. So the permission is removed from the copy (`ExtensionPackage.DropBackground`: at installation, for previously installed ones
+      in `UpgradeShims`, only such a copy is rewritten, id and data stay), and `background_mode.enabled=false` is appended to each folder's `Local State` before the engine starts (`EngineSettings`; the rest does not change: the cookie key is there).
+      The engine exits in ~0.3 s, what was written right before closing is in place.
 
-74. **Фон под страницей — белый, как в Chrome (`EngineHost.AttachAsync`).** Сайт, который не задаёт фон (Авито, krepcom.ru), рассчитывает на белый:
-    с тёмным `DefaultBackgroundColor` у него тёмный текст на тёмном. Основа тёмная, только пока данные сайта не пришли, и под страницей ошибки; в `ContentLoading` она
-    становится белой. Проба (движок 157, тёмная тема, цвет точки экрана каждые ~2 мс): до первого кадра страницы Chromium держит `#121212`, поэтому тёмные сайты
-    белым не вспыхивают, даже с медленными стилями; странице с `color-scheme: dark` он сам даёт `#121212`. Возвращать тёмную основу «против вспышек» не нужно.
+74. **The background under a page is white, as in Chrome (`EngineHost.AttachAsync`).** A site that sets no background (Avito, krepcom.ru) counts on white:
+    with a dark `DefaultBackgroundColor` it has dark text on dark. The base is dark only until the site's data arrives, and under the error page; in `ContentLoading` it
+    becomes white. Probe (engine 157, dark theme, screen point color every ~2 ms): until the page's first frame Chromium holds `#121212`, so dark sites
+    do not flash white, even with slow styles; to a page with `color-scheme: dark` it gives `#121212` itself. No need to bring back a dark base "against flashes".
 
-75. **Переводы** (`Core/Localization`, `Locales/`; правила — `docs/LOCALIZATION.md`).
-    - Язык читается при первом обращении к `L` и до перезапуска не меняется: на это опираются тексты в `static readonly`, описание табло (`TabloPage.Panel`) и скрипты страниц.
-    - Выбор — в `Store.Dir\language.txt`, не в `config.json`: нужен до чтения настроек и не должен синхронизироваться.
-    - `Program.Restart` запускает новую копию с `--restart`: она ждёт мьютекс прежней (до 60 с) и её движок, а прежняя закрывается обычным `ExitApp`.
-    - Разделы настроек и части «Стартовой вкладки» открываются по обозначениям (`OpenSettings("site_data")`, `id` в `panel.js`), виды в журнале синхронизации и причины ошибок
-      загрузок хранятся обозначениями; старые записи с русскими названиями читаются (`SyncReport.OldKinds`, `DownloadRecord.ErrorText`).
-    - Стандартные надписи самого WinUI (меню полей ввода) в поставке только на русском и английском (`LayoutLanguages` в `Layout.targets`) и следуют языку Windows.
-76. **Зависший WebView2 и «ничья» папка движка** (`Core/EngineFolders.cs`, `EngineHost`, 2.0.178). Случаи найдены чтением кода, вживую не наблюдались.
-    - Пока страница подключается, процесса движка и `lockfile` ещё нет, и по диску папка выглядит свободной. `EngineHost.Opening()` отмечает такую папку в `EngineFolders`, и перед запечатыванием, шифрованием,
-      удалением спрашивать только `EngineFolders.WaitReleased`, а не `lockfile` напрямую. Не выяснилось за отведённое время — папка не запечатывается (`ProfileSealing.Failed`), архив прежний, открыть профиль нельзя;
-      ответил WebView2 — запечатывается сама (`SealLaterAsync`); программа закрылась — сторож.
-    - Создание окружения — не дольше 30 с (`StartLimit`; распаковка и ожидание прежнего движка не считаются): запись в журнал, на вкладке ошибка, один раз — окно «Браузерный движок не работает».
-    - Страницу настраивает `SetUp` внутри самого подключения, а не после ожидания: подключившаяся после тайм-аутов тоже получает хозяина окна движка, страницу ошибки и слежение за падением.
-    - `BackgroundProfiles.StopAsync` ждёт запускающуюся страницу 10 с; опоздавшая закрывает себя сама.
-    - Сторож читает список рабочих папок один раз, до ожидания (`ProfileRecovery.SealThese`), и берёт его, только если самая свежая — его собственная. Более старые он обрабатывает вместе с ней:
-      оставленная одна, старая при следующем запуске легла бы поверх свежей.
-    - `RemoveTab` — через `Steps.Each`: ошибка одного шага идёт в журнал, остальные выполняются. Последним — уход вкладки, от него зависит запечатывание профиля с паролем.
-77. **Окно другого профиля** (`MainWindow.ProfileWindow.cs`, `Core/ProfileWindows.cs`, 2.0.179).
-    - Чьё окно — `_owner`: null — обычное (`IsRegular`), иначе инкогнито (`IsIncognito`) или другой профиль (`IsOther`). Что относится к открытому профилю (сохранение, синхронизация, уведомления, расширения, рамка), спрашивает
-      `IsRegular`, а не `!IsIncognito`. Приложения окна — `AppsHere`, а не `Apps.All`.
-    - `_seat` — место самого окна у владельца: окно держит профиль и без вкладок. Отпускает `OnSecondaryClosed` через `Steps.Each`, что бы ни упало раньше. После падения движка окно входит к новому владельцу раньше, чем уходит от прежнего (`MoveToSession`).
-    - Чужая вкладка сюда не попадает: `TabMoves.CanJoin` и `Accepts` (ещё и тот же `TabContext`). Просят открыть чужое — открывается в обычном окне (`OpenInOtherProfile`, `OpenInIncognitoTab`).
-    - Профиль делают основным: `OpenAnyAsync` после `Release` зовёт `HandOverWindows` — окна закрываются, вкладки и места ждут в памяти (`WindowHandover`), `RestoreWindows` открывает их обычными. Чужому профилю они не отдаются;
-      остаток профиля без пароля идёт в Ctrl+Shift+T, с паролем — выбрасывается.
-    - `CloseTabsOf` закрывает сначала окна владельца, потом вкладки. `CloseWindows` перед этим показывает спрятанное крестиком основное окно: иначе программа закрылась бы вместе с последним видимым.
-    - Правки табло сохраняет только страница открытого профиля (`TabloPage.Attach(keeps:)`): у движка другого профиля в `localStorage` лежат его прежние плитки, и страница перенесла бы их в чужой профиль.
-    - История — `OtherProfile.History`; пока не прочитана, панель ждёт (`ShowHistoryWhenReadAsync`). Закрытые вкладки профиля с паролем помнит только его окно, в памяти.
-    - Меню по правой кнопке на пункте — `Look.MenuItem.RightClick`: первое меню закрывается, второе показывается следующим проходом (`ShowProfileItemMenu`).
+75. **Translations** (`Core/Localization`, `Locales/`; rules: `docs/LOCALIZATION.md`).
+    - The language is read at the first access to `L` and does not change until restart: texts in `static readonly`, the tablo description (`TabloPage.Panel`) and page scripts rely on it.
+    - The choice is in `Store.Dir\language.txt`, not in `config.json`: needed before settings are read and must not sync.
+    - `Program.Restart` starts a new copy with `--restart`: it waits for the former's mutex (up to 60 s) and its engine, and the former closes by the usual `ExitApp`.
+    - Settings sections and the parts of "Start page" open by identifiers (`OpenSettings("site_data")`, `id` in `panel.js`), kinds in the sync journal and reasons of download
+      errors are stored as identifiers; old entries with Russian names are read (`SyncReport.OldKinds`, `DownloadRecord.ErrorText`).
+    - WinUI's own standard labels (input field menus) ship only in Russian and English (`LayoutLanguages` in `Layout.targets`) and follow the Windows language.
+76. **A hung WebView2 and an "ownerless" engine folder** (`Core/EngineFolders.cs`, `EngineHost`, 2.0.178). The cases were found by reading code, not observed live.
+    - While a page is connecting there is no engine process or `lockfile` yet, and by the disk the folder looks free. `EngineHost.Opening()` marks such a folder in `EngineFolders`, and before sealing, encryption,
+      deletion ask only `EngineFolders.WaitReleased`, not `lockfile` directly. If not resolved in the allotted time, the folder is not sealed (`ProfileSealing.Failed`), the archive stays the former one, the profile cannot be opened;
+      if WebView2 answered, it is sealed by itself (`SealLaterAsync`); if the program closed, by the watchdog.
+    - Creating an environment takes no more than 30 s (`StartLimit`; unpacking and waiting for the former engine are not counted): a log entry, an error on the tab, once the window "The browser engine isn’t working".
+    - A page is configured by `SetUp` inside the connection itself, not after the wait: one connected after timeouts also gets an engine window owner, the error page and crash tracking.
+    - `BackgroundProfiles.StopAsync` waits 10 s for a starting page; a late one closes itself.
+    - The watchdog reads the list of work folders once, before waiting (`ProfileRecovery.SealThese`), and takes it only if the freshest is its own. It handles older ones together with it:
+      left alone, an old one would be put over the fresh one at the next launch.
+    - `RemoveTab` goes through `Steps.Each`: an error of one step goes to the log, the others are done. The tab's departure comes last, sealing of a password-protected profile depends on it.
+77. **Another profile's window** (`MainWindow.ProfileWindow.cs`, `Core/ProfileWindows.cs`, 2.0.179).
+    - Whose window it is: `_owner`: null is ordinary (`IsRegular`), otherwise incognito (`IsIncognito`) or another profile (`IsOther`). What belongs to the open profile (saving, sync, notifications, extensions, frame) asks
+      `IsRegular`, not `!IsIncognito`. The window's apps are `AppsHere`, not `Apps.All`.
+    - `_seat` is the window's own place with the owner: the window holds the profile even without tabs. `OnSecondaryClosed` releases it through `Steps.Each`, whatever failed before. After an engine crash the window enters the new owner before leaving the former (`MoveToSession`).
+    - A foreign tab does not get here: `TabMoves.CanJoin` and `Accepts` (also the same `TabContext`). Asked to open a foreign one, it opens in an ordinary window (`OpenInOtherProfile`, `OpenInIncognitoTab`).
+    - The profile is made the main one: `OpenAnyAsync` after `Release` calls `HandOverWindows`: windows close, tabs and placements wait in memory (`WindowHandover`), `RestoreWindows` opens them as ordinary ones. They are not given to another profile;
+      the remainder of a profile without a password goes into Ctrl+Shift+T, with a password it is dropped.
+    - `CloseTabsOf` closes the owner's windows first, then tabs. `CloseWindows` first shows the main window hidden by the cross: otherwise the program would close along with the last visible one.
+    - Tablo edits are saved only by a page of the open profile (`TabloPage.Attach(keeps:)`): another profile's engine has its former tiles in `localStorage`, and the page would carry them into a foreign profile.
+    - History is `OtherProfile.History`; until it is read the panel waits (`ShowHistoryWhenReadAsync`). Closed tabs of a password-protected profile are remembered only by its window, in memory.
+    - The right-button menu on an item is `Look.MenuItem.RightClick`: the first menu closes, the second is shown on the next pass (`ShowProfileItemMenu`).
 
-78. **Поиск следов инкогнито** (этап 16; числа и условия — в удалённом журнале, см. начало файла).
-    - Проба — программа без окон со своей папкой данных: страница WebView2 с родителем `HWND_MESSAGE`, папки, заготовка и уборка — настоящие (`IncognitoFolders`, `IncognitoTemplate`, `ZoneMark` из `Core`; сборка с именем
-      `MyBrowser.Tests` видит `Store.TestRoot`). Сайт — `../MyBrowserAndroid/tools/incognito_check/server.py`, в адресе случайная метка. Рядом обычный профиль со своей меткой: не нашлась она — не работает сам поиск.
-    - Искать целую метку и её половины (сжатие LevelDB режет повторы), в UTF-8, UTF-16 и base64, внутри gzip и zlib, в именах файлов и потоке `Zone.Identifier`. Файлы, которые держит движок, читаются только после его выхода.
-    - Приватный режим не пишет метку на диск и во время работы, кроме скачанных файлов. Временная папка пишет (под EFS) и удаляется вместе с сессией; движок упал — её убирает `CleanUp` при запуске.
-    - Временного журнала `debug-input.log` больше нет (2.0.180); файл прежних версий может лежать в `Store.Dir`, в экспорт не входит.
+78. **Search for incognito traces** (stage 16; numbers and conditions are in the deleted journal, see the start of the file).
+    - The probe is a windowless program with its own data folder: a WebView2 page with parent `HWND_MESSAGE`; folders, template and cleanup are real (`IncognitoFolders`, `IncognitoTemplate`, `ZoneMark` from `Core`; an assembly named
+      `MyBrowser.Tests` sees `Store.TestRoot`). The site is `../MyBrowserAndroid/tools/incognito_check/server.py`, with a random mark in the address. Next to it an ordinary profile with its own mark: if that is not found, the search itself does not work.
+    - Search for the whole mark and its halves (LevelDB compression cuts repeats), in UTF-8, UTF-16 and base64, inside gzip and zlib, in file names and the `Zone.Identifier` stream. Files held by the engine are read only after it exits.
+    - Private mode does not write the mark to disk during operation either, except downloaded files. A temporary folder does (under EFS) and is deleted with the session; if the engine crashed, `CleanUp` removes it at startup.
+    - The temporary log `debug-input.log` no longer exists (2.0.180); a file from earlier versions may lie in `Store.Dir`, it is not part of export.
 
-79. **Дополнительные правки плана инкогнито** (этап 17, 2.0.181).
-    - **Стартовый набор табло** — `Core/TabloDefaults.cs`, наборы — `sets` в `Assets/tablo/panel.js`: `ru` — свой, `*` — для всех остальных языков; новому языку код не нужен. Пишется в `tablo/settings.json` при создании профиля, если язык не русский
-      (`TabloPage.Start`). **Нет файла — значит русский набор**, на любом языке: так смена языка не меняет плиток существующего профиля и ничего не отправляет в облако. Нетронутый набор (нет ключа `clock`) при первой синхронизации с облаком,
-      где этот профиль уже есть, удаляется до сверки (`SyncEngine`), иначе затёр бы плитки других устройств.
-    - **Часы** — `L.Is24Hour`: русский всегда 24, остальные — по Windows; страница получает `data-clock` у `#mb-texts`. В 12-часовом виде AM/PM нет: в шрифте часов только цифры.
-    - **Страница подключилась после тайм-аута** — `PageView.Connected` (в конце `EngineHost.SetUp`) и `PageView.LoadWhenLate` (решает `Core/LatePage.cs`): адрес открывается, у вкладок и стартовой убирается ошибка (`MainWindow.LoadWhenLate`),
-      у приложения (`Site.LoadAsync`, 2.0.183) вместо пустой страницы появляется сайт — в попапе, в отдельном окне или в спрятанном попапе, где бы страница к тому времени ни была. Только если ждали подключения и на страницу ещё ничего не подписано.
-      Закрытую, выгруженную, страницу закрытого профиля не открывает и папку движка ожиданием не держит. Окна сайтов, видео и страницы расширений — п. 80; фоновые приложения (`BackgroundProfiles`) ждут без предела.
-    - **Страницу закрыли до подключения** (проба, 2.0.183): `WebView2.Close()` из WinUI на ещё не подключённой странице движку ничего не говорит; он всё равно её создаёт, и та держит процесс и папку, хотя все остальные страницы закрыты. Поэтому
-      `EngineHost.CreateCoreAsync` закрывает её второй раз, когда она подключится. Закрывать только через `PageView`: у `WebView2` `Close` другой, без `Gone`.
-    - **Удаление профиля** — отметка `<id>.deleted` остаётся, пока `EngineFolders.IsOpening`: опоздавший движок создаст папку заново, её уберёт следующий запуск.
-    - **Файлы профиля** — `FolderFiles.WriteChecked` берёт замок на путь (`JsonFiles.LockOf`) и до 5 раз повторяет, если файл занят.
-    - **`Runtime.evaluate` в ушедшей странице** даёт `ArgumentException` (0x80070057), причём **до** `ContentLoading`. Поэтому `PageTranslation.Fail` ждёт секунду: пришёл сброс — это отмена, не пришёл — ошибка в журнал.
-    - **Буфер обмена.** Свои пункты в инкогнито — `CopyBuffer.Set(…, incognito: true)`. Ctrl+C на странице помечает сам WebView2 (`CanIncludeInClipboardHistory = 0`, `CanUploadToCloudClipboard = 0`), но только в профиле InPrivate; в режиме `TempFolder` (в инкогнито разрешены
-      расширения) — нет. Проверено пробой. Не перехватываем: пришлось бы повторять копирование движка.
-    - **Поиск** — `Core/SearchText.cs`: регистр, «ё» и вид апострофа не важны.
+79. **Additional fixes of the incognito plan** (stage 17, 2.0.181).
+    - **Tablo starter set** is `Core/TabloDefaults.cs`, the sets are `sets` in `Assets/tablo/panel.js`: `ru` has its own, `*` is for all other languages; a new language needs no code. It is written into `tablo/settings.json` at profile creation if the language is not Russian
+      (`TabloPage.Start`). **No file means the Russian set**, in any language: this way a language change does not change an existing profile's tiles and sends nothing to the cloud. An untouched set (no `clock` key) at the first sync with a cloud
+      where this profile already exists is deleted before reconciliation (`SyncEngine`), otherwise it would overwrite the tiles of other devices.
+    - **Clock**: `L.Is24Hour`: Russian is always 24, others follow Windows; the page gets `data-clock` on `#mb-texts`. In the 12-hour form there is no AM/PM: the clock font has only digits.
+    - **A page connected after a timeout**: `PageView.Connected` (at the end of `EngineHost.SetUp`) and `PageView.LoadWhenLate` (`Core/LatePage.cs` decides): the address opens, tabs and the start page have the error removed (`MainWindow.LoadWhenLate`),
+      for an app (`Site.LoadAsync`, 2.0.183) the site appears instead of an empty page, in a popup, a separate window or a hidden popup, wherever the page is by then. Only if we were waiting for the connection and nothing was subscribed to the page yet.
+      It does not open a closed, unloaded page or a page of a closed profile, and does not hold the engine folder by waiting. Site windows, video and extension pages: item 80; background apps (`BackgroundProfiles`) wait without limit.
+    - **A page closed before connection** (probe, 2.0.183): WinUI's `WebView2.Close()` on a not yet connected page tells the engine nothing; it creates it anyway, and it holds the process and folder although all other pages are closed. So
+      `EngineHost.CreateCoreAsync` closes it a second time when it connects. Close only via `PageView`: `WebView2`'s `Close` is different, without `Gone`.
+    - **Profile deletion**: the `<id>.deleted` mark stays while `EngineFolders.IsOpening`: a late engine would create the folder again, the next launch removes it.
+    - **Profile files**: `FolderFiles.WriteChecked` takes a lock on the path (`JsonFiles.LockOf`) and retries up to 5 times if the file is busy.
+    - **`Runtime.evaluate` in a departed page** gives `ArgumentException` (0x80070057), **before** `ContentLoading`. So `PageTranslation.Fail` waits a second: if a reset came, it is a cancellation; if not, the error goes to the log.
+    - **Clipboard.** Our own items in incognito use `CopyBuffer.Set(…, incognito: true)`. Ctrl+C on a page is marked by WebView2 itself (`CanIncludeInClipboardHistory = 0`, `CanUploadToCloudClipboard = 0`), but only in an InPrivate profile; in `TempFolder` mode (extensions
+      allowed in incognito) it is not. Checked by a probe. We do not intercept: we would have to repeat the engine's copying.
+    - **Search** is `Core/SearchText.cs`: case, «ё» and the kind of apostrophe do not matter.
 
-80. **Редкие случаи** (этап 18, 2.0.184).
-    - **Окно сайта, чья страница опоздала** (`MainWindow.OpenWhenLate`): открывшей странице уже ответили, что окна нет, связь (`window.opener`) не вернуть. Если адрес известен, окно остаётся, пишет об этом и открывает адрес само, когда движок ответит.
-      Вход через такое окно на сайт не вернётся — об этом сказано в самом окне. Повторного запроса нет: до подключения адрес не запрашивался.
-      Пустое окно, «картинку в картинке» и видео заполняет открывшая страница: они закрываются, а окно браузера сообщает (`SayNotOpened`).
-    - **Окна и боковая панель расширений** (`ExtensionPage.StartAsync`) ждут и открываются сами: им хватает адреса. Попап значка закрывается: пока не загружен, он невидим.
-    - **Имя и уведомления профиля** сливаются по отдельности: `ProfileRecords.Before` / `Edits` / `MergeFields`, `MainName.Retype`; правила — `docs/SYNC.md`, 5.1.
-    - **Ctrl+C в инкогнито с расширениями (`TempFolder`) не помечается, и это оставлено.** Событие `copy` на странице можно перехватить, но тогда буфер пришлось бы писать самим: пропали бы оформление и картинки, а у сайтов со своим
-      форматом (Google Docs, Figma) — их данные; `navigator.clipboard` события не даёт вовсе. Дописать пометку к уже скопированному — гонка с журналом Windows, он узнаёт о новом тем же сообщением.
+80. **Rare cases** (stage 18, 2.0.184).
+    - **A site window whose page was late** (`MainWindow.OpenWhenLate`): the opener page was already told there is no window, the link (`window.opener`) cannot be restored. If the address is known, the window stays, says so and opens the address itself when the engine answers.
+      Sign-in through such a window will not return to the site, and the window itself says so. There is no repeated request: the address had not been requested before the connection.
+      An empty window, "picture in picture" and video are filled by the opener page: they close, and the browser window reports it (`SayNotOpened`).
+    - **Extension windows and side panel** (`ExtensionPage.StartAsync`) wait and open by themselves: the address is enough for them. An icon popup closes: while not loaded it is invisible.
+    - **Profile name and notifications** are merged separately: `ProfileRecords.Before` / `Edits` / `MergeFields`, `MainName.Retype`; rules: `docs/SYNC.md`, 5.1.
+    - **Ctrl+C in incognito with extensions (`TempFolder`) is not marked, and this is left so.** The `copy` event on a page can be intercepted, but then we would have to write the clipboard ourselves: formatting and pictures would be lost, and for sites with their own
+      format (Google Docs, Figma) their data; `navigator.clipboard` gives no event at all. Adding the mark to what is already copied is a race with the Windows history, which learns of new content by the same message.
 
-## Что осталось иначе, чем в WPF-версии
+## What remains different from the WPF version
 
-Сверка со старой версией закрыта. Мелочи, которые сознательно оставлены как есть (можно вернуться, если начнут мешать):
+The comparison with the old version is closed. Small things deliberately left as they are (can be revisited if they start to bother):
 
-- Курсор ожидания при смене и шифровании профиля не показывается.
-- Подсказки строки адреса выезжают сдвигом на 10 px, а не на всю высоту из-под строки.
-- Сочетания клавиш не работают, когда фокус во встроенном кадре (iframe), в PDF или на странице ошибки: клавиши ловит скрипт только верхней страницы.
-- Значок записи истории — по сайту, а не по самой странице; из приложений значки в историю не сохраняются. Прокрутка истории после удаления многих записей — проверить.
-- Шестерёнка на уведомлении раскрывает «не беспокоить» внутри окна, а не выпадающим меню; строка истории уведомлений — одна картинка слева.
-- Анимация всплывающей панели — кривой композиции, а не пружиной (курсор ушёл и вернулся — движение может чуть дёрнуться).
-- Место попапа из очень старых версий (в пикселях) не читается — попап встаёт по раскладке.
-- Окно-вопрос поверх открытой папки закладок: папка остаётся под затемнением, а не прячется.
+- The wait cursor is not shown when switching and encrypting a profile.
+- Address bar suggestions slide out with a 10 px shift, not the full height from under the bar.
+- Keyboard shortcuts do not work when focus is in an embedded frame (iframe), in a PDF or on an error page: keys are caught by a script of the top page only.
+- The icon of a history entry is by site, not by the page itself; icons from apps are not saved into history. Scrolling of history after deleting many entries: to be checked.
+- The gear on a notification expands "Do not disturb" inside the window, not as a drop-down menu; a notification history row is one picture on the left.
+- The edge panel animation uses a composition curve, not a spring (if the cursor leaves and returns, the motion may jerk slightly).
+- A popup placement from very old versions (in pixels) is not read: the popup is placed by layout.
+- A question window over an open bookmarks folder: the folder stays under the dimming rather than being hidden.

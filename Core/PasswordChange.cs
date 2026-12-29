@@ -6,12 +6,12 @@ using System.Text.Json;
 namespace MyBrowser;
 
 /// <summary>
-/// Установка и снятие пароля профиля на диске: выход, падение или выключенное питание на любом шаге не теряют данных.
+/// Setting and removing a profile password on disk: exit, crash or power loss at any step loses no data.
 ///
-/// Решает config.json: есть в нём ключи профиля — действуют зашифрованные копии, нет — открытые. Рядом лежит отметка
-/// <c>Profiles\&lt;id&gt;.change.json</c>: она появляется до первого файла смены и уходит последней. По ней <see cref="Settle"/> (сразу после смены,
-/// после ошибки и при запуске) убирает копии, которые больше не действуют. Открытые удаляются, только когда зашифрованные доказанно целы
-/// (отпечаток тот же, что после проверки ключом) и не старее; любое сомнение — ничего не удалять, записать в журнал.
+/// config.json decides: if it has the profile's keys, the encrypted copies are in force, if not, the open ones. Next to them lies the mark
+/// <c>Profiles\&lt;id&gt;.change.json</c>: it appears before the first file of the change and goes last. By it <see cref="Settle"/> (right after the change,
+/// after an error and at startup) removes the copies that are no longer in force. Open ones are deleted only when the encrypted ones are provably intact
+/// (the fingerprint is the same as after verification with the key) and not older; on any doubt delete nothing and write to the log.
 /// </summary>
 public static class PasswordChange
 {
@@ -19,41 +19,41 @@ public static class PasswordChange
 
     private sealed class Mark
     {
-        /// <summary>true — пароль задают, false — снимают.</summary>
+        /// <summary>true: the password is being set, false: removed.</summary>
         public bool Sets { get; set; }
-        /// <summary>Каким ключом закрыты зашифрованные копии.</summary>
+        /// <summary>Which key the encrypted copies are closed with.</summary>
         public string PublicKey { get; set; } = "";
-        /// <summary>Отпечатки data.vault и архива движка: проверенного ключом и записанных после него (последние два).</summary>
+        /// <summary>Fingerprints of data.vault and of the engine archive: the one verified with the key and those written after it (the last two).</summary>
         public List<string> Data { get; set; } = new();
         public List<string> Web { get; set; } = new();
-        /// <summary>Когда зашифрованные копии проверены; null — ещё нет.</summary>
+        /// <summary>When the encrypted copies were verified; null: not yet.</summary>
         public DateTime? VerifiedUtc { get; set; }
-        /// <summary>Решение записано в config.json.</summary>
+        /// <summary>The decision is written into config.json.</summary>
         public bool Committed { get; set; }
-        /// <summary>Зашифрованные копии с тех пор переписаны — профилем пользовались с паролем.</summary>
+        /// <summary>The encrypted copies have been rewritten since: the profile was used with a password.</summary>
         public bool Rewritten { get; set; }
-        /// <summary>Что было в профиле: без этого действующая открытая копия — не целая.</summary>
+        /// <summary>What was in the profile: without this the open copy in force is not complete.</summary>
         public bool HasData { get; set; }
         public bool HasWeb { get; set; }
-        /// <summary>Отпечатки имён файлов, которые расшифровывает снятие пароля (сами имена открыто не лежат).</summary>
+        /// <summary>Fingerprints of the names of files that password removal decrypts (the names themselves do not lie in the clear).</summary>
         public List<string> Written { get; set; } = new();
     }
 
-    /// <summary>Только для тестов: зовётся между шагами, исключение изображает падение.</summary>
+    /// <summary>For tests only: called between steps, an exception imitates a crash.</summary>
     internal static Action<string>? Checkpoint { get; set; }
 
     private static readonly object Gate = new();
 
     private static string PathOf(string id) => Path.Combine(ProfileStore.WebRoot, id + Suffix);
 
-    /// <summary>Смена пароля не закончена или за ней не всё убрано.</summary>
+    /// <summary>A password change is not finished or not everything after it is cleaned up.</summary>
     public static bool IsUnfinished(string id) => File.Exists(PathOf(id));
 
-    // ───────────────────────────── шаги ─────────────────────────────
+    // ───────────────────────────── steps ─────────────────────────────
 
     /// <summary>
-    /// Установка пароля, шаг 1: зашифровать данные закрытого профиля и проверить, что они читаются. Открытые не тронуты. Дальше вызвавший
-    /// записывает ключи в config.json и зовёт <see cref="Finish"/>; не записал — <see cref="Settle"/>.
+    /// Setting a password, step 1: encrypt the data of a closed profile and check that it reads back. The open data is untouched. Then the caller
+    /// writes the keys into config.json and calls <see cref="Finish"/>; if it did not write them, <see cref="Settle"/>.
     /// </summary>
     public static void Seal(ProfileInfo p, ProfileCrypto crypto, byte[] privateKey, TimeSpan? engineWait = null)
     {
@@ -67,12 +67,12 @@ public static class PasswordChange
         var publicKey = Convert.FromBase64String(crypto.PublicKey);
         var mark = new Mark { Sets = true, PublicKey = crypto.PublicKey, HasData = HasData(dir), HasWeb = Directory.Exists(web) };
         Write(p, mark);
-        Checkpoint?.Invoke("отметка");
+        Checkpoint?.Invoke("mark");
 
         var plain = new FolderFiles(dir);
         var files = new Dictionary<string, byte[]>();
         foreach (var f in OpenFiles(dir))
-            if (!f.EndsWith(".tmp") && !f.EndsWith(".bak")) files[f] = File.ReadAllBytes(plain.PathOf(f)); // не прочиталось — исключение, а не тихий пропуск
+            if (!f.EndsWith(".tmp") && !f.EndsWith(".bak")) files[f] = File.ReadAllBytes(plain.PathOf(f)); // a read failure is an exception, not a silent skip
         var dataVault = ProfileStore.DataVaultPath(p.Id);
         ProfileVault.WriteFiles(dataVault, files, publicKey, p.CreatedUtc);
         Checkpoint?.Invoke("data.vault");
@@ -82,22 +82,22 @@ public static class PasswordChange
         {
             var webVault = ProfileStore.WebVaultPath(p.Id);
             ProfileVault.SealFolder(web, webVault, publicKey, p.CreatedUtc, deleteAfter: false);
-            Checkpoint?.Invoke("архив движка");
+            Checkpoint?.Invoke("engine archive");
             ProfileVault.Verify(webVault, privateKey);
             mark.Web.Add(HashOf(webVault));
         }
         mark.VerifiedUtc = DateTime.UtcNow;
         Write(p, mark);
-        Checkpoint?.Invoke("проверено");
+        Checkpoint?.Invoke("verified");
     }
 
     /// <summary>
-    /// Снятие пароля, шаг 1: проверить зашифрованное, расшифровать в открытые папки и сверить. Зашифрованное не тронуто. Дальше — как у
-    /// <see cref="Seal"/>. Прошлый сеанс уже запечатан (<see cref="ProfileRecovery.SealLeftovers"/>).
+    /// Removing a password, step 1: check the encrypted data, decrypt into open folders and compare. The encrypted data is untouched. Then the same as in
+    /// <see cref="Seal"/>. The previous session is already sealed (<see cref="ProfileRecovery.SealLeftovers"/>).
     /// </summary>
     public static void Unseal(ProfileInfo p, byte[] privateKey)
     {
-        Settle(p); // открытое, не удалённое прошлой установкой, не должно смешаться с расшифрованным
+        Settle(p); // open data not deleted by a previous setting must not mix with the decrypted data
         var dir = ProfileStore.ProfileDir(p.Id);
         var web = ProfileStore.PlainWebDir(p);
         var dataVault = ProfileStore.DataVaultPath(p.Id);
@@ -122,41 +122,41 @@ public static class PasswordChange
             }
             mark.VerifiedUtc = DateTime.UtcNow;
             Write(p, mark);
-            Checkpoint?.Invoke("отметка");
+            Checkpoint?.Invoke("mark");
 
             var plain = new FolderFiles(dir);
             foreach (var (path, data) in files)
             {
                 plain.WriteChecked(path, data, durable: true);
                 if (!File.ReadAllBytes(plain.PathOf(path)).AsSpan().SequenceEqual(data)) throw new InvalidDataException(L.T("password.change.decrypted_mismatch"));
-                Checkpoint?.Invoke("файл");
+                Checkpoint?.Invoke("file");
             }
-            // Остаток прошлой попытки не смешиваем с данными из архива.
+            // A leftover of a previous attempt is not mixed with data from the archive.
             ProfileVault.DeleteFolder(web);
             if (Directory.Exists(web)) throw new IOException(L.T("password.change.old_folder_busy"));
             if (mark.HasWeb)
             {
                 ProfileVault.UnsealFolder(webVault, web, privateKey);
-                // Папка движка без пароля — обычная: снимаем скрытость, которую ставит распаковка.
-                try { new DirectoryInfo(web).Attributes &= ~FileAttributes.Hidden; } catch { /* не важно */ }
+                // The engine folder without a password is ordinary: remove the hidden attribute that unpacking sets.
+                try { new DirectoryInfo(web).Attributes &= ~FileAttributes.Hidden; } catch { /* not important */ }
             }
-            Checkpoint?.Invoke("движок");
+            Checkpoint?.Invoke("engine");
         }
         catch
         {
-            vault.Close(); // незаписанное не теряется: VaultFiles повторит запись
+            vault.Close(); // unwritten data is not lost: VaultFiles retries the write
             throw;
         }
-        // Всё перенесено и проверено — сейф выбрасываем без записи (отложенная запись не воскресит data.vault).
+        // Everything is transferred and verified, the vault is discarded without writing (a delayed write will not resurrect data.vault).
         vault.Discard();
     }
 
     /// <summary>
-    /// Решение записано в config.json: запомнить это и удалить копии, которые больше не действуют. false — удалено не всё, доделает запуск.
+    /// The decision is written into config.json: remember it and delete the copies no longer in force. false: not everything was deleted, startup will finish it.
     /// </summary>
     public static bool Finish(ProfileInfo p)
     {
-        if (p.HasPassword) IncognitoTemplate.Remove(p.Id); // по ней видно, какие у профиля расширения
+        if (p.HasPassword) IncognitoTemplate.Remove(p.Id); // it reveals which extensions the profile has
         try
         {
             if (Read(p.Id) is not { } mark) return true;
@@ -165,108 +165,108 @@ public static class PasswordChange
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            PrivateJournal.LogGeneral("Отметка о смене пароля профиля", ex);
-            return false; // без отметки не удаляем: доделает следующий запуск
+            PrivateJournal.LogGeneral("Profile password change mark", ex);
+            return false; // without the mark nothing is deleted: the next start will finish
         }
-        Checkpoint?.Invoke("решено");
+        Checkpoint?.Invoke("decided");
         return Settle(p);
     }
 
-    // ───────────────────────────── уборка ─────────────────────────────
+    // ───────────────────────────── cleanup ─────────────────────────────
 
     /// <summary>
-    /// Доводит смену пароля до конца или откатывает её — смотря есть ли у профиля ключи (<paramref name="p"/> — как в config.json).
-    /// Профиль закрыт. true — убирать больше нечего.
+    /// Completes the password change or rolls it back, depending on whether the profile has keys (<paramref name="p"/> as in config.json).
+    /// The profile is closed. true: nothing more to clean up.
     /// </summary>
     public static bool Settle(ProfileInfo p)
     {
         try
         {
-            if (Read(p.Id) is not { } mark) return !IsUnfinished(p.Id) || Doubt("отметка не читается");
+            if (Read(p.Id) is not { } mark) return !IsUnfinished(p.Id) || Doubt("the mark cannot be read");
             bool clean;
             if (p.Crypto is { } crypto)
             {
-                if (crypto.PublicKey != mark.PublicKey) return Doubt("ключи профиля другие");
-                if (!mark.Sets && mark.Committed) return Doubt("пароль был снят, а в настройках он есть");
+                if (crypto.PublicKey != mark.PublicKey) return Doubt("the profile keys are different");
+                if (!mark.Sets && mark.Committed) return Doubt("the password was removed, but the settings have it");
                 clean = DropOpen(p, mark);
             }
             else
             {
-                if (mark.Rewritten || mark.Sets && mark.Committed) return Doubt("пароль был задан, а в настройках его нет");
+                if (mark.Rewritten || mark.Sets && mark.Committed) return Doubt("the password was set, but the settings do not have it");
                 clean = DropSealed(p, mark);
             }
             if (!clean) return false;
-            Checkpoint?.Invoke("убрано");
+            Checkpoint?.Invoke("cleaned");
             File.Delete(PathOf(p.Id));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            PrivateJournal.LogGeneral("Уборка после смены пароля профиля", ex);
+            PrivateJournal.LogGeneral("Cleanup after a profile password change", ex);
             return false;
         }
     }
 
     private static bool Doubt(string why)
     {
-        Journal.LogGeneral("Смена пароля профиля не закончена, лишние копии оставлены: " + why);
+        Journal.LogGeneral("The profile password change is not finished, extra copies are left: " + why);
         return false;
     }
 
-    /// <summary>Действуют зашифрованные копии — удалить открытые.</summary>
+    /// <summary>The encrypted copies are in force: delete the open ones.</summary>
     private static bool DropOpen(ProfileInfo p, Mark mark)
     {
-        if (mark.VerifiedUtc is not { } verified) return Doubt("зашифрованные копии не проверены");
+        if (mark.VerifiedUtc is not { } verified) return Doubt("the encrypted copies are not verified");
         var dir = ProfileStore.ProfileDir(p.Id);
         var clean = true;
-        // Снятие пароля удаляет за собой только то, что само расшифровало.
+        // Password removal deletes after itself only what it decrypted itself.
         var files = OpenFiles(dir).Where(f => mark.Sets || mark.Written.Contains(NameHash(WithoutTail(f)))).Select(f => Path.Combine(dir, f)).ToList();
         if (files.Count > 0)
         {
-            if (!IsProven(ProfileStore.DataVaultPath(p.Id), mark.Data)) clean = Doubt("data.vault не тот, что проверен");
-            else if (mark.Sets && files.Any(f => File.GetLastWriteTimeUtc(f) > verified)) clean = Doubt("открытые файлы новее зашифрованных");
+            if (!IsProven(ProfileStore.DataVaultPath(p.Id), mark.Data)) clean = Doubt("data.vault is not the verified one");
+            else if (mark.Sets && files.Any(f => File.GetLastWriteTimeUtc(f) > verified)) clean = Doubt("the open files are newer than the encrypted ones");
             else
             {
                 foreach (var f in files)
                 {
                     clean &= TryDelete(f);
-                    Checkpoint?.Invoke("удаление");
+                    Checkpoint?.Invoke("deletion");
                 }
                 foreach (var d in Directory.GetDirectories(dir, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
-                    try { Directory.Delete(d); } catch { /* в ней осталось что-то ещё */ }
+                    try { Directory.Delete(d); } catch { /* something else is left in it */ }
             }
         }
         var root = Path.Combine(ProfileStore.WebRoot, p.Id);
         if (Directory.Exists(root))
         {
             var engine = Directory.GetFiles(root, "*", SearchOption.AllDirectories).Where(f => !ProfileVault.IsMarker(Path.GetFileName(f))).ToList();
-            if (engine.Count > 0 && !IsProven(CurrentWebVault(p.Id), mark.Web)) return Doubt("архив движка не тот, что проверен");
-            if (mark.Sets && engine.Any(f => File.GetLastWriteTimeUtc(f) > verified)) return Doubt("открытая папка движка новее архива");
+            if (engine.Count > 0 && !IsProven(CurrentWebVault(p.Id), mark.Web)) return Doubt("the engine archive is not the verified one");
+            if (mark.Sets && engine.Any(f => File.GetLastWriteTimeUtc(f) > verified)) return Doubt("the open engine folder is newer than the archive");
             ProfileVault.DeleteSealed(ProfileStore.PlainWebDir(p));
-            Checkpoint?.Invoke("удаление");
+            Checkpoint?.Invoke("deletion");
             ProfileVault.DeleteFolder(root);
             clean &= !Directory.Exists(root);
         }
         return clean;
     }
 
-    /// <summary>Действуют открытые копии — удалить зашифрованные.</summary>
+    /// <summary>The open copies are in force: delete the encrypted ones.</summary>
     private static bool DropSealed(ProfileInfo p, Mark mark)
     {
         if (mark.HasData && !HasData(ProfileStore.ProfileDir(p.Id)) || mark.HasWeb && !Directory.Exists(ProfileStore.PlainWebDir(p)))
-            return Doubt("открытые данные профиля не на месте");
+            return Doubt("the open profile data is not in place");
         var clean = true;
         foreach (var vault in new[] { ProfileStore.RecoveryVaultPath(p.Id), ProfileStore.WebVaultPath(p.Id), ProfileStore.DataVaultPath(p.Id) })
         {
             clean &= TryDelete(vault) & TryDelete(vault + ".tmp");
-            Checkpoint?.Invoke("удаление");
+            Checkpoint?.Invoke("deletion");
         }
         return clean;
     }
 
     /// <summary>
-    /// Запуск программы, до открытия профилей: закончить прерванные смены пароля и удаления профилей. Настройки не прочитались или взяты из резервной копии —
-    /// чему верить, неясно, ничего не трогаем.
+    /// Program start, before profiles are opened: finish interrupted password changes and profile deletions. If the settings could not be read or come from the backup,
+    /// it is unclear what to trust, so nothing is touched.
     /// </summary>
     public static void SettleAll()
     {
@@ -279,28 +279,28 @@ public static class PasswordChange
             var config = Store.Load(out var state);
             if (state != StoreState.Ok || Store.LoadProblem != null || !File.Exists(Path.Combine(Store.Dir, "config.json")))
             {
-                if (ids.Count > 0) Doubt("настройки взяты не из основного файла");
+                if (ids.Count > 0) Doubt("the settings were not taken from the main file");
                 return;
             }
             ProfileStore.FinishDeleted(config);
             foreach (var id in ids)
                 if (config.Profiles.FirstOrDefault(p => p.Id == id) is { } p) Settle(p);
-                else TryDelete(PathOf(id)); // профиля больше нет
+                else TryDelete(PathOf(id)); // the profile no longer exists
             foreach (var p in config.Profiles.Where(p => p.HasPassword && !ids.Contains(p.Id)))
                 if (OpenFiles(ProfileStore.ProfileDir(p.Id)).Count > 0 || Directory.Exists(Path.Combine(root, p.Id)))
-                    Journal.LogGeneral("У профиля с паролем есть открытые файлы без отметки, старее ли они зашифрованных — неизвестно: оставлены");
+                    Journal.LogGeneral("A password-protected profile has open files without a mark, whether they are older than the encrypted ones is unknown: left in place");
         }
-        catch (Exception ex) { PrivateJournal.LogGeneral("Уборка после смены пароля", ex); }
+        catch (Exception ex) { PrivateJournal.LogGeneral("Cleanup after a password change", ex); }
     }
 
-    /// <summary>Профиль удаляют со всеми данными.</summary>
+    /// <summary>The profile is being deleted with all data.</summary>
     internal static void Forget(string id) => TryDelete(PathOf(id));
 
-    // ───────────────────────────── отметка ─────────────────────────────
+    // ───────────────────────────── mark ─────────────────────────────
 
     /// <summary>
-    /// Архив профиля сейчас заменят новым (<paramref name="tmp"/>). За сменой пароля ещё не убрано — запомнить отпечаток нового, иначе уборка
-    /// сочла бы его неизвестным. Зовётся до подмены: после обрыва годятся оба.
+    /// The profile archive is about to be replaced with a new one (<paramref name="tmp"/>). If not everything is cleaned up after a password change, remember the fingerprint of the new one, otherwise the cleanup
+    /// would consider it unknown. Called before the replacement: after an interruption either is fine.
     /// </summary>
     internal static void Replacing(string vaultPath, string tmp)
     {
@@ -309,7 +309,7 @@ public static class PasswordChange
             if (Owner(vaultPath) is not { } vault || !File.Exists(PathOf(vault.Id))) return;
             lock (Gate)
             {
-                if (Read(vault.Id) is not { VerifiedUtc: not null } mark) return; // это пишет сама установка пароля
+                if (Read(vault.Id) is not { VerifiedUtc: not null } mark) return; // this is written by the password setting itself
                 var list = vault.IsData ? mark.Data : mark.Web;
                 list.Add(HashOf(tmp));
                 if (list.Count > 2) list.RemoveRange(0, list.Count - 2);
@@ -317,7 +317,7 @@ public static class PasswordChange
                 WriteFile(PathOf(vault.Id), mark, File.GetLastWriteTimeUtc(PathOf(vault.Id)));
             }
         }
-        catch (Exception ex) { PrivateJournal.LogGeneral("Отметка о смене пароля профиля", ex); } // отпечаток не сойдётся — уборка ничего не удалит
+        catch (Exception ex) { PrivateJournal.LogGeneral("Profile password change mark", ex); } // the fingerprint will not match, the cleanup deletes nothing
     }
 
     private static (string Id, bool IsData)? Owner(string vaultPath)
@@ -353,20 +353,20 @@ public static class PasswordChange
         ProfileVault.Restamp(path, stamp);
     }
 
-    // ───────────────────────────── мелочи ─────────────────────────────
+    // ───────────────────────────── helpers ─────────────────────────────
 
-    /// <summary>Архив движка, который откроется: спасённый после падения новее основного.</summary>
+    /// <summary>The engine archive that will be opened: the one rescued after a crash is newer than the main one.</summary>
     private static string CurrentWebVault(string id) =>
         File.Exists(ProfileStore.RecoveryVaultPath(id)) ? ProfileStore.RecoveryVaultPath(id) : ProfileStore.WebVaultPath(id);
 
     private static bool HasData(string dir) =>
         File.Exists(Path.Combine(dir, ProfileStore.DataFile)) || File.Exists(Path.Combine(dir, ProfileStore.DataFile + ".bak"));
 
-    /// <summary>Открытые файлы профиля, кроме аватарки: она открыта всегда.</summary>
+    /// <summary>Open profile files, except the avatar: it is always open.</summary>
     private static List<string> OpenFiles(string dir) =>
         new FolderFiles(dir).List("").Where(f => f != "avatar.png" && !f.StartsWith("data.vault", StringComparison.OrdinalIgnoreCase)).ToList();
 
-    /// <summary>Рядом с файлом запись оставляет его прежнюю копию и временный файл.</summary>
+    /// <summary>Next to a file a write leaves its previous copy and a temporary file.</summary>
     private static string WithoutTail(string file) => file.EndsWith(".bak") || file.EndsWith(".tmp") ? file[..^4] : file;
 
     private static bool IsProven(string vault, List<string> hashes) => File.Exists(vault) && hashes.Contains(HashOf(vault));
@@ -382,7 +382,7 @@ public static class PasswordChange
     private static bool Same(Dictionary<string, byte[]> a, Dictionary<string, byte[]> b) =>
         a.Count == b.Count && a.All(f => b.TryGetValue(f.Key, out var data) && data.AsSpan().SequenceEqual(f.Value));
 
-    /// <summary>У профиля без пароля — зашифрованные копии неизвестно откуда: в сторону, иначе после установки пароля открылись бы они.</summary>
+    /// <summary>A profile without a password with encrypted copies of unknown origin: set them aside, otherwise after a password is set they would be opened.</summary>
     private static void SetAside(string id)
     {
         foreach (var vault in new[] { ProfileStore.RecoveryVaultPath(id), ProfileStore.WebVaultPath(id), ProfileStore.DataVaultPath(id) })
@@ -404,7 +404,7 @@ public static class PasswordChange
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            PrivateJournal.LogGeneral("Лишняя копия данных профиля не удалилась, повторю при следующем запуске", ex);
+            PrivateJournal.LogGeneral("An extra copy of profile data was not deleted, will retry at the next start", ex);
             return false;
         }
     }

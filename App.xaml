@@ -9,11 +9,11 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
-            <!-- Выделенный текст во всех полях — непрозрачный серый (полупрозрачный белый рисуется белым и не виден). -->
+            <!-- Selected text in all fields is opaque gray (semi-transparent white is drawn as white and cannot be seen). -->
             <Color x:Key="TextControlSelectionHighlightColor">#5A5F6B</Color>
 
-            <!-- Палитра WPF-версии (App.xaml): вид должен совпадать с ней, а не со стандартным WinUI.
-                 Кнопки и вкладки строятся в коде (Look, TabStrip) — с быстрыми анимациями наведения и нажатия. -->
+            <!-- The palette of the WPF version (App.xaml): the look must match it, not stock WinUI.
+                 Buttons and tabs are built in code (Look, TabStrip), with fast hover and press animations. -->
             <SolidColorBrush x:Key="ContentBgBrush" Color="#161616" />
             <SolidColorBrush x:Key="BarBrush" Color="#111111" />
             <SolidColorBrush x:Key="TabActiveBrush" Color="#33FFFFFF" />
@@ -30,7 +30,7 @@
             <FontFamily x:Key="IconFont">Segoe Fluent Icons,Segoe MDL2 Assets</FontFamily>
             <FontFamily x:Key="UiFont">Segoe UI Variable Text,Segoe UI</FontFamily>
 
-            <!-- Подсказки — как в WPF-версии -->
+            <!-- Tooltips as in the WPF version -->
             <Style TargetType="ToolTip" BasedOn="{StaticResource DefaultToolTipStyle}">
                 <Setter Property="Background" Value="#1E1E1E" />
                 <Setter Property="BorderBrush" Value="#333333" />

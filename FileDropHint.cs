@@ -11,15 +11,15 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Подсказка «Открыть в …» у курсора, пока файлы тащат над иконкой приложения (на любой панели). Показывает её опрос мыши
-/// в EdgeController (тот же, что по задержке открывает приложение). Сами иконки файлы не принимают (курсор над ними — «нельзя»):
-/// если бы принимали, Windows рисовала бы над панелью картинку перетаскивания, загораживающую её. Курсор при перетаскивании
-/// задаёт программа, откуда тащат, — поменять его нельзя, поэтому значок «откроется» — в самой подсказке.
-/// Окно подсказки пропускает мышь и перетаскивание насквозь и стоит не под курсором.
+/// The "Open in …" tooltip at the cursor while files are dragged over an app icon (on either panel). It is shown by the mouse polling
+/// in EdgeController (the same that opens the app after a delay). The icons themselves do not accept files (the cursor over them says "no"):
+/// if they did, Windows would draw the drag picture over the panel, hiding it. The cursor during a drag
+/// is set by the program dragged from and cannot be changed, so the "will open" icon is in the tooltip itself.
+/// The tooltip window lets mouse and drag through and does not stand under the cursor.
 /// </summary>
 public static class FileDropHint
 {
-    /// <summary>Подсказка правее и ниже курсора — не под ним.</summary>
+    /// <summary>The tooltip is to the right of and below the cursor, not under it.</summary>
     private const int OffsetX = 18, OffsetY = 22;
 
     private static HintWindow? _window;
@@ -39,7 +39,7 @@ public static class FileDropHint
         Place(w);
     }
 
-    /// <summary>Над подсказкой появилось новое окно (попап открытого приложения): поднять её снова поверх.</summary>
+    /// <summary>A new window appeared above the tooltip (popup of the opened app): raise it above again.</summary>
     public static void Raise()
     {
         if (_shown && _window != null) Place(_window, raise: true);
@@ -54,12 +54,12 @@ public static class FileDropHint
 
     public static void Close()
     {
-        try { _window?.Close(); } catch { /* выход */ }
+        try { _window?.Close(); } catch { /* exiting */ }
         _window = null;
         _shown = false;
     }
 
-    /// <summary>Рядом с курсором, в пределах его монитора (у правого или нижнего края — по другую сторону курсора).</summary>
+    /// <summary>Next to the cursor, within its monitor (at the right or bottom edge, on the other side of the cursor).</summary>
     private static void Place(HintWindow w, bool raise = false)
     {
         var p = Native.Cursor();

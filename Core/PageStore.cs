@@ -2,64 +2,64 @@ using System.IO;
 
 namespace MyBrowser;
 
-/// <summary>Чья страница.</summary>
+/// <summary>Whose page.</summary>
 public enum PageOwnerKind
 {
-    /// <summary>Профиль, открытый в программе.</summary>
+    /// <summary>The profile open in the program.</summary>
     OpenProfile,
-    /// <summary>Другой профиль: со своими файлами, а у профиля с паролем — и со своим ключом.</summary>
+    /// <summary>Another profile: with its own files, and for a password-protected one with its own key.</summary>
     OtherProfile,
-    /// <summary>Инкогнито: на диск ничего не пишется.</summary>
+    /// <summary>Incognito: nothing is written to disk.</summary>
     Incognito,
 }
 
 /// <summary>
-/// Куда страница пишет то, что о ней запоминают: посещения, заголовки, значки, звук сайтов. У каждой страницы владелец свой и до конца один:
-/// ответы, которые пришли, когда в окне уже другой профиль, в чужие данные не попадают. Значения по умолчанию нет намеренно.
-/// Пользоваться из потока интерфейса.
+/// Where a page writes what is remembered about it: visits, titles, icons, site sound. Each page has its own owner, one until the end:
+/// answers arriving when the window already has another profile do not get into someone else's data. There is deliberately no default value.
+/// Use from the UI thread.
 /// </summary>
 public abstract class PageStore
 {
     public abstract PageOwnerKind Kind { get; }
 
-    /// <summary>Профиль закрыт (или инкогнито закончилось): история и закладки больше не принимают записей.</summary>
+    /// <summary>The profile is closed (or incognito ended): history and bookmarks no longer accept records.</summary>
     public bool IsClosed { get; private set; }
 
-    /// <summary>Файлы владельца для значков; null — писать некуда. Спрашивать перед самой записью, а не до ожидания.</summary>
+    /// <summary>The owner's files for icons; null: nowhere to write. Ask right before writing, not before waiting.</summary>
     public abstract ProfileFiles? Files { get; }
 
-    /// <summary>Закладки владельца; null — их нет или владелец закрыт.</summary>
+    /// <summary>The owner's bookmarks; null: there are none or the owner is closed.</summary>
     public abstract BookmarkStore? Bookmarks { get; }
 
-    /// <summary>Можно ли помнить страницу: закрытые вкладки, вкладки на диске, вкладки для других устройств.</summary>
+    /// <summary>Whether the page may be remembered: closed tabs, tabs on disk, tabs for other devices.</summary>
     public abstract bool KeepsPages { get; }
 
-    /// <param name="siteId">Приложение, в котором открыли страницу; null — вкладка.</param>
+    /// <param name="siteId">The app the page was opened in; null: a tab.</param>
     public abstract void RecordVisit(string url, string title, string? siteId);
 
-    /// <summary>Заголовок страницы пришёл позже адреса.</summary>
+    /// <summary>The page title arrived after the address.</summary>
     public abstract void UpdateTitle(string url, string title);
 
-    /// <summary>Звук сайта (домен) выключен насовсем.</summary>
+    /// <summary>Sound of the site (domain) is turned off permanently.</summary>
     public abstract bool IsMuted(string site);
 
-    /// <returns>false — так и было.</returns>
+    /// <returns>false: it was so already.</returns>
     public abstract bool SetMuted(string site, bool muted);
 
     public virtual void Close() => IsClosed = true;
 }
 
-/// <summary>Страница профиля — открытого или другого.</summary>
+/// <summary>A page of a profile, the open one or another.</summary>
 public sealed class ProfilePageStore(PageOwnerKind kind, ProfileInfo profile, ProfileFiles files, BrowsingHistory history, BookmarkStore? bookmarks,
     Func<List<string>> mutedSites, Action settingsChanged) : PageStore
 {
     private readonly bool _hadPassword = profile.HasPassword;
 
-    public override PageOwnerKind Kind { get; } = kind != PageOwnerKind.Incognito ? kind : throw new ArgumentException("У инкогнито свой PageStore.", nameof(kind));
+    public override PageOwnerKind Kind { get; } = kind != PageOwnerKind.Incognito ? kind : throw new ArgumentException("Incognito has its own PageStore.", nameof(kind));
 
     private bool _forEdit;
 
-    /// <summary>Профиль закрыли, чтобы задать или снять пароль: запоздавшие значки больше не нужны.</summary>
+    /// <summary>The profile was closed to set or remove a password: late icons are no longer needed.</summary>
     public void CloseForEdit()
     {
         _forEdit = true;
@@ -67,14 +67,14 @@ public sealed class ProfilePageStore(PageOwnerKind kind, ProfileInfo profile, Pr
     }
 
     /// <summary>
-    /// После закрытия значки ещё дописываются в свой профиль. Кроме случаев, когда профиль тем временем удалили, задали ему пароль или как раз
-    /// задают: запоздавший файл лёг бы открытым рядом с зашифрованными данными, а смена пароля, увидев файл новее проверенных копий,
-    /// не решилась бы удалить открытые (<see cref="PasswordChange"/>).
+    /// After closing, icons are still written into their profile. Except when the profile has meanwhile been deleted, given a password, or is just being
+    /// given one: a late file would lie in the clear next to encrypted data, and the password change, seeing a file newer than the verified copies,
+    /// would not dare to delete the clear ones (<see cref="PasswordChange"/>).
     /// </summary>
     public override ProfileFiles? Files =>
         IsClosed && (_forEdit || PasswordChange.IsUnfinished(profile.Id) || profile.HasPassword != _hadPassword || files is FolderFiles folder && !Directory.Exists(folder.Root)) ? null : files;
 
-    // История и закладки открытого профиля — одни объекты на программу: после смены профиля в них уже данные следующего.
+    // History and bookmarks of the open profile are single objects for the program: after a profile switch they already hold the next one's data.
     public override BookmarkStore? Bookmarks => IsClosed ? null : bookmarks;
     public override bool KeepsPages => !IsClosed;
 
@@ -89,8 +89,8 @@ public sealed class ProfilePageStore(PageOwnerKind kind, ProfileInfo profile, Pr
     }
 
     /// <summary>
-    /// Вкладка профиля с паролем в чужом окне: общий список сайтов без звука лежит в открытых настройках и уходит в облако, поэтому выбранное здесь
-    /// живёт до закрытия профиля.
+    /// A tab of a password-protected profile in another window: the common list of muted sites lies in open settings and goes to the cloud, so what is chosen here
+    /// lives until the profile is closed.
     /// </summary>
     private readonly Dictionary<string, bool>? _muted = kind == PageOwnerKind.OtherProfile && profile.HasPassword ? new() : null;
 
@@ -112,7 +112,7 @@ public sealed class ProfilePageStore(PageOwnerKind kind, ProfileInfo profile, Pr
     }
 }
 
-/// <summary>Страница инкогнито. Звук сайтов начинается с общего списка, а выбранное здесь живёт до закрытия и в настройки не попадает.</summary>
+/// <summary>An incognito page. Site sound starts from the common list, while what is chosen here lives until closing and does not get into settings.</summary>
 public sealed class IncognitoPageStore(Func<List<string>> mutedSites) : PageStore
 {
     private readonly Dictionary<string, bool> _muted = new();

@@ -11,10 +11,10 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Окно одного уведомления у правого нижнего угла экрана (как ToastWindow WPF-версии). Не забирает фокус, само уходит через
-/// заданное время (пока курсор над ним — ждёт). Щелчок — открыть приложение, крестик — закрыть. Шестерёнка открывает
-/// меню «Не беспокоить» (те же пункты и то же значение, что в настройках уведомлений браузера): пока меню открыто,
-/// уведомление не уходит, а щелчок мимо уведомления и меню убирает его сразу.
+/// Window of one notification at the bottom right corner of the screen (like ToastWindow of the WPF version). Takes no focus, leaves by itself after
+/// the set time (while the cursor is over it, it waits). Click opens the app, the cross closes. The gear opens
+/// the "Do not disturb" menu (the same items and value as in the browser notification settings): while the menu is open
+/// the notification does not leave, and a click outside the notification and menu removes it at once.
 /// </summary>
 public sealed class ToastWindow : Window
 {
@@ -26,9 +26,9 @@ public sealed class ToastWindow : Window
     private readonly Grid _root;
     private readonly Border _card;
     private readonly Grid _gear;
-    /// <summary>Меню шестерёнки открыто — уведомление не уходит по времени.</summary>
+    /// <summary>The gear menu is open: the notification does not expire.</summary>
     private bool _menuOpen;
-    /// <summary>Пока открыто меню — следит за щелчками мимо уведомления.</summary>
+    /// <summary>While the menu is open, watches for clicks outside the notification.</summary>
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _outside;
     private bool _wasDown;
     private Flyout? _menu;
@@ -38,13 +38,13 @@ public sealed class ToastWindow : Window
     private int _bottom, _left;
 
     public event Action? Clicked;
-    /// <summary>Уведомление ушло с экрана (по времени, крестиком или щелчком).</summary>
+    /// <summary>The notification left the screen (by time, cross or click).</summary>
     public event Action<ToastWindow>? Gone;
-    /// <summary>В меню шестерёнки выбрали, до какого времени не беспокоить (null — «Выкл.»).</summary>
+    /// <summary>In the gear menu a "do not disturb until" time was chosen (null: "Off").</summary>
     public event Action<DateTime?>? DndChosen;
 
     public bool IsClosing => _closing;
-    /// <summary>Высота окна в пикселях экрана (после показа).</summary>
+    /// <summary>Window height in screen pixels (after showing).</summary>
     public int PixelHeight { get; private set; }
 
     public ToastWindow(string app, Microsoft.UI.Xaml.Media.ImageSource? appIcon, string title, string body,
@@ -128,7 +128,7 @@ public sealed class ToastWindow : Window
             op.IsAlwaysOnTop = true;
         }
         Native.MakeOverlay(_hwnd, noActivate: true);
-        // Уведомление показали на мониторе с другим масштабом: окно — обратно на посчитанное место.
+        // The notification was shown on a monitor with another scale: put the window back to the computed place.
         DpiGuard.Attach(_hwnd, () => PlacedRect);
         AppWindow.Show(false);
         Native.Cloak(_hwnd, true);
@@ -147,7 +147,7 @@ public sealed class ToastWindow : Window
         _life.Start();
     }
 
-    /// <summary>Меню «Не беспокоить» под шестерёнкой; выбранный пункт меняет общую настройку уведомлений и убирает уведомление.</summary>
+    /// <summary>"Do not disturb" menu under the gear; the chosen item changes the common notification setting and removes the notification.</summary>
     private void ShowDndMenu()
     {
         if (_closing || _menuOpen) return;
@@ -173,8 +173,8 @@ public sealed class ToastWindow : Window
     }
 
     /// <summary>
-    /// Пока открыто меню, щелчок мимо уведомления и меню (в другой программе, на рабочем столе, в браузере) убирает
-    /// уведомление сразу. Окно уведомления не активное, поэтому само меню о таких щелчках не узнаёт — следим за кнопкой мыши.
+    /// While the menu is open, a click outside the notification and menu (in another program, on the desktop, in the browser) removes
+    /// the notification at once. The notification window is not active, so the menu does not learn of such clicks; we watch the mouse button.
     /// </summary>
     private void StartOutsideWatch()
     {
@@ -195,14 +195,14 @@ public sealed class ToastWindow : Window
         _wasDown = down;
         if (!pressed || _closing) return;
         var p = Native.Cursor();
-        // Своё окно и окна меню (их хозяин — окно уведомления) — не «мимо».
+        // Own window and the menu windows (their owner is the notification window) are not "outside".
         if (Native.BelongsTo(Native.RootWindowAt(p), _hwnd)) return;
         StopOutsideWatch();
         _menuOpen = false;
         Dismiss();
     }
 
-    /// <summary>Где окно должно стоять (null — ещё не показано).</summary>
+    /// <summary>Where the window should be (null: not shown yet).</summary>
     private Native.RECT? PlacedRect => _placed && _monitor is { } m
         ? new Native.RECT { Left = _left, Top = _bottom - PixelHeight, Right = _left + (int)Math.Round((CardWidth + Margin * 2) * m.Scale), Bottom = _bottom }
         : null;
@@ -213,7 +213,7 @@ public sealed class ToastWindow : Window
         return (int)Math.Ceiling(_root.DesiredSize.Height * scale);
     }
 
-    /// <summary>Показывает окно над точкой <paramref name="bottom"/> у правого края рабочей области монитора.</summary>
+    /// <summary>Shows the window above point <paramref name="bottom"/> at the right edge of the monitor work area.</summary>
     public void ShowAt(Native.Monitor m, int bottom)
     {
         _monitor = m;
@@ -232,7 +232,7 @@ public sealed class ToastWindow : Window
         Restart(_life.Interval);
     }
 
-    /// <summary>Переставляет окно (когда уведомление под ним ушло).</summary>
+    /// <summary>Moves the window (when the notification under it left).</summary>
     public void MoveTo(int bottom)
     {
         if (_monitor == null) return;
@@ -246,11 +246,11 @@ public sealed class ToastWindow : Window
         _closing = true;
         _life.Stop();
         StopOutsideWatch();
-        _menu?.Hide(); // меню уходит вместе с уведомлением, а не висит, пока оно уезжает
+        _menu?.Hide(); // the menu leaves with the notification instead of hanging while it moves away
         Motion.Fade(_card, 0, TimeSpan.FromMilliseconds(180));
         Motion.Translate(_card, new System.Numerics.Vector3(24, 0, 0), TimeSpan.FromMilliseconds(180), () =>
         {
-            try { Close(); } catch { /* уже */ }
+            try { Close(); } catch { /* already */ }
             Gone?.Invoke(this);
         });
     }
@@ -260,6 +260,6 @@ public sealed class ToastWindow : Window
         _closing = true;
         _life.Stop();
         StopOutsideWatch();
-        try { Close(); } catch { /* уже */ }
+        try { Close(); } catch { /* already */ }
     }
 }

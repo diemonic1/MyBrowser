@@ -4,19 +4,19 @@ using Microsoft.Web.WebView2.Core;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Держит заготовку инкогнито открытого профиля свежей (<see cref="IncognitoTemplate"/>): в фоне, без окон и без единого сайта ставит в неё
-/// разрешённые расширения, когда их набор, их копии или сам движок поменялись, и готовит запасную копию вместо забранной. Движок для этого
-/// запускается ненадолго и только когда есть что менять. Все вызовы — из потока интерфейса.
+/// Keeps the incognito template of the open profile fresh (<see cref="IncognitoTemplate"/>): in the background, without windows and without a single site, installs
+/// the allowed extensions into it when their set, their copies or the engine itself changed, and prepares a spare copy instead of the taken one. The engine
+/// is started for this briefly and only when there is something to change. All calls are from the UI thread.
 /// </summary>
 internal static class IncognitoTemplates
 {
-    /// <summary>Сколько расширения работают после установки: первый запуск (списки, правила) должен остаться в заготовке, а не повторяться каждую сессию.</summary>
+    /// <summary>How long extensions work after installation: the first run (lists, rules) must stay in the template, not repeat every session.</summary>
     private static readonly TimeSpan FirstRun = TimeSpan.FromSeconds(15);
 
     private static int _planned;
     private static bool _working, _again;
 
-    /// <summary>Сверить заготовку через <paramref name="delay"/>. Новый вызов отменяет ещё не начатый прежний.</summary>
+    /// <summary>Check the template after <paramref name="delay"/>. A new call cancels the previous one not yet started.</summary>
     public static async void Later(TimeSpan delay)
     {
         var plan = ++_planned;
@@ -25,7 +25,7 @@ internal static class IncognitoTemplates
         if (_working) { _again = true; return; }
         _working = true;
         try { await UpdateAsync(); }
-        catch (OperationCanceledException) { /* профиль закрыли или программа выходит */ }
+        catch (OperationCanceledException) { /* the profile was closed or the program is exiting */ }
         catch (Exception ex) { Journal.Log(ex); }
         finally { _working = false; }
         if (!_again) return;
@@ -33,12 +33,12 @@ internal static class IncognitoTemplates
         Later(TimeSpan.FromSeconds(5));
     }
 
-    /// <summary>Профиль может держать заготовку: он есть и без пароля.</summary>
+    /// <summary>A profile can keep a template: it exists and has no password.</summary>
     private static bool Allowed(ProfileInfo p) => !p.HasPassword && Session.Config.Profiles.ToArray().Contains(p);
 
     private static async Task UpdateAsync()
     {
-        // Профиля сейчас нет — сверка будет, когда он откроется; отключённые переключателем расширения могут вернуться, заготовка пусть лежит.
+        // There is no profile now: the check happens when it opens; extensions turned off by the switch may come back, let the template stay.
         if (App.IsExiting || App.IsSwitching || Session.Profile is not { HasPassword: false } p || Session.Data.ExtensionsPaused) return;
         var wanted = IncognitoExtensions.Wanted(Session.Data, IncognitoSession.Forbids, id => ExtensionLibrary.Find(id)?.Folder);
         if (wanted.Count == 0)
@@ -50,7 +50,7 @@ internal static class IncognitoTemplates
         var now = await Task.Run(() => IncognitoTemplate.Read(p.Id));
         if (now?.Matches(wanted, engine) != true)
         {
-            // Инкогнито открыто — человеку сейчас не до второй установки тех же расширений: сверка повторится, когда закроет.
+            // Incognito is open: this is no time for a second installation of the same extensions, the check repeats when it is closed.
             if (IncognitoSession.IsUsed || App.IsExiting) return;
             await BuildAsync(p, wanted, engine);
         }
@@ -63,7 +63,7 @@ internal static class IncognitoTemplates
 
     private static Task RemoveAsync(string folder) => Task.Run(() => IncognitoFolders.Remove(folder, TimeSpan.FromSeconds(10)));
 
-    /// <summary>Новая заготовка: из прежней, если в ней нет лишнего (ставится только разница), иначе с пустой папки.</summary>
+    /// <summary>A new template: from the previous one if it has nothing extra (only the difference is installed), otherwise from an empty folder.</summary>
     private static async Task BuildAsync(ProfileInfo p, Dictionary<string, string> wanted, string version)
     {
         var folder = IncognitoSession.NewFolder();
@@ -94,7 +94,7 @@ internal static class IncognitoTemplates
                 engine.Release();
             }
             await engine.ExitedAsync(30);
-            // Пока ставили, расширение обновили — копии другие: следующая сверка поправит. Не загрузилось — сессия попробует сама и скажет в журнале.
+            // The extension was updated while installing, the copies differ: the next check fixes it. Not loaded: the session tries itself and says so in the log.
             var contents = new IncognitoTemplate.Contents(wanted.ToDictionary(x => x.Key, x => states[x.Key].Folder ?? x.Value), version);
             published = await Task.Run(() => EngineFolders.WaitReleased(folder, TimeSpan.FromSeconds(10))
                 && IncognitoTemplate.Publish(folder, p.Id, contents, () => Allowed(p)));
@@ -102,7 +102,7 @@ internal static class IncognitoTemplates
         finally { if (!published) await RemoveAsync(folder); }
     }
 
-    /// <summary>Заготовка собирается без окон: ни вкладок, ни страниц («Спасибо, что поставили») расширениям не открывается.</summary>
+    /// <summary>The template is built without windows: no tabs or pages ("Thanks for installing") open for extensions.</summary>
     private sealed class NoWindows : IExtensionUi
     {
         private static InvalidOperationException No() => new("Tabs cannot be created right now.");

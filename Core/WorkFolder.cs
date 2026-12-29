@@ -4,10 +4,10 @@ using System.Text.Json;
 namespace MyBrowser;
 
 /// <summary>
-/// Рабочая папка движка открытого профиля с паролем: от начала распаковки архива до запечатывания обратно.
-/// Интерфейс профиля открывается сразу, а папка готовится в фоне (<see cref="Unpacked"/>), поэтому уйти из профиля, выйти или упасть
-/// программа может и посреди распаковки. Правило одно: пока папка не распакована целиком, в ней лежит отметка
-/// <see cref="ProfileVault.UnpackingMarker"/>, движок в ней не запускается и её не запечатывает никто — она просто удаляется, архив цел.
+/// Work folder of the engine of an open password-protected profile: from the start of unpacking the archive to sealing it back.
+/// The profile's UI opens at once while the folder is prepared in the background (<see cref="Unpacked"/>), so the profile may be left, the program may exit or crash
+/// in the middle of unpacking. There is one rule: until the folder is fully unpacked, it holds the mark
+/// <see cref="ProfileVault.UnpackingMarker"/>, the engine does not start in it and nobody seals it: it is simply deleted, the archive is intact.
 /// </summary>
 public sealed class WorkFolder
 {
@@ -27,22 +27,22 @@ public sealed class WorkFolder
 
     public string Path { get; }
 
-    /// <summary>Папка готова, движку можно в ней работать. Отменена — из профиля ушли раньше; ошибка — папки нет, архив не тронут.</summary>
+    /// <summary>The folder is ready, the engine may work in it. Canceled: the profile was left earlier; error: there is no folder, the archive is untouched.</summary>
     public Task Unpacked { get; private set; } = Task.CompletedTask;
 
-    /// <summary>Сколько уже распаковано (полоска загрузки профиля).</summary>
+    /// <summary>How much is already unpacked (the profile loading bar).</summary>
     public UnpackProgress Progress { get; } = new();
 
-    /// <summary>Профиль открылся с копии, спасённой после падения (сторожем или запуском).</summary>
+    /// <summary>The profile opened from a copy rescued after a crash (by the guard or startup).</summary>
     public bool Recovered { get; private set; }
 
     /// <summary>
-    /// Начинает распаковку в новую папку. Ключ копируется и затирается, когда распаковка кончится, — вызвавший затирает свой сам.
+    /// Starts unpacking into a new folder. The key is copied and wiped when unpacking ends; the caller wipes its own itself.
     /// </summary>
-    /// <param name="previous">Запечатывание прошлого сеанса: распаковка ждёт его, иначе открылась бы старая копия; false — не запечатался, открывать нельзя.</param>
-    /// <param name="guard">Запуск сторожа: зовётся, когда папка с отметкой уже есть.</param>
-    /// <param name="protect">Шифрование пустой папки (в тестах — без EFS).</param>
-    /// <param name="leftoverWait">Сколько ждать движок, который держит папку прошлого запуска.</param>
+    /// <param name="previous">Sealing of the previous session: unpacking waits for it, otherwise the old copy would open; false: not sealed, must not be opened.</param>
+    /// <param name="guard">Starting the guard: called when the folder with the mark already exists.</param>
+    /// <param name="protect">Encrypting the empty folder (in tests without EFS).</param>
+    /// <param name="leftoverWait">How long to wait for an engine holding the folder of the previous run.</param>
     public static WorkFolder Open(ProfileInfo p, byte[] privateKey, Task<bool>? previous = null, Action<string>? guard = null, Action<string>? protect = null,
         TimeSpan? leftoverWait = null)
     {
@@ -58,9 +58,9 @@ public sealed class WorkFolder
         var ct = _leave.Token;
         try
         {
-            // Без отмены: кто ждёт эту папку, должен дождаться и прошлого запечатывания.
+            // Without cancellation: whoever waits for this folder must also wait for the previous sealing.
             if (previous != null && !await previous) throw new PreviousSessionException();
-            // Прошлый запуск программы тоже мог не запечатать свою папку: в ней данные новее архива, и открытая с архива копия потом легла бы поверх них.
+            // The previous run of the program might also not have sealed its folder: it holds data newer than the archive, and the copy opened from the archive would later land on top of it.
             if (!ProfileRecovery.SealLeftovers(_id, _publicKey, _stamp, leftoverWait)) throw new PreviousSessionException();
             ct.ThrowIfCancellationRequested();
             var main = ProfileStore.WebVaultPath(_id);
@@ -68,26 +68,26 @@ public sealed class WorkFolder
             var source = File.Exists(recovery) ? recovery : main;
             var marker = System.IO.Path.Combine(Path, ProfileVault.UnpackingMarker);
             Directory.CreateDirectory(Path);
-            File.WriteAllText(marker, ""); // до первого файла из архива
+            File.WriteAllText(marker, ""); // before the first file from the archive
             protect(Path);
             guard?.Invoke(Path);
-            OpenTrace.Step("движок: распаковка началась");
+            OpenTrace.Step("engine: unpacking started");
             if (File.Exists(source))
             {
                 var stats = ProfileVault.UnpackInto(source, Path, key, ct, Progress);
-                OpenTrace.Step($"движок распакован: файлов {stats.Files} (до 64 КБ — {stats.Small}), {stats.Bytes / 1048576.0:0.0} МБ, потоков {stats.Threads}, "
-                    + $"запись на диск во всех потоках {stats.DiskTime.TotalMilliseconds:0} мс, чтение архива ждало записи {stats.Waited.TotalMilliseconds:0} мс");
-                OpenTrace.Step("в архиве: " + stats.Top());
+                OpenTrace.Step($"engine unpacked: {stats.Files} files (up to 64 KB: {stats.Small}), {stats.Bytes / 1048576.0:0.0} MB, {stats.Threads} threads, "
+                    + $"disk writes across all threads {stats.DiskTime.TotalMilliseconds:0} ms, archive reading waited for writes {stats.Waited.TotalMilliseconds:0} ms");
+                OpenTrace.Step("in the archive: " + stats.Top());
             }
             if (source == recovery)
             {
-                // Свежая копия после падения становится основной. Не вышло — открывать нельзя: при закрытии она пережила бы новую основную и вернулась поверх неё.
+                // A fresh copy after a crash becomes the main one. If that failed, the profile must not be opened: on close it would outlive the new main one and return on top of it.
                 File.Move(recovery, main, overwrite: true);
                 ProfileVault.Restamp(main, _stamp);
                 Recovered = true;
             }
-            // Порядок важен: сначала «чья папка», потом снимается отметка — с этого мига папка целая и её запечатают даже после падения.
-            // «Чья» — на диск сразу: выключат питание — папка без неё ничья, и сеанс пропал бы.
+            // The order matters: first "whose folder", then the mark is removed: from this moment the folder is whole and will be sealed even after a crash.
+            // "Whose" goes to disk at once: if power is lost, a folder without it belongs to nobody, and the session would be lost.
             using (var owner = new FileStream(System.IO.Path.Combine(Path, ProfileVault.OwnerFile), FileMode.Create, FileAccess.Write))
             {
                 JsonSerializer.Serialize(owner, new { Id = _id });
@@ -104,18 +104,18 @@ public sealed class WorkFolder
         finally { CryptographicOperations.ZeroMemory(key); }
     }
 
-    /// <summary>Из профиля уходят: недоделанная распаковка бросается. Готовой папки это не касается.</summary>
+    /// <summary>The profile is being left: unfinished unpacking is abandoned. This does not concern a ready folder.</summary>
     public void Leave() => _leave.Cancel();
 
     /// <summary>
-    /// Запечатывает папку и удаляет её. Зовётся, когда страницы закрыты и движок завершился. Папка не готова — распаковка бросается и ничего
-    /// не пишется. Движок так и держит папку дольше <paramref name="engineWait"/> или файл не прочитался — исключение: папка и прежний архив целы.
+    /// Seals the folder and deletes it. Called when the pages are closed and the engine has exited. If the folder is not ready, unpacking is abandoned and nothing
+    /// is written. If the engine keeps holding the folder longer than <paramref name="engineWait"/> or a file could not be read, an exception: the folder and the old archive are intact.
     /// </summary>
     public async Task SealAsync(TimeSpan engineWait)
     {
         Leave();
         try { await Unpacked.ConfigureAwait(false); }
-        catch { return; } // папку уже удалила сама распаковка, архив не тронут
+        catch { return; } // the folder was already deleted by unpacking itself, the archive is untouched
         await Task.Run(() => Seal(engineWait)).ConfigureAwait(false);
     }
 
@@ -129,35 +129,35 @@ public sealed class WorkFolder
     }
 }
 
-/// <summary>Прошлый сеанс профиля не запечатался: открывать его копию нельзя — она старее.</summary>
+/// <summary>The previous session of the profile was not sealed: its copy must not be opened, it is older.</summary>
 public sealed class PreviousSessionException() : Exception(L.T("profiles.previous_session_not_sealed"));
 
 /// <summary>
-/// Куда идут ошибки, пока программа имеет дело с профилем с паролем. Такой профиль открыт — в его зашифрованные файлы. Из него ушли, но движок
-/// ещё завершается (следующий профиль уже открыт) — тоже в них: чьё это сообщение, не узнать, а в общий журнал чужое попасть не должно.
-/// Такой профиль открыт вкладками в окне другого — тоже в его файлы, а не в общий журнал.
-/// Пока такой профиль открыт или закрывается, отчёты об ошибках не отправляются; пока открыто инкогнито — тоже (<see cref="Incognito"/>).
+/// Where errors go while the program deals with a password-protected profile. Such a profile is open: into its encrypted files. It was left but the engine
+/// is still finishing (the next profile is already open): into them too, because there is no telling whose message it is, and another's must not get into the common log.
+/// Such a profile is open as tabs in another's window: also into its files, not into the common log.
+/// While such a profile is open or closing, error reports are not sent; while incognito is open, neither (<see cref="Incognito"/>).
 /// </summary>
 public static class PrivateJournal
 {
     private static readonly object Lock = new();
     private static VaultFiles? _open;
-    /// <summary>Профили с паролем, чьи вкладки открыты в окнах другого профиля.</summary>
+    /// <summary>Password-protected profiles whose tabs are open in another profile's windows.</summary>
     private static readonly List<VaultFiles> Tabs = new();
     private static readonly List<VaultFiles> Leaving = new();
 
-    /// <summary>Открыли профиль (<paramref name="files"/> — null у профиля без пароля).</summary>
+    /// <summary>A profile was opened (<paramref name="files"/> is null for a profile without a password).</summary>
     public static void Opened(VaultFiles? files)
     {
         lock (Lock)
         {
             _open = files;
-            if (files != null) Tabs.Remove(files); // был открыт вкладками, стал основным
+            if (files != null) Tabs.Remove(files); // was open as tabs, became the main one
             Apply();
         }
     }
 
-    /// <summary>Профиль с паролем открыли вкладкой в окне другого профиля.</summary>
+    /// <summary>A password-protected profile was opened as a tab in another profile's window.</summary>
     public static void OpenedInTab(VaultFiles files)
     {
         lock (Lock)
@@ -167,7 +167,7 @@ public static class PrivateJournal
         }
     }
 
-    /// <summary>Из профиля уходят: страницы ещё закрываются, их ошибки остаются в нём.</summary>
+    /// <summary>The profile is being left: pages are still closing, their errors stay in it.</summary>
     public static void Closing(VaultFiles files)
     {
         lock (Lock)
@@ -179,7 +179,7 @@ public static class PrivateJournal
         }
     }
 
-    /// <summary>Движок завершился — больше писать в этот профиль нечего. Звать до <see cref="VaultFiles.Close"/>.</summary>
+    /// <summary>The engine has exited, there is nothing more to write into this profile. Call before <see cref="VaultFiles.Close"/>.</summary>
     public static void Closed(VaultFiles files)
     {
         lock (Lock)
@@ -193,7 +193,7 @@ public static class PrivateJournal
 
     private static bool _incognito;
 
-    /// <summary>Идёт сессия инкогнито (или её движок ещё завершается): отчёты об ошибках не отправляются, в журнале нет адресов и имён.</summary>
+    /// <summary>An incognito session is running (or its engine is still finishing): error reports are not sent, the log has no addresses or names.</summary>
     public static bool Incognito
     {
         get { lock (Lock) return _incognito; }
@@ -221,16 +221,16 @@ public static class PrivateJournal
         lock (Lock) all = [.. _open is { } open ? [open] : Array.Empty<VaultFiles>(), .. Tabs, .. Leaving];
         try
         {
-            if (all.Count == 0) return; // закрылся как раз сейчас
+            if (all.Count == 0) return; // closed just now
             var to = all[0];
-            // Профилей с паролем сейчас несколько, и чьё это сообщение, не узнать: подробности одного в другой не пишем.
-            if (all.Count > 1) text = text.Split([':', '\r', '\n'], 4) is { Length: 4 } p ? $"{p[0]}:{p[1]}:{p[2]} (подробности скрыты: открыт или закрывался другой профиль)\n\n" : "";
+            // There are several password-protected profiles now, and there is no telling whose message it is: details of one are not written into another.
+            if (all.Count > 1) text = text.Split([':', '\r', '\n'], 4) is { Length: 4 } p ? $"{p[0]}:{p[1]}:{p[2]} (details hidden: another profile is open or was closing)\n\n" : "";
             to.AppendLog("errors.log", text);
         }
-        catch { /* журнал не критичен */ }
+        catch { /* the log is not critical */ }
     }
 
-    /// <summary>Ошибка о профиле с паролем — в общий журнал: без путей и имён (в именах файлов движка бывают адреса сайтов).</summary>
+    /// <summary>An error about a password-protected profile goes to the common log without paths and names (engine file names may contain site addresses).</summary>
     public static void LogGeneral(string what, Exception ex)
     {
         while (ex is AggregateException { InnerExceptions.Count: 1 } a) ex = a.InnerExceptions[0];

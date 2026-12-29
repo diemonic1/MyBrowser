@@ -4,15 +4,15 @@ using Microsoft.Web.WebView2.Core;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Своя страница ошибки («Нет подключения», «Сайт не найден», плохой сертификат) вместо страницы Microsoft Edge. Всё делает скрипт
-/// Assets/error-page.js: он срабатывает только на внутренних страницах ошибок движка и закрывает их своей (docs/ARCHITECTURE.md, п. 56).
+/// Our own error page ("No connection", "Site not found", bad certificate) instead of the Microsoft Edge page. Everything is done by the script
+/// Assets/error-page.js: it fires only on the engine's internal error pages and covers them with its own (docs/ARCHITECTURE.md, item 56).
 /// </summary>
 internal static class ErrorPage
 {
     private static readonly string Script = Load();
     private static readonly string Texts = L.Page("error_page.");
 
-    /// <summary>Вызывать до первого перехода страницы.</summary>
+    /// <summary>Call before the first navigation of the page.</summary>
     public static void Attach(CoreWebView2 cw)
     {
         var c = Look.Accent;

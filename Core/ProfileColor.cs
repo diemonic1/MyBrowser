@@ -4,22 +4,22 @@ using System.Text.Json;
 namespace MyBrowser;
 
 /// <summary>
-/// Цвет профиля. Не выбран — берётся из набора по id: выглядит случайным, но одинаков на всех устройствах и нигде не хранится.
-/// Выбранный руками лежит в <see cref="ProfileInfo.Color"/> и синхронизируется своей записью pcolor/&lt;id&gt;.
-/// Набор, расчёт и примеры — часть протокола (docs/SYNC.md, 5.1; sync-vectors.json, profileColor): Android считает то же самое.
+/// Profile color. If not chosen, it is taken from a set by id: looks random but is the same on all devices and stored nowhere.
+/// A hand-picked one lies in <see cref="ProfileInfo.Color"/> and is synced as its own record pcolor/&lt;id&gt;.
+/// The set, the calculation and the examples are part of the protocol (docs/SYNC.md, 5.1; sync-vectors.json, profileColor): Android computes the same.
 /// </summary>
 public static class ProfileColor
 {
     public const string Key = "pcolor/";
 
-    /// <summary>Порядок важен: от него зависит, какой цвет достанется профилю. Такого же, как у инкогнито (#554AD9), нет; ближе всех синий #2F5FD0.</summary>
+    /// <summary>Order matters: which color a profile gets depends on it. There is none equal to incognito's (#554AD9); the closest is blue #2F5FD0.</summary>
     public static readonly IReadOnlyList<string> Palette =
     [
         "#FF4060", "#C43300", "#EE7430", "#946320", "#C29200", "#8AA80F",
         "#0A8F35", "#22AD96", "#107C96", "#1FA2FF", "#2F5FD0", "#CC1A73",
     ];
 
-    /// <summary>FNV-1a (32 бита) от UTF-8.</summary>
+    /// <summary>FNV-1a (32 bits) of UTF-8.</summary>
     public static uint HashOf(string id)
     {
         var h = 2166136261u;
@@ -29,23 +29,23 @@ public static class ProfileColor
 
     public static string Default(string id) => Palette[(int)(HashOf(id) % (uint)Palette.Count)];
 
-    /// <summary>Каким цветом показывать профиль.</summary>
+    /// <summary>Which color to show the profile with.</summary>
     public static string Of(ProfileInfo p) => Normal(p.Color) ?? Default(p.Id);
 
-    /// <summary>«#RRGGBB» большими буквами; null — это не цвет.</summary>
+    /// <summary>"#RRGGBB" in upper case; null: not a color.</summary>
     public static string? Normal(string? text) =>
         text is { Length: 7 } && text[0] == '#' && text.Skip(1).All(char.IsAsciiHexDigit) ? text.ToUpperInvariant() : null;
 
-    /// <summary>На светлом цвете белая буква не видна — нужна тёмная.</summary>
+    /// <summary>A white letter is not visible on a light color, a dark one is needed.</summary>
     public static bool NeedsDarkLetter(string color)
     {
         var c = Convert.ToInt32(color[1..], 16);
         return 299 * (c >> 16) + 587 * (c >> 8 & 255) + 114 * (c & 255) > 160_000;
     }
 
-    // ───────────────────────────── синхронизация ─────────────────────────────
+    // ───────────────────────────── sync ─────────────────────────────
 
-    /// <summary>Записи о выбранных цветах; у цвета по умолчанию записи нет.</summary>
+    /// <summary>Records of chosen colors; a default color has no record.</summary>
     public static void Capture(IEnumerable<ProfileInfo> profiles, IDictionary<string, string> map)
     {
         foreach (var p in profiles)
@@ -53,9 +53,9 @@ public static class ProfileColor
     }
 
     /// <summary>
-    /// Цвета с другого устройства; возвращает профили, у которых цвет сменился. В <paramref name="done"/> не попадает цвет профиля,
-    /// которого здесь ещё нет: он подождёт его. <paramref name="isDeleted"/> — профиль (id) удалён на другом устройстве: вместе с ним
-    /// удалён и цвет, но здесь профиль ещё жив, и пользователь может его оставить (SyncHub.AskDeletedProfilesAsync).
+    /// Colors from another device; returns the profiles whose color changed. The color of a profile that
+    /// is not here yet does not go into <paramref name="done"/>: it will wait for it. <paramref name="isDeleted"/>: the profile (id) was deleted on another device, and the color
+    /// was deleted with it, but here the profile is still alive and the user may keep it (SyncHub.AskDeletedProfilesAsync).
     /// </summary>
     public static List<ProfileInfo> Apply(IReadOnlyCollection<ProfileInfo> profiles, IReadOnlyDictionary<string, string?> changes, ICollection<string> done, Func<string, bool> isDeleted)
     {
@@ -77,8 +77,8 @@ public static class ProfileColor
     }
 
     /// <summary>
-    /// Настройки перезаписала прежняя версия программы, не знающая цветов (её запускали на тех же данных): выбранные цвета
-    /// возвращаются из состояния синхронизации, иначе их пропажа выглядела бы как «вернули по умолчанию».
+    /// The settings were overwritten by an earlier version of the program that does not know colors (it was run on the same data): the chosen colors
+    /// are restored from the sync state, otherwise their loss would look like "returned to default".
     /// </summary>
     public static bool Restore(IEnumerable<ProfileInfo> profiles, SyncState state)
     {
@@ -93,7 +93,7 @@ public static class ProfileColor
         return any;
     }
 
-    /// <summary>Значение записи; null — не строка или не цвет.</summary>
+    /// <summary>Value of the record; null: not a string or not a color.</summary>
     public static string? Read(string json)
     {
         try { return Normal(JsonSerializer.Deserialize<string>(json)); }

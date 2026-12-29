@@ -8,8 +8,8 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Кнопка «⋯» на панели: за ней спрятаны дополнительные приложения (список открывается при наведении).
-/// На ней — сумма непрочитанных, полоска «загружено» и «открыто», если хоть одно приложение такое.
+/// The "⋯" button on the sidebar: extra apps are hidden behind it (the list opens on hover).
+/// It carries the unread total, the "loaded" bar and "open" if at least one app is so.
 /// </summary>
 public sealed class MoreTile
 {
@@ -94,7 +94,7 @@ public sealed class MoreTile
         AppTile.AttachScale(Cell, _tile, releaseTo: 1.05f);
     }
 
-    /// <summary>Какие приложения за кнопкой — от них считаются счётчик и отметки.</summary>
+    /// <summary>Which apps are behind the button: the badge and marks are computed from them.</summary>
     public void SetExtras(IReadOnlyList<Site> extras)
     {
         Detach();

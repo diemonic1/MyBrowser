@@ -2,7 +2,7 @@ using Microsoft.UI.Dispatching;
 
 namespace MyBrowser.Next;
 
-/// <summary>Отправка действия в поток интерфейса из фоновых задач (запоминает очередь потока, где позвали Init).</summary>
+/// <summary>Posting an action to the UI thread from background tasks (remembers the queue of the thread where Init was called).</summary>
 public static class UiThread
 {
     private static DispatcherQueue? _queue;

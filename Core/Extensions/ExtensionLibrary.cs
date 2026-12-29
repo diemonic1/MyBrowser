@@ -8,23 +8,23 @@ using System.Xml.Linq;
 
 namespace MyBrowser;
 
-/// <summary>Откуда расширение: Chrome Web Store (обновляется оттуда), распакованная папка (dev) или копия из другого браузера.</summary>
+/// <summary>Where the extension comes from: Chrome Web Store (updated from there), an unpacked folder (dev) or a copy from another browser.</summary>
 public enum ExtensionSource { Store, Unpacked, Imported }
 
-/// <summary>Расширение в общей библиотеке (одно на все профили; включено ли оно — у каждого профиля своё).</summary>
+/// <summary>An extension in the shared library (one for all profiles; whether it is enabled is per profile).</summary>
 public sealed class ExtensionEntry
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Version { get; set; } = "";
     public ExtensionSource Source { get; set; }
-    /// <summary>Распакованное: папка, откуда его загрузили (её правки подхватываются).</summary>
+    /// <summary>Unpacked: the folder it was loaded from (changes in it are picked up).</summary>
     public string? SourcePath { get; set; }
-    /// <summary>Отпечаток папки распакованного расширения на момент последней копии.</summary>
+    /// <summary>Fingerprint of the unpacked extension's folder at the time of the last copy.</summary>
     public string? SourceStamp { get; set; }
-    /// <summary>Открытый ключ (base64): по нему id расширения одинаковый везде.</summary>
+    /// <summary>Public key (base64): thanks to it the extension id is the same everywhere.</summary>
     public string? Key { get; set; }
-    /// <summary>Подпапка с подготовленной копией (меняется при каждом обновлении).</summary>
+    /// <summary>Subfolder with the prepared copy (changes on every update).</summary>
     public string Folder { get; set; } = "";
     public DateTime InstalledUtc { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
@@ -34,13 +34,13 @@ public sealed class ExtensionEntry
 }
 
 /// <summary>
-/// Общая библиотека расширений: %APPDATA%\MyBrowser\extensions (попадает в экспорт данных).
-/// В library.json — список; у каждого расширения папка &lt;id&gt;\&lt;версия&gt; с подготовленной копией (ExtensionPackage).
-/// Какие расширения включены, закреплены и их данные — у каждого профиля свои (ProfileData, папка движка).
+/// Shared extension library: %APPDATA%\MyBrowser\extensions (included in data export).
+/// library.json holds the list; each extension has a folder &lt;id&gt;\&lt;version&gt; with the prepared copy (ExtensionPackage).
+/// Which extensions are enabled and pinned, and their data, are per profile (ProfileData, the engine folder).
 /// </summary>
 public static class ExtensionLibrary
 {
-    /// <summary>D!EMONIC | Extension Manager встроен в MyBrowser — как расширение он не ставится.</summary>
+    /// <summary>D!EMONIC | Extension Manager is built into MyBrowser, it is not installed as an extension.</summary>
     public const string ManagerExtensionId = "aiigdeipfoicbcjnnofgnhdbpibgnhgh";
 
     public static string Dir => Path.Combine(Store.Dir, "extensions");
@@ -57,7 +57,7 @@ public static class ExtensionLibrary
     private static readonly Dictionary<string, ManifestInfo> _info = new();
     private static readonly object Gate = new();
 
-    /// <summary>Библиотека изменилась (установка, удаление, обновление).</summary>
+    /// <summary>The library changed (install, removal, update).</summary>
     public static event Action? Changed;
 
     public static IReadOnlyList<ExtensionEntry> Entries
@@ -77,7 +77,7 @@ public static class ExtensionLibrary
         var key = e.Id + "/" + e.Folder;
         lock (Gate)
             if (_info.TryGetValue(key, out var cached)) return cached;
-        // Манифест читается с диска без замка: установка в фоне не держит интерфейс, а интерфейс — установку.
+        // The manifest is read from disk without a lock: a background install does not block the UI, and the UI does not block the install.
         ManifestInfo info;
         try { info = ExtensionPackage.ReadInfo(PathOf(e)); }
         catch { info = new ManifestInfo { Name = e.Name, Version = e.Version }; }
@@ -108,9 +108,9 @@ public static class ExtensionLibrary
         try { Changed?.Invoke(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
-    // ───────────────────────────── установка ─────────────────────────────
+    // ───────────────────────────── installation ─────────────────────────────
 
-    /// <summary>Ставит (или обновляет) расширение из распакованной папки. Возвращает запись библиотеки.</summary>
+    /// <summary>Installs (or updates) an extension from an unpacked folder. Returns the library entry.</summary>
     public static ExtensionEntry InstallFolder(string folder, ExtensionSource source, string? sourcePath = null, string? key = null)
     {
         var json = ExtensionPackage.ReadManifestJson(folder);
@@ -119,7 +119,7 @@ public static class ExtensionLibrary
         lock (Gate)
         {
             _entries ??= Load();
-            // Распакованное из той же папки — то же расширение (ключ сохраняется, id не меняется).
+            // Unpacked from the same folder means the same extension (the key is kept, the id does not change).
             var same = sourcePath != null
                 ? _entries.FirstOrDefault(e => e.IsDev && string.Equals(Path.GetFullPath(e.SourcePath ?? ""), Path.GetFullPath(sourcePath), StringComparison.OrdinalIgnoreCase))
                 : null;
@@ -156,7 +156,7 @@ public static class ExtensionLibrary
         return entry;
     }
 
-    /// <summary>Ставит расширение из пакета CRX (Chrome Web Store).</summary>
+    /// <summary>Installs an extension from a CRX package (Chrome Web Store).</summary>
     public static ExtensionEntry InstallCrx(byte[] crx, ExtensionSource source = ExtensionSource.Store)
     {
         var (publicKey, zip) = ExtensionPackage.ParseCrx(crx);
@@ -168,11 +168,11 @@ public static class ExtensionLibrary
         }
         finally
         {
-            try { Directory.Delete(temp, true); } catch { /* временная папка */ }
+            try { Directory.Delete(temp, true); } catch { /* temporary folder */ }
         }
     }
 
-    /// <summary>Распакованное расширение: заново копирует папку, если её файлы изменились. true — обновилось.</summary>
+    /// <summary>Unpacked extension: copies the folder again if its files changed. true: updated.</summary>
     public static bool RefreshUnpacked(ExtensionEntry e)
     {
         if (!e.IsDev || e.SourcePath == null || !Directory.Exists(e.SourcePath)) return false;
@@ -181,7 +181,7 @@ public static class ExtensionLibrary
         return true;
     }
 
-    /// <summary>Убирает расширение из библиотеки (во всех профилях; из движков профилей — при их открытии).</summary>
+    /// <summary>Removes the extension from the library (in all profiles; from profile engines when they are opened).</summary>
     public static void Remove(string id)
     {
         lock (Gate)
@@ -190,13 +190,13 @@ public static class ExtensionLibrary
             _entries.RemoveAll(e => e.Id == id);
             Save();
         }
-        try { Directory.Delete(Path.Combine(Dir, id), true); } catch { /* движок держит файл — уберём в следующий раз */ }
+        try { Directory.Delete(Path.Combine(Dir, id), true); } catch { /* the engine holds a file, removed next time */ }
         RaiseChanged();
     }
 
     /// <summary>
-    /// Программа обновилась и мост (shim.js и др.) в ней новее, чем в копиях расширений: каждая такая копия
-    /// переписывается в новую папку со свежим мостом (новая папка — движок перезагрузит расширение). true — что-то обновилось.
+    /// The program was updated and its bridge (shim.js etc.) is newer than in the extension copies: each such copy
+    /// is rewritten into a new folder with the fresh bridge (a new folder makes the engine reload the extension). true: something was updated.
     /// </summary>
     public static bool UpgradeShims()
     {
@@ -232,7 +232,7 @@ public static class ExtensionLibrary
                 }
                 changed = true;
             }
-            catch (Exception ex) { Journal.Log(new Exception("Мост расширения «" + e.Name + "» не обновился: " + ex.Message, ex)); }
+            catch (Exception ex) { Journal.Log(new Exception("The extension bridge of \"" + e.Name + "\" was not updated: " + ex.Message, ex)); }
         }
         if (changed)
         {
@@ -249,7 +249,7 @@ public static class ExtensionLibrary
         foreach (var dir in Directory.EnumerateDirectories(from)) CopyAll(dir, Path.Combine(to, Path.GetFileName(dir)));
     }
 
-    /// <summary>Удаляет старые копии расширения (кроме текущей).</summary>
+    /// <summary>Deletes old copies of the extension (all but the current one).</summary>
     public static void CleanupFolders(string? onlyId = null)
     {
         foreach (var e in Entries)
@@ -259,14 +259,14 @@ public static class ExtensionLibrary
             if (!Directory.Exists(root)) continue;
             foreach (var d in Directory.EnumerateDirectories(root))
                 if (!Path.GetFileName(d).Equals(e.Folder, StringComparison.OrdinalIgnoreCase))
-                    try { Directory.Delete(d, true); } catch { /* занято */ }
+                    try { Directory.Delete(d, true); } catch { /* busy */ }
         }
         if (onlyId == null && Directory.Exists(Dir))
         {
             var known = Entries.Select(e => e.Id).ToHashSet();
             foreach (var d in Directory.EnumerateDirectories(Dir))
                 if (!known.Contains(Path.GetFileName(d)))
-                    try { Directory.Delete(d, true); } catch { /* занято */ }
+                    try { Directory.Delete(d, true); } catch { /* busy */ }
         }
     }
 
@@ -281,7 +281,7 @@ public static class ExtensionLibrary
 
     private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = true }) { Timeout = TimeSpan.FromMinutes(5) };
 
-    /// <summary>Версия движка для запросов к серверу обновлений (по ней он выбирает подходящий пакет).</summary>
+    /// <summary>Engine version for requests to the update server (it picks a suitable package by it).</summary>
     public static string ProdVersion { get; set; } = "149.0.0.0";
 
     public static string StoreUrl(string id) => "https://chromewebstore.google.com/detail/" + id;
@@ -295,7 +295,7 @@ public static class ExtensionLibrary
         return bytes;
     }
 
-    /// <summary>Ставит расширение из Web Store по id.</summary>
+    /// <summary>Installs an extension from the Web Store by id.</summary>
     public static async Task<ExtensionEntry> InstallFromStoreAsync(string id)
     {
         var crx = await DownloadCrxAsync(id);
@@ -303,8 +303,8 @@ public static class ExtensionLibrary
     }
 
     /// <summary>
-    /// Проверяет обновления расширений из Web Store одним запросом и ставит новые версии.
-    /// Запрос — только на сервер обновлений Google (clients2.google.com). Возвращает обновлённые.
+    /// Checks for updates of Web Store extensions with one request and installs new versions.
+    /// The request goes only to Google's update server (clients2.google.com). Returns the updated ones.
     /// </summary>
     public static async Task<List<ExtensionEntry>> UpdateFromStoreAsync()
     {
@@ -331,7 +331,7 @@ public static class ExtensionLibrary
         return updated;
     }
 
-    /// <summary>Что сервер обновлений отдаёт для этих расширений: версия и адрес пакета. Сбой — исключение.</summary>
+    /// <summary>What the update server offers for these extensions: version and package address. A failure is an exception.</summary>
     internal static async Task<List<(string Id, string Version, string Codebase)>> StoreVersionsAsync(IEnumerable<(string Id, string Version)> installed)
     {
         var query = string.Join("&", installed.Select(e => "x=" + Uri.EscapeDataString($"id={e.Id}&v={e.Version}&uc")));
@@ -360,7 +360,7 @@ public static class ExtensionLibrary
         return 0;
     }
 
-    /// <summary>Пакет расширения для кнопки «скачать»: CRX из Web Store или zip подготовленной копии (без моста).</summary>
+    /// <summary>Extension package for the "download" button: CRX from the Web Store or a zip of the prepared copy (without the bridge).</summary>
     public static async Task<byte[]> PackageAsync(ExtensionEntry e, bool crx)
     {
         if (e.FromStore)
@@ -386,7 +386,7 @@ public static class ExtensionLibrary
     }
 }
 
-/// <summary>Импорт расширений из Яндекс Браузера и Google Chrome (их профили на этом компьютере).</summary>
+/// <summary>Import of extensions from Yandex Browser and Google Chrome (their profiles on this computer).</summary>
 public static class ExtensionImport
 {
     public sealed record Source(string Browser, string ProfileDir, string ProfileName)
@@ -394,17 +394,17 @@ public static class ExtensionImport
         public string Title => Browser + (ProfileName.Length > 0 ? " — " + ProfileName : "");
     }
 
-    // ───────── настройки и данные расширений (chrome.storage) ─────────
+    // ───────── extension settings and data (chrome.storage) ─────────
 
-    /// <summary>Где у Chromium лежат chrome.storage.local и chrome.storage.sync расширения (папка на расширение).</summary>
+    /// <summary>Where Chromium keeps an extension's chrome.storage.local and chrome.storage.sync (a folder per extension).</summary>
     private static readonly string[] DataKinds = ["Local Extension Settings", "Sync Extension Settings"];
 
-    /// <summary>Скопированные из другого браузера данные расширений, которые ждут следующего открытия профиля.</summary>
+    /// <summary>Extension data copied from another browser, waiting for the next opening of the profile.</summary>
     private static string PendingDir(string profileId) => Path.Combine(Store.Dir, "extension-data-import", profileId);
 
     /// <summary>
-    /// Копирует настройки расширений из профиля другого браузера в очередь: в папку движка их можно положить, только
-    /// пока он не запущен (при следующем открытии профиля — ApplyPendingData). Возвращает, у скольких расширений они есть.
+    /// Copies extension settings from another browser's profile into a queue: they can be put into the engine folder only
+    /// while it is not running (at the next profile opening, ApplyPendingData). Returns how many extensions have them.
     /// </summary>
     public static int StageData(Source src, IEnumerable<string> ids, string profileId)
     {
@@ -422,7 +422,7 @@ public static class ExtensionImport
                 foreach (var file in Directory.EnumerateFiles(from))
                 {
                     if (Path.GetFileName(file).Equals("LOCK", StringComparison.OrdinalIgnoreCase)) continue;
-                    // Браузер может быть открыт: его файлы читаем, не мешая ему писать.
+                    // The browser may be open: we read its files without preventing it from writing.
                     using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     using var output = File.Create(Path.Combine(to, Path.GetFileName(file)));
                     input.CopyTo(output);
@@ -434,7 +434,7 @@ public static class ExtensionImport
         return count;
     }
 
-    /// <summary>Данные расширения из папки движка одним архивом (для синхронизации); null — их нет или их слишком много.</summary>
+    /// <summary>Extension data from the engine folder as one archive (for sync); null: there is none or there is too much.</summary>
     public static byte[]? PackData(string engineProfileDir, string id, long maxBytes)
     {
         using var ms = new MemoryStream();
@@ -448,7 +448,7 @@ public static class ExtensionImport
                 {
                     var name = Path.GetFileName(file);
                     if (name.Equals("LOCK", StringComparison.OrdinalIgnoreCase) || name.StartsWith("LOG", StringComparison.OrdinalIgnoreCase)) continue;
-                    // Движок может работать: читаем, не мешая ему писать.
+                    // The engine may be running: read without preventing it from writing.
                     using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     if ((total += input.Length) > maxBytes) return null;
                     var entry = zip.CreateEntry(kind + "/" + name);
@@ -460,7 +460,7 @@ public static class ExtensionImport
         return total == 0 ? null : ms.ToArray();
     }
 
-    /// <summary>Архив данных расширения — в очередь на место: ляжет при следующем открытии профиля.</summary>
+    /// <summary>An extension data archive goes into the queue for its place: it lands at the next profile opening.</summary>
     public static void StagePackedData(byte[] archive, string id, string profileId)
     {
         using var zip = new ZipArchive(new MemoryStream(archive), ZipArchiveMode.Read);
@@ -475,11 +475,11 @@ public static class ExtensionImport
     }
 
     /// <summary>
-    /// Копия chrome.storage расширения из папки движка профиля (<paramref name="from"/>, WV2Profile_main) — в другой движок, пока расширения
-    /// в нём нет. Профиль только читается, и он может работать: если файлы за время копирования поменялись, копия делается заново. Не вышло —
-    /// половины не остаётся, расширение начнёт с пустых данных. Не из потока интерфейса.
+    /// Copy of an extension's chrome.storage from the profile's engine folder (<paramref name="from"/>, WV2Profile_main) into another engine while
+    /// the extension is not in it. The profile is only read and may be running: if files changed during copying, the copy is made again. On failure
+    /// no half is left, the extension starts with empty data. Not from the UI thread.
     /// </summary>
-    /// <returns>Данные скопированы.</returns>
+    /// <returns>The data was copied.</returns>
     public static bool CopyData(string from, string id, string to, long maxBytes = 100L * 1024 * 1024)
     {
         if (!ExtensionPackage.IsValidId(id)) return false;
@@ -506,7 +506,7 @@ public static class ExtensionImport
                     }
                     if (before.SequenceEqual(DataFiles(source))) { any = true; break; }
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* движок как раз переписывает файлы — ещё раз */ }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the engine is just rewriting files, try again */ }
                 try { if (Directory.Exists(target)) Directory.Delete(target, true); } catch (Exception ex) { Journal.Log(ex); return any; }
             }
         }
@@ -514,8 +514,8 @@ public static class ExtensionImport
     }
 
     /// <summary>
-    /// Убирает данные расширения из папки движка, в котором его нет. Только что удалённое движок стирает сам, но чуть позже: ждём его, чтобы
-    /// он не стёр следом новую копию.
+    /// Removes extension data from an engine folder that does not contain the extension. A just-removed one the engine erases itself, but a bit later: wait for it so that
+    /// it does not erase the new copy afterwards.
     /// </summary>
     public static void DropData(string engineProfileDir, string id)
     {
@@ -525,26 +525,26 @@ public static class ExtensionImport
         foreach (var folder in folders.Where(Directory.Exists)) Directory.Delete(folder, true);
     }
 
-    /// <summary>Файлы хранилища (LevelDB только дописывает их или заводит новые, поэтому имён и размеров довольно). Время не годится: NTFS обновляет его с опозданием.</summary>
+    /// <summary>Storage files (LevelDB only appends to them or creates new ones, so names and sizes suffice). Time is no good: NTFS updates it late.</summary>
     private static List<(string Name, long Size)> DataFiles(string folder) =>
         new DirectoryInfo(folder).EnumerateFiles()
             .Where(f => !f.Name.Equals("LOCK", StringComparison.OrdinalIgnoreCase) && !f.Name.StartsWith("LOG", StringComparison.OrdinalIgnoreCase))
             .OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => (f.Name, SizeOf(f))).ToList();
 
-    /// <summary>Размер открытого файла: в списке папки у файла, в который пишут, он бывает прежним.</summary>
+    /// <summary>Size of an open file: in the folder listing a file being written may show the old one.</summary>
     private static long SizeOf(FileInfo f)
     {
         using var file = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return file.Length;
     }
 
-    /// <summary>У расширения в этом движке уже есть свои данные.</summary>
+    /// <summary>The extension already has its own data in this engine.</summary>
     public static bool HasData(string engineProfileDir, string id) => DataKinds.Any(k => Directory.Exists(Path.Combine(engineProfileDir, k, id)));
 
-    /// <summary>Есть данные расширений, которые лягут в профиль при следующем открытии.</summary>
+    /// <summary>There is extension data that will go into the profile at its next opening.</summary>
     public static bool HasPendingData(string profileId) => Directory.Exists(PendingDir(profileId));
 
-    /// <summary>Перед запуском движка профиля: кладёт скопированные данные расширений на место (заменяя прежние).</summary>
+    /// <summary>Before the profile engine starts: puts the copied extension data in place (replacing the old).</summary>
     public static void ApplyPendingData(string profileId, string engineProfileDir)
     {
         var pending = PendingDir(profileId);
@@ -565,10 +565,10 @@ public static class ExtensionImport
             }
             Directory.Delete(pending, true);
         }
-        catch (Exception ex) { Journal.Log(new Exception("Данные расширений не перенеслись: " + ex.Message, ex)); }
+        catch (Exception ex) { Journal.Log(new Exception("Extension data was not transferred: " + ex.Message, ex)); }
     }
 
-    /// <summary>Расширение в чужом браузере.</summary>
+    /// <summary>An extension in another browser.</summary>
     public sealed record Item(string Id, string Name, string Version, string Folder, bool Enabled, bool FromStore, string? UnpackedPath);
 
     private static IEnumerable<(string Browser, string UserData)> Browsers()
@@ -592,7 +592,7 @@ public static class ExtensionImport
                 result.Add(new Source(browser, dir, names.TryGetValue(name, out var n) ? n : name == "Default" ? "" : name));
             }
         }
-        // Если у браузера один профиль — без его имени.
+        // A browser with a single profile: without its name.
         return result.GroupBy(s => s.Browser)
             .SelectMany(g => g.Count() == 1 ? g.Select(s => s with { ProfileName = "" }) : g)
             .ToList();
@@ -608,11 +608,11 @@ public static class ExtensionImport
                 foreach (var (k, v) in cache)
                     if (v?["name"]?.ToString() is { Length: > 0 } n) map[k] = n;
         }
-        catch { /* без имён */ }
+        catch { /* without names */ }
         return map;
     }
 
-    /// <summary>Расширения профиля чужого браузера (без встроенных и тем).</summary>
+    /// <summary>Extensions of another browser's profile (without built-in ones and themes).</summary>
     public static List<Item> ReadItems(Source src)
     {
         var settings = new JsonObject();
@@ -630,7 +630,7 @@ public static class ExtensionImport
                         else settings[id] = o.DeepClone();
                     }
             }
-            catch { /* файла нет или занят */ }
+            catch { /* no file or it is busy */ }
         }
 
         var items = new List<Item>();
@@ -639,7 +639,7 @@ public static class ExtensionImport
         {
             if (node is not JsonObject s || id == ExtensionLibrary.ManagerExtensionId || !ExtensionPackage.IsValidId(id)) continue;
             var location = s["location"]?.GetValue<int>() ?? 0;
-            if (location is 5 or 10) continue; // встроенные в браузер
+            if (location is 5 or 10) continue; // built into the browser
             var manifest = s["manifest"] as JsonObject;
             if (manifest?["theme"] != null || manifest?["app"] != null) continue;
             var enabled = s["state"] is { } st ? st.GetValue<int>() == 1 : !(s["disable_reasons"] is JsonArray { Count: > 0 } || s["disable_reasons"] is JsonValue dv && dv.TryGetValue<int>(out var r) && r != 0);
@@ -662,7 +662,7 @@ public static class ExtensionImport
             }
             ManifestInfo info;
             try { info = ExtensionPackage.ReadInfo(folder); }
-            catch { continue; } // встроенные Яндекса закрыты для чтения
+            catch { continue; } // Yandex's built-in ones are closed for reading
             if (info.Name.Contains("Extension Manager", StringComparison.OrdinalIgnoreCase) && info.Name.Contains("EMONIC")) continue;
             var fromStore = unpacked == null && (info.UpdateUrl == null || info.UpdateUrl.Contains("clients2.google.com"));
             items.Add(new Item(id, info.Name, info.Version, folder, enabled, fromStore, unpacked));
@@ -671,8 +671,8 @@ public static class ExtensionImport
     }
 
     /// <summary>
-    /// Ставит расширение из чужого браузера: из Web Store свежей версией (дальше обновляется), иначе — копией папки;
-    /// распакованное — как dev из той же папки.
+    /// Installs an extension from another browser: from the Web Store as a fresh version (updated from then on), otherwise as a copy of the folder;
+    /// an unpacked one as dev from the same folder.
     /// </summary>
     public static async Task<ExtensionEntry> ImportAsync(Item item)
     {

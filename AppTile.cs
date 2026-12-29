@@ -8,7 +8,7 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-/// <summary>Размеры и цвета иконок приложений — общие для всплывающей и боковой панели.</summary>
+/// <summary>Sizes and colors of app icons, shared by the edge panel and the sidebar.</summary>
 
 public sealed class TileLook
 {
@@ -18,20 +18,20 @@ public sealed class TileLook
     public EdgeSide Side;
     public double Tile, CellWidth, CellHeight, Icon, Highlight, Badge, BadgeInset, ActiveBarLength, ActiveBackdropSize;
     public Color HoverColor, BadgeColor, PanelColor, ActiveBarColor, ActiveBackdropColor;
-    /// <summary>Фон списка «⋯» — цвет и непрозрачность всплывающей панели (у обеих панелей, как в WPF-версии).</summary>
+    /// <summary>Background of the "⋯" list: color and opacity of the edge panel (for both panels, as in the WPF version).</summary>
     public Color FlyoutColor = Color.FromArgb(255, 0x1B, 0x1B, 0x1F);
-    /// <summary>Размер значка «⋯» — «Размер кнопок «⋯» и «Открыть браузер»» (OpenButtonSize).</summary>
+    /// <summary>Size of the "⋯" icon: "Size of the "⋯" and "Open browser" buttons" (OpenButtonSize).</summary>
     public double MoreGlyph = 16;
-    /// <summary>«Масштаб боковой панели» (у всплывающей — 1): буква, полоски «загружено» и «открыто» растут вместе с ним.</summary>
+    /// <summary>"Sidebar scale" (1 for the edge panel): the letter and the "loaded" and "open" bars grow with it.</summary>
     public double Scale = 1;
     public BadgeCorner BadgeCorner;
     public LoadedStyle LoadedStyle;
     public ActiveStyle ActiveStyle;
 
-    /// <summary>Расстояние между ячейками вдоль панели.</summary>
+    /// <summary>Distance between cells along the panel.</summary>
     public double Gap => Math.Max(0, (Vertical ? CellHeight : CellWidth) - Tile);
 
-    /// <summary>Те же размеры и цвета для списка «⋯»: он всегда вертикальный, окно — своё.</summary>
+    /// <summary>The same sizes and colors for the "⋯" list: it is always vertical, with its own window.</summary>
     public TileLook ForFlyout(Window owner, HintSide hint)
     {
         var l = (TileLook)MemberwiseClone();
@@ -44,17 +44,17 @@ public sealed class TileLook
         return l;
     }
 
-    /// <summary>Цвет панели с её непрозрачностью (не прозрачнее 20 %, как сама панель в настройках).</summary>
+    /// <summary>Panel color with its opacity (not more than 20 % transparent, like the panel itself in settings).</summary>
     public static Color FlyoutColorOf(UiSettings s)
     {
         var c = ColorText.Parse(s.PanelColor, Color.FromArgb(255, 0x1B, 0x1B, 0x1F));
         return Color.FromArgb((byte)Math.Round(255 * Math.Clamp(s.PanelOpacity, 0.2, 1)), c.R, c.G, c.B);
     }
 
-    /// <summary>Иконки боковой панели — один в один как на всплывающей (ApplySidebarScale в WPF-версии).</summary>
+    /// <summary>Sidebar icons, exactly as on the edge panel (ApplySidebarScale in the WPF version).</summary>
     public static TileLook ForSidebar(UiSettings s, Window owner, double cellWidth)
     {
-        // «Масштаб боковой панели»: иконки, промежутки и счётчик растут вместе с полосой (в WPF — LayoutTransform всей панели).
+        // "Sidebar scale": icons, gaps and the badge grow with the bar (in WPF a LayoutTransform of the whole panel).
         var k = Math.Clamp(s.SidebarScale, 0.5, 3);
         var tile = Math.Clamp(s.TileSize, 24, 96) * k;
         var icon = Math.Clamp(s.IconSize, 12, 64) * k;
@@ -91,7 +91,7 @@ public sealed class TileLook
     }
 }
 
-/// <summary>Иконка приложения на панели: подсветка под курсором, отклик на нажатие, «загружено», «открыто», счётчик.</summary>
+/// <summary>App icon on a panel: hover highlight, press feedback, "loaded", "open", badge.</summary>
 public sealed class AppTile
 {
     private readonly Site _site;
@@ -106,17 +106,17 @@ public sealed class AppTile
     private readonly Border _activeBar = new() { CornerRadius = new CornerRadius(1.5), IsHitTestVisible = false };
 
     public event Action? Clicked;
-    /// <summary>Правая кнопка по иконке: меню приложения.</summary>
+    /// <summary>Right click on an icon: the app menu.</summary>
     public event Action<Site, FrameworkElement, Windows.Foundation.Point>? ContextRequested;
 
     private readonly Ellipse _hoverEllipse;
 
     public Site Site => _site;
 
-    /// <summary>Прямоугольник иконки на экране в пикселях (<paramref name="hwnd"/> — окно, где она стоит).</summary>
+    /// <summary>Icon rectangle on screen in pixels (<paramref name="hwnd"/> is the window it is in).</summary>
     public Native.RECT ScreenRect(nint hwnd) => Native.ElementRect(Cell, hwnd);
 
-    /// <summary>Подсветка, как при наведении курсора (файлы тащат над иконкой: событий мыши у окон тогда нет).</summary>
+    /// <summary>Highlight as on hover (files are dragged over the icon: windows get no mouse events then).</summary>
     public void Highlight(bool on)
     {
         Motion.Fade(_hoverEllipse, on ? 1 : 0, on ? Motion.HoverIn : Motion.HoverOut);
@@ -149,7 +149,7 @@ public sealed class AppTile
         }
         else
         {
-            // Буква — кружок размером со значок, шрифт 13 (как в WPF-версии; на боковой — с её масштабом).
+            // The letter is a circle the size of the icon, font 13 (as in the WPF version; on the sidebar with its scale).
             _card.Children.Add(new Border
             {
                 Width = look.Icon,
@@ -170,7 +170,7 @@ public sealed class AppTile
             });
         }
 
-        // Счётчик прижат к иконке и не выходит за край квадратика — значит, и за край панели и экрана.
+        // The badge is pinned to the icon and does not leave the square, and so not the panel or the screen.
         var right = look.BadgeCorner is BadgeCorner.BottomRight or BadgeCorner.TopRight;
         var bottom = look.BadgeCorner is BadgeCorner.BottomRight or BadgeCorner.BottomLeft;
         var x = look.BadgeInset;
@@ -196,7 +196,7 @@ public sealed class AppTile
         _tile.Children.Add(_badge);
         Cell.Children.Add(_tile);
 
-        // Полоска «загружено» и чёрточка «открыто» — со стороны края экрана.
+        // The "loaded" bar and the "open" dash are on the screen edge side.
         foreach (var bar in new[] { _loadedBar, _activeBar })
         {
             bar.HorizontalAlignment = look.Side switch
@@ -225,7 +225,7 @@ public sealed class AppTile
 
         Motion.AttachHover(Cell, highlight);
         AttachScale(Cell, _tile, releaseTo: 1.05f);
-        // Нажатие после перетаскивания (или сдвинули, не дождавшись) — не щелчок.
+        // A press after dragging (or moved without waiting) is not a click.
         Cell.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _suppressTap = false), true);
         Cell.Tapped += (_, _) =>
         {
@@ -245,10 +245,10 @@ public sealed class AppTile
 
     private bool _suppressTap;
 
-    /// <summary>Отпускание, которое закончило перетаскивание: следующий Tapped не открывает приложение.</summary>
+    /// <summary>The release that ended a drag: the next Tapped does not open the app.</summary>
     public void SuppressTap() => _suppressTap = true;
 
-    /// <summary>Приложение удерживают и переставляют: иконка крупнее и подсвечена (как в WPF-версии).</summary>
+    /// <summary>The app is held and being moved: the icon is bigger and highlighted (as in the WPF version).</summary>
     public void SetDragging(bool on)
     {
         Motion.Fade(_hoverEllipse, on ? 1 : 0, on ? Motion.HoverIn : Motion.HoverOut);
@@ -268,8 +268,8 @@ public sealed class AppTile
     }
 
     /// <summary>
-    /// Как в WPF-версии: под курсором иконка чуть больше (1.05), при нажатии — меньше (0.94), отпустили — снова 1.05;
-    /// только быстрее.
+    /// As in the WPF version: under the cursor the icon is slightly bigger (1.05), on press smaller (0.94), on release 1.05 again;
+    /// only faster.
     /// </summary>
     public static void AttachScale(UIElement cell, UIElement target, float releaseTo)
     {

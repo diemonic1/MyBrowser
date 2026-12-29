@@ -9,9 +9,9 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Окно расширения из chrome.windows.create(type: «popup» или «panel»): отдельное окно Windows заданного размера, без строки
-/// адреса, как в Chrome (менеджеры паролей, переводчики, окна входа). Это настоящее окно расширения, а не костыль против
-/// мигания. Закрывается крестиком, window.close() страницы или chrome.windows.remove.
+/// Extension window from chrome.windows.create(type: "popup" or "panel"): a separate Windows window of the given size, without an address
+/// bar, as in Chrome (password managers, translators, sign-in windows). It is a real extension window, not a hack against
+/// flicker. Closed by the cross, the page's window.close() or chrome.windows.remove.
 /// </summary>
 public sealed class ExtensionWindow : Window
 {
@@ -22,7 +22,7 @@ public sealed class ExtensionWindow : Window
     public bool IsActive { get; private set; }
     public nint Hwnd { get; }
 
-    /// <summary>Окно стало активным или перестало (для chrome.windows: какое окно в фокусе).</summary>
+    /// <summary>The window became active or stopped being so (for chrome.windows: which window is focused).</summary>
     public event Action? ActiveChanged;
 
     public ExtensionWindow(string extId, TabContext context, int? width, int? height, int? left, int? top, nint owner)
@@ -34,9 +34,9 @@ public sealed class ExtensionWindow : Window
         Content = root;
 
         var entry = ExtensionLibrary.Find(extId);
-        // У инкогнито заголовок один: расширение поставило бы в него сайт, а его видно на панели задач.
+        // Incognito has a single title: an extension would put a site in it, and it is visible on the taskbar.
         Title = context.IsIncognito ? MainWindow.IncognitoTitle : entry != null ? ExtensionsHub.DisplayName(entry) : L.T("extensions.extension");
-        try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); } catch { /* без значка */ }
+        try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico")); } catch { /* without an icon */ }
         var bar = AppWindow.TitleBar;
         bar.BackgroundColor = bar.InactiveBackgroundColor = bar.ButtonBackgroundColor = bar.ButtonInactiveBackgroundColor = Dark;
         bar.ForegroundColor = bar.ButtonForegroundColor = Look.Text;
@@ -45,7 +45,7 @@ public sealed class ExtensionWindow : Window
         bar.ButtonHoverForegroundColor = Colors.White;
         if (AppWindow.Presenter is OverlappedPresenter p) { p.IsMinimizable = true; p.IsMaximizable = false; }
 
-        // Размер из windows.create — внешний размер окна в CSS-пикселях, как в Chrome; место — какое просит расширение, иначе по центру окна браузера.
+        // Size from windows.create is the outer window size in CSS pixels, as in Chrome; position as the extension asks, else centered on the browser window.
         var scale = Native.GetDpiForWindow(owner) / 96.0;
         if (scale <= 0) scale = 1;
         var w = (int)Math.Round(Math.Clamp(width ?? 500, 200, 2000) * scale);
@@ -55,8 +55,8 @@ public sealed class ExtensionWindow : Window
         {
             var x = r.Left + (r.Right - r.Left - w) / 2;
             var y = r.Top + Math.Max(40, (r.Bottom - r.Top - h) / 3);
-            // Место расширение считает от windows.get (пиксели экрана), а ширину — в CSS-пикселях: при масштабе больше 100 %
-            // окно вышло бы за край браузера, поэтому прижимаем к его правому краю и к рабочей области монитора.
+            // An extension computes the position from windows.get (screen pixels) and the width in CSS pixels: at scale above 100 %
+            // the window would go past the browser edge, so press it to its right edge and to the monitor work area.
             if (left is { } l) x = l < r.Right ? Math.Min(l, r.Right - w - 8) : l;
             if (top is { } t) y = t;
             var area = DisplayArea.GetFromPoint(new PointInt32(left ?? x, top ?? y), DisplayAreaFallback.Nearest).WorkArea;
@@ -73,7 +73,7 @@ public sealed class ExtensionWindow : Window
             if (IsActive) Page.FocusPage();
             ActiveChanged?.Invoke();
         };
-        // Окно показано раньше, чем страница подключилась к движку: фокус она берёт, как только сможет.
+        // The window is shown before the page attaches to the engine: it takes focus as soon as it can.
         Page.Attached += () => { if (!_closing && IsActive) Page.FocusPage(); };
         Closed += (_, _) =>
         {
@@ -82,7 +82,7 @@ public sealed class ExtensionWindow : Window
         };
     }
 
-    /// <summary>Поднимает уже открытое окно и отдаёт ему клавиатуру (chrome.windows.update с focused).</summary>
+    /// <summary>Raises an already open window and gives it the keyboard (chrome.windows.update with focused).</summary>
     public void BringToFront()
     {
         Activate();
@@ -92,7 +92,7 @@ public sealed class ExtensionWindow : Window
     public void Start(string url, bool focused)
     {
         AppWindow.Show(focused);
-        // Клавиатура — сразу окну: в нём вводят мастер-пароль или PIN-код (Bitwarden), а щёлкали по странице браузера.
+        // The keyboard goes to the window at once: a master password or PIN is typed in it (Bitwarden), while the click was on the browser page.
         if (focused) Native.ForceForeground(Hwnd);
         _ = Page.StartAsync(url);
     }

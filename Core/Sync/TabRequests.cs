@@ -3,16 +3,16 @@ using System.Text.RegularExpressions;
 
 namespace MyBrowser;
 
-/// <summary>Просьба закрыть вкладку на другом устройстве (docs/SYNC.md, 5.4): на том устройстве она закроется, если адрес у неё ещё тот же.</summary>
+/// <summary>A request to close a tab on another device (docs/SYNC.md, 5.4): that device closes it if its address is still the same.</summary>
 public sealed class TabRequest
 {
     public string Id { get; set; } = "";
     public string Url { get; set; } = "";
-    /// <summary>Когда попросили, мс UTC.</summary>
+    /// <summary>When asked, ms UTC.</summary>
     public long At { get; set; }
 }
 
-/// <summary>Свои просьбы профиля (устройство → просьбы). Лежат в файлах профиля: у профиля с паролем они зашифрованы, как и всё остальное.</summary>
+/// <summary>Own requests of a profile (device → requests). They lie in the profile files: for a password-protected profile encrypted like everything else.</summary>
 public static class TabRequests
 {
     private const string FileName = "sync-q.json";
@@ -40,8 +40,8 @@ public static class TabRequests
     }
 
     /// <summary>
-    /// Снимает выполненные: такой вкладки на том устройстве больше нет. <paramref name="tabsOf"/> — его вкладки, null — ещё не известны;
-    /// <paramref name="exists"/> — есть ли такое устройство в облаке. Возвращает оставшиеся.
+    /// Removes carried-out ones: that device has no such tab any more. <paramref name="tabsOf"/>: its tabs, null: not known yet;
+    /// <paramref name="exists"/>: whether such a device exists in the cloud. Returns the remaining ones.
     /// </summary>
     public static Dictionary<string, List<TabRequest>> Prune(ProfileFiles files, Func<string, bool> exists, Func<string, List<TabState>?> tabsOf)
     {

@@ -2,10 +2,10 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-/// <summary>Цвета из настроек.</summary>
+/// <summary>Colors from settings.</summary>
 public static class ColorText
 {
-    /// <summary>Цвет из строки «#RRGGBB» / «#AARRGGBB».</summary>
+    /// <summary>Color from a "#RRGGBB" / "#AARRGGBB" string.</summary>
     public static Color Parse(string? text, Color fallback)
     {
         var s = (text ?? "").Trim().TrimStart('#');
@@ -14,7 +14,7 @@ public static class ColorText
             if (s.Length == 6) return Color.FromArgb(255, Convert.ToByte(s[..2], 16), Convert.ToByte(s[2..4], 16), Convert.ToByte(s[4..6], 16));
             if (s.Length == 8) return Color.FromArgb(Convert.ToByte(s[..2], 16), Convert.ToByte(s[2..4], 16), Convert.ToByte(s[4..6], 16), Convert.ToByte(s[6..8], 16));
         }
-        catch { /* не цвет */ }
+        catch { /* not a color */ }
         return fallback;
     }
 
@@ -27,7 +27,7 @@ public static class ColorText
         Color.FromArgb(255, 0xD1, 0x9A, 0x66), Color.FromArgb(255, 0xA0, 0x7A, 0xE0), Color.FromArgb(255, 0x4F, 0xB3, 0xC9),
     ];
 
-    /// <summary>Цвет кружка с буквой по имени приложения (как BrandBrush в WPF-версии).</summary>
+    /// <summary>Color of the letter circle by app name (like BrandBrush in the WPF version).</summary>
     public static Color ForName(string name)
     {
         var h = 0;

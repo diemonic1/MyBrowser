@@ -1,10 +1,10 @@
 ﻿namespace MyBrowser.Next;
 
 /// <summary>
-/// Значок для страниц без своего (как в Яндекс Браузере; WPF: DomainIconScript). Скрипт в самой странице проверяет, есть ли рабочая иконка
-/// (объявленная или /favicon.ico); если нет — favicon.ico основного домена и его www (store.epicgames.com → epicgames.com),
-/// а если и их нет — первая картинка-логотип на странице. Найденное подключается как &lt;link rel=icon&gt;, и значок приходит
-/// через FaviconChanged, как обычный. Запросы делает открытая пользователем страница.
+/// Icon for pages without their own (as in Yandex Browser; WPF: DomainIconScript). A script in the page checks whether there is a working icon
+/// (declared or /favicon.ico); if not, favicon.ico of the main domain and its www (store.epicgames.com → epicgames.com),
+/// and if those are missing too, the first logo picture on the page. What is found is attached as &lt;link rel=icon&gt;, and the icon arrives
+/// via FaviconChanged like a normal one. The requests are made by the page the user opened.
 /// </summary>
 public static class DomainIcon
 {
@@ -12,7 +12,7 @@ public static class DomainIcon
         (function (key) {
           if (window.top !== window || window.__mbIcon) return;
           window.__mbIcon = 1;
-          // Картинка по адресу: адрес, если загрузилась за 4 секунды, иначе null (сайт может не отвечать вовсе).
+          // A picture by address: the address if it loaded within 4 seconds, otherwise null (a site may not answer at all).
           function load(u) {
             return new Promise(function (res) {
               var done = false, i = new Image();
@@ -28,7 +28,7 @@ public static class DomainIcon
             var l = document.createElement('link'); l.rel = 'icon'; l.href = u;
             (document.head || document.documentElement).appendChild(l);
           }
-          // Первая картинка на странице, похожая на логотип (как берёт Яндекс): видимая, почти квадратная, 12–256 px.
+          // The first picture on the page that looks like a logo (as Yandex picks): visible, nearly square, 12–256 px.
           function pageLogo() {
             return new Promise(function (res) {
               var els = document.querySelectorAll('svg, img');
@@ -55,7 +55,7 @@ public static class DomainIcon
                     var cv = document.createElement('canvas'); cv.width = cv.height = 64;
                     cv.getContext('2d').drawImage(img, 0, 0, 64, 64);
                     res(cv.toDataURL('image/png'));
-                  } catch (e) { res(src); } // картинка с другого сайта — ссылкой на неё
+                  } catch (e) { res(src); } // a picture from another site: as a link to it
                 };
                 img.onerror = function () { res(null); };
                 img.src = src;
@@ -80,7 +80,7 @@ public static class DomainIcon
         })
         """;
 
-    /// <summary>Запустить в загруженной странице вкладки (и для страниц с ответом-ошибкой: страница показана, а значка нет).</summary>
+    /// <summary>Run in a loaded tab page (also for pages with an error response: the page is shown but has no icon).</summary>
     public static void Run(Microsoft.Web.WebView2.Core.CoreWebView2 cw, Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs e)
     {
         try
@@ -88,6 +88,6 @@ public static class DomainIcon
             if (!(e.IsSuccess || e.HttpStatusCode > 0) || MainWindow.SiteKey(cw.Source) is not { } key) return;
             _ = cw.ExecuteScriptAsync(Script + "('" + key.Replace("'", "") + "')");
         }
-        catch { /* страницу закрыли */ }
+        catch { /* the page was closed */ }
     }
 }

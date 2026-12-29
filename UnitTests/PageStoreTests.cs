@@ -1,6 +1,6 @@
 namespace MyBrowser.UnitTests;
 
-/// <summary>Владелец страницы: каждая запись попадает своему профилю, инкогнито не пишет ничего.</summary>
+/// <summary>The page owner: every record goes to its own profile, incognito writes nothing.</summary>
 public class PageStoreTests
 {
     private const string Url = "https://a.ru/";
@@ -13,9 +13,9 @@ public class PageStoreTests
         new(kind, profile, files, history, new BookmarkStore(), () => _muted, () => _saves++);
 
     [Fact]
-    public void Запоздавшие_записи_не_попадают_в_следующий_профиль()
+    public void Belated_records_do_not_get_into_the_next_profile()
     {
-        var history = new BrowsingHistory(); // один на программу, как Session.History
+        var history = new BrowsingHistory(); // one per program, like Session.History
         var (first, second) = (new FolderFiles(TestData.NewFolder()), new FolderFiles(TestData.NewFolder()));
         history.Reload(first);
         var a = Open(Profile("a"), first, history);
@@ -26,8 +26,8 @@ public class PageStoreTests
         var b = Open(Profile("b"), second, history);
         b.RecordVisit(Url, "", "app");
 
-        a.RecordVisit("https://late.ru/", "поздно", null);
-        a.UpdateTitle(Url, "чужой заголовок");
+        a.RecordVisit("https://late.ru/", "late", null);
+        a.UpdateTitle(Url, "foreign title");
         history.Reload(null);
 
         var (inFirst, inSecond) = (Assert.Single(BrowsingHistory.Load(first)), Assert.Single(BrowsingHistory.Load(second)));
@@ -39,7 +39,7 @@ public class PageStoreTests
     }
 
     [Fact]
-    public void Другой_профиль_пишет_себе_пока_открыт_этот()
+    public void Another_profile_writes_to_itself_while_this_one_is_open()
     {
         var (mine, other) = (new FolderFiles(TestData.NewFolder()), new FolderFiles(TestData.NewFolder()));
         var (mineHistory, otherHistory) = (new BrowsingHistory(), new BrowsingHistory());
@@ -47,16 +47,16 @@ public class PageStoreTests
         otherHistory.Reload(other);
         var store = Open(Profile("b"), other, otherHistory, PageOwnerKind.OtherProfile);
         store.RecordVisit(Url, "", null);
-        store.UpdateTitle(Url, "Заголовок");
+        store.UpdateTitle(Url, "Title");
         otherHistory.Reload(null);
         mineHistory.Reload(null);
         Assert.Empty(BrowsingHistory.Load(mine));
-        Assert.Equal("Заголовок", Assert.Single(BrowsingHistory.Load(other)).Title);
+        Assert.Equal("Title", Assert.Single(BrowsingHistory.Load(other)).Title);
         Assert.Same(other, store.Files);
     }
 
     [Fact]
-    public void Значок_после_закрытия_дописывается_своему_профилю()
+    public void Icon_after_closing_is_written_to_its_own_profile()
     {
         var files = new FolderFiles(TestData.NewFolder());
         var store = Open(Profile("a"), files, new BrowsingHistory());
@@ -65,7 +65,7 @@ public class PageStoreTests
     }
 
     [Fact]
-    public void Значок_после_закрытия_не_ложится_рядом_с_зашифрованными_данными()
+    public void Icon_after_closing_does_not_land_next_to_encrypted_data()
     {
         var profile = Profile("a");
         var store = Open(profile, new FolderFiles(TestData.NewFolder()), new BrowsingHistory());
@@ -76,15 +76,15 @@ public class PageStoreTests
     }
 
     [Fact]
-    public void Пока_профилю_задают_пароль_запоздавший_значок_не_пишется()
+    public void While_the_password_is_being_set_a_belated_icon_is_not_written()
     {
         TestData.ClearStore();
         var profile = Profile("edit");
         var open = Open(profile, new FolderFiles(TestData.NewFolder()), new BrowsingHistory());
         open.CloseForEdit();
-        Assert.Null(open.Files); // и до отметки, и после неё
+        Assert.Null(open.Files); // both before the mark and after it
 
-        // Профиль закрыли раньше, обычным образом, а пароль задают теперь.
+        // The profile was closed earlier, the usual way, and the password is being set now.
         var before = Open(profile, new FolderFiles(TestData.NewFolder()), new BrowsingHistory());
         before.Close();
         Assert.NotNull(before.Files);
@@ -95,7 +95,7 @@ public class PageStoreTests
     }
 
     [Fact]
-    public void Удалённый_профиль_запоздавшим_значком_не_воскресает()
+    public void Deleted_profile_is_not_resurrected_by_a_belated_icon()
     {
         var files = new FolderFiles(TestData.NewFolder());
         var store = Open(Profile("a"), files, new BrowsingHistory());
@@ -105,7 +105,7 @@ public class PageStoreTests
     }
 
     [Fact]
-    public void Звук_сайтов_профиля_хранится_в_общих_настройках()
+    public void Profile_site_sound_is_stored_in_the_common_settings()
     {
         var store = Open(Profile("a"), new FolderFiles(TestData.NewFolder()), new BrowsingHistory());
         Assert.True(store.IsMuted("m.ru"));
@@ -117,11 +117,11 @@ public class PageStoreTests
     }
 
     [Fact]
-    public void Инкогнито_ничего_не_хранит()
+    public void Incognito_stores_nothing()
     {
         var store = new IncognitoPageStore(() => _muted);
-        store.RecordVisit(Url, "Заголовок", null);
-        store.UpdateTitle(Url, "Заголовок");
+        store.RecordVisit(Url, "Title", null);
+        store.UpdateTitle(Url, "Title");
         Assert.True(store.IsMuted("m.ru"));
         Assert.True(store.SetMuted("m.ru", false));
         Assert.True(store.SetMuted("a.ru", true));
@@ -133,6 +133,6 @@ public class PageStoreTests
     }
 
     [Fact]
-    public void Профиль_не_может_назваться_инкогнито() =>
+    public void Profile_cannot_be_called_incognito() =>
         Assert.Throws<ArgumentException>(() => Open(Profile("a"), new FolderFiles(TestData.NewFolder()), new BrowsingHistory(), PageOwnerKind.Incognito));
 }

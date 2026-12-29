@@ -1,16 +1,16 @@
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Скрипт приложений (как NotifyScript WPF-версии). Notification API страницы подменяется своим: разрешение всегда есть, а
-/// каждое уведомление уходит браузеру (вместе с аватаркой, переведённой в data:-адрес — у Telegram это blob-ссылки, снаружи
-/// страницы их не прочитать). Щелчок по нашему уведомлению возвращается странице как click. Уведомления через service worker
-/// (registration.showNotification) тоже идут сюда.
+/// App script (like NotifyScript of the WPF version). The page's Notification API is replaced with our own: permission is always granted, and
+/// every notification goes to the browser (with the avatar converted to a data: URL; Telegram uses blob links that cannot be read
+/// from outside the page). A click on our notification returns to the page as click. Service worker notifications
+/// (registration.showNotification) go here too.
 /// </summary>
 public static class NotifyScripts
 {
     /// <summary>
-    /// Счётчик непрочитанных со страницы (BadgeScript WPF-версии). Не все сервисы пишут его в заголовок: Telegram Web показывает его
-    /// только в интерфейсе и в navigator.setAppBadge. Скрипт присылает «badge|N»; -1 — «не знаю», тогда остаётся счётчик из заголовка.
+    /// Unread count from the page (BadgeScript of the WPF version). Not all services put it in the title: Telegram Web shows it
+    /// only in its UI and in navigator.setAppBadge. The script sends "badge|N"; -1 means "unknown", then the count from the title stays.
     /// </summary>
     public const string Badge = """
         (function () {
@@ -30,9 +30,9 @@ public static class NotifyScripts
             if (m[3]) n = n * 1000 + (m[2] ? parseInt(m[2], 10) * 100 : 0);
             return n;
           }
-          // Telegram Web A сам считает непрочитанные как нужно (чаты с уведомлениями + упоминания в отключённых) и отдаёт
-          // это число в navigator.setAppBadge. Запасной вариант — тот же счётчик на странице (.unread-count.active).
-          // Счётчик папки «Все чаты» не годится: там число чатов, включая отключённые.
+          // Telegram Web A counts unread properly itself (chats with notifications + mentions in muted ones) and passes
+          // that number to navigator.setAppBadge. Fallback: the same counter on the page (.unread-count.active).
+          // The "All chats" folder counter will not do: it holds the number of chats, including muted ones.
           function telegram() {
             if (appBadge >= 0) return appBadge;
             var el = document.querySelector('.unread-count.active');
@@ -59,7 +59,7 @@ public static class NotifyScripts
         })();
         """;
 
-    /// <summary>Значки, которые объявляет сама страница (&lt;link rel=icon&gt;, apple-touch-icon), с размером; JSON-строка.</summary>
+    /// <summary>Icons declared by the page itself (&lt;link rel=icon&gt;, apple-touch-icon), with sizes; a JSON string.</summary>
     public const string DeclaredIcons = """
         (function () {
           var out = [];
@@ -152,11 +152,11 @@ public static class NotifyScripts
               ServiceWorkerRegistration.prototype.getNotifications = function () { return Promise.resolve([]); };
             }
           } catch (e) {}
-          // Push в WebView2 не работает, а сайты, видя PushManager, отдают уведомление своему service worker
-          // (так делает Telegram) — оно туда уходит и пропадает. Без PushManager они создают Notification на странице.
+          // Push does not work in WebView2, and sites that see PushManager hand the notification to their service worker
+          // (Telegram does that), where it goes and disappears. Without PushManager they create a Notification on the page.
           try { delete window.PushManager; } catch (e) {}
           try { window.PushManager = undefined; } catch (e) {}
-          // Запасной путь для Telegram: перехватываем его сообщение service worker'у «покажи уведомление».
+          // Fallback for Telegram: intercept its "show notification" message to the service worker.
           try {
             if (window.ServiceWorker && ServiceWorker.prototype.postMessage) {
               var swPost = ServiceWorker.prototype.postMessage;

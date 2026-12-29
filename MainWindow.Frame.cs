@@ -9,39 +9,39 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Рамка окна (под боковой и верхней панелями) — один общий фон, как в Яндекс Браузере: на стартовой странице это её картинка,
-// растянутая на всё окно, размытая и затемнённая; на любой другой вкладке — сплошной цвет из настроек («Цвет боковой и верхней
-// панелей»). Сила окрашивания — настройка «Окрашивание» (SidebarTint). Порт ApplyTint/SampleTintAsync WPF-версии.
+// The window frame (behind the side and top panels) is one shared background, as in Yandex Browser: on the start page it is that page's picture
+// stretched over the whole window, blurred and darkened; on any other tab — a solid color from settings ("Sidebar and top bar
+// color"). Tint strength is the "Tint the sidebar and top bar" setting (SidebarTint). Port of ApplyTint/SampleTintAsync of the WPF version.
 public sealed partial class MainWindow
 {
     private Grid _frameBg = null!;
     private Image _frameA = null!, _frameB = null!;
     private Border _frameShade = null!, _frameSolid = null!;
-    /// <summary>Картинка, которая сейчас в рамке; null — её нет.</summary>
+    /// <summary>The picture in the frame now; null — none.</summary>
     private FramePicture? _framePicture;
-    /// <summary>Последние картинки открытого профиля: новое окно окрашено своей с первого кадра.</summary>
+    /// <summary>Last pictures of the open profile: a new window is tinted with its own from the first frame.</summary>
     private static SavedFrames _savedFrames = SavedFrames.None;
     private bool _frameLight, _frameLocked, _frameFrontA;
-    /// <summary>Идущий замер; null — замера нет. Смена профиля его забывает: снимок закрытой страницы может не вернуться никогда.</summary>
+    /// <summary>The measurement in progress; null — none. A profile change forgets it: a capture of a closed page may never return.</summary>
     private object? _sampling;
-    /// <summary>Номер последней показанной картинки: проявление прежней, оборванное новой, ничего больше не прячет.</summary>
+    /// <summary>Number of the last shown picture: the fade-in of the previous one, cut off by a new one, hides nothing any more.</summary>
     private int _frameShow;
-    /// <summary>Прошлый замер стартовой: рамка меняется, только когда два подряд одинаковы.</summary>
+    /// <summary>Previous measurement of the start page: the frame changes only when two in a row are equal.</summary>
     private (FramePicture Picture, bool Light)? _lastSample;
     private DateTime? _startLoadedAt;
-    /// <summary>Стартовая сообщила, что обои на месте: дорисовки остаётся ждать меньше.</summary>
+    /// <summary>The start page reported the wallpaper is in place: less waiting is left for rendering to finish.</summary>
     private bool _wallpaperShown;
-    // Когда стартовая стала видна (переключились на неё) и когда показали окно (из трея, из свёрнутого): спрятанная страница
-    // не рисуется, и первые снимки после показа — пустые или старые. Считать страницу «дорисованной» можно только от позднего из трёх.
+    // When the start page became visible (switched to it) and when the window was shown (from tray, from minimized): a hidden page
+    // is not rendered, and the first captures after showing are empty or stale. The page counts as "rendered" only from the latest of the three.
     private DateTime _homeShownAt, _windowShownAt;
     private bool _tintErrorLogged;
     private int _tintGeneration;
     private double? _shadeTarget, _solidTarget;
 
-    /// <summary>Слой рамки на самом дне окна (первым ребёнком Root). Зовётся до остальной разметки.</summary>
+    /// <summary>Frame layer at the very bottom of the window (first child of Root). Called before the rest of the layout.</summary>
     private void BuildFrame()
     {
-        // Прозрачность — только через Motion (композиция): Opacity разметки с ней перемножается, и Fade не проявит картинку.
+        // Transparency only through Motion (composition): layout Opacity is multiplied with it, and Fade would not reveal the picture.
         _frameA = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
         _frameB = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
         Motion.SetOpacity(_frameA, 0);
@@ -54,7 +54,7 @@ public sealed partial class MainWindow
         foreach (var e in new UIElement[] { _frameA, _frameB, _frameShade, _frameSolid }) _frameBg.Children.Add(e);
         Root.Children.Insert(0, _frameBg);
 
-        // Окно показали (запуск в трее, из свёрнутого): пока оно было скрыто, замеры пропускались — начать серию заново.
+        // The window was shown (start in tray, from minimized): measurements were skipped while hidden — restart the series.
         AppWindow.Changed += (_, e) =>
         {
             if (!e.DidVisibilityChange && !e.DidPresenterChange) return;
@@ -68,14 +68,14 @@ public sealed partial class MainWindow
     private bool WindowShowing()
     {
         try { return AppWindow is { IsVisible: true } && _presenter?.State != Microsoft.UI.Windowing.OverlappedPresenterState.Minimized; }
-        catch { return false; } // окно уже закрыто
+        catch { return false; } // the window is already closed
     }
 
-    /// <summary>Смена вида рамки — в журнал открытия (OpenTrace): что изменилось и кто это вызвал.</summary>
-    private void TraceFrameChange(string what, string why) => OpenTrace.Step($"рамка окна {_vw}: {what} — {why}");
+    /// <summary>A change of the frame look goes to the open trace (OpenTrace): what changed and who caused it.</summary>
+    private void TraceFrameChange(string what, string why) => OpenTrace.Step($"window frame {_vw}: {what} — {why}");
 
     /// <summary>
-    /// Журнал открытия: сделанное сейчас дошло до экрана. Rendering приходит перед кадром, поэтому считается второй: первый кадр уже отдан.
+    /// Open trace: what was just done reached the screen. Rendering comes before a frame, so the second one counts: the first frame is already out.
     /// </summary>
     internal static void TraceFrame(string step)
     {
@@ -89,7 +89,7 @@ public sealed partial class MainWindow
         CompositionTarget.Rendering += Next;
     }
 
-    /// <summary>Прозрачность слоя рамки: в видимом окне — плавно, в скрытом — сразу (анимация там может не дойти до конца).</summary>
+    /// <summary>Frame layer transparency: smooth in a visible window, instant in a hidden one (an animation there may never finish).</summary>
     private void FrameFade(UIElement e, float to, int ms, Action? done = null)
     {
         if (WindowShowing() && !_cloaked) { Motion.Fade(e, to, TimeSpan.FromMilliseconds(ms), done); return; }
@@ -98,8 +98,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Сила окрашивания: затемнение поверх картинки. В полную силу — на стартовой странице; светлые страницы не окрашивают совсем.
-    /// Анимацию запускаем, только если цель другая: ApplyTint зовут часто, а каждая новая анимация перерисовывает весь фон.
+    /// Tint strength: darkening over the picture. Full strength on the start page; light pages are not tinted at all.
+    /// The animation starts only if the target differs: ApplyTint is called often, and every new animation redraws the whole background.
     /// </summary>
     private void ApplyTint([CallerMemberName] string why = "")
     {
@@ -112,39 +112,39 @@ public sealed partial class MainWindow
         if (_shadeTarget is not { } st || Math.Abs(st - shade) > 0.001)
         {
             _shadeTarget = shade;
-            TraceFrameChange($"затемнение картинки -> {shade:0.00}", why);
+            TraceFrameChange($"picture darkening -> {shade:0.00}", why);
             FrameFade(_frameShade, (float)shade, 220);
         }
         var color = ColorText.Parse(_ui.FrameColor, Look.Bar);
         if (_frameSolid.Background is SolidColorBrush b && b.Color != color)
         {
             b.Color = color;
-            TraceFrameChange($"цвет -> {color}", why);
+            TraceFrameChange($"color -> {color}", why);
         }
         var solid = onStart ? 0.0 : 1.0;
         if (_solidTarget != solid)
         {
             _solidTarget = solid;
-            TraceFrameChange($"сплошной цвет -> {solid:0}", why);
+            TraceFrameChange($"solid color -> {solid:0}", why);
             FrameFade(_frameSolid, (float)solid, 220);
         }
     }
 
     /// <summary>
-    /// Новая картинка рамки плавно проявляется поверх старой. Окна ещё не видно или профиль как раз сменяется — встаёт сразу
+    /// A new frame picture fades in smoothly over the old one. Window not yet visible or profile just changing — it is set at once
     /// (<see cref="FrameFade"/>).
     /// </summary>
     private void ShowFramePicture(FramePicture picture, string why)
     {
-        TraceFrameChange("новая картинка", why);
+        TraceFrameChange("new picture", why);
         _framePicture = picture;
         var (front, back) = _frameFrontA ? (_frameA, _frameB) : (_frameB, _frameA);
-        // Новая — выше старой в стопке; старая остаётся непрозрачной, пока новая не проявилась.
+        // The new one is above the old one in the stack; the old one stays opaque until the new one has faded in.
         _frameBg.Children.Remove(back);
         _frameBg.Children.Insert(2, back);
         back.Source = picture.ToBitmap();
-        // Картинки сменились чаще, чем за 280 мс: SetOpacity обрывает прежнее проявление, и его «готово» прятало бы новую картинку,
-        // а «готово» новой — прежнюю: рамка оставалась совсем без картинки.
+        // Pictures changed more often than every 280 ms: SetOpacity cuts off the previous fade-in, and its "done" would hide the new picture,
+        // and the new one's "done" the previous: the frame was left with no picture at all.
         var show = ++_frameShow;
         Motion.SetOpacity(front, 1);
         Motion.SetOpacity(back, 0);
@@ -153,10 +153,10 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Окрашивание после переключения или загрузки стартовой, показа окна: замеры, пока снимок не зафиксирован — сначала
-    /// чаще, потом раз в 1,5 с, как таймер WPF-версии. Раньше серия была одна, на 4 с: если окно
-    /// в это время было скрыто (запуск в трее) или стартовая ещё грузила обои, рамка так и оставалась неокрашенной.
-    /// Новый вызов отменяет старую серию; серия кончается, когда снимок зафиксирован или открыта вкладка.
+    /// Tinting after a switch or load of the start page, or showing the window: measurements until the capture is fixed — first
+    /// more often, then every 1.5 s, like the WPF version's timer. There used to be one series of 4 s: if the window
+    /// was hidden then (start in tray) or the start page was still loading wallpaper, the frame stayed untinted.
+    /// A new call cancels the old series; a series ends when the capture is fixed or a tab is open.
     /// </summary>
     private void QueueTint()
     {
@@ -172,7 +172,7 @@ public sealed partial class MainWindow
             {
                 await Task.Delay(delay);
                 if (generation != _tintGeneration || _frameLocked || _active != null || _ui.SidebarTint <= 0.001) return;
-                // Окно скрыто долго — ждём его показа (AppWindow.Changed начнёт серию заново), а не крутимся впустую.
+                // The window is hidden for long — wait until it is shown (AppWindow.Changed restarts the series) instead of spinning.
                 if (!WindowShowing() && DateTime.UtcNow - started > TimeSpan.FromSeconds(10)) return;
                 await SampleTintAsync();
             }
@@ -181,7 +181,7 @@ public sealed partial class MainWindow
 
     private bool _wasOnTab = true;
 
-    /// <summary>Обои стартовой загрузились: снимок, сделанный раньше (на медленном запуске — пустой фон), больше не годится.</summary>
+    /// <summary>The start page wallpaper loaded: a capture made earlier (on a slow start — an empty background) is no longer good.</summary>
     private void RetakeFrame()
     {
         _frameLocked = false;
@@ -193,16 +193,16 @@ public sealed partial class MainWindow
 
     private async Task SampleTintAsync()
     {
-        // Фон рамки берётся только со стартовой страницы и один раз: когда она загрузилась, дорисовалась и перестала меняться,
-        // снимок фиксируется. До этого рамка не меняется: в ней картинка с прошлого раза (frame.png), и первые, недорисованные снимки
-        // её только портили бы. Дорисованная стартовая такая же — не меняется и потом.
+        // The frame background is taken only from the start page and once: when it has loaded, rendered and stopped changing,
+        // the capture is fixed. Until then the frame does not change: it holds the picture from last time (frame.png), and the first, half-rendered captures
+        // would only spoil it. A rendered start page is the same — it does not change later either.
         if (_frameLocked || _ui.SidebarTint <= 0.001 || _sampling != null || !WindowShowing()) return;
         if (_active != null || _startLoadedAt is not { } loaded || _home is not { } home || home.CoreWebView2 is not { } cw) return;
         var now = DateTime.UtcNow;
-        // От позднего из трёх: загрузилась, стала видна, показали окно. До этого страница могла не рисоваться.
+        // From the latest of three: loaded, became visible, window shown. Before that the page may not have been rendering.
         var since = new[] { loaded, _homeShownAt, _windowShownAt }.Max();
         var settled = now - since > TimeSpan.FromSeconds(_wallpaperShown ? 1.5 : 2.5);
-        // Страница всё ещё меняется (часы, догружаются обои) — дольше этого не ждём: фиксируем, что есть.
+        // The page is still changing (clock, wallpaper still loading) — no waiting longer than this: fix what there is.
         var final = now - since > TimeSpan.FromSeconds(12);
         var sampling = _sampling = new object();
         var generation = _tintGeneration;
@@ -222,16 +222,16 @@ public sealed partial class MainWindow
             if (shot is not { } sample || _frameLocked || _active != null || _home != home || MaximizedFrame != maximized) return;
             var stable = _lastSample is { } last && last.Light == sample.Light && last.Picture.Same(sample.Picture);
             _lastSample = sample;
-            // Пока снимали, серию начали заново (обои пришли) — этот снимок устарел, его не фиксируем.
+            // While capturing, the series was restarted (wallpaper arrived) — this capture is stale, not fixed.
             if (!settled || !(stable || final) || generation != _tintGeneration) return;
             _frameLocked = true;
             var (picture, light) = sample;
             if (light)
             {
-                TraceFrameChange("не окрашивается", "стартовая дорисована, она светлая");
+                TraceFrameChange("not tinted", "start page rendered, it is light");
                 _frameLight = true;
                 ApplyTint();
-                if (!IsRegular) return; // картинки профиля меняют только его окна
+                if (!IsRegular) return; // only the profile's windows change its pictures
                 _savedFrames = SavedFrames.None;
                 Session.Files?.Delete(FramePicture.File);
                 Session.Files?.Delete(FramePicture.WindowFile);
@@ -239,11 +239,11 @@ public sealed partial class MainWindow
             }
             var changed = _framePicture is not { } shown || _frameLight || !shown.Same(picture);
             var difference = _framePicture?.Difference(picture);
-            var text = $"стартовая дорисована, отличие от картинки в рамке: {(difference is { } d ? $"среднее {d.Mean:0.0}, наибольшее {d.Max} из 255" : "картинки не было")}";
+            var text = $"start page rendered, difference from the frame picture: {(difference is { } d ? $"mean {d.Mean:0.0}, max {d.Max} of 255" : "there was no picture")}";
             if (!changed)
             {
-                OpenTrace.Step($"рамка окна {_vw}: не меняется — {text}");
-                if (_savedFrames.Own(maximized) == null) await SaveFrameAsync(picture, maximized); // была показана картинка окна другого вида
+                OpenTrace.Step($"window frame {_vw}: unchanged — {text}");
+                if (_savedFrames.Own(maximized) == null) await SaveFrameAsync(picture, maximized); // the picture of the other window kind was shown
                 return;
             }
             _frameLight = false;
@@ -253,7 +253,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            // Страница ещё не готова — попробуем при следующем замере. В журнал — только первый сбой за сеанс профиля.
+            // The page is not ready yet — try at the next measurement. Only the first failure per profile session is logged.
             if (!_tintErrorLogged) { _tintErrorLogged = true; Journal.Log(ex); }
         }
         finally { if (_sampling == sampling) _sampling = null; }
@@ -264,7 +264,7 @@ public sealed partial class MainWindow
         try
         {
             if (!IsRegular || Session.Files is not { } files) return;
-            // Дополнительное окно другого размера не переписывает картинку основного: окна перекрашивали бы друг друга.
+            // An extra window of another size does not overwrite the primary one's picture: the windows would repaint each other.
             if (!_isPrimary && _savedFrames.Own(maximized) is { } own && own.H != picture.H) return;
             _savedFrames = _savedFrames.With(maximized, picture);
             var png = await picture.ToPngAsync();
@@ -273,19 +273,19 @@ public sealed partial class MainWindow
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Окно развёрнуто или развернётся при первом показе.</summary>
+    /// <summary>The window is maximized or will be on first show.</summary>
     private bool MaximizedFrame => _maximizeOnShow || _presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Maximized;
 
-    private string SavedText => $"сохранённая ({(_savedFrames.Own(MaximizedFrame) == null ? "окна другого вида" : MaximizedFrame ? "развёрнутого окна" : "окна обычного размера")})";
+    private string SavedText => $"saved ({(_savedFrames.Own(MaximizedFrame) == null ? "of the other window kind" : MaximizedFrame ? "of a maximized window" : "of a normal-size window")})";
 
-    /// <summary>Окно развернули или вернули к обычному размеру раньше, чем снята стартовая (так открывается профиль): поставить картинку этого вида.</summary>
+    /// <summary>The window was maximized or restored before the start page was captured (that is how a profile opens): set the picture of this kind.</summary>
     private void UseOwnFrame()
     {
         if (_closed || _frameLocked || _framePicture is not { } shown || shown != _savedFrames.Own(!MaximizedFrame)) return;
         if (_savedFrames.Own(MaximizedFrame) is { } own) ShowFramePicture(own, SavedText);
     }
 
-    /// <summary>Открыли профиль или новое окно: рамка сразу такая, какой была в прошлый раз (<see cref="_savedFrames"/>), без проявления.</summary>
+    /// <summary>A profile or a new window was opened: the frame is at once as it was last time (<see cref="_savedFrames"/>), without fade-in.</summary>
     private void OpenFrame()
     {
         ForgetFrame();
@@ -294,7 +294,7 @@ public sealed partial class MainWindow
         _wasOnTab = true;
         if (_savedFrames.For(MaximizedFrame) is { } saved) { ShowFramePicture(saved, SavedText); return; }
         if (_framePicture == null) return;
-        TraceFrameChange("картинка убрана", "у профиля её нет");
+        TraceFrameChange("picture removed", "the profile has none");
         _framePicture = null;
         _frameShow++;
         foreach (var image in new[] { _frameA, _frameB })
@@ -304,7 +304,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Профиль закрывается: замеры его стартовой забываются. Картинка остаётся, пока новый профиль не поставит свою.</summary>
+    /// <summary>The profile is closing: measurements of its start page are forgotten. The picture stays until the new profile sets its own.</summary>
     private void ForgetFrame()
     {
         _lastSample = null;
@@ -316,7 +316,7 @@ public sealed partial class MainWindow
         _sampling = null;
     }
 
-    /// <summary>Сменили адрес стартовой: открыть новую и снять с неё рамку заново.</summary>
+    /// <summary>The start page address changed: open the new one and take the frame from it again.</summary>
     private void ReloadStartPage()
     {
         _frameLocked = false;

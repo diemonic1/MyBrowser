@@ -6,8 +6,8 @@ using System.Text.Json.Serialization;
 namespace MyBrowser;
 
 /// <summary>
-/// Данные профиля глазами синхронизации: превращает их в отдельные записи (приложение, закладка, страница истории)
-/// и обратно. Объекты приложений и закладок при применении остаются прежними — на них держатся открытые окна.
+/// Profile data as sync sees it: turns it into separate records (an app, a bookmark, a history page)
+/// and back. App and bookmark objects stay the same when applying: open windows rely on them.
 /// </summary>
 public sealed class SyncProfile
 {
@@ -18,7 +18,7 @@ public sealed class SyncProfile
     public List<BookmarkNode> Bar { get; set; } = new();
     public List<HistoryEntry> History { get; set; } = new();
     public List<string> Pinned { get; set; } = new();
-    /// <summary>Расширения, удалённые из этого профиля.</summary>
+    /// <summary>Extensions removed from this profile.</summary>
     public HashSet<string> HiddenExtensions { get; set; } = new();
 
     public static readonly JsonSerializerOptions Json = new()
@@ -44,16 +44,16 @@ public sealed class SyncProfile
         [JsonPropertyName("s")] public string? Site { get; set; }
     }
 
-    // ───────────────────────────── данные → записи ─────────────────────────────
+    // ───────────────────────────── data → records ─────────────────────────────
 
     public static string Text<T>(T value) => JsonSerializer.Serialize(value, Json);
 
-    /// <summary>Приложения, закладки, закреплённые и удалённые из профиля расширения.</summary>
+    /// <summary>Apps, bookmarks, pinned and removed-from-profile extensions.</summary>
     public Dictionary<string, string> Capture()
     {
         var map = new Dictionary<string, string>();
         foreach (var s in Sites)
-            // Места попапов и окон — у каждого устройства свои: они зависят от его экрана.
+            // Popup and window positions are per device: they depend on its screen.
             map["site/" + s.Id] = Text(new SiteConfig { Id = s.Id, Url = s.Url, Name = s.Name, IconUrl = s.IconUrl, Preload = s.Preload, KeepAlive = s.KeepAlive, Extra = s.Extra });
         if (Sites.Count > 0) map["sites"] = Text(Sites.Select(s => s.Id));
         if (Pinned.Count > 0) map["pins"] = Text(Pinned);
@@ -79,10 +79,10 @@ public sealed class SyncProfile
         return map;
     }
 
-    /// <summary>Время страницы истории из её записи.</summary>
+    /// <summary>The time of a history page from its record.</summary>
     public static long HistoryTime(string value) => JsonSerializer.Deserialize<Hi>(value, Json)?.Time ?? 0;
 
-    /// <summary>У каждой закладки свой Id: повтор (испорченный файл) получает новый.</summary>
+    /// <summary>Every bookmark has its own Id: a duplicate (corrupt file) gets a new one.</summary>
     public static void FixIds(List<BookmarkNode> bar)
     {
         var seen = new HashSet<string>();
@@ -90,7 +90,7 @@ public sealed class SyncProfile
             if (string.IsNullOrEmpty(n.Id) || !seen.Add(n.Id)) seen.Add(n.Id = Guid.NewGuid().ToString("N"));
     }
 
-    /// <summary>Копия для разбора в фоне: пока она разбирается, пользователь может менять оригинал.</summary>
+    /// <summary>A copy for processing in the background: while it is processed the user may change the original.</summary>
     public SyncProfile Copy()
     {
         static List<BookmarkNode> CopyNodes(List<BookmarkNode> list) => list.Select(n => new BookmarkNode
@@ -108,11 +108,11 @@ public sealed class SyncProfile
         };
     }
 
-    // ───────────────────────────── записи → данные ─────────────────────────────
+    // ───────────────────────────── records → data ─────────────────────────────
 
     private static List<string> Ids(string? json) => json == null ? [] : JsonSerializer.Deserialize<List<string>>(json, Json) ?? [];
 
-    /// <summary>По списку порядка; чего в нём нет — в конец, по Id (на всех устройствах одинаково).</summary>
+    /// <summary>By the order list; what is not in it goes to the end, by Id (the same on all devices).</summary>
     private static List<T> Ordered<T>(IEnumerable<T> items, Func<T, string> id, List<string> order)
     {
         var place = new Dictionary<string, int>();
@@ -120,7 +120,7 @@ public sealed class SyncProfile
         return items.OrderBy(x => place.GetValueOrDefault(id(x), int.MaxValue)).ThenBy(id, StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>Применяет изменения с других устройств (значение null — удалить).</summary>
+    /// <summary>Applies changes from other devices (value null: delete).</summary>
     public void Apply(IReadOnlyDictionary<string, string?> changes)
     {
         if (changes.Keys.Any(k => k == "sites" || k.StartsWith("site/", StringComparison.Ordinal)))
@@ -173,8 +173,8 @@ public sealed class SyncProfile
                 parents[id] = r.Parent;
             }
         }
-        // Папку удалили на одном устройстве, а на другом в неё положили закладку, или две папки переложили друг в друга —
-        // закладки не пропадают, а встают на панель.
+        // A folder was deleted on one device while on another a bookmark was put into it, or two folders were moved into each other:
+        // the bookmarks do not disappear but go to the bar.
         foreach (var id in nodes.Keys.OrderBy(x => x, StringComparer.Ordinal))
         {
             var seen = new HashSet<string> { id };
@@ -202,11 +202,11 @@ public sealed class SyncProfile
         History = items.Values.OrderByDescending(h => h.TimeUtc).Take(HistoryMax).ToList();
     }
 
-    // ───────────────────────────── первая синхронизация ─────────────────────────────
+    // ───────────────────────────── first sync ─────────────────────────────
 
     /// <summary>
-    /// Первая синхронизация с заполненным облаком: такие же приложения (по адресу) и закладки (та же папка, название и адрес)
-    /// получают Id облачных — иначе они удвоились бы. Меняет Id прямо в данных профиля; true — что-то поменялось.
+    /// First sync with a non-empty cloud: identical apps (by address) and bookmarks (same folder, title and address)
+    /// get the cloud Ids, otherwise they would double. Changes Ids right in the profile data; true: something changed.
     /// </summary>
     public bool AdoptIds(IReadOnlyDictionary<string, SyncItem> remote)
     {

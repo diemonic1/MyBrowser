@@ -1,12 +1,12 @@
 namespace MyBrowser.Next;
 
-/// <summary>Меню приложения (правая кнопка по иконке на любой панели): те же пункты, что в WPF-версии.</summary>
+/// <summary>App menu (right click on an icon on either panel): the same items as in the WPF version.</summary>
 public static class AppMenu
 {
-    /// <summary>Меню открыто: панель и список «⋯» в это время не прячутся.</summary>
+    /// <summary>The menu is open: the panel and the "⋯" list do not hide meanwhile.</summary>
     public static bool IsOpen { get; private set; }
 
-    /// <summary>Меню у курсора (<paramref name="at"/> — точка в иконке), как в WPF-версии; у края экрана оно не уходит за него.</summary>
+    /// <summary>Menu at the cursor (<paramref name="at"/> is a point in the icon), as in the WPF version; at the screen edge it does not go past it.</summary>
     public static void Show(Site site, Microsoft.UI.Xaml.FrameworkElement anchor, Windows.Foundation.Point at)
     {
         Hint.HideNow();

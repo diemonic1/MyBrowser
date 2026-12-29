@@ -1,21 +1,21 @@
 namespace MyBrowser;
 
 /// <summary>
-/// Сколько данных движка профиля с паролем уже распаковано: полоска на месте страницы. Распаковка только складывает числа, а считает и рисует
-/// тот, кто спрашивает, — её саму это не замедляет.
-/// Сколько всего байт внутри архива, до конца чтения неизвестно. Поэтому доля — это «сколько прочитано от архива» × «сколько из прочитанного
-/// уже записано»: чтение обгоняет запись на десятки мегабайт, и одно без другого врало бы.
+/// How much engine data of a password-protected profile is already unpacked: the bar in place of the page. Unpacking only adds numbers, and whoever
+/// asks does the counting and drawing, so it does not slow unpacking down.
+/// The total number of bytes inside the archive is unknown until reading ends. So the fraction is "how much of the archive is read" × "how much of what is read
+/// is already written": reading runs tens of megabytes ahead of writing, and one without the other would lie.
 /// </summary>
 public sealed class UnpackProgress
 {
-    /// <summary>Создать файл в папке EFS долго при любом размере (docs/ARCHITECTURE.md, п. 60): мелкий файл весит не только своими байтами.</summary>
+    /// <summary>Creating a file in an EFS folder takes long at any size (docs/ARCHITECTURE.md, item 60): a small file weighs more than its bytes.</summary>
     private const long FileCost = 256 * 1024;
 
     private readonly object _lock = new();
     private long _taken, _written, _end;
     private double _read, _shown;
 
-    /// <summary>От 0 до 1, назад не идёт; null — распаковка ещё не началась (ждёт, пока запечатается прошлый сеанс).</summary>
+    /// <summary>From 0 to 1, never goes back; null: unpacking has not started yet (waiting for the previous session to be sealed).</summary>
     public double? Value
     {
         get
@@ -29,19 +29,19 @@ public sealed class UnpackProgress
         }
     }
 
-    /// <param name="end">Где в файле архива кончаются данные: дальше — случайный хвост, его не читают.</param>
+    /// <param name="end">Where the data ends in the archive file: after it is the random tail, which is not read.</param>
     internal void Start(long end)
     {
         lock (_lock) _end = Math.Max(1, end);
     }
 
-    /// <summary>Архив прочитан до этого места.</summary>
+    /// <summary>The archive is read up to this point.</summary>
     internal void ReadTo(long position)
     {
         lock (_lock) _read = Math.Max(_read, Math.Min(1, (double)position / _end));
     }
 
-    /// <summary>Файл пошёл в работу.</summary>
+    /// <summary>A file went into work.</summary>
     internal void Take(long length)
     {
         lock (_lock) _taken += length + FileCost;
@@ -52,10 +52,10 @@ public sealed class UnpackProgress
         lock (_lock) _written += bytes;
     }
 
-    /// <summary>Файл закрыт и лежит на диске.</summary>
+    /// <summary>A file is closed and on disk.</summary>
     internal void FileDone() => Wrote(FileCost);
 
-    /// <summary>Всё записано.</summary>
+    /// <summary>Everything is written.</summary>
     internal void Finish()
     {
         lock (_lock) (_end, _shown) = (Math.Max(1, _end), 1);

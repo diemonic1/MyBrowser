@@ -8,8 +8,8 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Этап 7 плана: загрузки. Менеджер — Downloads.cs (данные и движок), список — DownloadsPanel.cs, здесь: кнопка справа от строки
-// адреса со счётчиком идущих загрузок, короткое сообщение «Скачивается / Скачано», подключение страниц к менеджеру.
+// Plan stage 7: downloads. Manager — Downloads.cs (data and engine), list — DownloadsPanel.cs, here: the button right of the address
+// bar with a counter of running downloads, the short "Downloading / Downloaded" notice, hooking pages to the manager.
 public sealed partial class MainWindow
 {
     private Grid _downloadsButton = null!;
@@ -22,10 +22,10 @@ public sealed partial class MainWindow
     private int _noticeVersion;
     private bool _noticeHovered;
 
-    /// <summary>Фоновые вкладки, открытые только ради «Скачать снова»: закрываются, когда загрузка началась.</summary>
+    /// <summary>Background tabs opened only for "Download again": closed once the download starts.</summary>
     private readonly HashSet<BrowserTab> _retryTabs = new();
 
-    /// <summary>Кнопка в панели навигации (после строки адреса). Зовётся из BuildToolbar с готовым bar.</summary>
+    /// <summary>Button in the navigation bar (after the address bar). Called from BuildToolbar with the ready bar.</summary>
     private void BuildDownloadsButton(Grid bar)
     {
         var size = _ui.AddressBarIconSize;
@@ -56,10 +56,10 @@ public sealed partial class MainWindow
         Hint.Attach(_downloadsButton, () => WindowDownloads.ActiveCount > 0 ? L.T("downloads.button_active_tip", ("count", WindowDownloads.ActiveCount)) : L.T("downloads.title"), this, () => HintSide.Below);
     }
 
-    /// <summary>Слои над страницей: список загрузок и короткое сообщение. Зовётся из BuildOverlays.</summary>
+    /// <summary>Layers above the page: the downloads list and the short notice. Called from BuildOverlays.</summary>
     private void BuildDownloadsOverlay()
     {
-        if (_isPrimary) // менеджер загрузок один на программу
+        if (_isPrimary) // one download manager per program
         {
             Downloads.Init(DispatcherQueue);
             Downloads.Hwnd = _hwnd;
@@ -84,7 +84,7 @@ public sealed partial class MainWindow
         Grid.SetRow(_downloadNotice, 3);
         Grid.SetColumn(_downloadNotice, 1);
         Root.Children.Add(_downloadNotice);
-        // Под курсором сообщение не исчезает (как в WPF-версии): уйдёт через секунду после того, как курсор ушёл.
+        // The notice does not disappear under the cursor (as in the WPF version): it goes a second after the cursor leaves.
         _downloadNotice.PointerEntered += (_, _) => _noticeHovered = true;
         _downloadNotice.PointerExited += (_, _) =>
         {
@@ -100,11 +100,11 @@ public sealed partial class MainWindow
         UpdateDownloadsButton();
     }
 
-    /// <summary>Загрузки, которые показывает это окно: открытого профиля, а пока открыта страница инкогнито или другого профиля — её владельца.</summary>
+    /// <summary>Downloads this window shows: of the open profile, or, while an incognito or other profile page is open, of its owner.</summary>
     private DownloadList WindowDownloads => ActiveOther?.Downloads ?? ActiveIncognito?.Downloads ?? Downloads.Open;
     private DownloadList? _watchedDownloads;
 
-    /// <summary>Следить за списком, который показывает окно; у инкогнито после падения движка он новый.</summary>
+    /// <summary>Follow the list the window shows; incognito has a new one after an engine crash.</summary>
     private void WatchDownloads()
     {
         if (_watchedDownloads != null) _watchedDownloads.Changed -= UpdateDownloadsButton;
@@ -127,7 +127,7 @@ public sealed partial class MainWindow
     private Image? _downloadsImage;
     private string? _downloadsIconKey = "";
 
-    /// <summary>Значок кнопки: своя картинка пользователя (data-адрес) или стандартная стрелка Assets\download.png; нет файла — глиф.</summary>
+    /// <summary>Button icon: the user's own picture (data address) or the standard arrow Assets\download.png; no file — a glyph.</summary>
     private async void ApplyDownloadsIcon()
     {
         var key = _ui.DownloadButtonIcon ?? "";
@@ -146,7 +146,7 @@ public sealed partial class MainWindow
                 var file = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "download.png");
                 if (System.IO.File.Exists(file)) source = new BitmapImage(new Uri(file));
             }
-            if (key != _downloadsIconKey) return; // за время загрузки настройку сменили
+            if (key != _downloadsIconKey) return; // the setting changed while loading
             if (source == null) { if (_downloadsImage != null) _downloadsImage.Visibility = Visibility.Collapsed; _downloadsGlyph.Visibility = Visibility.Visible; return; }
             if (_downloadsImage == null)
             {
@@ -175,12 +175,12 @@ public sealed partial class MainWindow
         _downloadsBadgeText.Text = active > 99 ? "99+" : active.ToString();
     }
 
-    // ───────────────────────────── страницы ─────────────────────────────
+    // ───────────────────────────── pages ─────────────────────────────
 
-    /// <summary>Загрузки страницы — в менеджер. Для вкладки, открытой ради «Скачать снова», вкладка закрывается, когда загрузка началась.</summary>
+    /// <summary>Page downloads go to the manager. A tab opened for "Download again" is closed once the download starts.</summary>
     private void WireDownloads(CoreWebView2 cw, TabContext context, BrowserTab? tab, Func<nint>? window = null)
     {
-        // Основное окно, от которого обычно открывается «Сохранить как», при работе в инкогнито или в окне другого профиля бывает спрятано.
+        // The primary window, from which "Save as" usually opens, is sometimes hidden when working in incognito or in another profile's window.
         if (window == null && !context.IsOpenProfile) window = () => Host(tab)._hwnd;
         if (tab == null)
         {
@@ -200,12 +200,12 @@ public sealed partial class MainWindow
         _retryTabs.Add(tab);
     }
 
-    // ───────────────────────────── сообщение ─────────────────────────────
+    // ───────────────────────────── notice ─────────────────────────────
 
-    /// <summary>Короткое сообщение в правом верхнем углу страницы: загрузка началась / закончилась (щелчок — открыть).</summary>
+    /// <summary>Short notice at the top right of the page: download started / finished (click to open).</summary>
     private void ShowDownloadNotice(DownloadRecord d, bool finished)
     {
-        // Сообщение — только в одном окне: с которым работают, а о загрузке инкогнито — в окне инкогнито.
+        // The notice is in one window only: the one in use, and for an incognito download in the incognito window.
         if ((d.List?.Owner is { } owner ? HostFor(owner) : Focused) != this || !AppWindow.IsVisible || _presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized || _downloadsPanel.IsOpen) return;
         var (glyph, title) = !finished ? ("", L.T("downloads.toast_started"))
             : d.State == DownloadState.Completed ? ("", L.T("downloads.toast_completed")) : ("", L.T("downloads.toast_failed"));
@@ -257,7 +257,7 @@ public sealed partial class MainWindow
         if (_downloadNotice.Visibility != Visibility.Visible) return;
         Motion.Fade(_downloadNotice, 0, TimeSpan.FromMilliseconds(250), () =>
         {
-            if (version == _noticeVersion) _downloadNotice.Visibility = Visibility.Collapsed; // за это время показали новое — не трогать
+            if (version == _noticeVersion) _downloadNotice.Visibility = Visibility.Collapsed; // a new one was shown meanwhile — leave it
         });
     }
 }

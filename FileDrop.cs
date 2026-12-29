@@ -10,15 +10,15 @@ using Windows.ApplicationModel.DataTransfer;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Файлы, которые тащат над страницей. Если отдать перенос движку как обычно, картинку у курсора рисуют двое: WinUI и сам движок —
-/// вторая, сероватая, отстаёт и дёргается (docs/ARCHITECTURE.md, п. 54). Поэтому движок о переносе файлов не узнаёт: страница получает
-/// их через DevTools (Input.dispatchDragEvent) — это настоящие события с настоящими файлами. Текст и ссылки идут прежним путём.
+/// Files dragged over a page. If the drag is handed to the engine as usual, two draw the picture at the cursor: WinUI and the engine itself,
+/// and the second, greyish one lags and jerks (docs/ARCHITECTURE.md, item 54). So the engine does not learn about the file drag: the page gets
+/// the files via DevTools (Input.dispatchDragEvent), which gives real events with real files. Text and links take the old route.
 /// </summary>
 internal sealed class FileDrop(WebView2 view)
 {
     private const string Message = "mb:file-drag:";
 
-    // Примет ли страница файл, видно только по её обработчикам: смотрим после них, даже если сайт остановил событие.
+    // Whether the page accepts a file is visible only from its handlers: we look after them, even if the site stopped the event.
     internal const string Script = """
         (function () {
           if (window.__mbFileDropOn) return;
@@ -26,8 +26,8 @@ internal sealed class FileDrop(WebView2 view)
           var last = '', wv = window.chrome && window.chrome.webview;
           if (!wv) return;
           function tell(s) { if (s !== last) { last = s; wv.postMessage('mb:file-drag:' + s); } }
-          // Файл унесли со страницы: программа завершает перенос «броском» со всеми клавишами сразу (Leave). Сайт его не видит,
-          // а получает обычное dragleave.
+          // The file was taken off the page: the program ends the drag with a "drop" with all modifier keys at once (Leave). The site does not see it
+          // and gets an ordinary dragleave.
           function gone(e) { return e.isTrusted && e.ctrlKey && e.altKey && e.shiftKey && e.metaKey; }
           function hide(e) { e.preventDefault(); e.stopImmediatePropagation(); }
           window.addEventListener('dragenter', function (e) { last = ''; if (gone(e)) hide(e); }, true);
@@ -48,7 +48,7 @@ internal sealed class FileDrop(WebView2 view)
         })();
         """;
 
-    /// <summary>Что сделать с файлами, если странице они не нужны (подпись у курсора и действие); null — открыть файл вместо страницы.</summary>
+    /// <summary>What to do with files if the page does not need them (label at the cursor and action); null: open the file instead of the page.</summary>
     public Func<string[], (string Caption, Action Run)?>? Unwanted { get; set; }
 
     private (string Caption, Action Run)? _instead;
@@ -65,7 +65,7 @@ internal sealed class FileDrop(WebView2 view)
     {
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(Script);
         cw.WebMessageReceived += (_, e) => OnMessage(e);
-        var frames = new HashSet<CoreWebView2Frame>(); // держим ссылки: иначе сборщик мусора уберёт рамку вместе с обработчиком
+        var frames = new HashSet<CoreWebView2Frame>(); // keep references: otherwise the garbage collector removes the frame together with the handler
         cw.FrameCreated += (_, e) =>
         {
             var frame = e.Frame;
@@ -79,11 +79,11 @@ internal sealed class FileDrop(WebView2 view)
     {
         if (_files == null) return;
         string? m = null;
-        try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+        try { m = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
         if (m != null && m.StartsWith(Message, StringComparison.Ordinal)) _state = m[Message.Length..];
     }
 
-    /// <summary>Файл вошёл на страницу. false — это не файлы с диска, пусть принимает движок.</summary>
+    /// <summary>A file entered the page. false: these are not files from disk, let the engine take them.</summary>
     public bool Enter(DragEventArgs e)
     {
         _files = null;
@@ -91,7 +91,7 @@ internal sealed class FileDrop(WebView2 view)
         _files = files;
         _instead = Unwanted?.Invoke(files);
         _mask = 1 | (e.AllowedOperations.HasFlag(DataPackageOperation.Link) ? 2 : 0) | (e.AllowedOperations.HasFlag(DataPackageOperation.Move) ? 16 : 0);
-        _state = "yes"; // пока страница не ответила
+        _state = "yes"; // until the page has answered
         _next = null;
         _queue = ZoomAsync(_queue);
         Send("dragEnter", e.GetPosition(view));
@@ -102,7 +102,7 @@ internal sealed class FileDrop(WebView2 view)
     public bool Over(DragEventArgs e)
     {
         if (_files == null) return false;
-        _next = e.GetPosition(view); // не успели отправить прежнее место — уйдёт сразу новое, очередь не копится
+        _next = e.GetPosition(view); // the previous position was not sent yet: the new one goes at once, no queue builds up
         if (!_sending) _ = MoveAsync();
         Answer(e);
         return true;
@@ -118,7 +118,7 @@ internal sealed class FileDrop(WebView2 view)
         return true;
     }
 
-    /// <summary>Перенос закончился без броска. «dragCancel» движок пропускает мимо: страница не получает dragleave и считает, что файл ещё над ней.</summary>
+    /// <summary>The drag ended without a drop. The engine ignores "dragCancel": the page gets no dragleave and thinks the file is still over it.</summary>
     private void End() => Send("drop", _at, modifiers: 15);
 
     public bool Drop(DragEventArgs e)
@@ -129,7 +129,7 @@ internal sealed class FileDrop(WebView2 view)
         Answer(e);
         if (_state == "open")
         {
-            // Странице файл не нужен — открываем его, как делает любой браузер.
+            // The page does not need the file: open it, as any browser does.
             End();
             try
             {
@@ -143,7 +143,7 @@ internal sealed class FileDrop(WebView2 view)
         return true;
     }
 
-    /// <summary>Бросает файл в середину страницы сама программа (поиск по картинке). false — страница за 10 секунд так и не согласилась его принять.</summary>
+    /// <summary>The program itself drops a file in the middle of the page (image search). false: the page did not agree to accept it in 10 seconds.</summary>
     public async Task<bool> GiveAsync(string file)
     {
         if (view.CoreWebView2 == null || _files != null) return false;
@@ -155,7 +155,7 @@ internal sealed class FileDrop(WebView2 view)
             var at = new Windows.Foundation.Point(Math.Max(1, view.ActualWidth / 2), Math.Max(1, view.ActualHeight / 2));
             _queue = ZoomAsync(_queue);
             Send("dragEnter", at);
-            // Сайт мог ещё не подключить приём файлов — повторяем движение, как при настоящем переносе.
+            // The site may not have set up file acceptance yet: repeat the movement, as in a real drag.
             for (var i = 0; i < 50 && _state != "yes"; i++)
             {
                 Send("dragOver", at);
@@ -171,10 +171,10 @@ internal sealed class FileDrop(WebView2 view)
 
     private void Answer(DragEventArgs e)
     {
-        // Всегда «копировать»: при «переместить» Проводник удалил бы файл у себя.
+        // Always "copy": with "move" Explorer would delete its file.
         e.AcceptedOperation = _state == "no" ? DataPackageOperation.None : DataPackageOperation.Copy;
         if (_state == "open" && e.DragUIOverride is { } ui) ui.Caption = _instead?.Caption ?? L.T("common.open");
-        e.Handled = true; // до движка не доходит
+        e.Handled = true; // does not reach the engine
     }
 
     private async Task MoveAsync()
@@ -192,7 +192,7 @@ internal sealed class FileDrop(WebView2 view)
         finally { _sending = false; }
     }
 
-    /// <summary>Место для DevTools — в единицах страницы: на увеличенной (Ctrl и колесо) без поправки файл попадал бы мимо. </summary>
+    /// <summary>The DevTools position is in page units: on a zoomed page (Ctrl and wheel), without a correction the file would miss. </summary>
     private async Task ZoomAsync(Task before)
     {
         await before;
@@ -218,12 +218,12 @@ internal sealed class FileDrop(WebView2 view)
         }
     }
 
-    // ───────────────────────────── пути файлов ─────────────────────────────
+    // ───────────────────────────── file paths ─────────────────────────────
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern uint DragQueryFile(nint drop, uint index, StringBuilder? name, uint size);
     [DllImport("ole32.dll")] private static extern void ReleaseStgMedium(ref STGMEDIUM medium);
 
-    /// <summary>Пути перетаскиваемых файлов и папок (CF_HDROP) — сразу, без ожидания; null — файлов на диске нет.</summary>
+    /// <summary>Paths of dragged files and folders (CF_HDROP), at once, without waiting; null: no files on disk.</summary>
     internal static string[]? Paths(DataPackageView data)
     {
         try

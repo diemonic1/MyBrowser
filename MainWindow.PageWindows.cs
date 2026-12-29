@@ -5,30 +5,30 @@ using Microsoft.Web.WebView2.Core;
 
 namespace MyBrowser.Next;
 
-// Окна, которые открывают сайты: что открыть окном (PageWindow), а что вкладкой, и что подключается к странице такого окна.
+// Windows that sites open: what to open as a window (PageWindow) and what as a tab, and what is hooked to such a window's page.
 public sealed partial class MainWindow
 {
     /// <summary>
-    /// Сайт просит именно окно (window.open с размером, местом или «popup»), а не вкладку: движок сообщает, что панель инструментов
-    /// у него показывать не надо. Окно без щелчка человека Chrome не открывает вовсе — у нас оно, как и раньше, вкладка в фоне.
+    /// The site asks for a window (window.open with size, position or "popup"), not a tab: the engine reports that its toolbar
+    /// should not be shown. Chrome does not open a window without a person's click at all — here it is, as before, a background tab.
     /// </summary>
     private static bool WantsWindow(CoreWebView2NewWindowRequestedEventArgs e)
     {
         try { return e.IsUserInitiated && !e.WindowFeatures.ShouldDisplayToolbar; }
-        catch { return false; } // признаков окна нет
+        catch { return false; } // no window features
     }
 
     /// <summary>
-    /// Открывает окно сайта отдельным окном, если это всплывающее окно или «картинка в картинке». Пустое окно тоже забирает:
-    /// что это, выяснится после открытия (<see cref="OpenBlankAsync"/>). false — обычная ссылка, её место — вкладка.
+    /// Opens a site window as a separate window if it is a pop-up or picture-in-picture. Takes an empty window too:
+    /// what it is becomes clear after opening (<see cref="OpenBlankAsync"/>). false — an ordinary link, it belongs in a tab.
     /// </summary>
-    /// <param name="context">Чья страница открывает окно: окно — её же владельца.</param>
-    /// <param name="opener">Страница, которая открывает окно.</param>
-    /// <param name="near">Окно, рядом с которым его показать.</param>
-    /// <param name="back">Показать открывшую страницу (кнопка «картинки в картинке»).</param>
+    /// <param name="context">Whose page opens the window: the window has the same owner.</param>
+    /// <param name="opener">The page opening the window.</param>
+    /// <param name="near">Window to show it next to.</param>
+    /// <param name="back">Show the opener page (the picture-in-picture button).</param>
     private bool TryOpenPageWindow(CoreWebView2NewWindowRequestedEventArgs e, PictureHint? hint, TabContext context, WebView2? opener, nint near, Action? back)
     {
-        if (VideoWindow.TryOpen(e, context, opener, near, back, ex => SayNotOpened(ex, context))) return true; // видео выносят в отдельное окно
+        if (VideoWindow.TryOpen(e, context, opener, near, back, ex => SayNotOpened(ex, context))) return true; // video is taken out into a separate window
         var picture = hint?.Take(e);
         if (picture == null && opener != null && !WantsWindow(e) && IsBlankTab(e))
         {
@@ -40,14 +40,14 @@ public sealed partial class MainWindow
         return true;
     }
 
-    /// <summary>Пустое окно без имени и размера: так движок сообщает и о window.open(""), и о «картинке в картинке».</summary>
+    /// <summary>An empty window with no name or size: that is how the engine reports both window.open("") and picture-in-picture.</summary>
     private static bool IsBlankTab(CoreWebView2NewWindowRequestedEventArgs e) =>
         (e.Uri is null or "" or "about:blank") && string.IsNullOrEmpty(e.Name);
 
     /// <summary>
-    /// Вкладка или «картинка в картинке» — заранее не узнать (Google Meet зовёт её в обход <see cref="PictureHint"/>), а пока окно
-    /// не отдано движку, открывшая страница стоит. Поэтому страница создаётся без места на экране, и сразу после этого
-    /// открывшая отвечает, её ли это «картинка».
+    /// Tab or picture-in-picture cannot be told in advance (Google Meet calls it bypassing <see cref="PictureHint"/>), and while the window
+    /// is not handed to the engine the opener page is blocked. So the page is created without a place on screen, and right after that
+    /// the opener answers whether it is its "picture".
     /// </summary>
     private async Task OpenBlankAsync(CoreWebView2NewWindowRequestedEventArgs e, TabContext context, WebView2 opener, nint near, Action? back)
     {
@@ -89,12 +89,12 @@ public sealed partial class MainWindow
             }
             var tab = OpenTab(null, context, activate: byUser, after: after, hold: !byUser, view: view);
             if (tab.Loaded != null) await tab.Loaded;
-            // Открывшая страница могла уже заполнить вкладку или отправить на адрес — до того, как к ней подключились обработчики.
+            // The opener may already have filled the tab or sent it to an address — before the handlers were attached.
             if (tab.Removed || TryCore(view) is not { } cw) return;
             var w = Host(tab);
             if (cw.Source is { Length: > 0 } url && url != "about:blank") tab.Url = url;
             if (cw.DocumentTitle is { Length: > 0 } title && title != "about:blank") tab.Title = title;
-            tab.Loading = false; // загрузка ещё идёт — о её конце сообщит NavigationCompleted
+            tab.Loading = false; // loading still goes on — NavigationCompleted reports its end
             w._strip.Refresh(tab);
             if (w._active != tab) return;
             w.UpdateReloadGlyph();
@@ -105,17 +105,17 @@ public sealed partial class MainWindow
         {
             Journal.Log(ex);
             if (window == null) DropView(view);
-            else try { window.Close(); } catch { /* уже закрыто */ }
+            else try { window.Close(); } catch { /* already closed */ }
         }
     }
 
     private void DropView(PageView view)
     {
         _pages.Children.Remove(view);
-        try { view.Close(); } catch { /* уже закрыта */ }
+        try { view.Close(); } catch { /* already closed */ }
     }
 
-    /// <summary>У страницы сейчас открыта «картинка в картинке».</summary>
+    /// <summary>The page has picture-in-picture open now.</summary>
     private static async Task<bool> HasPictureAsync(WebView2 opener)
     {
         for (var i = 0; i < 2; i++)
@@ -130,7 +130,7 @@ public sealed partial class MainWindow
     private static string SiteOf(WebView2? page)
     {
         try { return UrlUtil.HostOf(page?.CoreWebView2?.Source ?? ""); }
-        catch { return ""; } // страницу закрыли
+        catch { return ""; } // the page was closed
     }
 
     private async Task OpenPageWindowAsync(CoreWebView2NewWindowRequestedEventArgs e, (int Width, int Height)? picture, TabContext context, WebView2? opener, nint near, Action? back)
@@ -147,7 +147,7 @@ public sealed partial class MainWindow
             if (await window.StartAsync() && TryCore(window.View) is { } cw)
             {
                 AttachPageWindow(window, cw);
-                e.NewWindow = cw; // связь с открывшей страницей (window.opener, postMessage) остаётся
+                e.NewWindow = cw; // the link to the opener page (window.opener, postMessage) stays
             }
             else window.Close();
             e.Handled = true;
@@ -159,7 +159,7 @@ public sealed partial class MainWindow
             if (ex is TimeoutException && picture == null && IsWebUrl(url) && window is { IsClosed: false } late && !late.View.LeftAlone) OpenWhenLate(late, url);
             else
             {
-                try { window?.Close(); } catch { /* уже закрыто */ }
+                try { window?.Close(); } catch { /* already closed */ }
                 SayNotOpened(ex, context);
             }
         }
@@ -167,8 +167,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Движок не ответил вовремя, и открывшей странице уже сказано, что окна не будет. Адрес известен — окно остаётся и откроет его само, как только
-    /// подключится, но уже без связи с открывшей: вход, который возвращается на сайт, придётся начать заново, о чём окно и говорит.
+    /// The engine did not answer in time and the opener was already told there is no window. The address is known — the window stays and opens it itself once
+    /// connected, but without the link to the opener: a sign-in that returns to the site has to start over, and the window says so.
     /// </summary>
     private void OpenWhenLate(PageWindow window, string url)
     {
@@ -182,10 +182,10 @@ public sealed partial class MainWindow
         });
     }
 
-    /// <summary>Окно, которое просил сайт, не открылось, и само уже не откроется: заполняет его открывшая страница, а ей ответили, что окна нет.</summary>
+    /// <summary>The window a site asked for did not open and will not: the opener page fills it, and it was told there is no window.</summary>
     private void SayNotOpened(Exception ex, TabContext context)
     {
-        if (ex is OperationCanceledException || context.IsClosed) return; // закрыли сами
+        if (ex is OperationCanceledException || context.IsClosed) return; // closed by ourselves
         if ((HostFor(context) ?? this) is { _closed: false } w && w.AppWindow.IsVisible) _ = w._dialogs.ForPage().Info(L.T("page_window.not_opened_title"), L.T("page_window.not_opened_text"));
     }
 
@@ -199,8 +199,8 @@ public sealed partial class MainWindow
         cw.SourceChanged += (_, _) => window.ShowTitle(cw.Source, cw.DocumentTitle);
         ScriptDialogs.Attach(cw, () => window.IsClosed ? null : window.Dialogs, window.Reveal);
         var context = window.View.Context;
-        WireDownloads(cw, context, null, () => window.IsClosed ? 0 : window.Hwnd); // не от открывшего окна: его могли закрыть
-        // Движок показал бы уведомление Windows сам, с адресом сайта, и оно осталось бы в центре уведомлений.
+        WireDownloads(cw, context, null, () => window.IsClosed ? 0 : window.Hwnd); // not from the opener window: it may be closed
+        // The engine would show a Windows notification itself, with the site address, and it would stay in the notification center.
         if (context.IsIncognito) cw.NotificationReceived += (_, e) => e.Handled = true;
         PageMenu.Attach(cw);
         AttachImageMenu(cw, context, () => window.View, address => (HostFor(context) ?? this).OpenUrl(address, context), () => HostFor(context) ?? this, fromApp: true);
@@ -210,7 +210,7 @@ public sealed partial class MainWindow
         cw.WebMessageReceived += (_, e) =>
         {
             string? m = null;
-            try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+            try { m = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
             if (m == null) return;
             if (m.StartsWith("hk|", StringComparison.Ordinal)) OnPageKeyMessage(m, null, null);
             else if (m.StartsWith("sc|", StringComparison.Ordinal) && BrowserShortcut.Find(m[3..]) is { } found) RunWindowShortcut(window, cw, found.Shortcut.Action!);
@@ -234,7 +234,7 @@ public sealed partial class MainWindow
                 if (e.IsSuccess && IsWebUrl(cw.Source ?? "")) context.Store.RecordVisit(cw.Source!, cw.DocumentTitle ?? "", null);
             };
         }
-        // Окно из окна: снова окно или вкладка в браузере.
+        // A window from a window: again a window or a tab in the browser.
         var hint = new PictureHint(cw);
         cw.ContentLoading += (_, _) => PageWindow.ClosePictureOf(window.View);
         void OpenApp(string url, string from, bool byUser)
@@ -267,7 +267,7 @@ public sealed partial class MainWindow
         _ = RegisterPageWindowAsync(window, cw);
     }
 
-    /// <summary>Сочетания браузера в окне сайта: только те, что относятся к самой странице; вкладки браузера они не трогают.</summary>
+    /// <summary>Browser shortcuts in a site window: only those concerning the page itself; browser tabs are not touched.</summary>
     private static void RunWindowShortcut(PageWindow window, CoreWebView2 cw, string action)
     {
         switch (action)
@@ -279,7 +279,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Для расширений это окно типа «popup» с одной вкладкой (менеджер паролей заполняет в нём вход).</summary>
+    /// <summary>For extensions this is a "popup" window with one tab (a password manager fills in sign-in there).</summary>
     private static async Task RegisterPageWindowAsync(PageWindow window, CoreWebView2 cw)
     {
         if (!window.View.Context.HasExtensions) return;
@@ -289,6 +289,6 @@ public sealed partial class MainWindow
             window.EngineWindow = w;
             window.View.Context.Extensions?.StateChanged();
         }
-        catch { /* страницу уже закрыли */ }
+        catch { /* the page is already closed */ }
     }
 }

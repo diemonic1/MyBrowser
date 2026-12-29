@@ -1,8 +1,8 @@
 namespace MyBrowser;
 
 /// <summary>
-/// Кто держит сессию инкогнито (каждое её окно и каждая её вкладка в обычном окне) или другой профиль (его окна и вкладки). Ушёл последний —
-/// сессии конец. Один и тот же второй раз не считается ни на входе, ни на выходе: лишний вызов не оставит сессию жить вечно и не закроет её под чужой вкладкой.
+/// Who holds an incognito session (each of its windows and each of its tabs in an ordinary window) or another profile (its windows and tabs). When the last one leaves,
+/// the session ends. The same one is never counted twice, on entry or on exit: an extra call will not keep the session alive forever or close it under someone else's tab.
 /// </summary>
 public sealed class SessionUsers
 {
@@ -12,10 +12,10 @@ public sealed class SessionUsers
 
     public void Enter(object user) => _users.Add(user);
 
-    /// <returns>Ушёл последний.</returns>
+    /// <returns>The last one left.</returns>
     public bool Leave(object user) => _users.Remove(user) && _users.Count == 0;
 
-    /// <summary>Уйдут все эти — сессия кончится.</summary>
+    /// <summary>If all of these leave, the session ends.</summary>
     public bool EndsWithout(IEnumerable<object> leaving)
     {
         if (_users.Count == 0) return false;
@@ -24,15 +24,15 @@ public sealed class SessionUsers
     }
 }
 
-/// <summary>Куда можно перенести вкладку.</summary>
+/// <summary>Where a tab may be moved.</summary>
 public static class TabMoves
 {
     /// <summary>
-    /// Вкладке инкогнито место в любом окне, а в окне инкогнито — только ей: чужая вкладка писала бы оттуда в профиль, хотя окно обещает,
-    /// что ничего не останется. В окне другого профиля — только вкладки этого же профиля: иначе не понять, чьё оно.
+    /// An incognito tab fits into any window, but an incognito window takes only incognito tabs: another tab would write from there into the profile although the window promises
+    /// that nothing will remain. In another profile's window only tabs of that profile: otherwise it is unclear whose window it is.
     /// </summary>
-    /// <param name="tabProfile">Id профиля вкладки; null — инкогнито.</param>
-    /// <param name="windowProfile">Id профиля, чьё окно; null — окно инкогнито.</param>
+    /// <param name="tabProfile">Id of the tab's profile; null: incognito.</param>
+    /// <param name="windowProfile">Id of the profile whose window it is; null: incognito window.</param>
     public static bool CanJoin(PageOwnerKind tab, string? tabProfile, PageOwnerKind window, string? windowProfile) => window switch
     {
         PageOwnerKind.OpenProfile => true,
@@ -41,12 +41,12 @@ public static class TabMoves
     };
 }
 
-/// <summary>Пункты меню ссылки «Открыть в окне инкогнито», «Открыть во вкладке инкогнито».</summary>
+/// <summary>Link menu items "Open in Incognito window", "Open in Incognito tab".</summary>
 public static class LinkMenu
 {
     /// <summary>
-    /// Сайты — всегда, файлы — только со страницы, которая сама открыта из файла: ссылку сайта на file:// движок открыть не даёт, и меню не
-    /// должно его обходить (адрес вида file://сервер/… отдал бы чужому серверу данные для входа в Windows).
+    /// Sites always, files only from a page that was itself opened from a file: the engine does not let a site link open file://, and the menu must
+    /// not get around it (an address like file://server/… would give a foreign server the Windows logon data).
     /// </summary>
     public static bool CanOpen(string? link, string? page)
     {

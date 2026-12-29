@@ -5,20 +5,20 @@ using System.Text;
 
 namespace MyBrowser;
 
-/// <summary>Пароль синхронизации не подходит к файлам в облаке.</summary>
+/// <summary>The sync password does not fit the files in the cloud.</summary>
 public sealed class SyncPasswordException() : Exception(L.T("sync.errors.wrong_password"));
 
 /// <summary>
-/// Шифрование файлов синхронизации. Хранилище видит только шифр: AES-256-GCM, ключ — из пароля синхронизации
-/// (PBKDF2-SHA256, 600 000 повторов). «Соль» считается из бакета и папки, поэтому общего для устройств файла с ней нет.
-/// Файл: «MBS1» + nonce(12) + tag(16) + шифр от gzip. Имя файла входит в проверку — подменить один файл другим нельзя.
+/// Encryption of sync files. The storage sees only ciphertext: AES-256-GCM, the key from the sync password
+/// (PBKDF2-SHA256, 600,000 iterations). The "salt" is computed from the bucket and folder, so there is no common file for devices holding it.
+/// File: "MBS1" + nonce(12) + tag(16) + ciphertext of gzip. The file name is part of the authentication, one file cannot be swapped for another.
 /// </summary>
 public static class SyncCrypto
 {
     private static readonly byte[] Magic = "MBS1"u8.ToArray();
     private const int Iterations = 600_000;
 
-    /// <summary>Ключ из пароля (долго — не в потоке интерфейса).</summary>
+    /// <summary>Key from the password (slow, not on the UI thread).</summary>
     public static byte[] DeriveKey(string password, string bucket, string folder)
     {
         var salt = SHA256.HashData(Encoding.UTF8.GetBytes("MyBrowser.Sync|1|" + bucket + "|" + folder));
@@ -54,6 +54,6 @@ public static class SyncCrypto
         return ms.ToArray();
     }
 
-    /// <summary>Отпечаток содержимого: короткая строка, одинаковая у одинаковых данных.</summary>
+    /// <summary>Content fingerprint: a short string, identical for identical data.</summary>
     public static string Hash(ReadOnlySpan<byte> data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant()[..40];
 }

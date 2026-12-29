@@ -10,9 +10,9 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Этап 6 плана: закладки. Панель закладок под строкой адреса, звёздочка в строке адреса, меню и окно правки закладки,
-// импорт и экспорт. Окна открытых папок и перетаскивание — MainWindow.BookmarkPanels.cs.
-// Данные — Session.Bookmarks (BookmarkStore из Core, общий с WPF-версией).
+// Plan stage 6: bookmarks. The bar below the address bar, the star in the address bar, the menu and the edit window,
+// import and export. Open folder windows and dragging — MainWindow.BookmarkPanels.cs.
+// Data — Session.Bookmarks (BookmarkStore from Core, shared with the WPF version).
 public sealed partial class MainWindow
 {
     private Border _bookmarksBar = null!;
@@ -25,10 +25,10 @@ public sealed partial class MainWindow
     private DialogHost _dialogs = null!;
     private readonly List<BookmarkNode> _bookmarkOverflow = new();
 
-    /// <summary>Кнопки панели по закладкам; Sig — чем кнопка нарисована (поменялось — рисуется заново).</summary>
+    /// <summary>Bar buttons by bookmark; Sig — what the button was drawn with (changed — drawn again).</summary>
     private readonly Dictionary<BookmarkNode, (FrameworkElement Button, string Sig)> _barButtons = new();
     private string _barStyle = "";
-    /// <summary>Рамки кнопок панели: включить/выключить подсветку каждой.</summary>
+    /// <summary>Bar button borders: turn the highlight of each on/off.</summary>
     private readonly Dictionary<FrameworkElement, Action<bool>> _barLights = new();
 
     private double BookmarkItemHeight => Math.Max(26, Math.Max(_ui.BookmarkTextSize + 12, _ui.BookmarkIconPx + 10));
@@ -36,7 +36,7 @@ public sealed partial class MainWindow
     private static bool IsWebUrl(string? url) =>
         url != null && (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Что можно добавить в закладки: сайт, настройки (mybrowser://settings) или страницу расширения (chrome-extension://).</summary>
+    /// <summary>What can be bookmarked: a site, settings (mybrowser://settings) or an extension page (chrome-extension://).</summary>
     private static bool IsBookmarkable(string? url) =>
         IsWebUrl(url) || UrlUtil.IsSettings(url ?? "") || (url ?? "").StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase);
 
@@ -45,9 +45,9 @@ public sealed partial class MainWindow
     private static string BookmarkTitle(BookmarkNode node) =>
         node.Title.Length > 0 ? node.Title : node.IsFolder ? L.T("bookmarks.folder") : UrlUtil.HostOf(node.Url);
 
-    // ───────────────────────────── разметка ─────────────────────────────
+    // ───────────────────────────── layout ─────────────────────────────
 
-    /// <summary>Панель закладок (между строкой адреса и страницей) и звёздочка. Зовётся из Build после BuildToolbar.</summary>
+    /// <summary>The bookmarks bar (between the address bar and the page) and the star. Called from Build after BuildToolbar.</summary>
     private void BuildBookmarkBar()
     {
         _bookmarksBar = new Border { Background = new SolidColorBrush(Colors.Transparent), Visibility = Visibility.Collapsed };
@@ -67,7 +67,7 @@ public sealed partial class MainWindow
         };
         grid.Children.Add(_dropMarker);
 
-        // Подсказка на пустой панели: «Чтобы быстро открывать страницы…» со ссылкой на импорт и крестиком «больше не показывать».
+        // Hint on an empty bar: "To open pages quickly…" with an import link and a "don't show again" cross.
         _bookmarksEmpty = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
         var (beforeLink, afterLink) = L.Split("bookmarks.empty_bar", "link");
         TextBlock EmptyText(string text, double left) => new()
@@ -111,13 +111,13 @@ public sealed partial class MainWindow
             e.Handled = true;
             ShowBookmarkMenu(null, _bookmarksBar, e.GetPosition(_bookmarksBar), keepPanels: false);
         };
-        // Закладку (или адрес) из другого места — на панель.
+        // A bookmark (or address) from elsewhere — onto the bar.
         _bookmarksBar.AllowDrop = true;
         _bookmarksBar.DragOver += BookmarksBar_DragOver;
         _bookmarksBar.DragLeave += (_, _) => { _dropMarker.Visibility = Visibility.Collapsed; if (_panels.Count == 0) HighlightFolder(null); };
         _bookmarksBar.Drop += BookmarksBar_Drop;
 
-        // Звёздочка — в строке адреса, после кнопок поиска.
+        // The star — in the address bar, after the search buttons.
         _starGlyph = new FontIcon { Glyph = "", FontFamily = Look.IconFont, FontSize = 14, Foreground = new SolidColorBrush(Look.Muted),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         _star = Look.Button(_starGlyph, 30, 26, "", ToggleBookmark);
@@ -144,7 +144,7 @@ public sealed partial class MainWindow
         Closed += (_, _) => { SyncHub.Changed -= UpdateSyncButton; SyncHub.Changed -= UpdateDevices; };
         UpdateSyncButton();
         BookmarkIconFetch.Start();
-        // Автоимпорт из другого браузера — один на программу (основное окно).
+        // Auto-import from another browser — one per program (the primary window).
         if (!_isPrimary) return;
         _bookmarkSyncTimer = DispatcherQueue.CreateTimer();
         _bookmarkSyncTimer.Interval = TimeSpan.FromMinutes(10);
@@ -158,25 +158,25 @@ public sealed partial class MainWindow
         UpdateStar();
     }
 
-    /// <summary>У сайта появился значок открытой страницы — закладки этого сайта рисуются заново.</summary>
+    /// <summary>A site got an icon from an open page — bookmarks of that site are drawn again.</summary>
     private void OnIconChanged(string host)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_drag != null || _bookmarksBar == null) return;
             if (!BookmarkStore.Walk(Session.Bookmarks.Bar).Any(n => !n.IsFolder && UrlUtil.HostOf(n.Url) == host)) return;
-            // Только картинки: пересоздание кнопок панели закрывало открытую папку (её окно привязано к кнопке).
+            // Pictures only: recreating bar buttons closed the open folder (its window is attached to the button).
             ReloadSiteIcons(_bookmarkItems, host);
             foreach (var p in _panels) ReloadSiteIcons(p.Rows, host);
-            // Окна закрытых папок строятся заново при открытии — их значки и так свежие.
+            // Windows of closed folders are built anew on opening — their icons are fresh anyway.
         });
     }
 
-    // ───────────────────────────── панель ─────────────────────────────
+    // ───────────────────────────── bar ─────────────────────────────
 
     private void RenderBookmarks(bool force = false)
     {
-        if (IsOther) return; // закладки — открытого профиля
+        if (IsOther) return; // bookmarks belong to the open profile
         var bar = Session.Bookmarks.Bar;
         _bookmarksBar.Height = BookmarkItemHeight + 4;
         var style = $"{_ui.BookmarkTextSize}|{_ui.BookmarkIconPx}";
@@ -209,7 +209,7 @@ public sealed partial class MainWindow
         RefreshPanels(force);
     }
 
-    /// <summary>Приводит детей панели к нужному порядку, трогая только то, что поменялось (без мигания).</summary>
+    /// <summary>Brings the bar children to the right order, touching only what changed (no flicker).</summary>
     private static void SyncChildren(IList<UIElement> children, IList<UIElement> target)
     {
         var wanted = new HashSet<UIElement>(target);
@@ -223,7 +223,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Что не помещается на панели, уходит в меню «»».</summary>
+    /// <summary>What does not fit on the bar goes to the "»" menu.</summary>
     private void LayoutBookmarks()
     {
         _bookmarkOverflow.Clear();
@@ -231,7 +231,7 @@ public sealed partial class MainWindow
         if (total <= 0) return;
         var bar = Session.Bookmarks.Bar;
         var widths = new List<double>();
-        // Все кнопки на миг видимы, чтобы измерить (скрытая меряется нулём); лишние прячутся в том же кадре.
+        // All buttons are visible for a moment to be measured (a hidden one measures zero); extra ones are hidden in the same frame.
         foreach (FrameworkElement child in _bookmarkItems.Children)
         {
             child.Visibility = Visibility.Visible;
@@ -250,10 +250,10 @@ public sealed partial class MainWindow
         _bookmarksMore.Visibility = _bookmarkOverflow.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>Когда панель видна — по настройке: всегда, только на стартовой странице или никогда.</summary>
+    /// <summary>When the bar is visible — by the setting: always, only on the start page or never.</summary>
     private void UpdateBookmarksBar()
     {
-        if (_bookmarksBar == null || _pageFullScreen) return; // во весь экран панели спрятаны; обновится при выходе
+        if (_bookmarksBar == null || _pageFullScreen) return; // bars are hidden in full screen; updated on exit
         var show = !IsOther && _ui.BookmarksBar switch
         {
             BookmarksBarMode.Always => true,
@@ -264,7 +264,7 @@ public sealed partial class MainWindow
         if (!show) CloseBookmarkPanels();
     }
 
-    // ───────────────────────────── значки ─────────────────────────────
+    // ───────────────────────────── icons ─────────────────────────────
 
     private static FrameworkElement FolderIcon(double size) => new FontIcon
     {
@@ -273,11 +273,11 @@ public sealed partial class MainWindow
     };
 
     /// <summary>
-    /// Значок закладки — значок сайта, который сохранила открытая вами страница или нашёл в фоне <see cref="BookmarkIconFetch"/>. Пока значка нет — глобус.
+    /// The bookmark icon is the site icon saved by a page you opened or found in the background by <see cref="BookmarkIconFetch"/>. A globe until there is one.
     /// </summary>
     private static FrameworkElement SiteIcon(string url, double size)
     {
-        // Настройки (mybrowser://, chrome://, browser://settings…) — шестерёнка, как у вкладки настроек.
+        // Settings (mybrowser://, chrome://, browser://settings…) — a gear, like the settings tab.
         if (UrlUtil.IsSettings(url))
             return new FontIcon
             {
@@ -299,8 +299,8 @@ public sealed partial class MainWindow
         return cell;
     }
 
-    /// <summary>Новая закладка на открытую страницу: её значок сразу запоминается за адресом страницы, а не только за сайтом.</summary>
-    /// <param name="owner">Чья закладка.</param>
+    /// <summary>A new bookmark for the open page: its icon is remembered at once for the page address, not only for the site.</summary>
+    /// <param name="owner">Whose bookmark.</param>
     private static async Task SavePageIconAsync(BrowserTab? tab, string url, TabContext owner)
     {
         try
@@ -315,7 +315,7 @@ public sealed partial class MainWindow
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Значок закладки на месте: у сайта появился новый значок — меняется картинка, кнопка и строка остаются те же.</summary>
+    /// <summary>Bookmark icon in place: the site got a new icon — the picture changes, the button and row stay.</summary>
     private sealed record SiteIconTag(string Url, Image Image, FontIcon Globe)
     {
         public async Task LoadAsync()
@@ -330,7 +330,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Обновляет значки сайта <paramref name="host"/> во всём, что лежит внутри <paramref name="root"/>.</summary>
+    /// <summary>Updates the icons of site <paramref name="host"/> in everything inside <paramref name="root"/>.</summary>
     private static void ReloadSiteIcons(DependencyObject root, string host)
     {
         if (root is FrameworkElement { Tag: SiteIconTag tag } && UrlUtil.HostOf(tag.Url) == host) { _ = tag.LoadAsync(); return; }
@@ -342,7 +342,7 @@ public sealed partial class MainWindow
     {
         var text = BookmarkTitle(node);
         var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 9, 0) };
-        // Как в Яндексе: у папок на панели нет значка — название и стрелка вниз.
+        // As in Yandex: folders on the bar have no icon — a name and a down arrow.
         if (!node.IsFolder)
         {
             var icon = SiteIcon(node.Url!, _ui.BookmarkIconPx);
@@ -361,8 +361,8 @@ public sealed partial class MainWindow
                 Foreground = new SolidColorBrush(Look.Muted), VerticalAlignment = VerticalAlignment.Center,
             });
 
-        // У закладок без подсветки — только курсор-рука; у кнопок под курсором плавно проступает еле заметная белая рамка
-        // (у папки она ещё и горит, пока открыто её окно).
+        // Bookmarks have no highlight — only the hand cursor; buttons get a faint white border smoothly under the cursor
+        // (a folder's also stays lit while its window is open).
         var frame = new Border
         {
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
@@ -375,7 +375,7 @@ public sealed partial class MainWindow
         var lit = false;
         void Light(bool on)
         {
-            // Над папкой держат закладку — она ещё и залита светлым (как в WPF-версии), а не только в рамке.
+            // A bookmark is held over the folder — it is also filled light (as in the WPF version), not only bordered.
             if (on) frame.Background = new SolidColorBrush(_drag != null && node.IsFolder ? IntoBackground : Colors.Transparent);
             if (on == lit) return;
             lit = on;
@@ -387,7 +387,7 @@ public sealed partial class MainWindow
         item.PointerEntered += (_, _) =>
         {
             if (_drag != null) return;
-            // Открыта папка с панели — наведение на другую папку сразу открывает её (как в меню программ).
+            // A folder is open from the bar — hovering another folder opens it at once (as in a program menu).
             if (node.IsFolder && _panels.Count > 0 && _panels[0].Anchor != item && _panels[0].Anchor != _bookmarksMore) OpenFolderPanel(node, item);
             else if (!node.IsFolder || _panels.Count == 0 || _panels[0].Anchor == _bookmarksMore) Light(true);
         };
@@ -396,13 +396,13 @@ public sealed partial class MainWindow
         return item;
     }
 
-    /// <summary>Подсветить рамкой только эту кнопку-папку на панели (null — ни одну).</summary>
+    /// <summary>Highlight only this folder button on the bar with a border (null — none).</summary>
     private void HighlightFolder(FrameworkElement? target)
     {
         foreach (var (el, light) in _barLights) light(el == target);
     }
 
-    // ───────────────────────────── звёздочка ─────────────────────────────
+    // ───────────────────────────── star ─────────────────────────────
 
     private void UpdateStar()
     {
@@ -419,7 +419,7 @@ public sealed partial class MainWindow
         _starGlyph.Foreground = new SolidColorBrush(saved ? Look.Accent : Look.Muted);
     }
 
-    /// <summary>Звёздочка и Ctrl+D: добавляет открытую страницу на панель закладок, а уже добавленную — даёт изменить или удалить.</summary>
+    /// <summary>The star and Ctrl+D: adds the open page to the bookmarks bar, and for an added one lets edit or delete it.</summary>
     private void ToggleBookmark()
     {
         if (IsOther || _active == null || !IsBookmarkable(_active.Url)) return;
@@ -433,17 +433,17 @@ public sealed partial class MainWindow
         Session.Bookmarks.Bar.Add(BookmarkNode.Link(string.IsNullOrWhiteSpace(title) ? UrlUtil.HostOf(url) : title.Trim(), url));
         Session.Bookmarks.Save();
         _ = SavePageIconAsync(_active, url, WindowContext);
-        // Звёздочка загорается сразу (Changed), а на самой панели закладка появляется, если панель видна; иначе — короткий отклик.
+        // The star lights up at once (Changed), and the bookmark appears on the bar if the bar is visible; otherwise a short feedback.
         Motion.Scale(_starGlyph, 1.35f, Motion.PressIn, () => Motion.Scale(_starGlyph, 1f, Motion.PressOut));
     }
 
-    // ───────────────────────────── открытие ─────────────────────────────
+    // ───────────────────────────── opening ─────────────────────────────
 
     private void OpenBookmark(string url, bool newTab)
     {
-        if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false, WindowContext); return; } // закладка на настройки
+        if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false, WindowContext); return; } // a settings bookmark
         if (!IsBookmarkable(url)) return;
-        // Страница расширения — тем же путём, что из строки адреса, но не во вкладке инкогнито: её движок расширений профиля не знает.
+        // Extension page — the same way as from the address bar, but not in an incognito tab: its engine does not know the profile's extensions.
         if (!IsWebUrl(url)) { OpenFromAddress(url, newTab || ActiveContext != WindowContext, WindowContext); return; }
         if (!newTab && _active is { } tab && tab.View.CoreWebView2 is { } cw)
         {
@@ -453,32 +453,32 @@ public sealed partial class MainWindow
         else OpenTab(url, WindowContext, activate: true, after: _active);
     }
 
-    /// <summary>Последняя вкладка, открытая в фоне средней кнопкой, и вкладка, из которой её открыли: следующие встают за ней по порядку.</summary>
+    /// <summary>The last tab opened in the background by middle click, and the tab it was opened from: the next ones line up after it.</summary>
     private BrowserTab? _backgroundTail;
     private BrowserTab? _backgroundFrom;
 
-    /// <summary>Средняя кнопка по закладке: новая вкладка в фоне, открытая сейчас остаётся на месте (как в Chrome).</summary>
+    /// <summary>Middle click on a bookmark: a new background tab, the current one stays in place (as in Chrome).</summary>
     private void OpenBookmarkInBackground(string url, string? title = null)
     {
-        if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false, WindowContext); return; } // настройки — не страница, в фон их не отправить
+        if (UrlUtil.IsSettings(url)) { OpenFromAddress(UrlUtil.NormalizeAddress(url), newTab: false, WindowContext); return; } // settings are not a page, cannot go to the background
         if (!IsBookmarkable(url)) return;
         var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } ? _backgroundTail : _active;
-        // Страница расширения — обычной вкладкой (её адрес понимает только движок); сайт — грузится сразу, видео и звук ждут показа.
+        // Extension page — a regular tab (only the engine understands its address); a site loads at once, video and sound wait to be shown.
         var tab = IsWebUrl(url) ? OpenBackgroundTab(url, title, WindowContext, after) : OpenTab(url, WindowContext, activate: false, after: after);
         _backgroundTail = tab;
         _backgroundFrom = _active;
     }
 
-    /// <summary>Средняя кнопка по папке: все её закладки — каждая в своей фоновой вкладке, по порядку.</summary>
+    /// <summary>Middle click on a folder: all its bookmarks, each in its own background tab, in order.</summary>
     private void OpenFolderInBackground(BookmarkNode folder)
     {
         foreach (var link in (folder.Children ?? new()).Where(n => !n.IsFolder && !string.IsNullOrEmpty(n.Url)))
             OpenBookmarkInBackground(link.Url!, link.Title);
     }
 
-    // ───────────────────────────── меню и окна правки ─────────────────────────────
+    // ───────────────────────────── menu and edit windows ─────────────────────────────
 
-    /// <summary>Меню закладки или папки (правая кнопка); <paramref name="node"/> = null — пустое место панели.</summary>
+    /// <summary>Menu of a bookmark or folder (right click); <paramref name="node"/> = null — empty spot of the bar.</summary>
     private void ShowBookmarkMenu(BookmarkNode? node, FrameworkElement target, Point at, bool keepPanels)
     {
         if (!keepPanels) CloseBookmarkPanels();
@@ -493,7 +493,7 @@ public sealed partial class MainWindow
             items.Add(new(text, false, opens ? () => { CloseBookmarkPanels(); click(); } : click));
         void Sep() => items.Add(Look.MenuItem.Separator);
 
-        // Куда добавлять новое: рядом с выбранной закладкой, в выбранную папку или в конец панели.
+        // Where to add the new one: next to the chosen bookmark, into the chosen folder or at the end of the bar.
         var bar = Session.Bookmarks.Bar;
         var list = node == null ? bar : node.IsFolder ? node.Children ??= new() : Session.Bookmarks.ParentList(node) ?? bar;
         var index = node == null || node.IsFolder ? list.Count : list.IndexOf(node) + 1;
@@ -501,7 +501,7 @@ public sealed partial class MainWindow
         if (node is { IsFolder: false })
         {
             Add(L.T("common.open"), () => OpenBookmark(node.Url!, newTab: false), opens: true);
-            Add(L.T("common.open_in_new_tab"), () => OpenBookmark(node.Url!, newTab: true)); // папка остаётся открытой (как в WPF-версии)
+            Add(L.T("common.open_in_new_tab"), () => OpenBookmark(node.Url!, newTab: true)); // the folder stays open (as in the WPF version)
             if (LinkMenu.CanOpen(node.Url, node.Url))
             {
                 Add(L.T("common.open_in_incognito_window"), () => OpenInIncognitoWindow(node.Url!), opens: true);
@@ -572,7 +572,7 @@ public sealed partial class MainWindow
             if (!node.IsFolder) node.Url = UrlUtil.NormalizeAddress(r.Url!, _ui.SearchEngine);
             Session.Bookmarks.Save();
             if (picker == null || !IsWebUrl(node.Url)) return;
-            // Выбранная иконка закрепляется за адресом закладки (как в WPF-версии); «Авто» снимает закрепление.
+            // The chosen icon is pinned to the bookmark address (as in the WPF version); "Auto" removes the pin.
             if (r.Icon is { } png)
             {
                 if (oldUrl != null && BookmarkStore.Key(oldUrl) != BookmarkStore.Key(node.Url!)) await BookmarkIcons.UnpinAsync(oldUrl);
@@ -587,18 +587,18 @@ public sealed partial class MainWindow
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    // ───────────────────────────── выбор иконки закладки ─────────────────────────────
+    // ───────────────────────────── choosing a bookmark icon ─────────────────────────────
 
-    /// <summary>Объявленные страницей иконки (адреса из &lt;link rel=icon&gt; и apple-touch-icon).</summary>
+    /// <summary>Icons declared by the page (addresses from &lt;link rel=icon&gt; and apple-touch-icon).</summary>
     private const string DeclaredIconsScript = """
         JSON.stringify(Array.from(document.querySelectorAll('link[rel~="icon"], link[rel="shortcut icon"], link[rel^="apple-touch-icon"], link[rel="mask-icon"]'))
             .map(l => l.href).filter(h => h && h.startsWith('http')))
         """;
 
     /// <summary>
-    /// Варианты иконки для окна «Изменить» (как GatherIconChoicesAsync WPF-версии, ). Сразу, без сети:
-    /// нынешняя, иконка приложения этого сайта, значок открытых страниц сайта (вкладки и приложения). По кнопке «Найти на сайте» —
-    /// иконки, объявленные открытыми страницами сайта, и /favicon.ico, /apple-touch-icon.png сайта. Сам адрес закладки не запрашивается.
+    /// Icon choices for the "Edit" window (like GatherIconChoicesAsync of the WPF version). At once, without network:
+    /// the current one, the icon of this site's app, the icon of the site's open pages (tabs and apps). By the "Find on site" button —
+    /// icons declared by the site's open pages, and the site's /favicon.ico, /apple-touch-icon.png. The bookmark address itself is not requested.
     /// </summary>
     private IconPicker BookmarkIconPicker(string url)
     {
@@ -615,7 +615,7 @@ public sealed partial class MainWindow
                     if (!t.Removed && t.Context.IsOpenProfile && IsOurs(t.Url) && t.View.CoreWebView2 is { } cw) pages.Add(cw);
             foreach (var site in Apps.All)
                 if (site.View?.CoreWebView2 is { } cw && IsOurs(cw.Source)) pages.Add(cw);
-            // Сама страница закладки — первой, за ней остальные страницы сайта.
+            // The bookmark page itself first, then other pages of the site.
             return pages.OrderByDescending(p => BookmarkStore.SamePage(p.Source, url)).ToList();
         }
 
@@ -644,7 +644,7 @@ public sealed partial class MainWindow
                         await stream.AsStreamForRead().CopyToAsync(memory);
                         if (memory.Length > 0) p.Add(memory.ToArray(), L.T("bookmark_icon.tab"), L.T("bookmark_icon.tab_tip"));
                     }
-                    catch { /* страница закрылась */ }
+                    catch { /* the page closed */ }
                 }
                 p.Hint(pages.Count > 0
                     ? L.T("bookmark_icon.pinned_note")
@@ -661,7 +661,7 @@ public sealed partial class MainWindow
                         if (System.Text.Json.JsonSerializer.Deserialize<string>(raw) is { Length: > 0 } json)
                             declared.AddRange(System.Text.Json.JsonSerializer.Deserialize<List<string>>(json) ?? []);
                     }
-                    catch { /* страница закрылась или не ответила */ }
+                    catch { /* the page closed or did not answer */ }
                 }
                 var root = new Uri(url);
                 var addresses = declared.Distinct().Take(12).Select(u => (Url: u, Page: true))
@@ -690,7 +690,7 @@ public sealed partial class MainWindow
                 var file = await picker.PickSingleFileAsync();
                 if (file == null) return null;
                 var bytes = await File.ReadAllBytesAsync(file.Path);
-                // Окно закладки открыто (окна-вопросы — по одному): о негодном файле скажет строка под плитками.
+                // The bookmark window is open (dialogs go one at a time): a line under the tiles reports a bad file.
                 return await IconFetch.FromBytesAsync(bytes) is { } r ? r.Png : throw new InvalidDataException();
             },
         };
@@ -707,13 +707,13 @@ public sealed partial class MainWindow
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    // ───────────────────────────── закладка из другого места ─────────────────────────────
+    // ───────────────────────────── bookmark from elsewhere ─────────────────────────────
 
     private static bool CanDrop(DragEventArgs e) =>
         e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text)
         || e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.WebLink);
 
-    /// <summary>Что тащат (последнее прочитанное): адрес, который можно положить в закладки, или null — текст без адреса.</summary>
+    /// <summary>What is being dragged (the last read): an address that can be bookmarked, or null — text without an address.</summary>
     private Windows.ApplicationModel.DataTransfer.DataPackageView? _dropView;
     private string? _dropUrl;
     private string? _dropTitle;
@@ -737,14 +737,14 @@ public sealed partial class MainWindow
         return _dropUrl;
     }
 
-    /// <summary>Папка на панели под точкой (координаты окна) — брошенная ссылка ляжет в её конец.</summary>
+    /// <summary>Bar folder under the point (window coordinates) — a dropped link goes to its end.</summary>
     private (BookmarkNode Folder, FrameworkElement Button)? BarFolderAt(Point p)
     {
         foreach (var (node, (button, _)) in _barButtons)
         {
             if (!node.IsFolder || button.Visibility != Visibility.Visible) continue;
             var r = BoundsIn(button);
-            // Края кнопки оставлены под «встать рядом», середина — «в папку» (как при перетаскивании своих закладок).
+            // Button edges are left for "place next to", the middle means "into the folder" (as when dragging your own bookmarks).
             if (p.Y >= r.Top && p.Y <= r.Bottom && p.X > r.X + r.Width * 0.2 && p.X < r.Right - r.Width * 0.2) return (node, button);
         }
         return null;
@@ -758,7 +758,7 @@ public sealed partial class MainWindow
         var deferral = e.GetDeferral();
         try
         {
-            // Текст без адреса панель не принимает (как в WPF-версии).
+            // The bar does not accept text without an address (as in the WPF version).
             if (await DropUrlAsync(e.DataView) == null)
             {
                 e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
@@ -813,7 +813,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Куда встанет закладка, брошенная на панель в точке x (координаты окна): номер места и положение полоски.</summary>
+    /// <summary>Where a bookmark dropped on the bar at point x (window coordinates) lands: index and line position.</summary>
     private (int Index, double MarkerX) BarInsertIndex(double rootX)
     {
         var origin = BoundsIn(_bookmarkItems).X;
@@ -831,7 +831,7 @@ public sealed partial class MainWindow
         return (visible, lastRight);
     }
 
-    // ───────────────────────────── автоимпорт из выбранного браузера ─────────────────────────────
+    // ───────────────────────────── auto-import from the chosen browser ─────────────────────────────
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer _bookmarkSyncTimer = null!;
     private bool _bookmarkSyncing;
@@ -846,8 +846,8 @@ public sealed partial class MainWindow
     };
 
     /// <summary>
-    /// Автоимпорт закладок из выбранного браузера: если с последнего импорта прошло больше выбранного срока, закладки тихо,
-    /// без сообщений, обновляются в фоне. Ошибки — только в журнал.
+    /// Auto-import of bookmarks from the chosen browser: if more than the chosen period passed since the last import, bookmarks are updated
+    /// quietly in the background, without messages. Errors go to the log only.
     /// </summary>
     private async Task SyncBookmarksAsync()
     {
@@ -861,7 +861,7 @@ public sealed partial class MainWindow
         {
             var files = Session.Files;
             var imported = await Task.Run(() => BookmarkTransfer.ReadChromium(source.File));
-            if (Session.Files != files) return; // пока читали, профиль сменили
+            if (Session.Files != files) return; // the profile changed while reading
             Session.Bookmarks.ImportFrom(source.Mark, imported);
             MarkBookmarksImported(source);
         }
@@ -876,11 +876,11 @@ public sealed partial class MainWindow
         Session.Save();
     }
 
-    // ───────────────────────────── импорт и экспорт ─────────────────────────────
+    // ───────────────────────────── import and export ─────────────────────────────
 
     /// <summary>
-    /// «Импорт из браузера…» и ссылка на пустой панели закладок — раздел настроек «Закладки» (как в WPF-версии):
-    /// там же автоимпорт.
+    /// "Import from browser…" and the link on an empty bookmarks bar — the "Bookmarks" settings section (as in the WPF version):
+    /// auto-import is there too.
     /// </summary>
     private void ShowBookmarkTransfer() => OpenSettings("bookmarks");
 
@@ -908,7 +908,7 @@ public sealed partial class MainWindow
             WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
             picker.FileTypeFilter.Add(".html");
             picker.FileTypeFilter.Add(".htm");
-            picker.FileTypeFilter.Add("*"); // «Все файлы»: закладки бывают сохранены и без расширения
+            picker.FileTypeFilter.Add("*"); // "All files": bookmarks are sometimes saved without an extension
             var file = await picker.PickSingleFileAsync();
             if (file == null) return;
             try
@@ -916,11 +916,11 @@ public sealed partial class MainWindow
                 var imported = await Task.Run(() => BookmarkTransfer.ImportHtml(file.Path));
                 if (imported.Count == 0)
                 {
-                    // Пустой импорт убрал бы закладки, взятые раньше из файла с тем же именем.
+                    // An empty import would remove bookmarks taken earlier from a file with the same name.
                     await _dialogs.Info(L.T("bookmarks.import_failed_title"), L.T("bookmarks.import_empty_file", ("file", file.Name)));
                     return;
                 }
-                var count = Session.Bookmarks.ImportFrom("файл " + file.Name /* метка источника в данных, не показывается */, imported);
+                var count = Session.Bookmarks.ImportFrom("файл " + file.Name /* source label in the data, not shown */, imported);
                 await _dialogs.Info(L.T("bookmarks.import_done_title"), L.T("bookmarks.import_done_text", ("count", count)));
             }
             catch (Exception ex)
@@ -955,9 +955,9 @@ public sealed partial class MainWindow
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    // ───────────────────────────── вспомогательное ─────────────────────────────
+    // ───────────────────────────── helpers ─────────────────────────────
 
-    /// <summary>Где элемент в окне (координаты окна, в независимых от экрана пикселях).</summary>
+    /// <summary>Where the element is in the window (window coordinates, device-independent pixels).</summary>
     private Rect BoundsIn(FrameworkElement e) =>
         e.TransformToVisual(Root).TransformBounds(new Rect(0, 0, e.ActualWidth, e.ActualHeight));
 

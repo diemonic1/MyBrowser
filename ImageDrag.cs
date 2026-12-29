@@ -16,10 +16,10 @@ using Windows.Storage.Streams;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Картинку со страницы можно схватить левой кнопкой и бросить в другую программу — она переносится файлом, как из Проводника.
-/// Сам WebView2 из WinUI наружу ничего не перетаскивает. Поэтому скрипт в странице отменяет перетаскивание движка и присылает адрес
-/// картинки, программа берёт её у движка (без нового запроса), кладёт файлом во временную папку и начинает перетаскивание Windows.
-/// Если сайт перетаскивает картинку по-своему, не вмешиваемся.
+/// A picture on a page can be grabbed with the left button and dropped into another program: it is transferred as a file, like from Explorer.
+/// WebView2 from WinUI drags nothing outside by itself. So a script in the page cancels the engine's drag and sends the picture
+/// address, the program takes it from the engine (without a new request), puts it as a file into a temporary folder and starts a Windows drag.
+/// If a site drags the picture its own way, we do not interfere.
 /// </summary>
 internal static class ImageDrag
 {
@@ -30,7 +30,7 @@ internal static class ImageDrag
         (function () {
           if (window.__mbDragImgOn) return;
           window.__mbDragImgOn = 1;
-          var skipClick = false; // после переноса кнопка «отпускается» над страницей — это не щелчок по ссылке
+          var skipClick = false; // after the transfer the button is "released" over the page: that is not a click on a link
           window.addEventListener('pointerdown', function () { skipClick = false; }, true);
           window.addEventListener('click', function (e) {
             if (!skipClick) return;
@@ -49,10 +49,10 @@ internal static class ImageDrag
             if (!e.isTrusted || e.defaultPrevented || !window.chrome || !window.chrome.webview) return;
             var img = e.composedPath()[0], d = e.dataTransfer;
             if (!img || img.tagName !== 'IMG' || img.getAttribute('draggable') === 'true') return;
-            if (!d || d.effectAllowed !== 'uninitialized') return; // сайт переносит её сам
+            if (!d || d.effectAllowed !== 'uninitialized') return; // the site transfers it itself
             for (var i = 0; i < d.types.length; i++) if (!/^(text\/(html|plain|uri-list)|Files)$/.test(d.types[i])) return;
             var sel = window.getSelection();
-            if (sel && !sel.isCollapsed && sel.containsNode(img, true)) return; // тянут выделенный текст
+            if (sel && !sel.isCollapsed && sel.containsNode(img, true)) return; // selected text is being dragged
             var src = img.currentSrc || img.src;
             if (!/^(https?:|blob:|data:image\/)/i.test(src)) return;
             e.preventDefault();
@@ -71,17 +71,17 @@ internal static class ImageDrag
     private static bool _busy;
     private static readonly List<Action> Later = [];
 
-    /// <summary>Картинку сейчас тащат: панели с приложениями выезжают и открывают приложения, как для файлов из Проводника.</summary>
+    /// <summary>A picture is being dragged now: the app panels slide out and open apps, as for files from Explorer.</summary>
     public static bool Active { get; private set; }
 
-    /// <summary>Сразу, а если из этой страницы сейчас тащат картинку — когда бросят: страницу, начавшую перенос, до конца не прячем.</summary>
+    /// <summary>At once, or if a picture is being dragged from this page now, when it is dropped: the page that started the transfer is not hidden until the end.</summary>
     public static void WhenFree(object page, Action action)
     {
         if (Active && ReferenceEquals(PageView.DragSource, page)) Later.Add(action);
         else action();
     }
 
-    /// <summary>Последнее положение нажатой левой кнопки над страницей: от него Windows начинает перенос.</summary>
+    /// <summary>The last position of the pressed left button over the page: Windows starts the transfer from it.</summary>
     private sealed class Press { public PointerPoint? Point; }
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<UIElement, Press> Presses = new();
 
@@ -90,7 +90,7 @@ internal static class ImageDrag
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(Script);
         if (view() is { } page) Watch(page);
         cw.WebMessageReceived += (_, e) => OnMessage(cw, view, e);
-        var frames = new HashSet<CoreWebView2Frame>(); // держим ссылки: иначе сборщик мусора уберёт рамку вместе с обработчиком
+        var frames = new HashSet<CoreWebView2Frame>(); // keep references: otherwise the garbage collector removes the frame together with the handler
         cw.FrameCreated += (_, e) =>
         {
             var frame = e.Frame;
@@ -105,7 +105,7 @@ internal static class ImageDrag
         if (Presses.TryGetValue(page, out var known)) return known;
         var press = new Press();
         Presses.Add(page, press);
-        // WebView2 помечает события мыши обработанными — подписываемся и на такие.
+        // WebView2 marks mouse events as handled: subscribe to such ones too.
         page.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
         {
             var p = e.GetCurrentPoint(page);
@@ -124,9 +124,9 @@ internal static class ImageDrag
     private static void OnMessage(CoreWebView2 cw, Func<FrameworkElement?> view, CoreWebView2WebMessageReceivedEventArgs e)
     {
         string? m = null;
-        try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+        try { m = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
         if (m == null || !m.StartsWith(Message, StringComparison.Ordinal)) return;
-        // Сообщение может прислать и сама страница: без нажатой над ней кнопки ничего не делаем.
+        // The page itself can send the message too: without a button pressed over it we do nothing.
         if (_busy || view() is not { } page || Watch(page) is not { Point: not null } press) return;
         _ = StartAsync(cw, page, press, m[Message.Length..], ExtensionMenus.Safe(() => cw.Source) ?? "");
     }
@@ -142,10 +142,10 @@ internal static class ImageDrag
             var hidden = context != null && (context.Kind == PageOwnerKind.Incognito || context.Profile?.HasPassword == true);
             var path = await Task.Run(() => Save(bytes, (hidden ? L.T("images.default_file_name") : NameOf(src)) + ext));
             if (hidden) Hidden.Add((context!, Path.GetDirectoryName(path)!));
-            if (hidden && context!.IsClosed) Forget(context); // пока записывали, инкогнито или профиль закрыли
+            if (hidden && context!.IsClosed) Forget(context); // while writing, incognito or the profile was closed
             var file = await StorageFile.GetFileFromPathAsync(path);
             var preview = await PreviewAsync(bytes);
-            // Пока картинку готовили, кнопку могли отпустить.
+            // The button could have been released while the picture was being prepared.
             if (press.Point is not { } point || !Native.MouseButtonDown() || page.XamlRoot == null) return;
 
             void Starting(UIElement _, DragStartingEventArgs e)
@@ -154,7 +154,7 @@ internal static class ImageDrag
                 e.Data.RequestedOperation = DataPackageOperation.Copy;
                 e.AllowedOperations = DataPackageOperation.Copy;
                 if (preview != null) e.DragUI.SetContentFromSoftwareBitmap(preview, new Windows.Foundation.Point(preview.PixelWidth / 2, preview.PixelHeight / 2));
-                else e.DragUI.SetContentFromDataPackage(); // иначе у курсора был бы снимок всей страницы
+                else e.DragUI.SetContentFromDataPackage(); // otherwise the cursor would carry a snapshot of the whole page
             }
 
             page.DragStarting += Starting;
@@ -174,7 +174,7 @@ internal static class ImageDrag
                 foreach (var action in later) try { action(); } catch (Exception ex) { Journal.Log(ex); }
                 page.DragStarting -= Starting;
                 press.Point = null;
-                // Отпускание кнопки забрала Windows — без этого страница считала бы её нажатой до следующего щелчка.
+                // Windows took the button release: without this the page would consider it pressed until the next click.
                 await cw.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", """{"type":"mouseReleased","x":0,"y":0,"button":"left","buttons":0,"clickCount":1}""");
             }
         }
@@ -182,7 +182,7 @@ internal static class ImageDrag
         finally { _busy = false; }
     }
 
-    // ───────────────────────────── сама картинка ─────────────────────────────
+    // ───────────────────────────── the picture itself ─────────────────────────────
 
     private static async Task<byte[]?> BytesAsync(CoreWebView2 cw, string src, string from)
     {
@@ -195,7 +195,7 @@ internal static class ImageDrag
         }
         if (!Uri.TryCreate(src, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return null;
         if (await LoadedAsync(cw, src) is { } loaded) return loaded;
-        // Движок её уже не помнит или она в рамке с другого сайта — скачиваем.
+        // The engine no longer remembers it, or it is in a frame from another site: download.
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.TryAddWithoutValidation("User-Agent", cw.Settings.UserAgent);
         request.Headers.TryAddWithoutValidation("Accept", "image/avif,image/webp,image/png,image/*;q=0.8,*/*;q=0.5");
@@ -204,7 +204,7 @@ internal static class ImageDrag
         return response.IsSuccessStatusCode ? await response.Content.ReadAsByteArrayAsync() : null;
     }
 
-    /// <summary>Картинка, которую движок уже загрузил для страницы: та же самая, со входом на сайт и без нового запроса.</summary>
+    /// <summary>The picture the engine already loaded for the page: the same one, with the site login and without a new request.</summary>
     private static async Task<byte[]?> LoadedAsync(CoreWebView2 cw, string src)
     {
         try
@@ -228,7 +228,7 @@ internal static class ImageDrag
                         var bytes = answer.RootElement.GetProperty("base64Encoded").GetBoolean() ? Convert.FromBase64String(content) : Encoding.UTF8.GetBytes(content);
                         if (Extension(bytes) != null) return bytes;
                     }
-                    catch { /* в этой рамке её нет */ }
+                    catch { /* not in this frame */ }
             }
             finally { await cw.CallDevToolsProtocolMethodAsync("Page.disable", "{}"); }
         }
@@ -236,7 +236,7 @@ internal static class ImageDrag
         return null;
     }
 
-    /// <summary>Расширение по содержимому; null — это не картинка. Имени и типу от сайта не верим: файл уйдёт в другие программы.</summary>
+    /// <summary>Extension by content; null: not a picture. The name and type from the site are not trusted: the file goes to other programs.</summary>
     internal static string? Extension(byte[] b)
     {
         bool At(int from, string text) => b.Length >= from + text.Length && Encoding.Latin1.GetString(b, from, text.Length) == text;
@@ -251,7 +251,7 @@ internal static class ImageDrag
         return Regex.IsMatch(head, @"^(<\?xml[^>]*>\s*|<!--.*?-->\s*|<!DOCTYPE svg[^>]*>\s*)*<svg[\s>]", RegexOptions.Singleline | RegexOptions.IgnoreCase) ? ".svg" : null;
     }
 
-    /// <summary>Имя файла из адреса, без расширения.</summary>
+    /// <summary>File name from the address, without extension.</summary>
     internal static string NameOf(string src)
     {
         var name = "";
@@ -264,7 +264,7 @@ internal static class ImageDrag
 
     private static string Folder => Path.Combine(Path.GetTempPath(), "MyBrowser-drag");
 
-    /// <summary>Каждая — в своей папке. Прежние живут час: программа, куда бросили, может читать файл не сразу.</summary>
+    /// <summary>Each in its own folder. Previous ones live for an hour: the program it was dropped into may not read the file at once.</summary>
     private static string Save(byte[] bytes, string name)
     {
         CleanUp(TimeSpan.FromHours(1));
@@ -274,10 +274,10 @@ internal static class ImageDrag
         return path;
     }
 
-    /// <summary>Картинки со страниц инкогнито: удаляются вместе с сессией, а не через час. Только в потоке интерфейса.</summary>
+    /// <summary>Pictures from incognito pages: deleted together with the session, not after an hour. UI thread only.</summary>
     private static readonly List<(TabContext Owner, string Folder)> Hidden = new();
 
-    /// <summary>Сессия инкогнито кончилась: её картинок на диске быть не должно. Занятые удалит следующий запуск программы.</summary>
+    /// <summary>The incognito session ended: its pictures must not be on disk. Busy ones are removed by the next program start.</summary>
     internal static void Forget(TabContext owner)
     {
         var folders = Hidden.Where(h => h.Owner == owner).Select(h => h.Folder).ToList();
@@ -286,26 +286,26 @@ internal static class ImageDrag
         _ = Task.Run(() =>
         {
             foreach (var folder in folders)
-                try { Directory.Delete(folder, true); } catch { /* ещё читают */ }
+                try { Directory.Delete(folder, true); } catch { /* still being read */ }
         });
     }
 
-    /// <summary>Удаляет перенесённые раньше картинки; при запуске программы — все.</summary>
+    /// <summary>Removes previously transferred pictures; at program start, all of them.</summary>
     public static void CleanUp(TimeSpan older)
     {
         if (!Directory.Exists(Folder)) return;
         foreach (var dir in Directory.GetDirectories(Folder))
             try { if (DateTime.UtcNow - Directory.GetCreationTimeUtc(dir) >= older) Directory.Delete(dir, true); }
-            catch { /* файл ещё читают — в другой раз */ }
+            catch { /* the file is still being read: another time */ }
     }
 
     /// <summary>
-    /// WebP и AVIF многие программы не принимают (Telegram делает из WebP стикер), а сайты отдают их вместо обычных JPEG и PNG —
-    /// переносим как PNG, без потерь. null — картинка с движением или Windows её не читает: тогда остаётся как есть.
+    /// Many programs do not accept WebP and AVIF (Telegram makes a sticker of WebP), while sites serve them instead of ordinary JPEG and PNG,
+    /// so we transfer them as PNG, lossless. null: an animated picture or Windows cannot read it, then it stays as is.
     /// </summary>
     internal static async Task<byte[]?> PngAsync(byte[] bytes)
     {
-        if (bytes.Length > 20 && Encoding.Latin1.GetString(bytes, 12, 4) == "VP8X" && (bytes[20] & 2) != 0) return null; // WebP с движением
+        if (bytes.Length > 20 && Encoding.Latin1.GetString(bytes, 12, 4) == "VP8X" && (bytes[20] & 2) != 0) return null; // animated WebP
         if (bytes.Length > 12 && Encoding.Latin1.GetString(bytes, 4, 8) == "ftypavis") return null;
         try
         {
@@ -325,7 +325,7 @@ internal static class ImageDrag
         catch { return null; }
     }
 
-    /// <summary>Уменьшенная картинка у курсора; null — Windows такой формат не читает.</summary>
+    /// <summary>A reduced picture at the cursor; null: Windows cannot read this format.</summary>
     private static async Task<SoftwareBitmap?> PreviewAsync(byte[] bytes)
     {
         try

@@ -4,8 +4,8 @@ using System.Text.Json.Nodes;
 namespace MyBrowser.UnitTests;
 
 /// <summary>
-/// Профиль удалили на другом устройстве: до ответа пользователя здесь остаётся всё, что ему принадлежит, «Оставить» возвращает всё,
-/// а файлы профиля с паролем ни при каком порядке событий не уходят без его ключа.
+/// The profile was deleted on another device: until the user answers, everything that belongs to it stays here, "Keep" brings everything back,
+/// and files of a password-protected profile never leave without its key, in any order of events.
 /// </summary>
 public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.Keys>
 {
@@ -18,7 +18,7 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
         private readonly MemoryStore _cloud;
         private readonly string _id;
         private readonly byte[] _private;
-        public readonly List<ProfileInfo> Items = [new() { Id = "default", Name = "Основной", IsDefault = true }];
+        public readonly List<ProfileInfo> Items = [new() { Id = "default", Name = "Main", IsDefault = true }];
         private readonly SyncProfile _data = new() { Files = new FolderFiles(TestData.NewFolder()), Bar = [BookmarkNode.Link("x", "https://x.ru/")] };
         private readonly string _avatars = TestData.NewFolder();
         public SyncEngine Engine;
@@ -46,7 +46,7 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
             await Engine.RunAsync(force: true);
         }
 
-        /// <summary>Первый байт файла профиля в облаке: 1 — закрыт его ключом, 0 — нет; null — файла нет.</summary>
+        /// <summary>The first byte of the profile file in the cloud: 1 — closed with its key, 0 — not; null — no file.</summary>
         public int? Seal => _cloud.Files.TryGetValue($"f/devices/{_id}/p-p1", out var d) ? SyncCrypto.Open(Key, $"f/devices/{_id}/p-p1", d)[0] : null;
         public SyncItem? InCloud(string key) =>
             JsonSerializer.Deserialize<SyncDocument>(SyncCrypto.Open(Key, $"f/devices/{_id}/c", _cloud.Files[$"f/devices/{_id}/c"]).AsSpan(1), SyncProfile.Json)!.Items.GetValueOrDefault(key);
@@ -67,7 +67,7 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
             return Task.FromResult(map);
         }
 
-        /// <summary>Как SyncHost.ApplyCommonAsync.</summary>
+        /// <summary>Like SyncHost.ApplyCommonAsync.</summary>
         public async Task<ICollection<string>> ApplyCommonAsync(IReadOnlyDictionary<string, string?> changes, Func<string, Task<byte[]?>> blob)
         {
             var done = new HashSet<string>();
@@ -99,23 +99,23 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
     private readonly MemoryStore _cloud = new();
     private Device New(string id) => new(_cloud, id, keys.Private);
 
-    /// <summary>Профиль с паролем, цветом и аватаркой есть на обоих устройствах.</summary>
+    /// <summary>A profile with a password, color and avatar exists on both devices.</summary>
     private async Task<(Device A, Device B)> Pair()
     {
         var (a, b) = (New("a"), New("b"));
-        a.Items.Add(new ProfileInfo { Id = "p1", Name = "Работа", Crypto = keys.Crypto, Color = Red });
-        a.Avatar = "лицо";
+        a.Items.Add(new ProfileInfo { Id = "p1", Name = "Work", Crypto = keys.Crypto, Color = Red });
+        a.Avatar = "face";
         foreach (var d in new[] { a, b, a, b }) await d.Sync();
-        AssertWhole(b, "Работа");
+        AssertWhole(b, "Work");
         Assert.Equal((1, 1), (a.Seal, b.Seal));
         return (a, b);
     }
 
     private void AssertWhole(Device d, string name) =>
-        Assert.Equal((name, keys.Crypto.PublicKey, Red, "лицо"), (d.P1?.Name, d.P1?.Crypto?.PublicKey, d.P1?.Color, d.Avatar));
+        Assert.Equal((name, keys.Crypto.PublicKey, Red, "face"), (d.P1?.Name, d.P1?.Crypto?.PublicKey, d.P1?.Color, d.Avatar));
 
     [Fact]
-    public async Task До_ответа_всё_на_месте_и_без_ключа_ничего_не_уходит()
+    public async Task Until_the_answer_everything_is_in_place_and_nothing_leaves_without_the_key()
     {
         var (a, b) = await Pair();
         a.Delete();
@@ -126,14 +126,14 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
         await b.Sync();
         await b.Sync();
         Assert.True(b.Asks);
-        AssertWhole(b, "Работа");
+        AssertWhole(b, "Work");
         Assert.NotEqual(0, b.Seal);
         Assert.Contains("удалён на другом устройстве", b.Engine.Skipped["p1"]);
-        Assert.Empty(b.Engine.LostKeys()); // об этом спросит вопрос о самом профиле
+        Assert.Empty(b.Engine.LostKeys()); // the question about the profile itself will ask that
     }
 
     [Fact]
-    public async Task Оставить_возвращает_все_записи_на_все_устройства()
+    public async Task Keep_returns_all_records_to_all_devices()
     {
         var (a, b) = await Pair();
         a.Delete();
@@ -149,12 +149,12 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
         var c = New("c");
         await a.Sync();
         await c.Sync();
-        foreach (var d in new[] { a, b, c }) AssertWhole(d, "Работа");
+        foreach (var d in new[] { a, b, c }) AssertWhole(d, "Work");
         Assert.False(b.Asks);
     }
 
     [Fact]
-    public async Task Удалить_здесь_тоже_уносит_всё()
+    public async Task Delete_here_takes_everything_away_too()
     {
         var (a, b) = await Pair();
         a.Delete();
@@ -167,41 +167,41 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
     }
 
     [Fact]
-    public async Task Переименован_до_ответа_возвращается_целиком()
+    public async Task Renamed_before_the_answer_returns_whole()
     {
         var (a, b) = await Pair();
         a.Delete();
         await a.Sync();
         await b.Sync();
-        b.P1!.StoredName = "Другое";
+        b.P1!.StoredName = "Other";
         await b.Sync();
         Assert.Equal((false, 1), (b.Asks, b.Seal));
         await a.Sync();
-        AssertWhole(a, "Другое");
-        AssertWhole(b, "Другое");
+        AssertWhole(a, "Other");
+        AssertWhole(b, "Other");
     }
 
     [Fact]
-    public async Task Переименован_позже_удаления_но_до_его_прихода_возвращается_целиком()
+    public async Task Renamed_after_the_deletion_but_before_it_arrived_returns_whole()
     {
         var (a, b) = await Pair();
         a.Delete();
         await a.Sync();
-        b.P1!.StoredName = "Другое"; // об удалении здесь ещё не знают
+        b.P1!.StoredName = "Other"; // the deletion is not known here yet
         await b.Sync();
         Assert.Equal((false, 1), (b.Asks, b.Seal));
         await a.Sync();
-        AssertWhole(a, "Другое");
-        AssertWhole(b, "Другое");
+        AssertWhole(a, "Other");
+        AssertWhole(b, "Other");
     }
 
     [Fact]
-    public async Task Пароль_сняли_там_здесь_без_ключа_не_уходит_пока_не_решат()
+    public async Task Password_removed_there_does_not_leave_here_without_the_key_until_decided()
     {
         var (a, b) = await Pair();
         a.P1!.Crypto = null;
         await a.Sync();
-        Assert.Equal(0, a.Seal); // сняли сознательно
+        Assert.Equal(0, a.Seal); // removed deliberately
         await b.Sync();
         await b.Sync();
         Assert.Equal(["p1"], b.Engine.LostKeys());
@@ -209,7 +209,7 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
         Assert.NotEqual(0, b.Seal);
         Assert.False(b.InCloud("profile/p1")!.X);
 
-        b.P1!.Crypto = null; // сняли и здесь
+        b.P1!.Crypto = null; // removed here too
         await b.Sync();
         Assert.Empty(b.Engine.LostKeys());
         Assert.False(b.Engine.Skipped.ContainsKey("p1"));
@@ -217,10 +217,10 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
     }
 
     [Fact]
-    public async Task Закрытому_профилю_задали_пароль_открытых_файлов_в_облаке_не_остаётся()
+    public async Task Closed_profile_got_a_password_and_no_open_files_remain_in_the_cloud()
     {
         var a = New("a");
-        a.Items.Add(new ProfileInfo { Id = "p1", Name = "Работа" });
+        a.Items.Add(new ProfileInfo { Id = "p1", Name = "Work" });
         await a.Sync();
         await a.Sync();
         Assert.Equal(0, a.Seal);
@@ -230,15 +230,15 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
     }
 
     [Fact]
-    public async Task Вернувшийся_раньше_без_ключей_получает_их_обратно()
+    public async Task One_that_returned_earlier_without_keys_gets_them_back()
     {
         var (a, b) = await Pair();
-        a.P1!.Crypto = null; // то же состояние записей, что после «Оставить» в версиях до 2.0.153
+        a.P1!.Crypto = null; // the same record state as after "Keep" in versions before 2.0.153
         await a.Sync();
         await b.Sync();
         b.Restart();
         await b.Sync();
-        b.Engine.RestoreProfile("p1"); // «Вернуть пароль»
+        b.Engine.RestoreProfile("p1"); // "Restore the password"
         await b.Sync();
         Assert.Equal((false, 1), (b.InCloud("pcrypto/p1")!.X, b.Seal));
         Assert.Empty(b.Engine.LostKeys());
@@ -247,7 +247,7 @@ public class ProfileDeletedSyncTests(VaultTests.Keys keys) : IClassFixture<Vault
     }
 
     [Fact]
-    public async Task Аватарку_живого_профиля_убирают_везде()
+    public async Task Avatar_of_a_live_profile_is_removed_everywhere()
     {
         var (a, b) = await Pair();
         a.Avatar = null;

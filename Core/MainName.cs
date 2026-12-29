@@ -4,30 +4,30 @@ using System.Text.Json.Nodes;
 namespace MyBrowser;
 
 /// <summary>
-/// Имя основного профиля. Пока пользователь его не менял, показывается имя по умолчанию на языке интерфейса, а хранится и синхронизируется
-/// слово, с которым профиль создали. Набрали руками как раз такое слово — об этом говорит <see cref="ProfileInfo.TypedName"/>, запись pname/default.
-/// Правила и примеры — часть протокола (docs/SYNC.md, 5.1; sync-vectors.json, mainName): Android считает то же самое.
+/// Name of the main profile. While the user has not changed it, the default name in the interface language is shown, while what is stored and synced is
+/// the word the profile was created with. If exactly such a word was typed by hand, <see cref="ProfileInfo.TypedName"/> says so, the pname/default record.
+/// The rules and examples are part of the protocol (docs/SYNC.md, 5.1; sync-vectors.json, mainName): Android computes the same.
 /// </summary>
 public static class MainName
 {
     public const string Key = "pname/";
-    /// <summary>Запись есть только у основного профиля.</summary>
+    /// <summary>Only the main profile has the record.</summary>
     public const string Record = Key + ProfileStore.DefaultId;
     private const string Profile = ProfileRecords.Profile + ProfileStore.DefaultId;
 
-    /// <summary>Слова, с которыми создавали основной профиль. Список не меняется и с новыми языками: у другой версии он был бы другим.</summary>
+    /// <summary>Words the main profile has been created with. The list does not change even with new languages: in another version it would differ.</summary>
     public static readonly IReadOnlyList<string> Words = ["Основной", "Main"];
 
-    /// <summary>Имени не набирали. <paramref name="typed"/> — слово, набранное руками.</summary>
+    /// <summary>No name was typed. <paramref name="typed"/>: the word was typed by hand.</summary>
     public static bool IsUntouched(string name, string? typed) => Words.Contains(name) && name != typed;
 
-    /// <summary>Как показывать профиль.</summary>
+    /// <summary>How to show the profile.</summary>
     public static string Shown(ProfileInfo p) => p.IsDefault && IsUntouched(p.StoredName, p.TypedName) ? L.T("profiles.default_name") : p.StoredName;
 
-    /// <summary>С каким словом создать основной профиль: <paramref name="byLanguage"/> — имя по умолчанию на языке интерфейса.</summary>
+    /// <summary>With which word to create the main profile: <paramref name="byLanguage"/> is the default name in the interface language.</summary>
     public static string First(string byLanguage) => Words.Contains(byLanguage) ? byLanguage : "Main";
 
-    /// <summary>Пользователь набрал имя. То же, что и так показано, — не правка: язык сменят, и имя сменится тоже.</summary>
+    /// <summary>The user typed a name. The same as is already shown is not an edit: when the language changes, the name changes too.</summary>
     public static void Rename(ProfileInfo p, string name)
     {
         if (name == Shown(p)) return;
@@ -35,14 +35,14 @@ public static class MainName
         if (p.IsDefault && Words.Contains(name)) p.TypedName = name;
     }
 
-    // ───────────────────────────── синхронизация ─────────────────────────────
+    // ───────────────────────────── sync ─────────────────────────────
 
     public static void Capture(IEnumerable<ProfileInfo> profiles, IDictionary<string, string> map)
     {
         if (profiles.FirstOrDefault(p => p.IsDefault)?.TypedName is { } typed) map[Record] = SyncProfile.Text(typed);
     }
 
-    /// <summary>Запись с другого устройства; true — отметка сменилась.</summary>
+    /// <summary>A record from another device; true: the mark changed.</summary>
     public static bool Apply(IEnumerable<ProfileInfo> profiles, IReadOnlyDictionary<string, string?> changes, ICollection<string> done)
     {
         if (!changes.TryGetValue(Record, out var value)) return false;
@@ -54,7 +54,7 @@ public static class MainName
         return true;
     }
 
-    /// <summary>Значение записи; null — не строка.</summary>
+    /// <summary>Value of the record; null: not a string.</summary>
     public static string? Read(string json)
     {
         try { return JsonSerializer.Deserialize<string>(json); }
@@ -67,13 +67,13 @@ public static class MainName
         catch (JsonException) { return null; }
     }
 
-    /// <summary>Эта запись — основной профиль с нетронутым именем. Впервые попав в общие данные, она старее любого набранного имени.</summary>
+    /// <summary>This record is the main profile with an untouched name. When it first gets into the shared data, it is older than any typed name.</summary>
     public static bool IsUntouched(string key, IReadOnlyDictionary<string, string> local) =>
         key == Profile && NameOf(local.GetValueOrDefault(Profile)) is { } name && IsUntouched(name, local.GetValueOrDefault(Record) is { } typed ? Read(typed) : null);
 
     /// <summary>
-    /// Слово по умолчанию набрали снова, а отметка о нём уже есть: она пишется ещё раз, вместе с именем. Иначе отметка с другого устройства, где без связи
-    /// набрали другое слово, оказалась бы новее, а имя — старее, и его сочли бы нетронутым. Вызывать до слияния с чужими записями.
+    /// The default word was typed again and a mark for it already exists: it is written once more, together with the name. Otherwise a mark from another device, where
+    /// a different word was typed while offline, would be newer and the name older, and it would be considered untouched. Call before merging with other records.
     /// </summary>
     public static void Retype(SyncState state, IEnumerable<ProfileRecords.Edit> edits, string device)
     {
@@ -82,8 +82,8 @@ public static class MainName
     }
 
     /// <summary>
-    /// Первая синхронизация с заполненным облаком, после слияния: здесь имя набрали, а в облаке оно нетронуто — побеждает набранное.
-    /// Во всём остальном главнее облако.
+    /// First sync with a non-empty cloud, after merging: here a name was typed while in the cloud it is untouched, the typed one wins.
+    /// In everything else the cloud prevails.
     /// </summary>
     public static void KeepTyped(SyncState state, IReadOnlyDictionary<string, string> local, long now, string device)
     {

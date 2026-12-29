@@ -5,25 +5,25 @@ using Microsoft.UI.Xaml.Controls;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Сторож загрузки страницы приложения: пустая страница, которая зависла посреди загрузки, перезагружается сама.
+/// Watchdog for app page loading: an empty page stuck in the middle of loading is reloaded automatically.
 ///
-/// После включения компьютера программа из автозапуска открывает приложения «загружать сразу», когда сеть (DNS, VPN) ещё
-/// не работает как следует. Запрос может повиснуть: движок не сообщает ни об успехе, ни об ошибке, поэтому повтор по
-/// <see cref="Site.LoadFailed"/> не срабатывает, а в попапе остаётся тёмный пустой экран. Второй случай — страница
-/// «загрузилась», а её скрипт нет: тоже пусто, но это видно, только когда приложение открыто (спрятанная страница
-/// имеет право ничего не рисовать).
-/// Страницу, на которой хоть что-то есть, сторож не трогает.
+/// After the computer is turned on, the autostarted program opens the "load right away" apps while the network (DNS, VPN) does not
+/// work properly yet. A request can hang: the engine reports neither success nor error, so the retry on
+/// <see cref="Site.LoadFailed"/> does not fire, and the popup stays a dark blank screen. The second case: the page
+/// "has loaded" but its script has not: also blank, but this shows only when the app is open (a hidden page
+/// is allowed to draw nothing).
+/// A page with anything at all on it is left alone.
 /// </summary>
 internal sealed class LoadGuard
 {
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(3);
-    /// <summary>Сколько ждать зависшую загрузку; с каждой попыткой дольше, но не больше минуты.</summary>
+    /// <summary>How long to wait for a hung load; longer with each attempt, but at most a minute.</summary>
     private static readonly TimeSpan StallAfter = TimeSpan.FromSeconds(15), StallMax = TimeSpan.FromSeconds(60);
-    /// <summary>Сколько открытая и «загруженная» страница может оставаться пустой, и сколько раз её перезагружать.</summary>
+    /// <summary>How long an open, "loaded" page may stay blank, and how many times to reload it.</summary>
     private static readonly TimeSpan BlankAfter = TimeSpan.FromSeconds(8);
     private const int BlankReloads = 3;
 
-    /// <summary>На странице ничего не видно: ни текста, ни картинок, ни полей (теневые деревья считаем содержимым).</summary>
+    /// <summary>Nothing is visible on the page: no text, images or fields (shadow trees count as content).</summary>
     private const string BlankScript = """
         (() => {
           const b = document.body;
@@ -67,14 +67,14 @@ internal sealed class LoadGuard
         };
         view.CoreWebView2.NavigationCompleted += (_, e) =>
         {
-            if (e.NavigationId != _navigation) return; // прежняя загрузка, прерванная новой
+            if (e.NavigationId != _navigation) return; // the previous load, interrupted by a new one
             _loading = false;
-            // Ошибку показывает ErrorPage, а повторяет MainWindow.RetryFailedApps.
+            // The error is shown by ErrorPage and retried by MainWindow.RetryFailedApps.
             if (!e.IsSuccess) _done = true;
         };
     }
 
-    /// <summary>Следить за страницей приложения (движок уже подключён, адрес ещё не открыт).</summary>
+    /// <summary>Watch an app page (the engine is attached, the URL is not opened yet).</summary>
     public static void Watch(Site site, WebView2 view) => _ = new LoadGuard(site, view);
 
     private async Task CheckAsync()
@@ -102,19 +102,19 @@ internal sealed class LoadGuard
         {
             var navigation = _navigation;
             var blank = await IsBlankAsync();
-            if (_site.View != _view || navigation != _navigation) return; // пока проверяли, страница ушла дальше
-            // Не ответила: зависшую загрузку повторяем, а загруженную (занята своим делом) не трогаем.
+            if (_site.View != _view || navigation != _navigation) return; // the page moved on while we were checking
+            // No answer: a hung load is retried, a loaded page (busy with its own work) is left alone.
             if (!(blank ?? stalled))
             {
                 if (blank == false) { _stalls = _blanks = 0; _done = true; }
                 return;
             }
-            if (!stalled && ++_blanks > BlankReloads) { _done = true; return; } // такая уж страница
+            if (!stalled && ++_blanks > BlankReloads) { _done = true; return; } // the page is just like that
             if (stalled) _stalls++;
-            Journal.Log(new Exception($"Приложение: страница пустая ({(stalled ? "загрузка зависла" : "загрузилась без содержимого")}) — перезагружаем"));
+            Journal.Log(new Exception($"App: the page is blank ({(stalled ? "loading hung" : "loaded without content")}), reloading"));
             _startedAt = now;
             _visibleSince = null;
-            // Адрес ещё не открылся (страница пустая about:blank) — перезагружать нечего, открываем заново.
+            // The URL has not opened yet (blank about:blank page): nothing to reload, open it again.
             var cw = _view.CoreWebView2;
             if (cw.Source is null or "" or "about:blank") cw.Navigate(_site.StartUrl);
             else cw.Reload();
@@ -123,7 +123,7 @@ internal sealed class LoadGuard
         finally { _checking = false; }
     }
 
-    /// <summary>Пустая ли страница; null — не ответила за 5 секунд.</summary>
+    /// <summary>Whether the page is blank; null if it did not answer within 5 seconds.</summary>
     private async Task<bool?> IsBlankAsync()
     {
         var ask = _view.CoreWebView2.ExecuteScriptAsync(BlankScript).AsTask();

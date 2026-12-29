@@ -5,14 +5,14 @@ using Windows.Storage.Streams;
 
 namespace MyBrowser.Next;
 
-/// <summary>Картинки из файлов: свой значок (уменьшение до PNG в data-адресе) и аватарка профиля (квадрат 128×128).</summary>
+/// <summary>Pictures from files: own icon (reduced to PNG in a data address) and profile avatar (a 128×128 square).</summary>
 public static class ImageFiles
 {
-    /// <summary>Файл, уменьшенный до <paramref name="max"/> пикселей по большей стороне, как PNG в data-адресе (хранится в настройках).</summary>
+    /// <summary>A file reduced to <paramref name="max"/> pixels on the longer side, as PNG in a data address (stored in settings).</summary>
     public static async Task<string> ToDataUrlAsync(string path, int max) =>
         "data:image/png;base64," + Convert.ToBase64String(await EncodeAsync(path, max, square: false));
 
-    /// <summary>Квадрат из середины картинки, <paramref name="size"/>×<paramref name="size"/>, PNG — в файл.</summary>
+    /// <summary>A square from the middle of a picture, <paramref name="size"/>×<paramref name="size"/>, PNG, into a file.</summary>
     public static async Task SaveSquareAsync(string path, string target, int size)
     {
         var png = await EncodeAsync(path, size, square: true);

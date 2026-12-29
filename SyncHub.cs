@@ -7,22 +7,22 @@ using Microsoft.UI.Dispatching;
 
 namespace MyBrowser.Next;
 
-/// <summary>Synced — синхронизировано всё, кроме истории и вкладок (они ждут своих пяти минут); Waiting — есть неотправленные правки.</summary>
+/// <summary>Synced: everything is synchronized except history and tabs (they wait their five minutes); Waiting: there are unsent changes.</summary>
 public enum SyncPhase { Off, Working, Synced, Waiting, Error }
 
 /// <summary>
-/// Синхронизация между устройствами в открытой программе: когда запускать проход (через несколько секунд после правки, раз в минуту),
-/// состояние для значка и настроек. Сам проход — SyncEngine (ядро), доступ к данным программы — SyncHost.
+/// Sync between devices in the running program: when to start a pass (a few seconds after a change, once a minute),
+/// state for the icon and settings. The pass itself is SyncEngine (Core), access to program data is SyncHost.
 /// </summary>
 public static class SyncHub
 {
     private static readonly TimeSpan Every = TimeSpan.FromMinutes(1), AfterChange = TimeSpan.FromSeconds(5);
-    /// <summary>После призыва ответы ждём чаще, но недолго: остальные видят его в течение минуты.</summary>
+    /// <summary>After a summons we expect replies more often, but briefly: the others see it within a minute.</summary>
     private static readonly TimeSpan WatchEvery = TimeSpan.FromSeconds(5), WatchFor = TimeSpan.FromMinutes(2);
 
     private static DispatcherQueueTimer? _timer;
     private static DateTime _next, _watchUntil;
-    /// <summary>Призыв, который ещё не передан проходу.</summary>
+    /// <summary>A summons not yet passed to a pass.</summary>
     private static string? _call;
     private static SyncEngine? _engine;
     internal static SyncEngine? Engine => _engine;
@@ -30,7 +30,7 @@ public static class SyncHub
     private static CancellationTokenSource _stop = new();
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static bool _started, _hooked, _again, _finishing;
-    /// <summary>Есть правки закладок, приложений, настроек…, которые ещё не ушли. История и вкладки сюда не относятся.</summary>
+    /// <summary>There are changes of bookmarks, apps, settings… not yet sent. History and tabs do not count here.</summary>
     private static bool _dirty;
     private static bool _applying;
     private static string? _stamp;
@@ -46,11 +46,11 @@ public static class SyncHub
     public static string? Error { get; private set; }
     public static DateTime? LastUtc { get; private set; }
     public static IReadOnlyList<(string Name, DateTime Utc)> Devices { get; private set; } = [];
-    /// <summary>Что синхронизируется не полностью и почему.</summary>
+    /// <summary>What is synchronized incompletely and why.</summary>
     public static IReadOnlyList<string> Notes { get; private set; } = [];
     public static event Action? Changed;
 
-    /// <summary>Программа открылась (в потоке интерфейса, профиль уже открыт).</summary>
+    /// <summary>The program opened (on the UI thread, the profile is already open).</summary>
     public static void Start()
     {
         if (_started) return;
@@ -66,7 +66,7 @@ public static class SyncHub
         _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _timer.Interval = TimeSpan.FromSeconds(1);
         _timer.Tick += (_, _) => { if (DateTime.UtcNow >= _next) _ = RunAsync(false); };
-        // История и вкладки отдельного прохода не просят: их заметит проверка раз в минуту, а отправит SyncEngine через пять.
+        // History and tabs do not ask for a separate pass: the once-a-minute check notices them and SyncEngine sends them after five.
         Session.Saved += OnSaved;
         Session.Bookmarks.Changed += () => { if (!App.IsSwitching) Touch(); };
         ExtensionLibrary.Changed += () => UiThread.Post(Touch);
@@ -83,10 +83,10 @@ public static class SyncHub
         _timer!.Start();
     }
 
-    /// <summary>Здесь что-то изменилось: проход — через несколько секунд (правки подряд — одним разом).</summary>
+    /// <summary>Something changed here: a pass in a few seconds (changes in a row in one go).</summary>
     public static void Touch()
     {
-        if (!IsEnabled || _applying) return; // применяем чужое — это не здешняя правка
+        if (!IsEnabled || _applying) return; // applying others' changes is not a local change
         _dirty = true;
         if (Phase == SyncPhase.Synced) Set(SyncPhase.Waiting, null);
         Soon();
@@ -94,12 +94,12 @@ public static class SyncHub
 
     private static void Soon()
     {
-        if (!IsEnabled || _failures > 0) return; // после ошибки ждём своей паузы, а не каждой правки
+        if (!IsEnabled || _failures > 0) return; // after an error we wait our pause, not every change
         var at = DateTime.UtcNow + AfterChange;
         if (at < _next) _next = at;
     }
 
-    /// <summary>Данные сохраняются и из-за вкладок, и из-за места окна — проход нужен, только если изменилось то, что синхронизируется сразу.</summary>
+    /// <summary>Data is saved also because of tabs and window position: a pass is needed only if something synchronized at once changed.</summary>
     private static void OnSaved()
     {
         if (!IsEnabled || App.IsSwitching || Session.Profile == null) return;
@@ -109,7 +109,7 @@ public static class SyncHub
         if (changed) Touch();
     }
 
-    /// <summary>В потоке интерфейса: изменения с другого устройства кладутся в данные, это не правка пользователя.</summary>
+    /// <summary>On the UI thread: changes from another device are put into the data, not a user change.</summary>
     internal static void Applying(Action apply)
     {
         _applying = true;
@@ -121,18 +121,18 @@ public static class SyncHub
         }
     }
 
-    /// <summary>Профиль открыли или закрыли.</summary>
+    /// <summary>A profile was opened or closed.</summary>
     public static void ProfileChanged(string id)
     {
         _engine?.Recheck(id);
         _stamp = null;
         Soon();
-        Set(Phase, Error); // вкладки других устройств — у каждого профиля свои
+        Set(Phase, Error); // other devices' tabs: each profile has its own
     }
 
     /// <summary>
-    /// Историю другого профиля меняют его вкладки. Закрытый профиль сверяется один раз, пока в облаке нет нового, — его надо сверить снова.
-    /// Отметка снимается перед самым проходом: изменённое во время прохода уйдёт со следующим.
+    /// Another profile's history is changed by its tabs. A closed profile is reconciled once, until there is something new in the cloud; it must be reconciled again.
+    /// The mark is removed right before the pass: what changes during the pass goes with the next one.
     /// </summary>
     internal static void OtherChanged(string id) => OthersChanged.Add(id);
     private static readonly HashSet<string> OthersChanged = new();
@@ -144,7 +144,7 @@ public static class SyncHub
         _ = RunAsync(true);
     }
 
-    /// <summary>Открыли окно синхронизации: сверяемся сами и зовём остальные устройства прислать всё, что у них есть (SYNC.md, 7).</summary>
+    /// <summary>The sync window was opened: reconcile ourselves and ask the other devices to send all they have (SYNC.md, 7).</summary>
     public static void Call()
     {
         if (!IsEnabled) return;
@@ -153,10 +153,10 @@ public static class SyncHub
         SyncNow();
     }
 
-    /// <summary>Окно закрыли — снова раз в минуту.</summary>
+    /// <summary>The window was closed: once a minute again.</summary>
     public static void StopWatching() => _watchUntil = default;
 
-    /// <summary>Окно спрятали в трей: вкладки и история уходят сразу.</summary>
+    /// <summary>The window was hidden to the tray: tabs and history leave at once.</summary>
     public static void Leave()
     {
         if (!IsEnabled || _failures > 0) return;
@@ -166,7 +166,7 @@ public static class SyncHub
 
     public static bool CanFinish => IsEnabled && _started && _failures == 0 && Session.Profile != null && !Session.ReadOnly;
 
-    /// <summary>Браузер закрывают: последний проход, вместе с вкладками и историей. Нет сети или она медленная — выход не держим.</summary>
+    /// <summary>The browser is closing: a last pass, with tabs and history. No network or a slow one: exit is not held.</summary>
     public static async Task FinishAsync()
     {
         if (!CanFinish || _finishing) return;
@@ -184,7 +184,7 @@ public static class SyncHub
         try { if (last.IsCompleted) await last; } catch (OperationCanceledException) { }
     }
 
-    /// <summary>Выход из программы: идущий проход бросается (своё состояние он запишет в следующий раз).</summary>
+    /// <summary>Program exit: a running pass is dropped (it writes its state next time).</summary>
     public static void Stop()
     {
         _timer?.Stop();
@@ -192,8 +192,8 @@ public static class SyncHub
     }
 
     /// <summary>
-    /// Дождаться, пока синхронизация отпустит данные профилей: перед закрытием, шифрованием и удалением профиля.
-    /// Иначе она могла бы дописать файл в уже зашифрованную или удалённую папку.
+    /// Wait until sync releases the profile data: before closing, encrypting and deleting a profile.
+    /// Otherwise it could write a file into an already encrypted or deleted folder.
     /// </summary>
     public static async Task PauseAsync()
     {
@@ -222,7 +222,7 @@ public static class SyncHub
         _dirty = false;
         try
         {
-            if (force || dirty || Phase != SyncPhase.Synced) Set(SyncPhase.Working, null); // обычная проверка раз в минуту значком не мигает
+            if (force || dirty || Phase != SyncPhase.Synced) Set(SyncPhase.Working, null); // the ordinary once-a-minute check does not blink the icon
             var s = Settings;
             _host ??= new SyncHost();
             _engine ??= await Task.Run(() => Create(s, s.CreateStore(), _host, false));
@@ -236,15 +236,15 @@ public static class SyncHub
             Devices = engine.OtherDevices;
             Notes = engine.Skipped.Values.Concat(_host.Notes.Values).ToList();
             Log.Add(engine.Report);
-            if (IsEnabled) Set(_dirty ? SyncPhase.Waiting : SyncPhase.Synced, null); // правка, сделанная во время прохода, ещё не ушла
+            if (IsEnabled) Set(_dirty ? SyncPhase.Waiting : SyncPhase.Synced, null); // a change made during the pass has not left yet
             if (!_finishing) _ = AskDeletedProfilesAsync(engine);
         }
-        catch (OperationCanceledException) { _dirty |= dirty; /* выключили или выходим */ }
+        catch (OperationCanceledException) { _dirty |= dirty; /* turned off or exiting */ }
         catch (Exception ex)
         {
             _failures++;
             _dirty |= dirty;
-            // Нет сети или сервис лежит — всё реже, до раза в 10 минут; данные при этом целы и догонят потом.
+            // No network or the service is down: less and less often, down to once in 10 minutes; data stays intact and catches up later.
             _next = DateTime.UtcNow + TimeSpan.FromSeconds(Math.Min(600, 30 * Math.Pow(2, Math.Min(_failures, 5))));
             if (_failures == 1) Journal.Log(ex);
             var text = ex is S3Exception or SyncPasswordException ? ex.Message : L.T("sync.failed", ("error", ex.Message));
@@ -260,9 +260,9 @@ public static class SyncHub
     private static SyncEngine Create(SyncSettings s, IObjectStore store, SyncHost host, bool dry) =>
         new(host, store, dry ? new byte[32] : s.DeriveKey(), s.Folder.Trim(), s.DeviceId, s.DeviceName, dry, dry ? null : RequestStats.Current);
 
-    // ───────────────────────────── включить, проверить, выключить ─────────────────────────────
+    // ───────────────────────────── enable, check, disable ─────────────────────────────
 
-    /// <summary>Проверка связи и пароля. Возвращает итог словами и есть ли в облаке другие устройства.</summary>
+    /// <summary>Connection and password check. Returns the result in words and whether there are other devices in the cloud.</summary>
     public static async Task<(string Text, bool HasOthers)> TestAsync()
     {
         var s = Settings;
@@ -277,7 +277,7 @@ public static class SyncHub
         });
     }
 
-    /// <summary>Сколько займёт копия этого устройства в облаке (сжатая и зашифрованная). Никуда ничего не отправляет.</summary>
+    /// <summary>How much this device's copy will take in the cloud (compressed and encrypted). Sends nothing anywhere.</summary>
     public static async Task<(long Total, string Text)> MeasureAsync()
     {
         var store = new MemoryStore();
@@ -304,7 +304,7 @@ public static class SyncHub
         Begin();
     }
 
-    /// <summary>Выключить; <paramref name="deleteCopy"/> — и удалить из облака копию этого устройства.</summary>
+    /// <summary>Turn off; <paramref name="deleteCopy"/>: also delete this device's copy from the cloud.</summary>
     public static async Task DisableAsync(bool deleteCopy)
     {
         Settings.Enabled = false;
@@ -334,8 +334,8 @@ public static class SyncHub
     }
 
     /// <summary>
-    /// Вкладки открытого профиля на других устройствах — какими их увидел последний проход; только устройства, где они есть.
-    /// Те, что отсюда попросили закрыть, уже не показываются.
+    /// Tabs of the open profile on other devices, as the last pass saw them; only devices that have any.
+    /// Those asked from here to be closed are no longer shown.
     /// </summary>
     public static List<DeviceTabs> OtherTabs()
     {
@@ -348,7 +348,7 @@ public static class SyncHub
         return all.Where(d => d.Tabs.Count > 0).ToList();
     }
 
-    /// <summary>Закрыть вкладку на другом устройстве: здесь она пропадает сразу, там — когда устройство выйдет на связь.</summary>
+    /// <summary>Close a tab on another device: it vanishes here at once, there when the device gets online.</summary>
     public static void CloseOtherTab(string device, TabState tab)
     {
         if (Session.Files is not { } files) return;
@@ -357,14 +357,14 @@ public static class SyncHub
         Set(Phase, Error);
     }
 
-    /// <summary>Пароль, который профилю задали на другом устройстве (его ключи), если здесь он ещё без пароля.</summary>
+    /// <summary>The password set for the profile on another device (its keys), if here it still has none.</summary>
     public static ProfileCrypto? SharedCrypto(string profileId) =>
         _engine?.CommonValue("pcrypto/" + profileId) is { } json ? JsonSerializer.Deserialize<ProfileCrypto>(json, SyncProfile.Json) : null;
 
-    // ───────────────────────────── ключ открытого профиля ─────────────────────────────
+    // ───────────────────────────── key of the open profile ─────────────────────────────
 
     private static readonly ConcurrentDictionary<string, byte[]> Keys = new();
-    /// <summary>Открыт профиль с паролем: его ключ нужен, чтобы читать его файлы из облака. Забывается при закрытии профиля.</summary>
+    /// <summary>A password-protected profile is open: its key is needed to read its files from the cloud. Forgotten when the profile closes.</summary>
     public static void SetKey(string profileId, byte[] key) => Keys[profileId] = key.ToArray();
     public static void ForgetKeys()
     {
@@ -373,7 +373,7 @@ public static class SyncHub
     }
     internal static byte[]? KeyOf(string profileId) => Keys.TryGetValue(profileId, out var k) ? k.ToArray() : null;
 
-    // ───────────────────────────── профиль удалили на другом устройстве ─────────────────────────────
+    // ───────────────────────────── profile deleted on another device ─────────────────────────────
 
     private static readonly HashSet<string> AskedProfiles = new();
 
@@ -390,7 +390,7 @@ public static class SyncHub
                     L.T("sync.profile_deleted.text"), L.T("common.delete"), L.T("sync.profile_deleted.keep_button"));
                 if (answer == 0)
                 {
-                    if (!await MainWindow.DeleteProfileAsync(p)) AskedProfiles.Remove(item); // спросим ещё раз
+                    if (!await MainWindow.DeleteProfileAsync(p)) AskedProfiles.Remove(item); // ask again
                 }
                 else if (answer == 1) (_engine ?? engine).RestoreProfile(id);
                 Touch();
@@ -409,11 +409,11 @@ public static class SyncHub
     }
 }
 
-/// <summary>Данные программы для SyncEngine: снять, применить на ходу, показать.</summary>
+/// <summary>Program data for SyncEngine: take, apply on the fly, show.</summary>
 public sealed class SyncHost(bool dry = false) : ISyncHost
 {
     private readonly DispatcherQueue _queue = MainWindow.Primary!.DispatcherQueue;
-    /// <summary>Что не получилось применить (расширение не скачалось…).</summary>
+    /// <summary>What could not be applied (an extension did not download…).</summary>
     public ConcurrentDictionary<string, string> Notes { get; } = new();
 
     public string StateDir => SyncSettings.Dir;
@@ -431,9 +431,9 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         return done.Task;
     }
 
-    // ───────────────────────────── общее: настройки, профили, расширения ─────────────────────────────
+    // ───────────────────────────── general: settings, profiles, extensions ─────────────────────────────
 
-    /// <summary>Настройки, которые у каждого устройства свои: зависят от его мониторов, видеокарты, папок и браузеров.</summary>
+    /// <summary>Settings that are per device: they depend on its monitors, video card, folders and browsers.</summary>
     private static readonly HashSet<string> OwnSettings =
     [
         nameof(UiSettings.HardwareAcceleration), nameof(UiSettings.DownloadFolder), nameof(UiSettings.WindowMonitor), nameof(UiSettings.WindowMonitorNumber),
@@ -455,15 +455,15 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
     private sealed class SharedExtension
     {
         [JsonPropertyName("s")] public ExtensionSource Source { get; set; }
-        /// <summary>Название и значок (base64 png) — чтобы показать расширение там, где его нет.</summary>
+        /// <summary>Name and icon (base64 png), to show an extension where it is absent.</summary>
         [JsonPropertyName("n")] public string? Name { get; set; }
         [JsonPropertyName("i")] public string? Icon { get; set; }
         [JsonPropertyName("k")] public string? Key { get; set; }
-        /// <summary>Файлы распакованного расширения («b:отпечаток»).</summary>
+        /// <summary>Files of an unpacked extension ("b:fingerprint").</summary>
         [JsonPropertyName("h")] public string? Files { get; set; }
     }
 
-    /// <summary>Архивы распакованных расширений: собираются заново, только когда их папка изменилась.</summary>
+    /// <summary>Archives of unpacked extensions: rebuilt only when their folder changed.</summary>
     private static readonly ConcurrentDictionary<string, (string Stamp, string Hash, byte[] Zip)> Packages = new();
 
     public async Task<Dictionary<string, string>> CaptureCommonAsync(SyncState state, Dictionary<string, Func<byte[]?>> blobs)
@@ -519,7 +519,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
                     if (Known(state, item) is { } same) map[item] = same;
                 }
             }
-            // Приехало с другого устройства (своей папки с исходниками здесь нет): менялось оно не здесь.
+            // Came from another device (there is no source folder of our own here): it was not changed here.
             else if (Known(state, item) is { } same) map[item] = same;
         }
         return map;
@@ -527,7 +527,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
 
     private static readonly ConcurrentDictionary<string, string?> SmallIcons = new();
 
-    /// <summary>Название и значок: те, что уже есть в общих данных, иначе здешние. Свои поверх чужих не пишем — устройства переписывали бы их по кругу.</summary>
+    /// <summary>Name and icon: those already in the shared data, otherwise the local ones. Ours are not written over others: devices would rewrite them in circles.</summary>
     private static async Task<SharedExtension> LabelAsync(SyncState state, ExtensionEntry e, SharedExtension shared)
     {
         string? json;
@@ -539,7 +539,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         return shared;
     }
 
-    /// <summary>Значок расширения, уменьшенный до 48 (или 32) точек: до 8 КБ, чтобы запись оставалась маленькой.</summary>
+    /// <summary>Extension icon downscaled to 48 (or 32) pixels: up to 8 KB, so the record stays small.</summary>
     private static async Task<string?> SmallIconAsync(ExtensionEntry e)
     {
         var key = e.Id + "/" + e.Folder;
@@ -555,7 +555,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
                         if (await ResizeAsync(await File.ReadAllBytesAsync(path), size) is { Length: <= 8 * 1024 } png) { result = Convert.ToBase64String(png); break; }
             }
         }
-        catch (Exception ex) { Journal.Log(ex); } // svg и испорченные картинки — без значка
+        catch (Exception ex) { Journal.Log(ex); } // svg and broken pictures: no icon
         return SmallIcons[key] = result;
     }
 
@@ -578,7 +578,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         return bytes;
     }
 
-    /// <summary>Отпечаток того, что синхронизируется сразу (кроме закладок — у них своё событие): по нему видно, что сохранение — не только из-за вкладок.</summary>
+    /// <summary>Fingerprint of what is synchronized at once (except bookmarks, they have their own event): it shows that a save is not only about tabs.</summary>
     internal static string Stamp()
     {
         var text = new System.Text.StringBuilder();
@@ -644,7 +644,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         {
             var id = k[8..];
             done.Add(k);
-            // Удалили на другом устройстве — здесь спросим (SyncHub.AskDeletedProfilesAsync): вместе с ним пропадут входы в аккаунты.
+            // Deleted on another device: ask here (SyncHub.AskDeletedProfilesAsync), sign-ins to accounts would be lost with it.
             if (value == null || !ProfileStore.IsSafeId(id) || JsonSerializer.Deserialize<SharedProfile>(value, SyncProfile.Json) is not { } r) continue;
             var p = profiles.FirstOrDefault(x => x.Id == id);
             if (p == null)
@@ -665,8 +665,8 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
             var p = profiles.FirstOrDefault(x => x.Id == k[8..]);
             done.Add(k);
             if (p == null || p.IsDefault || value == null || JsonSerializer.Deserialize<ProfileCrypto>(value, SyncProfile.Json) is not { } crypto) continue;
-            // Новый здесь профиль или смена пароля при тех же ключах. Зашифровать уже открытые данные сам проход не может —
-            // об этом скажет SyncEngine.Skipped, а сделает «Задать пароль» (ProfilePasswords).
+            // A profile new here or a password change with the same keys. A pass cannot encrypt already open data itself:
+            // SyncEngine.Skipped says so, and "Set password" does it (ProfilePasswords).
             if (created.Contains(p.Id) || p.Crypto?.PublicKey == crypto.PublicKey)
             {
                 p.Crypto = crypto;
@@ -680,7 +680,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
             MainWindow.RefreshTabOwners();
             BackgroundProfiles.Refresh();
         }
-        // После профилей: новый приходит вместе со своим цветом.
+        // After profiles: a new one arrives together with its color.
         var colored = ProfileColor.Apply(profiles, changes, done, id => SyncHub.Engine?.IsProfileDeleted(id) == true);
         if (colored.Count == 0) return;
         Store.SaveChecked(Session.Config);
@@ -689,12 +689,12 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
 
     private static void ApplySettings(IReadOnlyDictionary<string, string?> changes, HashSet<string> done)
     {
-        MainWindow.FlushPendingSettings(); // то, что крутят в настройках прямо сейчас, — сначала в общий объект
+        MainWindow.FlushPendingSettings(); // what is being adjusted in the settings right now goes into the shared object first
         var names = new HashSet<string>();
         var defaults = new UiSettings();
         foreach (var (k, value) in changes.Where(c => c.Key.StartsWith("ui/")))
         {
-            if (!UiProps.TryGetValue(k[3..], out var p)) continue; // настройка из более новой версии — подождёт обновления
+            if (!UiProps.TryGetValue(k[3..], out var p)) continue; // a setting from a newer version waits for an update
             done.Add(k);
             try { p.SetValue(Session.Ui, value == null ? p.GetValue(defaults) : JsonSerializer.Deserialize(value, p.PropertyType, SyncProfile.Json)); }
             catch (JsonException ex) { Journal.Log(ex); continue; }
@@ -703,12 +703,12 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         if (names.Count > 0) MainWindow.SettingsSynced(names);
     }
 
-    // ───────────────────────────── расширения ─────────────────────────────
+    // ───────────────────────────── extensions ─────────────────────────────
 
     private readonly ConcurrentDictionary<string, bool> _tried = new();
     private Task _installs = Task.CompletedTask;
 
-    /// <summary>true — применено (или применять нечего). Расширения из магазина ставятся в фоне, выключенными.</summary>
+    /// <summary>true: applied (or nothing to apply). Store extensions are installed in the background, disabled.</summary>
     private async Task<bool> ApplyExtensionAsync(string id, string? value, Func<string, Task<byte[]?>> blob)
     {
         if (!ExtensionPackage.IsValidId(id)) return true;
@@ -724,9 +724,9 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
             if (have != null) return true;
             if (_tried.TryAdd(id, true))
                 _installs = _installs.ContinueWith(_ => InstallFromStoreAsync(id), TaskScheduler.Default).Unwrap();
-            return false; // поставится — следующий проход это увидит
+            return false; // it will be installed, the next pass sees it
         }
-        // Здесь есть своя папка с исходниками — она главнее присланной копии.
+        // There is a source folder of our own here: it takes priority over the sent copy.
         if (have is { SourcePath: { } path } && Directory.Exists(path)) return true;
         if (SyncEngine.HashOf(r.Files) is not { } hash || await blob(hash) is not { } zip) return false;
         var temp = Path.Combine(Path.GetTempPath(), "MyBrowser-ext-" + Guid.NewGuid().ToString("N"));
@@ -745,7 +745,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
             Notes[id] = L.T("sync.extension_not_installed", ("id", id), ("error", ex.Message));
             return false;
         }
-        finally { try { Directory.Delete(temp, true); } catch { /* временная папка */ } }
+        finally { try { Directory.Delete(temp, true); } catch { /* temporary folder */ } }
     }
 
     private async Task InstallFromStoreAsync(string id)
@@ -753,7 +753,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         try
         {
             if (App.IsExiting) return;
-            await ExtensionLibrary.InstallFromStoreAsync(id); // в профилях оно выключено: состояния «включено» у него нет
+            await ExtensionLibrary.InstallFromStoreAsync(id); // it is disabled in profiles: it has no "enabled" state
             await SeedDataAsync(id);
             await RefreshRuntimeAsync();
         }
@@ -770,7 +770,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         ExtensionsHub.RaiseChanged();
     });
 
-    /// <summary>Данные расширения с другого устройства — один раз, при первой установке; лягут при следующем открытии профиля.</summary>
+    /// <summary>Extension data from another device: once, at first installation; applies at the next profile opening.</summary>
     private async Task SeedDataAsync(string id)
     {
         if (SyncHub.Engine is not { } engine) return;
@@ -793,11 +793,11 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         var result = new Dictionary<string, byte[]>();
         foreach (var id in enabled.Where(id => ExtensionLibrary.Find(id) != null))
             try { if (ExtensionImport.PackData(EngineDir(p), id, 20 * 1024 * 1024) is { } data) result[id] = data; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* движок держит — в другой раз */ }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* held by the engine: another time */ }
         return result;
     }
 
-    // ───────────────────────────── профили ─────────────────────────────
+    // ───────────────────────────── profiles ─────────────────────────────
 
     private readonly Dictionary<string, FolderFiles> _closedFiles = new();
     private FolderFiles Closed(ProfileInfo p) => _closedFiles.TryGetValue(p.Id, out var f) ? f : _closedFiles[p.Id] = new FolderFiles(ProfileStore.ProfileDir(p.Id));
@@ -806,7 +806,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
 
     public SyncProfile? OpenProfile(ProfileInfo p)
     {
-        // Профиль меняют или меняют ему пароль — данные сейчас не трогаем.
+        // The profile or its password is being changed: do not touch the data now.
         if (App.IsSwitching || App.IsExiting || Session.Profile == null || Session.Files == null || !Session.Config.Profiles.Contains(p)) return null;
         ProfileData data;
         ProfileFiles files;
@@ -819,7 +819,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         }
         else
         {
-            // Открыты его вкладки: историю ведут они (OtherProfile), остальное — на диске. Они её как раз читают — в другой раз.
+            // Its tabs are open: they maintain the history (OtherProfile), the rest is on disk. They are just reading it: another time.
             var other = OtherProfiles.Find(p.Id);
             if (p.HasPassword || other is { IsLoading: true }) return null;
             SaveQueue.Flush();
@@ -867,12 +867,12 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
             if (st.Hidden == hidden) continue;
             st.Hidden = hidden;
             st.Incognito = false;
-            st.Enabled = false; // вернувшееся в профиль расширение включает сам пользователь
+            st.Enabled = false; // the user enables an extension returned to the profile
             hiddenChanged = true;
         }
         if (!ReferenceEquals(data.PinnedExtensions, d.Pinned))
         {
-            data.PinnedExtensions.Clear(); // тот же список держит ExtensionsHub.Pinned
+            data.PinnedExtensions.Clear(); // ExtensionsHub.Pinned holds the same list
             data.PinnedExtensions.AddRange(d.Pinned);
             hiddenChanged = true;
         }
@@ -935,7 +935,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
             if (Asked.TryGetValue(p.Id, out var at) && DateTime.UtcNow - at < TimeSpan.FromMinutes(30)) return (bool?)null;
             var question = (MainWindow.Focused ?? MainWindow.Primary!).Dialogs.Choose(L.T("sync.mass_delete.title"),
                 L.T("sync.mass_delete.text", ("name", p.Name), ("count", count)), L.T("sync.mass_delete.delete_button"), L.T("sync.mass_delete.return_button"));
-            // Профиль закрывают, а вопрос ещё висит — не держим закрытие; спросим в другой раз.
+            // The profile is being closed while the question still hangs: do not hold up closing; ask another time.
             var stopped = new TaskCompletionSource();
             using var _ = SyncHub.StopToken.Register(() => stopped.TrySetResult());
             if (await Task.WhenAny(question, stopped.Task) != question) return null;

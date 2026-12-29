@@ -2,18 +2,18 @@ using System.Security.Cryptography;
 
 namespace MyBrowser;
 
-/// <summary>Как движок хранит страницы инкогнито. Выбирается при начале сессии и до её конца не меняется.</summary>
+/// <summary>How the engine stores incognito pages. Chosen at the start of a session and unchanged until its end.</summary>
 public enum IncognitoStorage
 {
-    /// <summary>Приватный режим WebView2: страницы — только в памяти движка. Расширения в нём не работают.</summary>
+    /// <summary>WebView2 private mode: pages are only in the engine's memory. Extensions do not work in it.</summary>
     Private,
-    /// <summary>Обычный профиль движка во временной папке под EFS: нужен, когда расширению разрешили инкогнито. Папка удаляется после сессии.</summary>
+    /// <summary>An ordinary engine profile in a temporary folder under EFS: needed when an extension is allowed in incognito. The folder is deleted after the session.</summary>
     TempFolder,
 }
 
 /// <summary>
-/// Папки движка инкогнито: у каждой сессии своя, <c>Store.WebDataDir\Incognito\i-…</c>, рядом — заготовки (<see cref="IncognitoTemplate"/>). Удаляются после закрытия движка, оставшиеся
-/// (программу закрыли раньше, чем он завершился) — при следующем запуске. В экспорт не входят (<see cref="DataTransfer"/>).
+/// Incognito engine folders: each session has its own, <c>Store.WebDataDir\Incognito\i-…</c>, with templates next to them (<see cref="IncognitoTemplate"/>). Deleted after the engine closes, those left over
+/// (the program closed before the engine finished) at the next start. Not included in export (<see cref="DataTransfer"/>).
 /// </summary>
 public static class IncognitoFolders
 {
@@ -22,13 +22,13 @@ public static class IncognitoFolders
 
     public static string Root => Path.Combine(Store.WebDataDir, RootName);
 
-    /// <summary>Приватный режим надёжнее (на диск страницы не попадают), но расширения в нём не запускаются.</summary>
+    /// <summary>Private mode is more reliable (pages never reach the disk), but extensions do not run in it.</summary>
     public static IncognitoStorage Choose(bool anyExtensionAllowed) => anyExtensionAllowed ? IncognitoStorage.TempFolder : IncognitoStorage.Private;
 
-    /// <summary>Место для папки новой сессии; на диске её ещё нет.</summary>
+    /// <summary>A place for a new session's folder; it does not exist on disk yet.</summary>
     public static string NewPath() => Path.Combine(Root, Prefix + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant());
 
-    /// <summary>Создаёт папку сессии. Временная закрывается EFS до первого файла движка, как рабочие папки профилей.</summary>
+    /// <summary>Creates the session folder. A temporary one is covered by EFS before the engine's first file, like profile work folders.</summary>
     public static void Create(string folder, IncognitoStorage storage, Action<string>? protect = null)
     {
         if (storage == IncognitoStorage.TempFolder)
@@ -39,7 +39,7 @@ public static class IncognitoFolders
         else Directory.CreateDirectory(folder);
     }
 
-    /// <summary>Папка сессии инкогнито — и имя, и место наши: другое уборка не трогает.</summary>
+    /// <summary>An incognito session folder: both the name and the place are ours; the cleanup does not touch anything else.</summary>
     public static bool IsOurs(string folder)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
@@ -49,21 +49,21 @@ public static class IncognitoFolders
             && string.Equals(Path.GetDirectoryName(full), Path.GetFullPath(Root), StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Удаляет папку сессии, если движок её отпустил (ждёт до <paramref name="wait"/>). Не из потока интерфейса.</summary>
-    /// <returns>Папки больше нет.</returns>
+    /// <summary>Deletes the session folder if the engine has released it (waits up to <paramref name="wait"/>). Not from the UI thread.</summary>
+    /// <returns>The folder is gone.</returns>
     public static bool Remove(string folder, TimeSpan wait)
     {
         if (!IsOurs(folder)) return false;
         if (!Directory.Exists(folder)) return true;
-        // Ссылка на другое место вместо папки: удалили бы чужое.
+        // A link to another place instead of a folder: we would delete someone else's data.
         if (new DirectoryInfo(folder).Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
         if (!EngineFolders.WaitReleased(folder, wait)) return false;
         ProfileVault.DeleteFolder(folder);
         return !Directory.Exists(folder);
     }
 
-    /// <summary>Папки, оставшиеся от прошлых запусков: движок мог ещё завершаться, когда программа вышла.</summary>
-    /// <param name="keep">Папки этого запуска: инкогнито могли открыть раньше, чем дошла уборка.</param>
+    /// <summary>Folders left from previous runs: the engine might still have been exiting when the program quit.</summary>
+    /// <param name="keep">Folders of this run: incognito may have been opened before the cleanup got here.</param>
     public static void CleanUp(Func<string, bool>? keep = null, TimeSpan? wait = null)
     {
         try

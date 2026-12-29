@@ -1,90 +1,90 @@
-# Команды запуска MyBrowser
+# MyBrowser launch commands
 
-Команды дописываются после пути к `MyBrowser.exe` — в ярлыке (свойства → «Объект»), в `.bat`-файле, в планировщике или в терминале.
-Программа уже запущена — команда передаётся ей, вторая копия не появляется.
+Commands are appended after the path to `MyBrowser.exe`: in a shortcut (Properties → "Target"), in a `.bat` file, in Task Scheduler or in a terminal.
+If the program is already running, the command is passed to it; a second instance does not appear.
 
-Запуск без команд возвращает все окна прошлого раза: на тех же мониторах и с теми же вкладками. Запуск с `--window`, `--on-monitor`, `--monitor`,
-`--window-per-monitor` или адресами открывает только то, что указано: прошлые окна и вкладки не возвращаются (последние 25 вкладок можно открыть
-через Ctrl+Shift+T, пока программа не закрыта). Ссылка, открытая из другой программы, и «Новое окно» на панели задач — обычный запуск, окна вернутся.
+Launching without commands restores all windows from last time: on the same monitors and with the same tabs. Launching with `--window`, `--on-monitor`, `--monitor`,
+`--window-per-monitor` or addresses opens only what is specified: previous windows and tabs are not restored (the last 25 tabs can be opened
+with Ctrl+Shift+T until the program is closed). A link opened from another program and "New window" on the taskbar are an ordinary launch: the windows come back.
 
-## Своя раскладка окон: `--window`
+## Your own window layout: `--window`
 
 ```
-MyBrowser.exe --window [монитор] [адрес] [адрес…]  --window [монитор] [адрес…]  …
+MyBrowser.exe --window [monitor] [address] [address…]  --window [monitor] [address…]  …
 ```
 
-Каждый `--window` — одно окно браузера. За ним — номер монитора и адреса, которые открыть в этом окне вкладками (первый будет на экране).
-Без адресов окно пустое: со стартовой страницей.
+Each `--window` is one browser window. After it come the monitor number and the addresses to open as tabs in that window (the first one will be on screen).
+Without addresses the window is empty: with the start page.
 
-Ссылка на мониторе 1, пустое окно на мониторе 2:
+A link on monitor 1, an empty window on monitor 2:
 
 ```
 MyBrowser.exe --window 1 https://ya.ru --window 2
 ```
 
-Пустое окно на основном мониторе, ссылка на втором (второй стоит левее основного — тогда `--window 1`):
+An empty window on the primary monitor, a link on the second (if the second is to the left of the primary, use `--window 1`):
 
 ```
 MyBrowser.exe --window primary --window 2 https://ya.ru
 ```
 
-Две вкладки на основном мониторе, почта на третьем:
+Two tabs on the primary monitor, mail on the third:
 
 ```
 MyBrowser.exe --window primary https://github.com https://ya.ru --window 3 https://mail.google.com
 ```
 
-**Мониторы** нумеруются слева направо, 1 — самый левый (так же, как в настройках «Где открывать окно браузера»); `primary` или `0` — основной.
-Монитора с таким номером нет — окно откроется на основном. Номер не указан — на обычном месте. Окна с указанным монитором открываются развёрнутыми.
+**Monitors** are numbered left to right, 1 is the leftmost (the same as in the "Where to open the browser window" setting); `primary` or `0` is the primary one.
+If there is no monitor with that number, the window opens on the primary one. If no number is given, in the usual place. Windows with a specified monitor open maximized.
 
-**Файлы** `.html` и `.htm` с диска указываются так же, как адреса: `MyBrowser.exe "C:\Мои страницы\page.html"`.
+`.html` and `.htm` **files** from disk are specified the same way as addresses: `MyBrowser.exe "C:\My pages\page.html"`.
 
-**Адреса** — `http` и `https`, можно без `https://` (`ya.ru`). Адрес с `&` или пробелами брать в кавычки: `"https://site.ru/?a=1&b=2"`.
-В `.bat`-файле знак `%` в адресе пишется дважды: `%%`.
+**Addresses** are `http` and `https`, `https://` may be omitted (`ya.ru`). Put an address with `&` or spaces in quotes: `"https://site.ru/?a=1&b=2"`.
+In a `.bat` file the `%` sign in an address is written twice: `%%`.
 
-**Что происходит с открытыми окнами и вкладками:**
+**What happens to open windows and tabs:**
 
-- Окна браузера уже на экране — они остаются как есть, раскладка открывается новыми окнами.
-- Программа не запущена или все окна в трее — одно из окон раскладки становится основным окном браузера: первое, у которого есть адреса
-  (адресов нет ни у одного — просто первое). Если программа была в трее, в основном окне остаются его вкладки.
+- Browser windows already on screen stay as they are; the layout opens as new windows.
+- If the program is not running or all windows are in the tray, one of the layout windows becomes the main browser window: the first one that has addresses
+  (if none has addresses, simply the first). If the program was in the tray, the main window keeps its tabs.
 
-**Инкогнито и другие профили.** Команды открывают обычные окна открытого профиля: адреса и ссылки из других программ не попадают ни в инкогнито, ни в окно другого профиля. Команды для инкогнито нет.
-После запуска окна инкогнито и отдельные окна других профилей не возвращаются. `--exit` закрывает их без вопросов, незаконченные загрузки инкогнито отменяются.
+**Incognito and other profiles.** The commands open ordinary windows of the open profile: addresses and links from other programs go neither to incognito nor to another profile's window. There is no command for incognito.
+After a launch, incognito windows and separate windows of other profiles are not restored. `--exit` closes them without questions; unfinished incognito downloads are cancelled.
 
-## Вкладки в окне на нужном мониторе: `--on-monitor`
+## Tabs in the window on a given monitor: `--on-monitor`
 
 ```
 MyBrowser.exe --on-monitor 2 https://ya.ru https://github.com
 ```
 
-На мониторе 2 уже есть окно браузера — адреса откроются в нём новыми вкладками (свёрнутое окно развернётся). Окна там нет — откроется
-новое с этими адресами; окна на других мониторах остаются на месте. Окон на мониторе несколько — берётся то, с которым работали последним.
-Вкладки встают по порядку, на экране — последняя указанная.
+If monitor 2 already has a browser window, the addresses open in it as new tabs (a minimized window is restored). If there is no window there, a new one
+opens with these addresses; windows on other monitors stay where they are. If there are several windows on the monitor, the one used last is taken.
+The tabs are placed in order; the last one given is on screen.
 
-Программа не запущена или все окна в трее — на этом мониторе появится основное окно с этими адресами (из трея — вместе с его прежними вкладками).
+If the program is not running or all windows are in the tray, the main window with these addresses appears on that monitor (from the tray, together with its previous tabs).
 
-Можно повторять и сочетать с `--window`: `--on-monitor 1 https://ya.ru --on-monitor 2 https://github.com`.
-Мониторы и адреса указываются так же, как у `--window`.
+Can be repeated and combined with `--window`: `--on-monitor 1 https://ya.ru --on-monitor 2 https://github.com`.
+Monitors and addresses are specified the same way as for `--window`.
 
-## Ярлык или файл со своей раскладкой
+## A shortcut or a file with your own layout
 
-Поле «Объект» в свойствах ярлыка вмещает около 260 знаков. Раскладку длиннее сохранить в файл, например `Работа.bat`
-(с русскими буквами в пути — в кодировке, которую понимает cmd, проще путь без них):
+The "Target" field in shortcut properties holds about 260 characters. Save a longer layout to a file, for example `Work.bat`
+(with non-ASCII letters in the path, in an encoding that cmd understands; a path without them is simpler):
 
 ```bat
 start "" "S:\Programs\MyPrograms\MyBrowser\publish\MyBrowser.exe" --window 1 https://ya.ru --window 2
 ```
 
-## Остальные команды
+## Other commands
 
-| Команда | Что делает |
+| Command | What it does |
 |---|---|
-| `адрес…` | Открыть адреса вкладками: `MyBrowser.exe https://ya.ru` |
-| `--monitor N` | Окно браузера на мониторе N. Уже запущен — основное окно переезжает туда. С адресами — откроет их там: `--monitor 2 https://ya.ru` |
-| `--new-window` | Ещё одно окно; вместе с `--monitor N` — на том мониторе, с адресами — сразу с ними |
-| `--window-per-monitor` | По окну на каждом мониторе; уже запущен — только там, где окон нет. Вместе с `--window` — пустые окна на оставшихся мониторах |
-| `--exit` | Штатно закрыть программу (страницы успевают сохранить данные) |
-| `--restart` | Дождаться, пока закроется запущенная программа, и запуститься. Нужен ей самой: так она перезапускается после смены языка |
-| `--export путь`, `--import путь` | Сохранить все данные в архив или загрузить из него. Программу перед этим закрыть; эти команды — только первыми |
+| `address…` | Open the addresses as tabs: `MyBrowser.exe https://ya.ru` |
+| `--monitor N` | Browser window on monitor N. If already running, the main window moves there. With addresses, opens them there: `--monitor 2 https://ya.ru` |
+| `--new-window` | One more window; together with `--monitor N`, on that monitor; with addresses, with them right away |
+| `--window-per-monitor` | A window on every monitor; if already running, only where there are no windows. Together with `--window`, empty windows on the remaining monitors |
+| `--exit` | Close the program the regular way (pages get time to save their data) |
+| `--restart` | Wait until the running program closes, then start. The program needs this itself: this is how it restarts after a language change |
+| `--export path`, `--import path` | Save all data to an archive or load from it. Close the program first; these commands only as the first ones |
 
-`--monitor`, `--window`, `--on-monitor`, `--window-per-monitor` и адреса показывают окно сразу, даже если включено «Запускаться свёрнутым в трей».
+`--monitor`, `--window`, `--on-monitor`, `--window-per-monitor` and addresses show the window right away, even if "Start minimized to system tray" is on.

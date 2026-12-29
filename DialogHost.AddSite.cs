@@ -8,15 +8,15 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-/// <summary>Что выбрали в окне «Добавить сайт».</summary>
+/// <summary>What was chosen in the "Add site" dialog.</summary>
 public sealed record AddSiteResult(string Url, string Name, string? IconUrl);
 
 public sealed partial class DialogHost
 {
     /// <summary>
-    /// Окно «Добавить сайт» (как AddSiteWindow WPF-версии): адрес любого сайта или карточка популярного сервиса из каталога.
-    /// Логотипы карточек не запрашиваются: у карточки цветной квадрат с буквами; настоящий значок приложения
-    /// ищется у самого сайта только после добавления.
+    /// "Add site" dialog (like AddSiteWindow of the WPF version): any site address or a card of a popular service from the catalog.
+    /// Card logos are not requested: a card has a colored square with letters; the real app icon
+    /// is looked up on the site itself only after adding.
     /// </summary>
     public Task<AddSiteResult?> AddSite(bool extra)
     {
@@ -85,7 +85,7 @@ public sealed partial class DialogHost
             .ContinueWith(t => t.Result as AddSiteResult, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
-    /// <summary>Карточка сервиса: цветной квадрат с буквами и название; наведение и нажатие — как у кнопок программы.</summary>
+    /// <summary>Service card: a colored square with letters and a name; hover and press like the program's buttons.</summary>
     private static FrameworkElement CatalogCard(CatalogEntry entry, Action click)
     {
         var color = ColorText.Parse(entry.Color, ColorText.ForName(entry.Name));
@@ -107,7 +107,7 @@ public sealed partial class DialogHost
         var content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         content.Children.Add(square);
         content.Children.Add(name);
-        // Под курсором — подложка и рамка цвета акцента (как карточка каталога в WPF-версии).
+        // Under the cursor: a backing and an accent-colored border (like the catalog card in the WPF version).
         var hover = new Border
         {
             CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Look.CardHover), IsHitTestVisible = false,

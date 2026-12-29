@@ -7,10 +7,10 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Значок синхронизации между устройствами на боковой панели и его окно: состояние, устройства, журнал.
-// Зелёный — синхронизировано всё, кроме истории и вкладок (они цвет не меняют), белый — есть неотправленные правки или идёт, красный — ошибка. Синхронизация выключена — ничего этого не видно.
-// Кнопки убраны (ShowQuickButtons) — тем же цветом рисуется кольцо вокруг значка профиля. В меню профиля пункт есть и тогда.
-// Сама синхронизация — SyncHub.cs и Core/Sync.
+// Device sync icon on the sidebar and its window: state, devices, log.
+// Green — everything synced except history and tabs (they do not change the color), white — unsent edits exist or a sync runs, red — error. Sync off — none of this is visible.
+// Buttons removed (ShowQuickButtons) — a ring of the same color is drawn around the profile icon. The profile menu has the item then too.
+// Sync itself — SyncHub.cs and Core/Sync.
 public sealed partial class MainWindow
 {
     private static readonly Color SyncOk = Color.FromArgb(255, 0x5B, 0xC4, 0x6A);
@@ -19,9 +19,9 @@ public sealed partial class MainWindow
     private static readonly Color SyncBusy = Color.FromArgb(255, 0xFF, 0xFF, 0xFF);
 
     private Grid _syncButton = null!;
-    /// <summary>Значок пункта «Синхронизация» в меню профиля: пока меню открыто, цвет меняется вместе с состоянием.</summary>
+    /// <summary>Icon of the "Sync" item in the profile menu: while the menu is open, its color follows the state.</summary>
     private FontIcon? _syncMenuGlyph;
-    /// <summary>Кольцо состояния вокруг значка профиля (значок 22, между ними — зазор).</summary>
+    /// <summary>State ring around the profile icon (icon 22, a gap between them).</summary>
     private readonly Microsoft.UI.Xaml.Shapes.Ellipse _syncRing = new()
     {
         Width = 28, Height = 28, StrokeThickness = 1.5, IsHitTestVisible = false, Visibility = Visibility.Collapsed,
@@ -31,7 +31,7 @@ public sealed partial class MainWindow
     private Flyout? _syncFlyout;
     private StackPanel? _syncBody;
     private bool _syncLogOpen;
-    /// <summary>«Последняя проверка» и всё остальное, что сейчас нарисовано в окне: пока оно открыто, проходы частые, а журнал не должен прыгать.</summary>
+    /// <summary>"Last checked" and everything else drawn in the window now: while it is open, passes are frequent, and the log must not jump.</summary>
     private TextBlock? _syncLast;
     private string _syncShown = "";
 
@@ -42,7 +42,7 @@ public sealed partial class MainWindow
         _ => SyncBusy,
     };
 
-    /// <summary>Кнопка над приложениями боковой панели; зовётся из BuildSidebar.</summary>
+    /// <summary>Button above the sidebar apps; called from BuildSidebar.</summary>
     private Grid BuildSyncButton()
     {
         _syncButton = Look.IconButton("", 38, 34, 15, "", ToggleSyncPopup);
@@ -54,7 +54,7 @@ public sealed partial class MainWindow
 
     private void UpdateSyncButton()
     {
-        if (!IsRegular) return; // в окнах инкогнито и другого профиля ни кнопки, ни кольца, ни пункта меню
+        if (!IsRegular) return; // in incognito and other profile windows there is no button, ring or menu item
         var phase = SyncHub.Phase;
         var color = SyncColor(phase);
         _syncButton.Visibility = phase == SyncPhase.Off ? Visibility.Collapsed : Visibility.Visible;
@@ -70,10 +70,10 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Кнопки синхронизации нет — её состояние показывает кольцо вокруг значка профиля.</summary>
+    /// <summary>No sync button — its state is shown by the ring around the profile icon.</summary>
     private bool SyncRingShown => IsRegular && !_ui.ShowQuickButtons && SyncHub.Phase != SyncPhase.Off;
 
-    /// <summary>Пункт меню профиля: стрелочки цвета состояния.</summary>
+    /// <summary>Profile menu item: arrows in the state color.</summary>
     private Look.MenuItem SyncMenuItem(Action click)
     {
         _syncMenuGlyph = new FontIcon
@@ -84,7 +84,7 @@ public sealed partial class MainWindow
         return new(L.T("sync.title"), false, click) { Icon = _syncMenuGlyph, Tip = SyncTitle() };
     }
 
-    /// <summary>Подсказка значка профиля; кольцо синхронизации показано — и её состояние.</summary>
+    /// <summary>Profile icon tooltip; if the sync ring is shown, its state too.</summary>
     private string ProfileTip()
     {
         var profile = Session.Config.Profiles.Count > 1 ? L.T("main_window.profile_tip", ("name", Session.Profile?.Name))
@@ -101,7 +101,7 @@ public sealed partial class MainWindow
         _ => L.T("sync.status.off"),
     };
 
-    /// <summary>То же состояние внутри фразы: «Синхронизация: синхронизировано».</summary>
+    /// <summary>The same state inside a phrase: "Sync: synced".</summary>
     private static string SyncInline() => SyncHub.Phase switch
     {
         SyncPhase.Synced => L.T("sync.status_inline.synced"),
@@ -111,19 +111,19 @@ public sealed partial class MainWindow
         _ => L.T("sync.status_inline.off"),
     };
 
-    // ───────────────────────────── окно ─────────────────────────────
+    // ───────────────────────────── window ─────────────────────────────
 
     private void ToggleSyncPopup()
     {
         Hint.HideNow();
-        if (SyncHub.Phase == SyncPhase.Off) return; // выключили, пока меню профиля было открыто
+        if (SyncHub.Phase == SyncPhase.Off) return; // turned off while the profile menu was open
         var anchor = _ui.ShowQuickButtons ? _syncButton : _profileButton;
         _syncBody = new StackPanel { Width = 364, Margin = new Thickness(18, 14, 18, 16) };
         var flyout = new Flyout
         {
             Placement = !_ui.ShowSidebarPanel ? FlyoutPlacementMode.BottomEdgeAlignedRight
                 : anchor == _syncButton ? FlyoutPlacementMode.RightEdgeAlignedTop : FlyoutPlacementMode.BottomEdgeAlignedLeft,
-            AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = true, // внутри окна: только так над кнопками курсор-рука (ARCHITECTURE.md, п. 38)
+            AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = true, // inside the window: only so is the hand cursor shown over buttons (ARCHITECTURE.md, item 38)
             Content = _syncBody,
         };
         var style = new Style(typeof(FlyoutPresenter));
@@ -146,7 +146,7 @@ public sealed partial class MainWindow
         };
         _syncFlyout = flyout;
         flyout.ShowAt(anchor);
-        SyncHub.Call(); // окно открыли — сразу сверяемся, вместе с вкладками и историей, и зовём другие устройства
+        SyncHub.Call(); // the window was opened — check at once, tabs and history included, and call other devices
     }
 
     private TextBlock SyncText(string text, double size = 13, Color? color = null, bool bold = false, double bottom = 6) => new()
@@ -158,7 +158,7 @@ public sealed partial class MainWindow
 
     private static string SyncLastText() => L.T("sync.panel.last_check", ("time", SyncHub.LastUtc is { } last ? L.Date(last.ToLocalTime(), "HH:mm:ss") : ""));
 
-    /// <summary>Всё, что показывает окно, кроме времени последней проверки.</summary>
+    /// <summary>Everything the window shows except the last check time.</summary>
     private static string SyncShown() => string.Join("\n", SyncHub.Devices.Select(d => $"{d.Name} {d.Utc:O}").Concat(SyncHub.Notes)
         .Concat([SyncHub.Phase.ToString(), SyncHub.Error ?? "", SyncHub.LogItems.Count.ToString(), SyncHub.LogItems.FirstOrDefault()?.Utc.ToString("O") ?? ""]));
 
@@ -199,7 +199,7 @@ public sealed partial class MainWindow
         body.Children.Add(settings);
     }
 
-    /// <summary>«Журнал синхронизации»: свёрнут, щелчок разворачивает.</summary>
+    /// <summary>"Sync log": collapsed, a click expands.</summary>
     private FrameworkElement SyncLogHeader()
     {
         var label = SyncText(L.T("sync.journal.title"), 13, Look.Text, bottom: 0);
@@ -242,7 +242,7 @@ public sealed partial class MainWindow
     {
         var hover = new Border { CornerRadius = new CornerRadius(9), IsHitTestVisible = false, Background = new SolidColorBrush(Look.CardHover) };
         var b = new HandGrid { Height = 34, CornerRadius = new CornerRadius(9), Background = new SolidColorBrush(Color.FromArgb(255, 0x20, 0x20, 0x20)) };
-        b.Children.Add(hover); // под текстом и во всю кнопку
+        b.Children.Add(hover); // under the text and over the whole button
         b.Children.Add(new TextBlock
         {
             Text = L.T("settings.title"), FontSize = 13, FontFamily = Look.UiFont, Foreground = new SolidColorBrush(Look.Text),

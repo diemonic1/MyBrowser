@@ -7,10 +7,10 @@ using Microsoft.UI.Xaml.Media;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Адрес ссылки под курсором — плашка внизу слева над страницей (LinkStatus WPF-версии), в оформлении программы:
-/// во вкладках, на стартовой, в попапе приложения и в отдельном окне. Мышь проходит насквозь.
-/// Адрес меняется и когда страницу крутят (ссылки проезжают под курсором), поэтому плашка обновляется, только когда он
-/// перестал меняться на 70 мс, — иначе она мелькает. Прячется с небольшой задержкой, чтобы не мигать между ссылками.
+/// URL of the link under the cursor: a small label at the bottom left over the page (LinkStatus of the WPF version), in the program's style:
+/// in tabs, on the start page, in an app popup and in a separate window. The mouse passes through it.
+/// The URL also changes while the page scrolls (links pass under the cursor), so the label updates only when it
+/// has been stable for 70 ms, otherwise it flickers. It hides with a short delay so as not to blink between links.
 /// </summary>
 public sealed class LinkStatus
 {
@@ -23,7 +23,7 @@ public sealed class LinkStatus
     private string? _pending;
     private bool _shown;
 
-    /// <summary>Плашка этого контейнера страниц (создаётся при первом обращении).</summary>
+    /// <summary>The label of this page container (created on first access).</summary>
     public static LinkStatus For(Panel host) => Hosts.GetValue(host, h => new LinkStatus(h));
 
     public LinkStatus(Panel host)
@@ -41,7 +41,7 @@ public sealed class LinkStatus
             BorderBrush = new SolidColorBrush(Look.Line2), IsHitTestVisible = false,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
         };
-        Canvas.SetZIndex(_box, 1000); // страницы в контейнере переставляются наверх — плашка всё равно над ними
+        Canvas.SetZIndex(_box, 1000); // pages in the container are moved to the top, the label still stays above them
         Motion.SetOpacity(_box, 0);
         host.Children.Add(_box);
 
@@ -60,7 +60,7 @@ public sealed class LinkStatus
         };
     }
 
-    /// <summary>Новый адрес под курсором (пусто — курсор ушёл со ссылки).</summary>
+    /// <summary>New URL under the cursor (empty: the cursor left the link).</summary>
     public void Set(string? text)
     {
         _pending = text;
@@ -68,7 +68,7 @@ public sealed class LinkStatus
         _settle.Start();
     }
 
-    /// <summary>Спрятать сразу (переключили вкладку).</summary>
+    /// <summary>Hide at once (the tab was switched).</summary>
     public void Clear()
     {
         _pending = null;
@@ -87,7 +87,7 @@ public sealed class LinkStatus
         }
         _hide.Stop();
         _text.Text = _pending;
-        _text.MaxWidth = Math.Max(160, _host.ActualWidth * 0.6); // до 60 % страницы, как в WPF-версии
+        _text.MaxWidth = Math.Max(160, _host.ActualWidth * 0.6); // up to 60% of the page, as in the WPF version
         if (!_shown) Motion.Fade(_box, 1, Motion.HoverIn);
         _shown = true;
     }

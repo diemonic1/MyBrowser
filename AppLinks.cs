@@ -7,23 +7,23 @@ using Microsoft.Win32;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Ссылки на приложения компьютера: videoplayer://…, tg://…, mailto:… Вкладку для них не открываем: разрешено — приложение
-/// просто запускается, нет — вопрос поверх открытой страницы («Всегда открывать» запоминает пару «сайт — вид ссылки»,
-/// <see cref="UiSettings.AppLinks"/>). Запускаем сами: движок показал бы своё системное окно, а window.open с такой ссылкой
-/// оставил бы пустую вкладку.
+/// Links to computer applications: videoplayer://…, tg://…, mailto:… No tab is opened for them: if allowed, the application
+/// just starts, otherwise a question appears over the open page ("Always open" remembers the "site, link kind" pair,
+/// <see cref="UiSettings.AppLinks"/>). We launch them ourselves: the engine would show its own system window, and window.open with such a link
+/// would leave an empty tab.
 /// </summary>
 public static class AppLinks
 {
     private static readonly Regex SchemeOf = new(@"^\s*([a-z][a-z0-9+.\-]+):", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    /// <summary>Адреса, которые открывает сам браузер.</summary>
+    /// <summary>Addresses the browser opens itself.</summary>
     private static readonly HashSet<string> Own = new(StringComparer.OrdinalIgnoreCase)
     {
         "http", "https", "ws", "wss", "file", "about", "data", "blob", "filesystem", "javascript", "view-source", "chrome", "chrome-extension",
         "chrome-untrusted", "chrome-search", "devtools", "edge", "extension", "mybrowser", "browser",
     };
 
-    /// <summary>Виды ссылок, которые не запускаются никогда: они открывают файлы или системные средства с чужими параметрами (большинство — из списка Chromium).</summary>
+    /// <summary>Link kinds that are never launched: they open files or system tools with foreign parameters (mostly from Chromium's list).</summary>
     private static readonly HashSet<string> Denied = new(StringComparer.OrdinalIgnoreCase)
     {
         "afp", "disk", "disks", "hcp", "ie.http", "mk", "ms-help", "ms-its", "its", "nntp", "res", "shell", "vbscript", "vnd.ms.radio",
@@ -32,13 +32,13 @@ public static class AppLinks
 
     private static string Scheme(string url) => SchemeOf.Match(url) is { Success: true } m ? m.Groups[1].Value.ToLowerInvariant() : "";
 
-    /// <summary>Ссылка на приложение, а не адрес страницы.</summary>
+    /// <summary>A link to an application, not a page address.</summary>
     public static bool Is(string? url) => url != null && Scheme(url) is { Length: > 0 } s && !Own.Contains(s);
 
-    /// <summary>Набранное в строке адреса — ссылка на установленное приложение («слово: текст» и «сайт:порт» — нет).</summary>
+    /// <summary>Text typed in the address bar is a link to an installed application ("word: text" and "site:port" are not).</summary>
     public static bool IsTyped(string text) => text.Contains("://") && !text.Trim().Contains(' ') && Is(text) && AppName(Scheme(text)) != null;
 
-    /// <summary>Страница пытается запустить приложение переходом по ссылке: своё окно движка не показывается. <paramref name="open"/> — (ссылка, страница, щелчок).</summary>
+    /// <summary>A page tries to start an application by navigating a link: the engine's own window is not shown. <paramref name="open"/> is (link, page, click).</summary>
     public static void Attach(CoreWebView2 cw, Action<string, string, bool> open) =>
         cw.LaunchingExternalUriScheme += (_, e) =>
         {
@@ -47,26 +47,26 @@ public static class AppLinks
             UiThread.Post(() => open(url, from, byUser));
         };
 
-    /// <summary>Страница, которая открывает новое окно (встроенный кадр — он сам, а не страница вокруг).</summary>
+    /// <summary>A page that opens a new window (an embedded frame counts itself, not the page around it).</summary>
     public static string OpenerOf(CoreWebView2 cw, CoreWebView2NewWindowRequestedEventArgs e)
     {
         try { if (e.OriginalSourceFrameInfo?.Source is { Length: > 0 } frame) return frame; }
-        catch { /* кадр уже закрыт */ }
+        catch { /* the frame is already closed */ }
         return cw.Source ?? "";
     }
 
     private static bool _asking;
     private static DateTime _lastOwn;
     /// <summary>
-    /// Когда отказались: полминуты без щелчка сайт не переспрашивает. Не дольше: для ссылки во встроенном кадре и в пустом окне
-    /// движок говорит «без щелчка», даже когда он был.
+    /// After a refusal: for half a minute a site without a click is not asked again. No longer: for a link in an embedded frame or an empty window
+    /// the engine says "no click" even when there was one.
     /// </summary>
     private static readonly Dictionary<string, DateTime> Refused = new();
 
-    /// <summary>Запускает приложение или спрашивает. Только в потоке интерфейса.</summary>
-    /// <param name="from">Адрес страницы, которая просит; null — человек сам открыл закладку или набрал ссылку.</param>
-    /// <param name="byUser">Был щелчок. Без него страница может запускать не чаще раза в 3 секунды.</param>
-    /// <param name="remember">Предлагать «Всегда открывать»: ответ хранится с адресом сайта, поэтому инкогнито его не предлагает.</param>
+    /// <summary>Launches the application or asks. UI thread only.</summary>
+    /// <param name="from">Address of the requesting page; null if the person opened a bookmark or typed the link.</param>
+    /// <param name="byUser">There was a click. Without it a page may launch at most once every 3 seconds.</param>
+    /// <param name="remember">Offer "Always open": the answer is stored with the site address, so incognito does not offer it.</param>
     public static async Task OpenAsync(string url, string? from, bool byUser, DialogHost? dialogs, Action? reveal = null, bool remember = true)
     {
         try
@@ -110,7 +110,7 @@ public static class AppLinks
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Чья ссылка: ключ разрешения, название для вопроса и можно ли запомнить (по незащищённому http сайт мог подменить кто угодно).</summary>
+    /// <summary>Whose link it is: permission key, name for the question and whether it can be remembered (over insecure http anyone could have spoofed the site).</summary>
     private static (string Key, string Name, bool Keep) Site(string? from)
     {
         if (from == null) return ("", "", true);
@@ -121,7 +121,7 @@ public static class AppLinks
         return (host, L.T("app_links.source_site", ("host", host)), u.Scheme == "https" || u.IsLoopback);
     }
 
-    /// <summary>Разрешение для показа в настройках: «youtube.com» и «videoplayer:».</summary>
+    /// <summary>A permission as shown in settings: "youtube.com" and "videoplayer:".</summary>
     public static (string Site, string Scheme) Describe(string key)
     {
         var i = key.LastIndexOf('|');
@@ -130,7 +130,7 @@ public static class AppLinks
         return (site, key[(i + 1)..] + ":");
     }
 
-    /// <summary>Ссылка уходит в командную строку приложения: кавычки и пробелы — только кодом (Chromium делает так же).</summary>
+    /// <summary>The link goes into the application's command line: quotes and spaces only as escapes (Chromium does the same).</summary>
     private static string Escape(string url)
     {
         var sb = new StringBuilder(url.Length);
@@ -144,7 +144,7 @@ public static class AppLinks
         return sb.ToString();
     }
 
-    /// <summary>Название приложения, которое открывает такие ссылки; null — такого нет.</summary>
+    /// <summary>Name of the application that opens such links; null if there is none.</summary>
     private static string? AppName(string scheme)
     {
         try

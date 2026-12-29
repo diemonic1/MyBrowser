@@ -9,15 +9,15 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Страница собирается открыть «картинку в картинке» (documentPictureInPicture — маленькое окно звонка Google Meet). Движок сообщает
-/// о нём как о пустой вкладке без размера, поэтому скрипт страницы заранее присылает «pip|ширина|высота».
+/// The page is about to open "picture-in-picture" (documentPictureInPicture, the small Google Meet call window). The engine reports
+/// it as an empty tab without a size, so a page script sends "pip|width|height" beforehand.
 /// </summary>
 internal sealed class PictureHint
 {
     private const string Script = """
         (function () {
           if (!window.DocumentPictureInPicture) return;
-          // Во вложенном кадре — свой экземпляр функции, страница может вызвать и его; чужому сайту window.top недоступен.
+          // A nested frame has its own copy of the function, the page may call that one too; window.top is inaccessible to a foreign site.
           var P = DocumentPictureInPicture.prototype, request = P.requestWindow;
           P.requestWindow = function (o) {
             try { window.top.chrome.webview.postMessage('pip|' + ((o && o.width) | 0) + '|' + ((o && o.height) | 0)); } catch (e) {}
@@ -34,10 +34,10 @@ internal sealed class PictureHint
         cw.WebMessageReceived += (_, e) =>
         {
             string? m = null;
-            try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+            try { m = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
             if (m == null || !m.StartsWith("pip|", StringComparison.Ordinal)) return;
             var p = m.Split('|');
-            // Размер необязателен (Google Meet его не указывает): само сообщение важнее чисел.
+            // The size is optional (Google Meet does not give it): the message itself matters more than the numbers.
             _size = (p.Length > 1 && int.TryParse(p[1], out var w) ? w : 0, p.Length > 2 && int.TryParse(p[2], out var h) ? h : 0);
             _at = Environment.TickCount64;
         };
@@ -47,10 +47,10 @@ internal sealed class PictureHint
     private static async Task AddAsync(CoreWebView2 cw)
     {
         try { await cw.AddScriptToExecuteOnDocumentCreatedAsync(Script); }
-        catch { /* страницу закрыли */ }
+        catch { /* the page was closed */ }
     }
 
-    /// <summary>Это окно — обещанная «картинка в картинке»: её размер (0 — страница не указала). Обещание действует один раз.</summary>
+    /// <summary>This window is the promised "picture-in-picture": its size (0 if the page gave none). A promise works once.</summary>
     public (int Width, int Height)? Take(CoreWebView2NewWindowRequestedEventArgs e)
     {
         if (_at == 0 || Environment.TickCount64 - _at > 2000 || e.Uri is { Length: > 0 } url && url != "about:blank" || e.Name is { Length: > 0 }) return null;
@@ -60,15 +60,15 @@ internal sealed class PictureHint
 }
 
 /// <summary>
-/// Окно, которое открыл сайт: всплывающее (вход через Google, оплата — window.open с размером или «popup») или «картинка в картинке»
-/// (<see cref="IsPicture"/>: поверх всех, в углу экрана, без фокуса). Как в Chrome, адрес в нём не поменять, но сайт в шапке виден всегда.
-/// Закрывается крестиком или самой страницей (window.close()).
+/// A window opened by a site: a popup (Google sign-in, payment: window.open with a size or "popup") or "picture-in-picture"
+/// (<see cref="IsPicture"/>: always on top, in a screen corner, without focus). As in Chrome, its URL cannot be changed, but the site is always shown in the header.
+/// Closed with the cross or by the page itself (window.close()).
 /// </summary>
 public sealed class PageWindow : Window
 {
     private const double HeaderHeight = 34;
     private static readonly List<PageWindow> Open = new();
-    /// <summary>Где и какого размера «картинку в картинке» оставили в прошлый раз (пока работает программа).</summary>
+    /// <summary>Where and at what size the "picture-in-picture" was left last time (while the program runs).</summary>
     private static RectInt32? _pictureRect;
 
     private readonly OverlappedPresenter _presenter;
@@ -86,15 +86,15 @@ public sealed class PageWindow : Window
 
     public PageView View { get; }
     public DialogHost Dialogs { get; } = new();
-    /// <summary>Место страницы (для плашки с адресом ссылки).</summary>
+    /// <summary>The page's place (for the link URL label).</summary>
     public Grid Host { get; } = new() { Background = Look.Brush(Look.ContentBg) };
     public nint Hwnd { get; }
     public bool IsPicture { get; }
     public bool IsClosed { get; private set; }
     public bool IsActive { get; private set; }
-    /// <summary>Элемент страницы, открывшей окно: с ней «картинка в картинке» закрывается.</summary>
+    /// <summary>The element of the page that opened the window: "picture-in-picture" closes with it.</summary>
     public WebView2? Opener { get; }
-    /// <summary>Номера для расширений: окно движка этой страницы и номер окна в chrome.windows.</summary>
+    /// <summary>Numbers for extensions: this page's engine window and the window number in chrome.windows.</summary>
     public int EngineWindow { get; set; }
     public int Vw { get; }
 
@@ -102,9 +102,9 @@ public sealed class PageWindow : Window
 
     public static IReadOnlyList<PageWindow> All => Open;
 
-    /// <param name="view">Страница окна: новая или уже созданная.</param>
-    /// <param name="near">Окно, рядом с которым открыть.</param>
-    /// <param name="back">«Вернуться на вкладку» — кнопка «картинки в картинке»; null — возвращаться некуда.</param>
+    /// <param name="view">The window's page: new or already created.</param>
+    /// <param name="near">Window to open next to.</param>
+    /// <param name="back">"Back to tab", the button of "picture-in-picture"; null: nowhere to return.</param>
     public PageWindow(PageView view, bool picture, int width, int height, nint near, WebView2? opener, string openerSite, int vw, Action? back)
     {
         View = view;
@@ -169,16 +169,16 @@ public sealed class PageWindow : Window
         VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
     };
 
-    /// <summary>Показывает окно и подключает страницу к движку. false — окно успели закрыть.</summary>
+    /// <summary>Shows the window and attaches the page to the engine. false: the window was closed meanwhile.</summary>
     public async Task<bool> StartAsync()
     {
-        if (IsPicture) AppWindow.Show(false); // звонок не отбирает клавиатуру у того, с чем работают
+        if (IsPicture) AppWindow.Show(false); // a call does not steal the keyboard from what is being worked with
         else
         {
             Activate();
             Native.ForceForeground(Hwnd);
         }
-        // Пока содержимое окна не загружено, WebView2 в него не добавляется (0x800F1000).
+        // Until the window content is loaded, WebView2 cannot be added to it (0x800F1000).
         if (!await _loaded.Task) return false;
         Host.Children.Add(View);
         PageHost.MoveTo(View, Hwnd);
@@ -190,7 +190,7 @@ public sealed class PageWindow : Window
 
     private TextBlock? _waiting;
 
-    /// <summary>Страница пока не подключилась, но ещё может: окно остаётся и говорит об этом. null — дождались.</summary>
+    /// <summary>The page has not attached yet but still may: the window stays and says so. null: it attached.</summary>
     public void ShowWaiting(string? text)
     {
         if (_waiting != null) Host.Children.Remove(_waiting);
@@ -206,11 +206,11 @@ public sealed class PageWindow : Window
         Host.Children.Add(_waiting);
     }
 
-    // ───────────────────────────── место ─────────────────────────────
+    // ───────────────────────────── placement ─────────────────────────────
 
     /// <summary>
-    /// Размер — какой просит сайт (это размер самой страницы, в точках), не больше рабочей области. Всплывающее встаёт по центру
-    /// открывшего окна, «картинка в картинке» — в правом нижнем углу его монитора или где её оставили в прошлый раз.
+    /// The size is what the site asks (the size of the page itself, in DIPs), at most the work area. A popup goes to the center
+    /// of the opener window, "picture-in-picture" to the bottom right corner of its monitor or where it was left last time.
     /// </summary>
     private void Place(int width, int height, nint near)
     {
@@ -238,7 +238,7 @@ public sealed class PageWindow : Window
         }
         _placing = new Native.RECT { Left = x, Top = y, Right = x + pw, Bottom = y + ph };
         AppWindow.MoveAndResize(new RectInt32(x, y, pw, ph));
-        // У окна есть невидимые поля (за них тянут размер): страница должна получить столько места, сколько просила.
+        // The window has invisible margins (used for resizing): the page must get as much room as it asked for.
         int fx = AppWindow.Size.Width - AppWindow.ClientSize.Width, fy = AppWindow.Size.Height - AppWindow.ClientSize.Height;
         if (!restored && (fx > 0 || fy > 0))
         {
@@ -248,7 +248,7 @@ public sealed class PageWindow : Window
         _placing = null;
     }
 
-    // ───────────────────────────── шапка ─────────────────────────────
+    // ───────────────────────────── header ─────────────────────────────
 
     private void BuildHeader(Action? back)
     {
@@ -280,7 +280,7 @@ public sealed class PageWindow : Window
         _header.Children.Add(_buttons);
     }
 
-    /// <summary>Шапка левее кнопок — заголовок окна: перетаскивание и двойной щелчок делает Windows.</summary>
+    /// <summary>The header left of the buttons is the window title area: Windows does dragging and double click.</summary>
     private void UpdateCaption()
     {
         if (IsClosed || _root.XamlRoot is not { } xr || _buttons.ActualWidth <= 0) return;
@@ -288,7 +288,7 @@ public sealed class PageWindow : Window
         {
             var k = xr.RasterizationScale;
             var left = Math.Max(0, _root.ActualWidth - _buttons.ActualWidth);
-            _site.MaxWidth = Math.Max(0, left - 20); // сайт важнее названия: оно обрезается первым
+            _site.MaxWidth = Math.Max(0, left - 20); // the site matters more than the title: the title is trimmed first
             RectInt32[] zones = _fullScreen ? [] : [new RectInt32(0, 0, (int)Math.Round(left * k), (int)Math.Round(HeaderHeight * k))];
             Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id)
                 .SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption, zones);
@@ -296,7 +296,7 @@ public sealed class PageWindow : Window
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Сайт и название в шапке и на панели задач. Пустая страница (её заполняет открывшая) — сайт открывшей.</summary>
+    /// <summary>Site and title in the header and on the taskbar. A blank page (filled by the opener) shows the opener's site.</summary>
     public void ShowTitle(string? url, string? title)
     {
         var host = IsPicture ? "" : UrlUtil.HostOf(url ?? "");
@@ -306,10 +306,10 @@ public sealed class PageWindow : Window
         Title = Hidden ? MainWindow.IncognitoTitle : (named ? title!.Trim() : _site.Text) + " - MyBrowser";
     }
 
-    /// <summary>Окно со страницей инкогнито: на панели задач и в Alt+Tab — без сайта, названия и значка.</summary>
+    /// <summary>Window with an incognito page: on the taskbar and in Alt+Tab without site, title or icon.</summary>
     private bool Hidden => View.Context.Kind == PageOwnerKind.Incognito;
 
-    /// <summary>Значок сайта — на панели задач и в Alt+Tab.</summary>
+    /// <summary>Site icon on the taskbar and in Alt+Tab.</summary>
     public void ShowIcon(byte[] png)
     {
         if (IsClosed || Hidden || Native.IconFromPng(png) is not (var icon and not 0)) return;
@@ -318,7 +318,7 @@ public sealed class PageWindow : Window
         _taskbarIcon = icon;
     }
 
-    /// <summary>Видео на весь экран: шапка прячется, окно — на весь монитор.</summary>
+    /// <summary>Full screen video: the header hides, the window covers the whole monitor.</summary>
     public void SetFullScreen(bool on)
     {
         if (IsClosed || on == _fullScreen) return;
@@ -328,23 +328,23 @@ public sealed class PageWindow : Window
         UpdateCaption();
     }
 
-    /// <summary>Вопрос страницы (alert, confirm) — окно должно быть видно.</summary>
+    /// <summary>A page question (alert, confirm): the window must be visible.</summary>
     public void Reveal()
     {
         if (!IsClosed && _presenter.State == OverlappedPresenterState.Minimized) _presenter.Restore();
     }
 
-    // ───────────────────────────── вместе с программой ─────────────────────────────
+    // ───────────────────────────── with the program ─────────────────────────────
 
-    /// <summary>Открывшая страница закрывается или уходит на другую: её «картинка в картинке» закрывается, как в Chrome.</summary>
+    /// <summary>The opener page is closing or navigating away: its "picture-in-picture" closes, as in Chrome.</summary>
     public static void ClosePictureOf(WebView2 opener)
     {
         VideoWindow.CloseOf(opener);
         foreach (var w in Open.Where(w => w.IsPicture && w.Opener == opener).ToList()) w.Close();
     }
 
-    /// <summary>Профиль закрывается: его страниц остаться не должно.</summary>
-    /// <param name="of">Только окна страниц этого владельца; null — все.</param>
+    /// <summary>The profile is closing: none of its pages must remain.</summary>
+    /// <param name="of">Only windows of this owner's pages; null: all.</param>
     public static void CloseAll(TabContext? of = null)
     {
         VideoWindow.CloseAll(of);

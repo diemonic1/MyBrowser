@@ -3,10 +3,10 @@ using System.Text.RegularExpressions;
 
 namespace MyBrowser.UnitTests;
 
-/// <summary>Исходники программы для проверок переводов: строки из кода C# и скриптов (без комментариев).</summary>
+/// <summary>Program sources for translation checks: strings from C# code and scripts (without comments).</summary>
 internal static class CodeTexts
 {
-    /// <summary>Строка в коде: где стоит, что было до неё в том же выражении (без текста других строк) и её содержимое.</summary>
+    /// <summary>A string in code: where it is, what preceded it in the same expression (without the text of other strings) and its content.</summary>
     public sealed record Literal(string File, int Line, string Before, string Text);
 
     public static readonly string Root = FindRoot();
@@ -15,7 +15,7 @@ internal static class CodeTexts
 
     private static string Name(string path) => Path.GetRelativePath(Root, path).Replace('\\', '/');
 
-    /// <summary>Файлы программы: корень и Core. Кроме старой WPF-версии и тестов.</summary>
+    /// <summary>Program files: the root and Core. Everything but the old WPF version and tests.</summary>
     public static IEnumerable<(string Name, string Text)> Sources() =>
         Directory.GetFiles(Root, "*.cs").Concat(Directory.GetFiles(Path.Combine(Root, "Core"), "*.cs", SearchOption.AllDirectories))
             .Select(f => (Name: Name(f), Path: f))
@@ -25,6 +25,21 @@ internal static class CodeTexts
         new[] { "Assets", "Core/Extensions/Bridge", "Core/Translation" }.SelectMany(d => Directory.GetFiles(Path.Combine(Root, d), "*", SearchOption.AllDirectories))
             .Where(f => Path.GetExtension(f) is ".js" or ".html").Select(f => (Name(f), File.ReadAllText(f)));
 
+    private static readonly string[] CodeKinds = [".cs", ".js", ".css", ".html", ".xaml", ".csproj", ".targets", ".ps1", ".py"];
+
+    /// <summary>Everything written by hand, with the tests, scripts and project files; without the old WPF version, translations and what the build makes.</summary>
+    public static IEnumerable<(string Name, string Text)> AllFiles() =>
+        new[] { "Assets", "Core", "tools", "Tests", "UnitTests" }.SelectMany(d => Directory.GetFiles(Path.Combine(Root, d), "*", SearchOption.AllDirectories))
+            .Concat(Directory.GetFiles(Root)).Where(f => CodeKinds.Contains(Path.GetExtension(f)))
+            .Select(f => (Name: Name(f), Path: f)).Where(f => !Regex.IsMatch(f.Name, "/(bin|obj|__pycache__)/")).Select(f => (f.Name, File.ReadAllText(f.Path)));
+
+    private static readonly Regex CommentOrString = new(
+        """"(?<c>//[^\n]*|/\*.*?\*/)|\$*"""+.*?"""+|\$?@\$?"(?:""|[^"])*"|\$?"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""", RegexOptions.Singleline | RegexOptions.Compiled);
+
+    /// <summary>The code with its comments but with empty strings, line for line.</summary>
+    public static string NoStrings(string code) =>
+        CommentOrString.Replace(code, m => m.Groups["c"].Success ? m.Value : new string('\n', m.Value.Count(c => c == '\n')));
+
     public static List<Literal> Literals(string file, string code)
     {
         var found = new List<Literal>();
@@ -33,7 +48,7 @@ internal static class CodeTexts
         return found;
     }
 
-    /// <summary>Код до конца файла или (в подстановке <c>{…}</c>) до её закрывающей скобки.</summary>
+    /// <summary>Code to the end of the file or (inside an interpolation <c>{…}</c>) to its closing brace.</summary>
     private static void Scan(string file, string s, ref int i, bool hole, List<Literal> found, StringBuilder before)
     {
         var depth = 0;
@@ -103,7 +118,7 @@ internal static class CodeTexts
 
     private static bool Starts(string s, int i, string what) => string.CompareOrdinal(s, i, what, 0, what.Length) == 0;
 
-    /// <summary>Скрипт или разметка без комментариев (адреса «https://…» остаются).</summary>
+    /// <summary>A script or markup without comments ("https://…" addresses remain).</summary>
     public static string NoComments(string script) =>
         Regex.Replace(script, @"/\*.*?\*/|<!--.*?-->|(?<![:""'\\\w/])//[^\n]*", m => new string('\n', m.Value.Count(c => c == '\n')), RegexOptions.Singleline);
 }

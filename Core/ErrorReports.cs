@@ -9,10 +9,10 @@ using System.Text.RegularExpressions;
 namespace MyBrowser;
 
 /// <summary>
-/// Анонимные отчёты об ошибках в BugSnag (Error Reporting API, версия данных 5) — только с согласия пользователя
-/// (<see cref="AppConfig.ErrorReports"/>). Уходит лишь то, что собрано здесь: тип, очищенный текст и место ошибки, версии программы,
-/// Windows и .NET. Готового пакета BugSnag нет намеренно: он сам добавляет имя компьютера и сам решает, что отправлять.
-/// Отчёт сначала ложится в папку и удаляется после отправки: ошибка перед закрытием или без сети уйдёт при следующем запуске.
+/// Anonymous error reports to BugSnag (Error Reporting API, payload version 5), only with the user's consent
+/// (<see cref="AppConfig.ErrorReports"/>). Only what is collected here is sent: type, sanitized text and place of the error, versions of the program,
+/// Windows and .NET. There is deliberately no ready-made BugSnag package: it adds the computer name by itself and decides by itself what to send.
+/// A report is first put into a folder and deleted after sending: an error right before closing or without a network goes out at the next start.
 /// </summary>
 public static class ErrorReports
 {
@@ -29,12 +29,12 @@ public static class ErrorReports
     private static string _version = "";
 
     private static string Folder => Path.Combine(Store.WebDataDir, "ErrorReports");
-    /// <summary>До какого времени журнал Windows уже просмотрен.</summary>
+    /// <summary>Up to what time the Windows event log has already been looked through.</summary>
     private static string CheckedFile => Path.Combine(Folder, "checked.txt");
-    /// <summary>Лежит, пока открыт профиль с паролем или инкогнито: падение в это время не отправляется.</summary>
+    /// <summary>Exists while a password-protected profile or incognito is open: a crash at that time is not sent.</summary>
     private static string PrivateFile => Path.Combine(Folder, "private.txt");
 
-    /// <summary>Согласие получено (при запуске или только что): отправить накопленное и посмотреть, не упала ли программа в прошлый раз.</summary>
+    /// <summary>Consent given (at startup or just now): send what has piled up and check whether the program crashed last time.</summary>
     public static void Allow(string version)
     {
         if (ApiKey.Length == 0) return;
@@ -42,7 +42,7 @@ public static class ErrorReports
         try { Directory.CreateDirectory(Folder); }
         catch (Exception ex) { Journal.Log(ex); return; }
         _allowed = true;
-        // Метку прошлого запуска прочитать сразу: дальше её меняет открытие профилей этого.
+        // Read the previous run's marker right away: later the opening of profiles in this run changes it.
         var wasPrivate = File.Exists(PrivateFile);
         MarkPrivate();
         _ = Task.Run(async () =>
@@ -52,7 +52,7 @@ public static class ErrorReports
         });
     }
 
-    /// <summary>Отказ: больше ничего не собирать, неотправленное удалить.</summary>
+    /// <summary>Refusal: collect nothing more, delete what is unsent.</summary>
     public static void Forbid()
     {
         _allowed = false;
@@ -61,7 +61,7 @@ public static class ErrorReports
             catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Открыт профиль с паролем или инкогнито — о них не отправляется ничего.</summary>
+    /// <summary>A password-protected profile or incognito is open: nothing about them is sent.</summary>
     public static bool Paused
     {
         get => _paused;
@@ -83,8 +83,8 @@ public static class ErrorReports
     }
 
     /// <summary>
-    /// Отчёт об ошибке. <paramref name="unhandled"/> — её никто не ждал; <paramref name="fatal"/> — программа сейчас закроется:
-    /// отправка ждётся до 3 секунд. <paramref name="kind"/> — название вместо типа исключения (если само исключение не бросали).
+    /// An error report. <paramref name="unhandled"/>: nobody expected it; <paramref name="fatal"/>: the program is about to close,
+    /// sending is waited for up to 3 seconds. <paramref name="kind"/>: a name instead of the exception type (when the exception itself was not thrown).
     /// </summary>
     public static void Report(Exception? ex, bool unhandled = true, bool fatal = false, string? kind = null)
     {
@@ -92,7 +92,7 @@ public static class ErrorReports
         try
         {
             while (ex is AggregateException { InnerExceptions.Count: 1 } a) ex = a.InnerExceptions[0];
-            // Нет сети, отменили — не ошибки программы.
+            // No network, cancelled: not errors of the program.
             if (!fatal && ex is OperationCanceledException or HttpRequestException or System.Net.Sockets.SocketException) return;
             var chain = new JsonArray();
             for (var x = ex; x != null && chain.Count < 5; x = x.InnerException)
@@ -136,7 +136,7 @@ public static class ErrorReports
         ["unhandled"] = unhandled,
         ["severity"] = severity,
         ["severityReason"] = new JsonObject { ["type"] = unhandled ? "unhandledException" : "handledException" },
-        // Версия для Android шлёт в этот же проект «android» — по типу их различают.
+        // The Android version sends to the same project as "android": they are told apart by the type.
         ["app"] = new JsonObject { ["type"] = "windows", ["version"] = version, ["releaseStage"] = "production" },
         ["device"] = new JsonObject
         {
@@ -145,7 +145,7 @@ public static class ErrorReports
         },
     };
 
-    /// <summary>Кладёт отчёт в очередь; false — такой за этот запуск уже был или отчётов слишком много.</summary>
+    /// <summary>Puts a report into the queue; false: there was already such one in this run or there are too many reports.</summary>
     private static bool Enqueue(JsonObject e, string key)
     {
         var payload = new JsonObject
@@ -183,19 +183,19 @@ public static class ErrorReports
                 request.Headers.Add("Bugsnag-Sent-At", DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"));
                 using var answer = await Http.SendAsync(request);
                 var code = (int)answer.StatusCode;
-                if (code is 408 or 429 or >= 500) return; // позже
-                if (!answer.IsSuccessStatusCode) Journal.Log(new Exception("BugSnag не принял отчёт об ошибке: " + code));
+                if (code is 408 or 429 or >= 500) return; // later
+                if (!answer.IsSuccessStatusCode) Journal.Log(new Exception("BugSnag did not accept the error report: " + code));
                 File.Delete(file);
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { /* нет сети — при следующем запуске */ }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { /* no network, at the next start */ }
         catch (Exception ex) { if (_allowed) Journal.Log(ex); }
         finally { Sending.Release(); }
     }
 
     /// <summary>
-    /// Падения, которые .NET поймать не может (сбой внутри Windows, WinUI, WebView2): программа пропадает мгновенно, но Windows
-    /// пишет в свой журнал, в какой библиотеке и по какому смещению. Берутся записи с прошлой проверки.
+    /// Crashes that .NET cannot catch (a failure inside Windows, WinUI, WebView2): the program vanishes instantly, but Windows
+    /// writes into its event log in which library and at what offset. Entries since the previous check are taken.
     /// </summary>
     private static void FindCrashes(bool wasPrivate)
     {
@@ -216,11 +216,11 @@ public static class ErrorReports
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Отчёт из записи журнала Windows (имя программы, версия, время, библиотека, её версия, время, код, смещение…); null — не о нас.</summary>
+    /// <summary>A report from a Windows event log entry (program name, version, time, library, its version, time, code, offset…); null: not about us.</summary>
     internal static (JsonObject Event, string Key)? Crash(IReadOnlyList<string> p, DateTime time)
     {
         if (p.Count < 8 || !p[0].Equals("MyBrowser.exe", StringComparison.OrdinalIgnoreCase)) return null;
-        if (p[6].EndsWith("e0434352", StringComparison.OrdinalIgnoreCase)) return null; // исключение .NET — о нём уже есть отчёт с местом в коде
+        if (p[6].EndsWith("e0434352", StringComparison.OrdinalIgnoreCase)) return null; // a .NET exception: there is already a report on it with the place in code
         var place = $"{p[3]} {p[4]} +{p[7]}";
         var chain = new JsonArray(new JsonObject
         {
@@ -236,24 +236,24 @@ public static class ErrorReports
 
     private static readonly (Regex Find, string Put)[] Rules =
     [
-        (new(@"\b[a-z][a-z0-9+.-]*://[^\s""'«»<>]+|\b(?:data|blob|mailto|about|javascript):[^\s""'«»<>]+", RegexOptions.IgnoreCase | RegexOptions.Compiled), "<адрес>"),
+        (new(@"\b[a-z][a-z0-9+.-]*://[^\s""'«»<>]+|\b(?:data|blob|mailto|about|javascript):[^\s""'«»<>]+", RegexOptions.IgnoreCase | RegexOptions.Compiled), "<address>"),
         (new(@"«[^»]*»|""[^""\r\n]*""|'[^'\r\n]*'|“[^”]*”", RegexOptions.Compiled), "<…>"),
-        // Путь без кавычек может быть с пробелами — убирается до конца строки.
-        (new(@"(?:\b[a-z]:[\\/]|\\\\)[^\r\n]*", RegexOptions.IgnoreCase | RegexOptions.Compiled), "<путь>"),
-        (new(@"[^\s@<>()]+@[^\s@<>()]+", RegexOptions.Compiled), "<почта>"),
+        // A path without quotes may contain spaces, so it is removed to the end of the line.
+        (new(@"(?:\b[a-z]:[\\/]|\\\\)[^\r\n]*", RegexOptions.IgnoreCase | RegexOptions.Compiled), "<path>"),
+        (new(@"[^\s@<>()]+@[^\s@<>()]+", RegexOptions.Compiled), "<email>"),
         (new(@"\b(?:\d{1,3}\.){3}\d{1,3}\b", RegexOptions.Compiled), "<ip>"),
-        // Имя сайта или файла; библиотеки Windows и программы нужны для разбора.
-        (new(@"\b(?:[\p{L}\d_-]+\.)+(?!(?:dll|exe)\b)\p{Ll}{2,}(?::\d+)?(?:/[^\s]*)?(?![\p{L}\d.])", RegexOptions.Compiled), "<имя>"),
+        // A site or file name; Windows and program libraries are needed for analysis.
+        (new(@"\b(?:[\p{L}\d_-]+\.)+(?!(?:dll|exe)\b)\p{Ll}{2,}(?::\d+)?(?:/[^\s]*)?(?![\p{L}\d.])", RegexOptions.Compiled), "<name>"),
     ];
 
-    /// <summary>Убирает из текста ошибки всё, что может быть о человеке: адреса, пути, почту, названия в кавычках, имена пользователя и компьютера.</summary>
+    /// <summary>Removes from the error text everything that may be about a person: addresses, paths, email, quoted names, user and computer names.</summary>
     internal static string Clean(string? text)
     {
         if (string.IsNullOrEmpty(text)) return "";
         if (text.Length > 4000) text = text[..4000];
         foreach (var (find, put) in Rules) text = find.Replace(text, put);
         foreach (var name in new[] { Environment.UserName, Environment.MachineName })
-            if (name.Length > 2) text = text.Replace(name, "<имя>", StringComparison.OrdinalIgnoreCase);
+            if (name.Length > 2) text = text.Replace(name, "<name>", StringComparison.OrdinalIgnoreCase);
         return text.Length > MaxText ? text[..MaxText] + "…" : text;
     }
 }

@@ -2,7 +2,7 @@
 <html><head><meta charset="utf-8"><title>MyBrowser extensions</title></head>
 <body>
 <script>
-// MyBrowser: скрытая страница с мостами расширений (по iframe на расширение).
+// MyBrowser: a hidden page with extension bridges (one iframe per extension).
 (() => {
   'use strict';
   const token = new URLSearchParams(location.search).get('token') || '';

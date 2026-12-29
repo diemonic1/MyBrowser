@@ -3,13 +3,13 @@ using System.Text.Json.Nodes;
 
 namespace MyBrowser.UnitTests;
 
-/// <summary>Имя основного профиля: нетронутое показывается на языке устройства и никого не переименовывает, набранное побеждает (docs/SYNC.md, 5.1).</summary>
+/// <summary>The main profile's name: an untouched one is shown in the device's language and renames no one, a typed one wins (docs/SYNC.md, 5.1).</summary>
 public class MainNameTests
 {
     private const string Profile = "profile/default", Typed = "pname/default";
     private static readonly byte[] Key = new byte[32];
 
-    /// <summary>Устройство: только список профилей. Старое не знает pname и показывает записанное имя — как версии до 2.0.181 и Android до 1.0.139.</summary>
+    /// <summary>A device: only the profile list. An old one does not know pname and shows the stored name — like versions before 2.0.181 and Android before 1.0.139.</summary>
     private sealed class Device : ISyncHost
     {
         private readonly MemoryStore _cloud;
@@ -26,7 +26,7 @@ public class MainNameTests
         }
 
         public ProfileInfo Main => Items.Single(p => p.IsDefault);
-        /// <summary>Что видит пользователь этого устройства.</summary>
+        /// <summary>What the user of this device sees.</summary>
         public string Shown => _old ? Main.StoredName : In(_language, () => Main.Name);
         public void Rename(string name)
         {
@@ -36,7 +36,7 @@ public class MainNameTests
         public void Restart() => Engine = new SyncEngine(this, _cloud, Key, "f", _id, _id);
         public async Task Sync()
         {
-            await Task.Delay(3); // у следующей правки — более позднее время
+            await Task.Delay(3); // the next edit gets a later time
             await Engine.RunAsync(force: true);
         }
 
@@ -90,7 +90,7 @@ public class MainNameTests
     private Device New(string id, string language, string? name = null, bool old = false) => new(_cloud, id, language, name, old);
     private static async Task Rounds(params Device[] all) { for (var i = 0; i < 3; i++) foreach (var d in all) await d.Sync(); }
 
-    /// <summary>Все сошлись: дальше никто ничего не пишет ни сразу, ни после перезапуска.</summary>
+    /// <summary>All have converged: from now on no one writes anything, neither at once nor after a restart.</summary>
     private async Task Quiet(params Device[] all)
     {
         await Rounds(all);
@@ -103,20 +103,20 @@ public class MainNameTests
     }
 
     [Fact]
-    public void Слова_те_же_что_в_переводах_и_что_записано()
+    public void Words_are_the_same_as_in_translations_and_as_stored()
     {
         foreach (var language in new[] { "ru", "en" })
             Assert.Contains(In(language, () => L.T("profiles.default_name")), MainName.Words);
-        Assert.Equal(("Основной", "Main", "Main"), (MainName.First("Основной"), MainName.First("Main"), MainName.First("Ana"))); // третий язык
+        Assert.Equal(("Основной", "Main", "Main"), (MainName.First("Основной"), MainName.First("Main"), MainName.First("Ana"))); // a third language
     }
 
     [Fact]
-    public void Настройки_прежней_версии_читаются_а_новые_читает_прежняя()
+    public void Settings_of_the_previous_version_are_read_and_it_reads_the_new_ones()
     {
         const string old = """{"Id":"default","Name":"Основной","IsDefault":true,"NotifyInBackground":true,"CreatedUtc":"2026-01-01T00:00:00Z","Crypto":null}""";
         var p = JsonSerializer.Deserialize<ProfileInfo>(old, ProfileStore.Json)!;
         Assert.Equal(("Основной", "Основной", "Main"), (p.StoredName, p.Name, In("en", () => p.Name)));
-        // Ни показ, ни язык ничего в настройках не меняют: файл тот же до знака.
+        // Neither showing nor the language changes anything in the settings: the file is the same to the character.
         var text = In("en", () => { _ = p.Name; return JsonSerializer.Serialize(p, ProfileStore.Json); });
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(old), JsonNode.Parse(text)), text);
         MainName.Rename(p, "Main");
@@ -126,7 +126,7 @@ public class MainNameTests
     }
 
     [Fact]
-    public void Другие_профили_показываются_как_названы()
+    public void Other_profiles_are_shown_as_named()
     {
         var p = new ProfileInfo { Id = "p1", Name = "Main" };
         Assert.Equal("Main", p.Name);
@@ -135,7 +135,7 @@ public class MainNameTests
     }
 
     [Fact]
-    public void Набрать_то_же_что_показано_не_правка()
+    public void Typing_what_is_shown_is_not_an_edit()
     {
         var p = new ProfileInfo { Id = "default", Name = "Основной", IsDefault = true };
         In("en", () => { MainName.Rename(p, "Main"); return 0; });
@@ -151,9 +151,9 @@ public class MainNameTests
         return data;
     }
 
-    /// <summary>Свежее устройство подключается к облаку: имя у каждого на своём языке, в облаке — слово первого, даже если id нового больше.</summary>
+    /// <summary>A fresh device connects to the cloud: everyone has the name in their own language, the cloud holds the first one's word, even if the new id is greater.</summary>
     [Theory, MemberData(nameof(Pairs))]
-    public async Task Нетронутое_имя_у_каждого_на_своём_языке(string one, string two, bool oldOne, bool oldTwo, bool swap)
+    public async Task Untouched_name_is_in_each_ones_own_language(string one, string two, bool oldOne, bool oldTwo, bool swap)
     {
         var a = New(swap ? "b" : "a", one, old: oldOne);
         var b = New(swap ? "a" : "b", two, old: oldTwo);
@@ -167,9 +167,9 @@ public class MainNameTests
         Assert.Equal((null, null), (a.InCloud(Typed), b.InCloud(Typed)));
     }
 
-    /// <summary>Оба уже синхронизированы прежними версиями и обновляются в любом порядке, в том числе без связи: ничего не меняется и не отправляется.</summary>
-    [Theory, InlineData("Основной", false), InlineData("Основной", true), InlineData("Main", false), InlineData("Дом", false), InlineData("Дом", true)]
-    public async Task Обновление_ничего_не_меняет(string name, bool reverse)
+    /// <summary>Both are already synced by previous versions and update in any order, also offline: nothing changes and nothing is sent.</summary>
+    [Theory, InlineData("Основной", false), InlineData("Основной", true), InlineData("Main", false), InlineData("Home", false), InlineData("Home", true)]
+    public async Task Update_changes_nothing(string name, bool reverse)
     {
         var (a, b) = (New("a", "ru", name, old: true), New("b", "ru", name, old: true));
         await Quiet(a, b);
@@ -183,12 +183,12 @@ public class MainNameTests
         if (name != "Main") Assert.Equal((name, name), (a.Shown, b.Shown));
     }
 
-    [Theory, InlineData("Дом", false), InlineData("Main", false), InlineData("Основной", false), InlineData("Дом", true)]
-    public async Task Набранное_имя_доезжает_до_всех(string name, bool offline)
+    [Theory, InlineData("Home", false), InlineData("Main", false), InlineData("Основной", false), InlineData("Home", true)]
+    public async Task Typed_name_reaches_everyone(string name, bool offline)
     {
         var (a, b, c) = (New("a", "ru"), New("b", "en"), New("c", "en"));
         await Rounds(a, b, c);
-        var from = name == "Основной" ? b : a; // набрать то, что показано, — не правка
+        var from = name == "Основной" ? b : a; // typing what is shown is not an edit
         if (offline) b.Main.NotifyInBackground = false;
         from.Rename(name);
         await from.Sync();
@@ -198,28 +198,28 @@ public class MainNameTests
     }
 
     [Fact]
-    public async Task После_набранного_слова_по_умолчанию_другое_имя_и_снова_слово()
+    public async Task After_a_typed_default_word_another_name_and_the_word_again()
     {
         var (a, b) = (New("a", "ru"), New("b", "en"));
         await Rounds(a, b);
-        foreach (var name in new[] { "Main", "Дом", "Основной", "Main", "Работа" })
+        foreach (var name in new[] { "Main", "Home", "Основной", "Main", "Work" })
         {
-            (name == "Дом" ? b : a).Rename(name);
+            (name == "Home" ? b : a).Rename(name);
             await Quiet(a, b);
             Assert.Equal((name, name), (a.Shown, b.Shown));
         }
     }
 
-    [Theory, InlineData("Дом", "Работа"), InlineData("Main", "Дом"), InlineData("Дом", "Main")]
-    public async Task Переименовали_на_двух_без_связи_побеждает_позднее(string first, string second)
+    [Theory, InlineData("Home", "Work"), InlineData("Main", "Home"), InlineData("Home", "Main")]
+    public async Task Renamed_on_two_offline_the_later_one_wins(string first, string second)
     {
         var (a, b) = (New("a", "ru"), New("b", "ru"));
         await Rounds(a, b);
         var saved = _cloud.Files.ToDictionary();
         a.Rename(first);
-        await a.Sync(); // время правки — проход, который её нашёл
+        await a.Sync(); // the time of an edit is the pass that found it
         var sent = _cloud.Files.Where(f => f.Key.Contains("/a/")).ToList();
-        foreach (var f in sent) _cloud.Files[f.Key] = saved[f.Key]; // второе устройство правки ещё не видит
+        foreach (var f in sent) _cloud.Files[f.Key] = saved[f.Key]; // the second device does not see the edit yet
         b.Rename(second);
         await b.Sync();
         foreach (var f in sent) _cloud.Files[f.Key] = f.Value;
@@ -227,37 +227,37 @@ public class MainNameTests
         Assert.Equal((second, second), (a.Shown, b.Shown));
     }
 
-    /// <summary>Одно устройство без связи переименовало, другое переключило уведомления: остаётся и то и другое, кто бы ни вышел на связь первым.</summary>
+    /// <summary>One device renamed offline, another switched notifications: both stay, whoever gets online first.</summary>
     [Theory, InlineData("default", true), InlineData("default", false), InlineData("p1", true), InlineData("p1", false)]
-    public async Task Переименование_и_уведомления_без_связи(string id, bool renamedFirst)
+    public async Task Rename_and_notifications_offline(string id, bool renamedFirst)
     {
         var (a, b) = (New("a", "ru"), New("b", "en"));
-        a.Items.Add(new ProfileInfo { Id = "p1", Name = "Работа", CreatedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) });
+        a.Items.Add(new ProfileInfo { Id = "p1", Name = "Work", CreatedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) });
         await Quiet(a, b);
-        MainName.Rename(a.Items.Single(p => p.Id == id), "Дом");
+        MainName.Rename(a.Items.Single(p => p.Id == id), "Home");
         var other = b.Items.Single(p => p.Id == id);
         other.NotifyInBackground = !other.NotifyInBackground;
         var expected = other.NotifyInBackground;
         if (renamedFirst) { await a.Sync(); await b.Sync(); } else { await b.Sync(); await a.Sync(); }
         await Quiet(a, b);
-        Assert.All(new[] { a, b }, d => Assert.Equal(("Дом", expected), (d.Items.Single(p => p.Id == id).StoredName, d.Items.Single(p => p.Id == id).NotifyInBackground)));
+        Assert.All(new[] { a, b }, d => Assert.Equal(("Home", expected), (d.Items.Single(p => p.Id == id).StoredName, d.Items.Single(p => p.Id == id).NotifyInBackground)));
     }
 
-    /// <summary>Слово, которое уже набирали раньше, набрали снова, а на другом устройстве без связи — другое: отметка и имя достаются одному.</summary>
+    /// <summary>A word already typed before is typed again, and another one on a different offline device: the mark and the name go to the same one.</summary>
     [Theory, InlineData(false), InlineData(true)]
-    public async Task Разные_слова_по_умолчанию_без_связи(bool restart)
+    public async Task Different_default_words_offline(bool restart)
     {
         var (a, b) = (New("a", "ru"), New("b", "en"));
         a.Rename("Main");
         await Rounds(a, b);
-        a.Rename("Дом");
+        a.Rename("Home");
         await Quiet(a, b);
         var saved = _cloud.Files.ToDictionary();
         b.Rename("Основной");
         await b.Sync();
         var sent = _cloud.Files.Where(f => f.Key.Contains("/b/")).ToList();
         foreach (var f in sent) _cloud.Files[f.Key] = saved[f.Key];
-        a.Rename("Main"); // отметка Main здесь уже есть
+        a.Rename("Main"); // the Main mark is already here
         if (restart) a.Restart();
         await a.Sync();
         foreach (var f in sent) _cloud.Files[f.Key] = f.Value;
@@ -265,15 +265,15 @@ public class MainNameTests
         Assert.Equal(("Main", "Main"), (a.Shown, b.Shown));
     }
 
-    /// <summary>Имя набрали до подключения, а в облаке основной профиль никто не называл — или наоборот.</summary>
+    /// <summary>The name was typed before connecting, while no one had named the main profile in the cloud — or the other way round.</summary>
     [Theory]
-    [InlineData("Дом", null, "Дом")]
-    [InlineData(null, "Дом", "Дом")]
-    [InlineData("Работа", "Дом", "Работа")]
+    [InlineData("Home", null, "Home")]
+    [InlineData(null, "Home", "Home")]
+    [InlineData("Work", "Home", "Work")]
     [InlineData("Main", null, "Main")]
     [InlineData(null, "Main", "Main")]
-    [InlineData("Main", "Дом", "Main")]
-    public async Task Подключение_набранное_побеждает_нетронутое(string? inCloud, string? joining, string expected)
+    [InlineData("Main", "Home", "Main")]
+    public async Task On_connecting_a_typed_name_beats_an_untouched_one(string? inCloud, string? joining, string expected)
     {
         foreach (var (one, two) in new[] { ("a", "b"), ("b", "a") })
         {
@@ -286,26 +286,26 @@ public class MainNameTests
             await b.Sync();
             await Quiet(a, b);
             Assert.Equal((expected, expected), (a.Shown, b.Shown));
-            Assert.Equal((true, true), (a.Main.NotifyInBackground, b.Main.NotifyInBackground)); // остальное — из облака
+            Assert.Equal((true, true), (a.Main.NotifyInBackground, b.Main.NotifyInBackground)); // the rest is from the cloud
         }
     }
 
-    /// <summary>Два устройства подключили к пустому облаку, не видя друг друга: нетронутое имя второго не переименовывает первое.</summary>
+    /// <summary>Two devices were connected to an empty cloud without seeing each other: the second one's untouched name does not rename the first.</summary>
     [Fact]
-    public async Task Одновременное_первое_подключение()
+    public async Task Simultaneous_first_connection()
     {
-        var (a, b) = (New("a", "ru", "Дом"), New("b", "en"));
+        var (a, b) = (New("a", "ru", "Home"), New("b", "en"));
         await a.Sync();
         var sent = _cloud.Files.ToDictionary();
         _cloud.Files.Clear();
-        await b.Sync(); // позже, чем первое
+        await b.Sync(); // later than the first
         foreach (var f in sent) _cloud.Files[f.Key] = f.Value;
         await Quiet(a, b);
-        Assert.Equal(("Дом", "Дом"), (a.Shown, b.Shown));
+        Assert.Equal(("Home", "Home"), (a.Shown, b.Shown));
     }
 
     [Fact]
-    public async Task Старое_устройство_передаёт_отметку_дальше_и_видит_обычное_имя()
+    public async Task Old_device_passes_the_mark_on_and_sees_a_plain_name()
     {
         var (a, old) = (New("a", "ru"), New("b", "ru", old: true));
         await Rounds(old, a);
@@ -314,25 +314,25 @@ public class MainNameTests
         var made = a.InCloud(Typed)!;
         await Rounds(old);
         Assert.Equal("Main", old.Shown);
-        old.Main.NotifyInBackground = true; // старое меняет сам профиль
+        old.Main.NotifyInBackground = true; // the old one changes the profile itself
         await old.Sync();
         old.Restart();
         await old.Sync();
         var passed = old.InCloud(Typed)!;
         Assert.Equal((made.V, made.S, made.D, false), (passed.V, passed.S, passed.D, passed.X));
-        // Новое видит только папку старого.
+        // The new one sees only the old one's folder.
         foreach (var f in _cloud.Files.Keys.Where(k => k.Contains("/a/")).ToList()) _cloud.Files.Remove(f);
         var c = New("c", "ru");
         await c.Sync();
         Assert.Equal(("Main", true), (c.Shown, c.Main.NotifyInBackground));
-        // Имя, набранное на старом, доходит до новых.
-        old.Rename("Дом");
+        // A name typed on the old one reaches the new ones.
+        old.Rename("Home");
         await Quiet(old, a, c);
-        Assert.All(new[] { a, old, c }, d => Assert.Equal("Дом", d.Shown));
+        Assert.All(new[] { a, old, c }, d => Assert.Equal("Home", d.Shown));
     }
 
     [Fact]
-    public async Task Обновились_после_того_как_отметка_пришла()
+    public async Task Updated_after_the_mark_arrived()
     {
         var (a, old) = (New("a", "ru"), New("b", "ru", old: true));
         await Rounds(a, old);
@@ -343,16 +343,16 @@ public class MainNameTests
         Assert.Equal(("Main", "Main"), (a.Shown, b.Shown));
     }
 
-    /// <summary>Прежнюю версию запустили на данных новой: настройки она переписала без отметки. Запись не удаляется, отметка возвращается.</summary>
+    /// <summary>The previous version was run on the new one's data: it rewrote the settings without the mark. The record is not deleted, the mark comes back.</summary>
     [Theory, InlineData(true), InlineData(false)]
-    public async Task Прежняя_версия_на_тех_же_данных(bool synced)
+    public async Task Previous_version_on_the_same_data(bool synced)
     {
         var (a, b) = (New("a", "ru"), New("b", "ru"));
         await Rounds(a, b);
         a.Rename("Main");
         await Rounds(a, b);
         a.Main.TypedName = null;
-        Assert.Null(JsonNode.Parse(File.ReadAllText(a.StateFile))!["items"]![Typed]!["own"]); // его 2.0.151–2.0.181 понимают и для незнакомой записи
+        Assert.Null(JsonNode.Parse(File.ReadAllText(a.StateFile))!["items"]![Typed]!["own"]); // 2.0.151–2.0.181 understand it for an unknown record too
         if (synced)
         {
             var old = new Device(_cloud, "a", "ru", old: true) { Items = a.Items, StateDir = a.StateDir };
@@ -367,12 +367,12 @@ public class MainNameTests
     }
 
     [Fact]
-    public async Task Состояние_потеряно_имя_берётся_из_облака()
+    public async Task State_is_lost_and_the_name_is_taken_from_the_cloud()
     {
         var (a, b) = (New("a", "ru"), New("b", "ru"));
         a.Rename("Main");
         await Rounds(a, b);
-        a.Main.StoredName = "Основной"; // настройки испорчены и созданы заново
+        a.Main.StoredName = "Основной"; // the settings are corrupted and created anew
         a.Main.TypedName = null;
         foreach (var f in Directory.GetFiles(a.StateDir)) File.Delete(f);
         a.Restart();
@@ -381,7 +381,7 @@ public class MainNameTests
     }
 
     [Fact]
-    public void Неверная_запись_ничего_не_меняет()
+    public void Wrong_record_changes_nothing()
     {
         var p = new ProfileInfo { Id = "default", Name = "Main", IsDefault = true, TypedName = "Main" };
         foreach (var bad in new[] { "5", "{}", "null", "[]" })
@@ -391,7 +391,7 @@ public class MainNameTests
             Assert.Equal(("Main", 1), (p.TypedName, done.Count));
         }
         var other = new HashSet<string>();
-        Assert.False(MainName.Apply([p], new Dictionary<string, string?> { ["pname/p1"] = "\"x\"" }, other)); // неизвестная запись ждёт как есть
+        Assert.False(MainName.Apply([p], new Dictionary<string, string?> { ["pname/p1"] = "\"x\"" }, other)); // an unknown record waits as is
         Assert.Empty(other);
     }
 }

@@ -7,11 +7,11 @@ using Windows.Foundation;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Контур панели-«чёлки» у края экрана (как NotchGeometry в WPF-версии): дальние углы скруглены, а у края экрана —
-/// вогнутые «плечи», которыми панель перетекает в край. Строится для верхнего края и поворачивается под нужную сторону.
+/// Outline of the "notch" panel at the screen edge (like NotchGeometry in the WPF version): the far corners are rounded, and at the edge
+/// there are concave "shoulders" by which the panel flows into it. Built for the top edge and rotated to the needed side.
 ///
-/// Контур всегда одного строения (те же отрезки и кривые, даже нулевой длины): тогда композиция плавно анимирует
-/// его из закрытого в открытый сама, в своём потоке, без перерисовки на каждый кадр.
+/// The outline always has the same structure (same segments and curves, even of zero length): then composition animates
+/// it from closed to open smoothly by itself, on its own thread, without redrawing each frame.
 /// </summary>
 public static class NotchShape
 {
@@ -19,10 +19,10 @@ public static class NotchShape
     private sealed record Line(Vector2 To) : Seg;
     private sealed record Cubic(Vector2 C1, Vector2 C2, Vector2 To) : Seg;
 
-    /// <param name="length">Длина вдоль края экрана.</param>
-    /// <param name="depth">Насколько панель выступает от края.</param>
-    /// <param name="center">Центр панели вдоль края, в координатах окна.</param>
-    /// <param name="size">Размер окна.</param>
+    /// <param name="length">Length along the screen edge.</param>
+    /// <param name="depth">How far the panel protrudes from the edge.</param>
+    /// <param name="center">Center of the panel along the edge, in window coordinates.</param>
+    /// <param name="size">Window size.</param>
     private static (Vector2 Start, List<Seg> Segs) Build(EdgeSide side, double length, double depth, double center, Size size,
         double radius, bool notch)
     {
@@ -32,7 +32,7 @@ public static class NotchShape
         shoulder = Math.Min(shoulder, length / 4);
         double r = Math.Max(0, Math.Min(radius, Math.Min(depth - shoulder, (length - 2 * shoulder) / 2)));
 
-        // u — вдоль края от левого конца панели, v — от края экрана внутрь.
+        // u: along the edge from the left end of the panel, v: from the screen edge inwards.
         Vector2 P(double u, double v)
         {
             var along = center - length / 2 + u;
@@ -78,7 +78,7 @@ public static class NotchShape
     public static CompositionPath Path(EdgeSide side, double length, double depth, double center, Size size,
         double radius, bool notch) => new(Geometry(side, length, depth, center, size, radius, notch));
 
-    /// <summary>Тот же контур ломаной — чтобы быстро проверять, внутри ли панели курсор.</summary>
+    /// <summary>The same outline as a polyline, to quickly check whether the cursor is inside the panel.</summary>
     public static List<Vector2> Polygon(EdgeSide side, double length, double depth, double center, Size size,
         double radius, bool notch)
     {

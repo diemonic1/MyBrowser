@@ -10,12 +10,12 @@ using System.Text.RegularExpressions;
 namespace MyBrowser;
 
 /// <summary>
-/// Пакет расширения: чтение манифеста (с переводом __MSG_…__), разбор CRX из Chrome Web Store и подготовка копии,
-/// которую загружает браузерный движок (см. «Расширение» в словаре Models.cs).
+/// Extension package: reading the manifest (with __MSG_…__ translation), parsing CRX from the Chrome Web Store and preparing the copy
+/// that the browser engine loads (see "Extension" in the glossary of Models.cs).
 ///
-/// Копия — это файлы расширения плюс папка mybrowser-shim (shim.js, bridge.html, bridge.js): shim.js подключается
-/// первой в service worker и на всех страницах расширения и даёт то, чего у WebView2 нет (значок, попап, вкладки
-/// окна, загрузки, уведомления). В манифест вписывается ключ, поэтому id копии совпадает с id в Web Store.
+/// The copy is the extension files plus the mybrowser-shim folder (shim.js, bridge.html, bridge.js): shim.js is loaded
+/// first in the service worker and on all extension pages and provides what WebView2 lacks (toolbar icon, popup, window
+/// tabs, downloads, notifications). A key is written into the manifest, so the id of the copy matches the id in the Web Store.
 /// </summary>
 public static class ExtensionPackage
 {
@@ -26,9 +26,9 @@ public static class ExtensionPackage
 
     private static readonly JsonDocumentOptions ReadOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
-    // ───────────────────────────── id и CRX ─────────────────────────────
+    // ───────────────────────────── id and CRX ─────────────────────────────
 
-    /// <summary>Id расширения по открытому ключу (как в Chrome): первые 16 байт SHA-256, цифры 0–f → буквы a–p.</summary>
+    /// <summary>Extension id from the public key (as in Chrome): the first 16 bytes of SHA-256, digits 0–f → letters a–p.</summary>
     public static string IdFromKey(byte[] publicKey)
     {
         var hash = SHA256.HashData(publicKey);
@@ -39,14 +39,14 @@ public static class ExtensionPackage
 
     public static bool IsValidId(string? id) => id is { Length: 32 } && id.All(c => c is >= 'a' and <= 'p');
 
-    /// <summary>Новый ключ для распакованного расширения без своего: id не зависит от папки и не меняется.</summary>
+    /// <summary>A new key for an unpacked extension without its own: the id does not depend on the folder and does not change.</summary>
     public static string NewKey()
     {
         using var rsa = RSA.Create(2048);
         return Convert.ToBase64String(rsa.ExportSubjectPublicKeyInfo());
     }
 
-    /// <summary>Разбирает CRX (версии 2 и 3): открытый ключ расширения и zip с файлами.</summary>
+    /// <summary>Parses CRX (versions 2 and 3): the extension's public key and the zip with files.</summary>
     public static (byte[] PublicKey, byte[] Zip) ParseCrx(byte[] crx)
     {
         if (crx.Length < 16 || Encoding.ASCII.GetString(crx, 0, 4) != "Cr24") throw new InvalidDataException(L.T("extensions.package.not_crx"));
@@ -76,7 +76,7 @@ public static class ExtensionPackage
         return (match, zip);
     }
 
-    /// <summary>Поля protobuf с данными (wire type 2); остальные пропускаются.</summary>
+    /// <summary>protobuf fields with data (wire type 2); the rest are skipped.</summary>
     private static IEnumerable<(int Field, byte[] Data)> Proto(byte[] buf)
     {
         var i = 0;
@@ -106,13 +106,13 @@ public static class ExtensionPackage
         }
     }
 
-    /// <summary>Распаковывает zip расширения в папку (только внутрь неё).</summary>
+    /// <summary>Unpacks an extension zip into a folder (only inside it).</summary>
     public static void ExtractZip(byte[] zip, string target)
     {
         Directory.CreateDirectory(target);
         var root = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
         using var archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read);
-        // Иногда всё лежит в одной папке внутри архива — тогда берём её содержимое.
+        // Sometimes everything is in one folder inside the archive, then we take its content.
         var prefix = "";
         if (!archive.Entries.Any(e => e.FullName.Equals("manifest.json", StringComparison.OrdinalIgnoreCase)))
         {
@@ -133,7 +133,7 @@ public static class ExtensionPackage
         }
     }
 
-    // ───────────────────────────── манифест ─────────────────────────────
+    // ───────────────────────────── manifest ─────────────────────────────
 
     public static JsonObject ReadManifestJson(string folder)
     {
@@ -144,7 +144,7 @@ public static class ExtensionPackage
             ?? throw new InvalidDataException(L.T("extensions.package.bad_manifest"));
     }
 
-    /// <summary>Сведения из манифеста для списка и значка, с переводом на русский (или язык по умолчанию).</summary>
+    /// <summary>Data from the manifest for the list and the icon, translated to Russian (or the default language).</summary>
     public static ManifestInfo ReadInfo(string folder)
     {
         var m = ReadManifestJson(folder);
@@ -202,7 +202,7 @@ public static class ExtensionPackage
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var locales = Path.Combine(folder, "_locales");
         if (!Directory.Exists(locales)) return result;
-        // Сначала язык по умолчанию, поверх него — русский (как у Chrome с русским интерфейсом).
+        // First the default language, Russian on top of it (as Chrome with a Russian UI does).
         foreach (var lang in new[] { "en", defaultLocale, "ru" }.Where(l => !string.IsNullOrEmpty(l)).Distinct())
         {
             var file = Path.Combine(locales, lang!, "messages.json");
@@ -213,7 +213,7 @@ public static class ExtensionPackage
                 foreach (var (k, v) in o)
                     if (v is JsonObject entry && Str(entry, "message") is { } msg) result[k] = msg;
             }
-            catch { /* битый перевод — пропускаем */ }
+            catch { /* broken translation, skip */ }
         }
         return result;
     }
@@ -224,11 +224,11 @@ public static class ExtensionPackage
         return Regex.Replace(s, "__MSG_(\\w+)__", m => messages.TryGetValue(m.Groups[1].Value, out var t) ? t : "");
     }
 
-    // ───────────────────────────── подготовка копии ─────────────────────────────
+    // ───────────────────────────── preparing the copy ─────────────────────────────
 
     /// <summary>
-    /// Копирует расширение из <paramref name="source"/> в <paramref name="target"/> и подключает мост MyBrowser.
-    /// <paramref name="keyBase64"/> — ключ для id (если в манифесте своего нет).
+    /// Copies an extension from <paramref name="source"/> to <paramref name="target"/> and attaches the MyBrowser bridge.
+    /// <paramref name="keyBase64"/>: the key for the id (if the manifest has none of its own).
     /// </summary>
     public static void Prepare(string source, string target, string? keyBase64)
     {
@@ -237,12 +237,12 @@ public static class ExtensionPackage
 
         var m = ReadManifestJson(target);
         if (!m.ContainsKey("key") && !string.IsNullOrEmpty(keyBase64)) m["key"] = keyBase64;
-        m.Remove("update_url"); // обновления ставит MyBrowser
+        m.Remove("update_url"); // MyBrowser installs updates
         GrantOptional(m);
         DropBackground(m);
         var mv = m["manifest_version"]?.GetValue<int>() ?? 3;
 
-        // Service worker: обёртка рядом с ним (чтобы относительные importScripts работали как раньше) подключает shim первым.
+        // Service worker: a wrapper next to it (so that relative importScripts work as before) loads the shim first.
         if (mv >= 3)
         {
             var bg = m["background"] as JsonObject;
@@ -262,7 +262,7 @@ public static class ExtensionPackage
             }
             else
             {
-                // Без своего service worker — пустой с shim: через него работают значок и события.
+                // Without its own service worker: an empty one with the shim, the icon and events work through it.
                 bg ??= new JsonObject();
                 bg["service_worker"] = ShimDir + "/sw.js";
                 bg.Remove("type");
@@ -274,7 +274,7 @@ public static class ExtensionPackage
             scripts.Insert(0, ShimDir + "/shim.js");
         }
 
-        // Служебная страница доступна только скрытой странице MyBrowser.
+        // The service page is available only to MyBrowser's hidden page.
         var war = m["web_accessible_resources"] as JsonArray ?? new JsonArray();
         if (mv >= 3)
             war.Add(new JsonObject
@@ -288,7 +288,7 @@ public static class ExtensionPackage
 
         File.WriteAllText(Path.Combine(target, "manifest.json"), m.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 
-        // Страницы расширения: shim первым скриптом.
+        // Extension pages: shim as the first script.
         foreach (var html in Directory.EnumerateFiles(target, "*.htm*", SearchOption.AllDirectories))
         {
             if (html.Contains(Path.DirectorySeparatorChar + ShimDir + Path.DirectorySeparatorChar)) continue;
@@ -302,12 +302,12 @@ public static class ExtensionPackage
         File.WriteAllText(Path.Combine(shim, "sw.js"), "importScripts('/" + ShimDir + "/shim.js');\n");
     }
 
-    /// <summary>Файлы моста, которые лежат в каждой копии расширения.</summary>
+    /// <summary>Bridge files that live in every copy of an extension.</summary>
     public static readonly string[] ShimFiles = ["shim.js", "bridge.html", "bridge.js", "media.js"];
 
     /// <summary>
-    /// Расширение вешает свои действия на медиаклавиши (navigator.mediaSession) из скрипта на странице — перед этим скриптом
-    /// подключается media.js: без него медиапанель браузера таких обработчиков не видит. true — манифест изменился.
+    /// The extension attaches its actions to media keys (navigator.mediaSession) from a script on the page: media.js is loaded
+    /// before that script, because without it the browser's media bar does not see such handlers. true: the manifest changed.
     /// </summary>
     public static bool HookMedia(JsonObject m, string folder)
     {
@@ -327,8 +327,8 @@ public static class ExtensionPackage
     }
 
     /// <summary>
-    /// Необязательные разрешения — сразу обычными: окна запроса разрешения у расширений в WebView2 нет (запрос молча
-    /// отклоняется, а попап расширения закрывается). true — манифест изменился.
+    /// Optional permissions become ordinary ones at once: WebView2 has no permission request windows for extensions (the request is silently
+    /// denied, and the extension popup closes). true: the manifest changed.
     /// </summary>
     public static bool GrantOptional(JsonObject m)
     {
@@ -346,14 +346,14 @@ public static class ExtensionPackage
         }
         var mv = m["manifest_version"]?.GetValue<int>() ?? 3;
         Move("optional_permissions", "permissions");
-        // В MV2 адреса — среди обычных разрешений.
+        // In MV2 the addresses are among the ordinary permissions.
         Move("optional_host_permissions", mv >= 3 ? "host_permissions" : "permissions");
         return changed;
     }
 
     /// <summary>
-    /// Разрешение «background» убирается: с ним движок не завершается после закрытия браузера, а Windows сообщает, что расширение будет работать
-    /// в фоне и запускаться вместе с системой. Своих API за ним нет — расширение работает как прежде. true — манифест изменился.
+    /// The "background" permission is removed: with it the engine does not exit after the browser is closed, and Windows announces that the extension will run
+    /// in the background and start with the system. There are no APIs of its own behind it, the extension works as before. true: the manifest changed.
     /// </summary>
     public static bool DropBackground(JsonObject m)
     {
@@ -376,7 +376,7 @@ public static class ExtensionPackage
         foreach (var dir in Directory.EnumerateDirectories(from))
         {
             var name = Path.GetFileName(dir);
-            // «_metadata» и прочее с «_» Chrome не загружает у распакованных; .git и наша папка не нужны.
+            // Chrome does not load "_metadata" and other "_" entries for unpacked ones; .git and our folder are not needed.
             if (root && name.StartsWith('_') && !name.Equals("_locales", StringComparison.OrdinalIgnoreCase)) continue;
             if (name is ".git" or ShimDir) continue;
             CopyTree(dir, Path.Combine(to, name), false);
@@ -387,7 +387,7 @@ public static class ExtensionPackage
     private static readonly Regex HtmlTag = new("<html(\\s[^>]*)?>", RegexOptions.IgnoreCase);
     private static readonly Regex Doctype = new("<!doctype[^>]*>", RegexOptions.IgnoreCase);
 
-    /// <summary>Вставляет shim первым скриптом страницы. Latin1 — чтобы байты любой кодировки остались как были.</summary>
+    /// <summary>Inserts the shim as the first script of a page. Latin1, so that bytes of any encoding stay as they were.</summary>
     private static void InjectShim(string path)
     {
         var text = File.ReadAllText(path, Encoding.Latin1);
@@ -403,17 +403,17 @@ public static class ExtensionPackage
         File.WriteAllText(path, text, Encoding.Latin1);
     }
 
-    /// <summary>Файлы моста (shim.js, bridge.html, bridge.js, host.html) — внутри программы.</summary>
+    /// <summary>Bridge files (shim.js, bridge.html, bridge.js, host.html) are inside the program.</summary>
     public static string Asset(string name)
     {
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("ext-bridge/" + name)
-            ?? throw new FileNotFoundException("Нет встроенного файла " + name);
+            ?? throw new FileNotFoundException("Embedded file is missing: " + name);
         using var r = new StreamReader(s);
         return r.ReadToEnd();
     }
 
-    /// <summary>Отпечаток папки (время, размер и число файлов): изменились ли файлы распакованного расширения.
-    /// Папки .git и node_modules не обходятся: в них тысячи файлов, а на расширение они не влияют.</summary>
+    /// <summary>Folder fingerprint (time, size and number of files): whether the files of an unpacked extension changed.
+    /// The .git and node_modules folders are not walked: they hold thousands of files and do not affect the extension.</summary>
     public static string Stamp(string folder)
     {
         long ticks = 0, size = 0; var count = 0;
@@ -434,11 +434,11 @@ public static class ExtensionPackage
         return $"{ticks:x}-{size:x}-{count:x}";
     }
 
-    /// <summary>Служебные папки разработки, правки в которых не меняют расширение.</summary>
+    /// <summary>Development service folders, changes in which do not change the extension.</summary>
     public static bool IsSkippedDir(string name) =>
         name.Equals(".git", StringComparison.OrdinalIgnoreCase) || name.Equals("node_modules", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Путь лежит внутри .git или node_modules (целым сегментом пути, а не «.github» или «.gitignore»).</summary>
+    /// <summary>The path lies inside .git or node_modules (as a whole path segment, not ".github" or ".gitignore").</summary>
     public static bool InSkippedDir(string path)
     {
         var sep = Path.DirectorySeparatorChar;
@@ -448,7 +448,7 @@ public static class ExtensionPackage
     }
 }
 
-/// <summary>Что показывать о расширении: имя, описание, значки, попап, настройки, боковая панель.</summary>
+/// <summary>What to show about an extension: name, description, icons, popup, options, sidebar.</summary>
 public sealed class ManifestInfo
 {
     public int ManifestVersion { get; set; } = 3;
@@ -465,13 +465,13 @@ public sealed class ManifestInfo
     public string? SidePanelPath { get; set; }
     public string? Homepage { get; set; }
     public string? UpdateUrl { get; set; }
-    /// <summary>Автор расширения запретил ему инкогнито (manifest: "incognito": "not_allowed").</summary>
+    /// <summary>The extension author forbade incognito for it (manifest: "incognito": "not_allowed").</summary>
     public bool ForbidsIncognito { get; set; }
     public List<string> Permissions { get; set; } = new();
     public Dictionary<int, string> Icons { get; } = new();
     public Dictionary<int, string> ActionIcons { get; } = new();
 
-    /// <summary>Путь к значку внутри расширения: ближайший к нужному размеру (не меньше, если есть).</summary>
+    /// <summary>Path to the icon inside the extension: the closest to the wanted size (not smaller, if there is one).</summary>
     public string? IconPath(int size, bool action = false)
     {
         var src = action && ActionIcons.Count > 0 ? ActionIcons : Icons.Count > 0 ? Icons : ActionIcons;

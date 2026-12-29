@@ -12,12 +12,12 @@ using Windows.Storage.Streams;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Карточка под вкладкой при наведении (как в Vivaldi): снимок страницы во всю ширину, под ним название, сайт и занятая память.
-/// Обычный элемент окна поверх страницы, мышь пропускает насквозь.
+/// Card under a tab on hover (as in Vivaldi): a page snapshot at full width, below it title, site and used memory.
+/// An ordinary window element over the page, lets the mouse through.
 /// <para>
-/// Снимок — намеренно грубый JPEG, уменьшенный до <see cref="ShotWidth"/> пикселей; хранится только в памяти, пока вкладка открыта.
-/// Спрятанная страница не рисуется, поэтому снимается открытая: после загрузки, когда курсор пришёл на полосу вкладок
-/// и когда со вкладки уходят. Наведение показывает готовый снимок сразу.
+/// The snapshot is a deliberately rough JPEG downscaled to <see cref="ShotWidth"/> pixels; kept only in memory while the tab is open.
+/// A hidden page does not render, so the open one is captured: after load, when the cursor comes onto the tab strip
+/// and when the tab is left. Hover shows the ready snapshot at once.
 /// </para>
 /// </summary>
 internal sealed class TabPreview
@@ -35,14 +35,14 @@ internal sealed class TabPreview
         TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis,
     };
     private readonly TextBlock _site = Line(), _memory = Line();
-    /// <summary>Чья вкладка — у инкогнито и другого профиля.</summary>
+    /// <summary>Whose tab it is, for incognito and another profile.</summary>
     private readonly StackPanel _ownerRow = new() { Orientation = Orientation.Horizontal, Spacing = 6, Visibility = Visibility.Collapsed };
     private readonly StackPanel _memoryRow = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _showTimer, _hideTimer, _memoryTimer;
     private BrowserTab? _pending, _shown;
     private int _version;
 
-    /// <param name="root">Корневая сетка окна: карточка встаёт поверх всего, что в ней уже есть.</param>
+    /// <param name="root">Root grid of the window: the card goes above everything already in it.</param>
     public TabPreview(Grid root)
     {
         _root = root;
@@ -94,7 +94,7 @@ internal sealed class TabPreview
         TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
     };
 
-    /// <summary>Курсор пришёл на вкладку: карточка появится чуть погодя, а если она уже на экране — сразу переедет сюда.</summary>
+    /// <summary>The cursor came onto a tab: the card appears a bit later, or moves here at once if already on screen.</summary>
     public void Enter(BrowserTab tab)
     {
         _hideTimer.Stop();
@@ -104,7 +104,7 @@ internal sealed class TabPreview
         _showTimer.Start();
     }
 
-    /// <summary>Курсор ушёл со вкладки: короткая пауза — вдруг он переходит на соседнюю.</summary>
+    /// <summary>The cursor left the tab: a short pause in case it goes to a neighbor.</summary>
     public void Leave(BrowserTab tab)
     {
         if (_pending != tab) return;
@@ -152,7 +152,7 @@ internal sealed class TabPreview
             Motion.Fade(_host, 1, Motion.HoverOut);
             _ = MeasureAsync(tab);
             _memoryTimer.Start();
-            // Снимка нет или страница с тех пор сменилась — попробовать снять сейчас (спрятанная может и не ответить).
+            // No snapshot or the page changed since: try to capture now (a hidden one may not answer).
             if (tab.IsActive || tab.Shot == null || tab.ShotUrl != tab.Url) _ = RefreshAsync(tab);
         }
         catch (Exception ex) { Journal.Log(ex); }
@@ -181,7 +181,7 @@ internal sealed class TabPreview
         _picture.Background = new ImageBrush { ImageSource = shot, Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top };
     }
 
-    // ───────────────────────────── память ─────────────────────────────
+    // ───────────────────────────── memory ─────────────────────────────
 
     private void FillMemory(BrowserTab tab)
     {
@@ -204,12 +204,12 @@ internal sealed class TabPreview
             tab.Memory = bytes;
             if (_shown == tab) FillMemory(tab);
         }
-        catch { /* страницу закрыли, пока считали */ }
+        catch { /* the page was closed while counting */ }
     }
 
     /// <summary>
-    /// Память процессов, в которых работают страница вкладки и её встроенные кадры. Несколько вкладок одного сайта движок
-    /// может держать в одном процессе — тогда у каждой виден он целиком.
+    /// Memory of the processes running the tab page and its frames. The engine may keep several tabs of one site
+    /// in one process; then each shows the whole of it.
     /// </summary>
     private static async Task<long> MemoryAsync(BrowserTab tab)
     {
@@ -234,11 +234,11 @@ internal sealed class TabPreview
                 using var p = System.Diagnostics.Process.GetProcessById(id);
                 return p.PrivateMemorySize64;
             }
-            catch { return 0L; } // процесс уже закрылся
+            catch { return 0L; } // the process has already exited
         }));
     }
 
-    // ───────────────────────────── снимок ─────────────────────────────
+    // ───────────────────────────── snapshot ─────────────────────────────
 
     private async Task RefreshAsync(BrowserTab tab)
     {
@@ -246,8 +246,8 @@ internal sealed class TabPreview
     }
 
     /// <summary>
-    /// Снимает страницу вкладки. Без clip и масштаба в запросе: с ними движок на миг меняет размер самой страницы, и она дёргается —
-    /// поэтому снимок приходит целиком, но в плохом качестве, а уменьшаем его мы.
+    /// Captures the tab page. No clip or scale in the request: with them the engine resizes the page itself for a moment and it twitches,
+    /// so the snapshot comes whole but in low quality, and we downscale it.
     /// </summary>
     public static async Task<bool> CaptureAsync(BrowserTab tab)
     {
@@ -261,7 +261,7 @@ internal sealed class TabPreview
                 "{\"format\":\"jpeg\",\"quality\":" + ShotQuality + ",\"optimizeForSpeed\":true}").AsTask();
             if (await Task.WhenAny(call, Task.Delay(2000)) != call)
             {
-                _ = call.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted); // спрятанная страница не нарисовалась
+                _ = call.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted); // a hidden page did not render
                 return false;
             }
             var json = await call;
@@ -291,7 +291,7 @@ internal sealed class TabPreview
         }
         catch
         {
-            // Страницу закрыли или она ещё не готова — останется прежний снимок.
+            // The page was closed or is not ready yet: the previous snapshot stays.
             return false;
         }
         finally { tab.Capturing = false; }

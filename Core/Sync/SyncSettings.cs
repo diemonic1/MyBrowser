@@ -6,26 +6,26 @@ using System.Text.Json.Serialization;
 namespace MyBrowser;
 
 /// <summary>
-/// Настройки синхронизации этого устройства (sync\settings.json в папке данных): куда подключаться и чем шифровать.
-/// Сами не синхронизируются. Секретный ключ и пароль синхронизации зашифрованы Windows (DPAPI) — на другом компьютере
-/// и у другого пользователя не читаются.
+/// Sync settings of this device (sync\settings.json in the data folder): where to connect and what to encrypt with.
+/// They are not synced themselves. The secret key and the sync password are encrypted by Windows (DPAPI), on another computer
+/// and for another user they do not read.
 /// </summary>
 public sealed class SyncSettings
 {
     public bool Enabled { get; set; }
     public string Endpoint { get; set; } = "https://s3.cloud.ru";
     public string Region { get; set; } = "ru-central-1";
-    /// <summary>Есть только у Cloud.ru: первая половина ключа доступа. У других S3 — пусто.</summary>
+    /// <summary>Only Cloud.ru has it: the first half of the access key. Empty for other S3.</summary>
     public string TenantId { get; set; } = "";
     public string Bucket { get; set; } = "";
     public string Folder { get; set; } = "mybrowser";
     public string KeyId { get; set; } = "";
     public string? SecretProtected { get; set; }
     public string? PasswordProtected { get; set; }
-    /// <summary>Имя папки этого устройства в облаке.</summary>
+    /// <summary>Name of this device's folder in the cloud.</summary>
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
-    /// <summary>Данные привязаны к этому компьютеру: после переноса архивом на другой там заводится своё устройство.</summary>
+    /// <summary>The data is bound to this computer: after being moved in an archive to another, that one gets its own device.</summary>
     public string? MachineCheck { get; set; }
 
     [JsonIgnore] public string Secret { get => Unprotect(SecretProtected) ?? ""; set => SecretProtected = value.Length == 0 ? null : Protect(value); }
@@ -40,7 +40,7 @@ public sealed class SyncSettings
     {
         var s = new FolderFiles(Dir).ReadJson<SyncSettings>(FileName, SyncProfile.Json) ?? new SyncSettings();
         if (s.DeviceId.Length > 0 && Unprotect(s.MachineCheck) == s.DeviceId) return s;
-        // Новое устройство (или данные приехали с другого компьютера): своя папка в облаке и ключи заново.
+        // A new device (or the data came from another computer): its own folder in the cloud and keys anew.
         s.DeviceId = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant();
         s.DeviceName = Environment.MachineName;
         s.MachineCheck = Protect(s.DeviceId);
@@ -51,7 +51,7 @@ public sealed class SyncSettings
 
     public void Save() => new FolderFiles(Dir).WriteChecked(FileName, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(this, SyncProfile.Json));
 
-    /// <summary>Чего не хватает для подключения (null — всё есть).</summary>
+    /// <summary>What is missing for connecting (null: all is there).</summary>
     public string? Problem()
     {
         if (!Uri.TryCreate(Endpoint.Trim(), UriKind.Absolute, out var u) || u.Scheme != "https") return L.T("sync.settings_errors.address");
@@ -76,7 +76,7 @@ public sealed class SyncSettings
     }
 }
 
-/// <summary>Хранилище в памяти: по нему считается, сколько данных уйдёт в облако, до первой отправки.</summary>
+/// <summary>Storage in memory: used to count how much data will go to the cloud before the first sending.</summary>
 public sealed class MemoryStore : IObjectStore
 {
     public Dictionary<string, byte[]> Files { get; } = new();

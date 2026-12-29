@@ -4,16 +4,16 @@ using System.Text.Json.Nodes;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// chrome.bookmarks для расширений — поверх закладок MyBrowser (BookmarkStore профиля). Дерево как в Chrome:
-/// корень «0», панель закладок «1», «Другие закладки» «2» (в MyBrowser их нет: всегда пустая, всё пишется на панель).
-/// Id закладок и папок — их собственные Id в MyBrowser.
+/// chrome.bookmarks for extensions, on top of MyBrowser bookmarks (the profile's BookmarkStore). The tree is as in Chrome:
+/// root "0", bookmarks bar "1", "Other bookmarks" "2" (MyBrowser has none: always empty, everything is written to the bar).
+/// Ids of bookmarks and folders are their own ids in MyBrowser.
 /// </summary>
 public sealed class ExtensionBookmarks
 {
     private const string Root = "0", BarId = "1", OtherId = "2";
 
     private readonly BookmarkStore _store;
-    /// <summary>Событие chrome.bookmarks.on* всем расширениям с разрешением bookmarks: (вид, аргументы).</summary>
+    /// <summary>chrome.bookmarks.on* event to all extensions with the bookmarks permission: (kind, arguments).</summary>
     private readonly Action<string, JsonArray> _fire;
 
     private readonly Action<string> _linkCreated;
@@ -25,16 +25,16 @@ public sealed class ExtensionBookmarks
         _linkCreated = linkCreated;
         _saveTimer = new UiTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _saveTimer.Tick += (_, _) => Flush();
-        // Выход из программы — несохранённое пишется сразу.
+        // Program exit: unsaved changes are written at once.
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Flush();
     }
 
-    // ───────────────────────────── сохранение ─────────────────────────────
+    // ───────────────────────────── saving ─────────────────────────────
 
     private readonly UiTimer _saveTimer;
     private bool _dirty;
 
-    /// <summary>Расширение правит закладки пачкой (импорт, синхронизация): файл пишется один раз, когда правки улеглись.</summary>
+    /// <summary>An extension edits bookmarks in a batch (import, sync): the file is written once, when the edits have settled.</summary>
     private void SaveSoon()
     {
         _dirty = true;
@@ -42,14 +42,14 @@ public sealed class ExtensionBookmarks
         _saveTimer.Start();
     }
 
-    /// <summary>Записать отложенные правки (по таймеру, при выходе и при закрытии профиля).</summary>
+    /// <summary>Write deferred edits (by timer, on exit and on profile closing).</summary>
     public void Flush()
     {
         _saveTimer.Stop();
         if (!_dirty) return;
         _dirty = false;
         _store.Save();
-        // Иконки новым закладкам — после записи: до неё поиск закладки по адресу их ещё не видит.
+        // Icons for new bookmarks after writing: before that, the bookmark search by address does not see them yet.
         var links = _newLinks.ToList();
         _newLinks.Clear();
         foreach (var url in links) _linkCreated(url);
@@ -59,7 +59,7 @@ public sealed class ExtensionBookmarks
 
     public JsonNode? Handle(string method, JsonArray a)
     {
-        _index = null; // закладки могли поменять и вне расширения — индекс строится заново на каждый вызов
+        _index = null; // bookmarks could have been changed outside extensions too: the index is rebuilt on every call
         string Arg(int i) => a.Count > i ? a[i]?.ToString() ?? "" : "";
         JsonObject Obj(int i) => a.Count > i && a[i] is JsonObject o ? o : new JsonObject();
         switch (method)
@@ -80,7 +80,7 @@ public sealed class ExtensionBookmarks
             case "getRecent":
             {
                 var n = a.Count > 0 && a[0]?.GetValueKind() == JsonValueKind.Number ? a[0]!.GetValue<int>() : 10;
-                // Дат добавления у закладок нет — последние в порядке обхода (новые обычно в конце папок).
+                // Bookmarks have no added dates: the last in traversal order (new ones are usually at the end of folders).
                 var links = BookmarkStore.Walk(_store.Bar).Where(x => !x.IsFolder).Reverse().Take(Math.Max(1, n));
                 return new JsonArray(links.Select(x => (JsonNode?)Json(x, ParentId(x), IndexOf(x), false)).ToArray());
             }
@@ -101,9 +101,9 @@ public sealed class ExtensionBookmarks
         }
     }
 
-    // ───────────────────────────── дерево ─────────────────────────────
+    // ───────────────────────────── tree ─────────────────────────────
 
-    /// <summary>Id → закладка и закладка → (папка, место): один обход дерева на вызов вместо обхода на каждую закладку.</summary>
+    /// <summary>Id → bookmark and bookmark → (folder, position): one tree traversal per call instead of one per bookmark.</summary>
     private sealed class TreeIndex
     {
         public readonly Dictionary<string, BookmarkNode> ById = new();
@@ -130,7 +130,7 @@ public sealed class ExtensionBookmarks
         return _index = ix;
     }
 
-    /// <summary>Дерево поменялось — индекс устарел.</summary>
+    /// <summary>The tree changed: the index is stale.</summary>
     private void Changed() => _index = null;
 
     private BookmarkNode? Find(string id) => Index().ById.GetValueOrDefault(id);
@@ -139,7 +139,7 @@ public sealed class ExtensionBookmarks
 
     private int IndexOf(BookmarkNode node) => Index().Where.TryGetValue(node, out var w) ? w.Index : 0;
 
-    /// <summary>Список детей папки по id (панель — «1»); null — такой папки нет.</summary>
+    /// <summary>List of folder children by id (the bar is "1"); null: no such folder.</summary>
     private List<BookmarkNode>? ListOf(string id)
     {
         if (id is BarId or OtherId) return _store.Bar;
@@ -208,7 +208,7 @@ public sealed class ExtensionBookmarks
         return list.Select((n, i) => Json(n, id == BarId ? BarId : id, i, false));
     }
 
-    // ───────────────────────────── поиск и правка ─────────────────────────────
+    // ───────────────────────────── search and editing ─────────────────────────────
 
     private JsonArray Search(JsonObject q)
     {
@@ -230,7 +230,7 @@ public sealed class ExtensionBookmarks
 
     private JsonObject Create(JsonObject o)
     {
-        var parentId = o["parentId"]?.ToString() ?? OtherId; // как в Chrome: без parentId — в «Другие закладки» (у нас — панель)
+        var parentId = o["parentId"]?.ToString() ?? OtherId; // as in Chrome: without parentId, to "Other bookmarks" (for us, the bar)
         var list = ListOf(parentId) ?? throw new InvalidOperationException("Can't find parent bookmark for id.");
         var url = o["url"]?.ToString();
         var node = url is { Length: > 0 }
@@ -256,7 +256,7 @@ public sealed class ExtensionBookmarks
         var index = o["index"]?.GetValueKind() == JsonValueKind.Number ? o["index"]!.GetValue<int>() : target.Count;
         _store.Move(node, target, index);
         Changed();
-        if (_dirty) Flush(); // Move уже сохранил всё дерево — заодно отдать иконки новым закладкам
+        if (_dirty) Flush(); // Move has already saved the whole tree: hand icons to new bookmarks while at it
         var newParent = ParentId(node);
         var newIndex = IndexOf(node);
         _fire("onMoved", new JsonArray(node.Id, new JsonObject { ["parentId"] = newParent, ["index"] = newIndex, ["oldParentId"] = oldParent, ["oldIndex"] = oldIndex }));
@@ -285,7 +285,7 @@ public sealed class ExtensionBookmarks
         var json = Json(node, parent, index, true);
         _store.Remove(node);
         Changed();
-        if (_dirty) Flush(); // Remove уже сохранил всё дерево — заодно отдать иконки новым закладкам
+        if (_dirty) Flush(); // Remove has already saved the whole tree: hand icons to new bookmarks while at it
         _fire("onRemoved", new JsonArray(id, new JsonObject { ["parentId"] = parent, ["index"] = index, ["node"] = json }));
     }
 }

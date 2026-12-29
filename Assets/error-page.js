@@ -1,13 +1,13 @@
-// Своя страница ошибки вместо страницы Microsoft Edge (ErrorPage.cs, docs/ARCHITECTURE.md, «Страница ошибки»).
-// Выполняется при создании каждого документа, но работает только на внутренних страницах ошибок движка (chrome-error:).
-// Страница движка остаётся под нашей, невидимая: из неё берётся точный код ошибки (он уточняется, пока движок проверяет DNS)
-// и право открыть сайт с плохим сертификатом. Чего не узнали (предупреждение об опасном сайте) — показываем как есть.
+// Our own error page instead of the Microsoft Edge one (ErrorPage.cs, docs/ARCHITECTURE.md, "Error page").
+// Runs when every document is created, but works only on the engine's internal error pages (chrome-error:).
+// The engine page stays under ours, invisible: the exact error code is taken from it (it gets refined while the engine checks DNS)
+// and the right to open a site with a bad certificate. What we did not recognize (dangerous site warning) is shown as is.
 (() => {
   if (location.protocol !== 'chrome-error:') return;
 
   const framed = window !== top;
   const cover = new CSSStyleSheet();
-  // Прячем сразу, до разбора страницы: иначе она успевает мелькнуть.
+  // Hide at once, before the page is parsed: otherwise it flashes.
   cover.replaceSync('html{visibility:hidden!important;background:#161616!important}body{background:#161616!important;overflow:hidden!important}');
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, cover];
   const uncover = () => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== cover); };
@@ -22,7 +22,7 @@
     warn: 'M12 4 2.8 20h18.4zM12 10v4.5M12 17.3h.01',
   };
 
-  // Тексты — в Locales/<язык>.json: error_page.<имя>.title и .text; их вписывает ErrorPage.cs. Третье в строке — имя.
+  // Texts are in Locales/<language>.json: error_page.<name>.title and .text; ErrorPage.cs writes them in. The third item in the line is the name.
   // l10n-keys: error_page.*
   const TEXTS = /*texts*/;
   const T = (key) => TEXTS['error_page.' + key] || key;
@@ -108,12 +108,12 @@
     main.replaceChildren(svg, el('h1', T(name + '.title')), el('p', T(name + '.text')), buttons, el('div', code, 'code'));
   }
 
-  /** Что показывает движок: true — узнали и показали своё. */
+  /** What the engine shows: true if recognized and ours was shown. */
   function read() {
     const code = (document.querySelector('.error-code, #error-code')?.textContent || '').trim();
-    const controller = window.certificateErrorPageController; // есть на всех страницах ошибок
-    if (document.body?.matches('.ssl, .bad-clock')) { // предупреждение о сертификате
-      // Сайт со строгим режимом (HSTS): движок обход не разрешает и ссылку не показывает (подпись у неё пустая).
+    const controller = window.certificateErrorPageController; // present on all error pages
+    if (document.body?.matches('.ssl, .bad-clock')) { // certificate warning
+      // A site with strict mode (HSTS): the engine does not allow bypass and shows no link (its caption is empty).
       const allowed = !!document.getElementById('proceed-link')?.textContent.trim();
       const kind = code.replace(/^net::/i, '') || (document.body.matches('.bad-clock') ? 'ERR_CERT_DATE_INVALID' : '');
       if (!kind) return false;
@@ -133,8 +133,8 @@
       let ok = false;
       try { ok = read(); } catch { uncover(); host?.remove(); return; }
       if (!ok) { if (performance.now() < until) setTimeout(look, 20); else uncover(); return; }
-      // «Проверяем DNS…» сменяется точной причиной через секунду-другую.
-      new MutationObserver(() => { try { read(); } catch { /* остаётся прежний текст */ } })
+      // "Checking DNS…" is replaced by the exact reason after a second or two.
+      new MutationObserver(() => { try { read(); } catch { /* the old text stays */ } })
         .observe(document.body, { subtree: true, childList: true, characterData: true });
     })();
   }

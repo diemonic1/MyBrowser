@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Общее ядро обеих версий программы (план — docs/WINUI3_PLAN.md, этап 3): модели, настройки, профили, закладки,
-       история, перенос данных, библиотека расширений. Без интерфейса: ни WPF, ни WinUI, ни WebView2 здесь нет.
-       Что зависит от интерфейса, версии подставляют сами (Platform.cs). -->
+  <!-- The shared core of both versions of the program (plan: docs/WINUI3_PLAN.md, stage 3): models, settings, profiles, bookmarks,
+       history, data transfer, extension library. No interface: no WPF, WinUI or WebView2 here.
+       Whatever depends on the interface is supplied by each version itself (Platform.cs). -->
   <PropertyGroup>
     <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
@@ -14,11 +14,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Ключи cookie движка зашифрованы средствами Windows (DPAPI) — см. CookieKey -->
+    <!-- The engine's cookie keys are encrypted with Windows facilities (DPAPI), see CookieKey -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.*" />
-    <!-- Журнал Windows: падения программы, которые .NET не ловит (ErrorReports) -->
+    <!-- Windows event log: program crashes that .NET does not catch (ErrorReports) -->
     <PackageReference Include="System.Diagnostics.EventLog" Version="9.0.*" />
-    <!-- Чтение QR-кодов на странице (QrReader) -->
+    <!-- Reading QR codes on a page (QrReader) -->
     <PackageReference Include="ZXingCpp" Version="0.5.6" />
   </ItemGroup>
 
@@ -30,14 +30,14 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Мост расширений: кладётся в копию каждого расширения (папка mybrowser-shim) -->
+    <!-- Extension bridge: put into the copy of each extension (the mybrowser-shim folder) -->
     <EmbeddedResource Include="Extensions/Bridge/*.*" LogicalName="ext-bridge/%(Filename)%(Extension)" />
-    <!-- Скрипт перевода страницы (PageTranslation) -->
+    <!-- Page translation script (PageTranslation) -->
     <EmbeddedResource Include="Translation/page-translate.js" LogicalName="page-translate.js" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Тексты интерфейса (docs/LOCALIZATION.md): все файлы папки Locales, новый язык подхватывается сам. notes.json — только для переводчиков -->
+    <!-- Interface texts (docs/LOCALIZATION.md): all files of the Locales folder, a new language is picked up by itself. notes.json is only for translators -->
     <Content Include="..\Locales\**\*" Exclude="..\Locales\notes.json" Link="Locales\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

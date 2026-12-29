@@ -3,7 +3,7 @@ namespace MyBrowser.UnitTests;
 public class EmojiTests
 {
     [Fact]
-    public void Список_полный_и_без_повторов()
+    public void List_is_complete_and_has_no_repeats()
     {
         var all = EmojiList.Sections.SelectMany(s => s.Items).ToList();
         Assert.True(all.Count > 1300);
@@ -16,20 +16,20 @@ public class EmojiTests
     [InlineData("огонь", "🔥")]
     [InlineData("Ого", "🔥")]
     [InlineData("fire", "🔥")]
-    [InlineData("jujym", "🔥")] // «огонь» в английской раскладке
+    [InlineData("jujym", "🔥")] // the Russian word for fire typed in the English layout
     [InlineData("черное сердце", "🖤")]
     [InlineData("жёлтый круг", "🟡")]
-    public void Поиск_находит(string query, string emoji) => Assert.Contains(emoji, EmojiList.Search(query));
+    public void Search_finds(string query, string emoji) => Assert.Contains(emoji, EmojiList.Search(query));
 
     [Fact]
-    public void Пустой_и_бессмысленный_запрос_ничего_не_находит()
+    public void Empty_and_meaningless_query_finds_nothing()
     {
         Assert.Empty(EmojiList.Search("  "));
         Assert.Empty(EmojiList.Search("щщщщ"));
     }
 
     [Fact]
-    public void Последние_выбранные_левее_остальных()
+    public void Recently_chosen_are_to_the_left_of_the_others()
     {
         var recent = new List<string>();
         EmojiList.Use(recent, "🐱");

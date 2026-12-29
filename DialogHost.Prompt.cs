@@ -8,7 +8,7 @@ namespace MyBrowser.Next;
 
 public sealed partial class DialogHost
 {
-    /// <summary>Вопрос с полем ввода (prompt страницы). Возвращает введённое или null, если закрыли или нажали «Отмена».</summary>
+    /// <summary>A question with an input field (page prompt). Returns the input, or null if closed or "Cancel" was clicked.</summary>
     public Task<string?> Prompt(string heading, string text, string initial)
     {
         var stack = new StackPanel();

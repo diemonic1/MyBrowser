@@ -7,28 +7,28 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Выбор иконки в окне «Закладка» (как BookmarkDialog WPF-версии): плитки вариантов, «Авто» и «Файл». Варианты добавляет
-/// окно браузера (<see cref="Gather"/>): сразу — то, что есть без сети; по кнопке «Найти на сайте» — картинки с сайта.
-/// Сам адрес закладки не запрашивается (только корень сайта): за ним может быть действие.
+/// Icon choice in the "Bookmark" dialog (like BookmarkDialog of the WPF version): option tiles, "Auto" and "File". The options are added by
+/// the browser window (<see cref="Gather"/>): at once what is available without network; on "Find on the site", pictures from the site.
+/// The bookmark address itself is not requested (only the site root): it may trigger an action.
 /// </summary>
 public sealed class IconPicker
 {
-    /// <summary>У закладки уже своя (закреплённая) иконка — выбрана её плитка, а не «Авто».</summary>
+    /// <summary>The bookmark already has its own (pinned) icon: its tile is selected, not "Auto".</summary>
     public bool Pinned { get; init; }
-    /// <summary>Собрать варианты без сети (зовётся, когда окно построено).</summary>
+    /// <summary>Gather options without network (called when the dialog is built).</summary>
     public Func<IconPicker, Task>? Gather { get; init; }
-    /// <summary>Кнопка «Найти на сайте»: картинки с сайта закладки (по явному действию пользователя).</summary>
+    /// <summary>"Find on the site" button: pictures from the bookmark's site (on an explicit user action).</summary>
     public Func<IconPicker, Task>? FindOnSite { get; init; }
-    /// <summary>Кнопка «Файл»: картинка с компьютера (PNG до 128 px) или null.</summary>
+    /// <summary>"File" button: a picture from the computer (PNG up to 128 px) or null.</summary>
     public Func<Task<byte[]?>>? PickFile { get; init; }
 
     internal Action<byte[], string, string, bool>? AddCore;
     internal Action<string>? HintCore;
 
-    /// <summary>Вариант иконки; одинаковые картинки из разных источников показываются один раз.</summary>
+    /// <summary>An icon option; identical pictures from different sources are shown once.</summary>
     public void Add(byte[] png, string label, string tip, bool select = false) => AddCore?.Invoke(png, label, tip, select);
 
-    /// <summary>Строка под плитками: откуда ещё могут взяться иконки.</summary>
+    /// <summary>The line under the tiles: where else icons may come from.</summary>
     public void Hint(string text) => HintCore?.Invoke(text);
 }
 
@@ -36,7 +36,7 @@ public sealed partial class DialogHost
 {
     private const int IconTileWidth = 56;
 
-    /// <summary>Плитки выбора иконки в окне закладки; <paramref name="chosen"/> — что выбрано (иконка или «Авто»).</summary>
+    /// <summary>Icon choice tiles in the bookmark dialog; <paramref name="chosen"/> is what is selected (an icon or "Auto").</summary>
     private void BuildIconPicker(Panel parent, IconPicker picker, Action<byte[]?, bool> chosen)
     {
         parent.Children.Add(Label(L.T("bookmark_icon.label")));
@@ -57,7 +57,7 @@ public sealed partial class DialogHost
 
         Border? selected = null;
         var byHash = new Dictionary<int, Border>();
-        // Ячейка плитки (HandGrid вокруг рамки): Parent в WinUI здесь не заполняется — окно падало на нём (2.0.23).
+        // Tile cell (a HandGrid around the frame): Parent is not filled in WinUI here, the dialog crashed on it (2.0.23).
         var cells = new Dictionary<Border, HandGrid>();
         UIElement CellOf(Border t) => cells[t];
 
@@ -88,7 +88,7 @@ public sealed partial class DialogHost
             var hand = new HandGrid();
             hand.Children.Add(tile);
             cells[tile] = hand;
-            // Подсказка плитки — в строке под плитками, пока курсор над ней.
+            // The tile tooltip goes in the line under the tiles while the cursor is over it.
             hand.PointerEntered += (_, _) => hint.Text = tip;
             hand.PointerExited += (_, _) => hint.Text = hintText;
             hand.Tapped += (_, e) =>
@@ -139,7 +139,7 @@ public sealed partial class DialogHost
                 var image = new Image { Width = 28, Height = 28, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 tile = Tile(image, label, tip, () => chosen(png, false));
                 byHash[hash] = tile;
-                // «Авто» и «Файл» — в конце.
+                // "Auto" and "File" at the end.
                 tiles.Children.Insert(Math.Max(0, tiles.Children.Count - 2), CellOf(tile));
                 _ = DecodeAsync();
 
@@ -148,7 +148,7 @@ public sealed partial class DialogHost
                     try { image.Source = await TabIcons.DecodeAsync(png); }
                     catch
                     {
-                        tiles.Children.Remove(CellOf(tile)); // не картинка
+                        tiles.Children.Remove(CellOf(tile)); // not a picture
                         byHash.Remove(hash);
                     }
                 }

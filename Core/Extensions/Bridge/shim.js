@@ -1,29 +1,29 @@
-// MyBrowser: прослойка для расширений. Подключается первой в service worker и на всех страницах расширения
-// (попап, настройки, offscreen). В WebView2 у расширений нет интерфейса браузера: значков, попапов, вкладок
-// окна. Здесь вызовы, которые сам движок не выполняет (или выполняет не так), уходят в MyBrowser через
-// служебную страницу mybrowser-shim/bridge.html. Остальное работает как есть.
+// MyBrowser: shim for extensions. Loaded first in the service worker and on all extension pages
+// (popup, options, offscreen). In WebView2 extensions have no browser UI: no toolbar icons, popups or window
+// tabs. Calls that the engine itself does not perform (or performs differently) go to MyBrowser through
+// the service page mybrowser-shim/bridge.html. Everything else works as is.
 (() => {
   'use strict';
   if (self.__mybrowserShim) return;
   self.__mybrowserShim = true;
   const C = self.chrome;
-  if (!C || !C.runtime || !C.runtime.id) return; // песочница и обычные страницы: API расширения нет
+  if (!C || !C.runtime || !C.runtime.id) return; // sandbox and ordinary pages: no extension API
 
   const IS_SW = typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWorkerGlobalScope;
   const isMb = (m) => !!(m && typeof m === 'object' && m.__mb);
-  const log = (...a) => { try { console.debug('[MyBrowser]', ...a); } catch (e) { /* ничего */ } };
+  const log = (...a) => { try { console.debug('[MyBrowser]', ...a); } catch (e) { /* nothing */ } };
 
-  // ───────── служебное ─────────
+  // ───────── internal ─────────
 
   function setProp(obj, name, value) {
     if (!obj) return;
-    try { obj[name] = value; } catch (e) { /* ниже */ }
+    try { obj[name] = value; } catch (e) { /* below */ }
     if (obj[name] !== value) {
       try { Object.defineProperty(obj, name, { value, configurable: true, writable: true }); } catch (e) { log('cannot patch', name, e); }
     }
   }
 
-  // Наши сообщения не должны попадать в обработчики самого расширения.
+  // Our messages must not reach the extension's own handlers.
   function filterEvent(ev, skip) {
     if (!ev || typeof ev.addListener !== 'function') return;
     const map = new WeakMap();
@@ -41,7 +41,7 @@
   const rawAddMessage = C.runtime.onMessage.addListener.bind(C.runtime.onMessage);
   filterEvent(C.runtime.onMessage, (m) => isMb(m));
 
-  // Своё событие (вместо события движка, которое здесь не срабатывает).
+  // Our own event (instead of the engine's event, which does not fire here).
   function makeEvent(onFirst) {
     const list = [];
     return {
@@ -56,7 +56,7 @@
     };
   }
 
-  // Вызов в стиле chrome.*: с колбэком последним аргументом или с Promise.
+  // A chrome.*-style call: with a callback as the last argument or with a Promise.
   function api(fn) {
     return function (...a) {
       const cb = typeof a[a.length - 1] === 'function' ? a.pop() : null;
@@ -69,44 +69,44 @@
   function withLastError(e, cb) {
     const message = (e && e.message) || String(e);
     let patched = false;
-    try { Object.defineProperty(C.runtime, 'lastError', { configurable: true, get: () => ({ message }) }); patched = true; } catch (x) { /* нет */ }
+    try { Object.defineProperty(C.runtime, 'lastError', { configurable: true, get: () => ({ message }) }); patched = true; } catch (x) { /* none */ }
     try { cb(); } catch (x) { console.error(x); }
-    if (patched) { try { delete C.runtime.lastError; } catch (x) { /* нет */ } }
+    if (patched) { try { delete C.runtime.lastError; } catch (x) { /* none */ } }
   }
 
-  let myWindow = null; // окно движка этой страницы (у service worker — нет)
+  let myWindow = null; // the engine window of this page (a service worker has none)
   const myWindowReady = IS_SW || !C.windows ? Promise.resolve() :
     new Promise((res) => { try { C.windows.getCurrent((w) => { void C.runtime.lastError; myWindow = w ? w.id : null; res(); }); } catch (e) { res(); } });
 
-  let stateMemo = null, stateAt = 0; // см. state()
-  // Запрос к MyBrowser через служебную страницу.
+  let stateMemo = null, stateAt = 0; // see state()
+  // A request to MyBrowser through the service page.
   async function req(op, args, timeout) {
-    if (op !== 'state') stateMemo = null; // действие могло поменять вкладки — следующее состояние свежее
+    if (op !== 'state') stateMemo = null; // the action may have changed tabs, the next state must be fresh
     await myWindowReady;
     return new Promise((resolve, reject) => {
       let done = false;
-      const t = setTimeout(() => { if (!done) { done = true; reject(new Error('MyBrowser не ответил (' + op + ')')); } }, timeout || 15000);
+      const t = setTimeout(() => { if (!done) { done = true; reject(new Error('MyBrowser did not respond (' + op + ')')); } }, timeout || 15000);
       try {
         C.runtime.sendMessage({ __mb: { t: 'req', op, args: args || {}, cw: myWindow } }, (r) => {
           const err = C.runtime.lastError;
           if (done) return;
           done = true; clearTimeout(t);
-          if (err || !r) reject(new Error(err ? err.message : 'MyBrowser не ответил (' + op + ')'));
+          if (err || !r) reject(new Error(err ? err.message : 'MyBrowser did not respond (' + op + ')'));
           else if (r.ok) resolve(r.result);
-          else reject(new Error(r.error || 'Ошибка'));
+          else reject(new Error(r.error || 'Error'));
         });
       } catch (e) { done = true; clearTimeout(t); reject(e); }
     });
   }
-  // Сообщение в MyBrowser без ответа (значок, бейдж, подписки на события). Последнее каждого вида
-  // запоминается: служебная страница могла ещё не загрузиться — по её просьбе (announce) всё уходит заново.
+  // A message to MyBrowser without a reply (icon, badge, event subscriptions). The last one of each kind
+  // is remembered: the service page may not have loaded yet, and on its request (announce) everything is sent again.
   const sent = new Map();
   function report(kind, data, key) {
     const json = JSON.stringify(data);
     const k = kind + '|' + (key || json);
     const prev = sent.get(k);
     sent.set(k, { kind, data, json });
-    // То же значение, что уже ушло (бейдж выставляют каждую секунду), — не слать заново.
+    // The same value as already sent (the badge is set every second): do not send again.
     if (prev && prev.json === json) return;
     send(kind, data);
   }
@@ -114,16 +114,16 @@
     try {
       const p = C.runtime.sendMessage({ __mb: { t: 'report', kind, data: data || {} } });
       if (p && p.catch) p.catch(() => {});
-    } catch (e) { /* служебной страницы нет — не страшно */ }
+    } catch (e) { /* no service page, not a problem */ }
   }
 
-  // ───────── инкогнито ─────────
-  // Движок о нём не знает: у инкогнито просто своя папка. Страницам расширения это известно сразу (пометку оставляет служебная
-  // страница), service worker — с первым состоянием от MyBrowser.
+  // ───────── incognito ─────────
+  // The engine knows nothing about it: incognito just has its own folder. Extension pages know it immediately (the mark is left by the service
+  // page), the service worker with the first state from MyBrowser.
 
   const INCOGNITO_KEY = '__mybrowser_incognito';
   let incognito = false;
-  if (!IS_SW) { try { incognito = localStorage.getItem(INCOGNITO_KEY) === '1'; } catch (e) { /* нет */ } }
+  if (!IS_SW) { try { incognito = localStorage.getItem(INCOGNITO_KEY) === '1'; } catch (e) { /* none */ } }
   if (C.extension) {
     const E = C.extension;
     try { Object.defineProperty(E, 'inIncognitoContext', { configurable: true, enumerable: true, get: () => incognito }); } catch (e) { log('cannot patch inIncognitoContext', e); }
@@ -136,9 +136,9 @@
     }
   }
 
-  // Страница прощания: при удалении расширения движок открыл бы её своим окном. Из инкогнито расширение убирается каждый раз, когда снимают
-  // галочку или меняют профиль, — там адрес движку не передаётся. Service worker запускается раньше служебной страницы, и пока не известно,
-  // инкогнито ли это, адрес ждёт; само расширение не ждёт.
+  // Farewell page: on extension removal the engine would open it in its own window. From incognito the extension is removed every time its
+  // checkbox is cleared or the profile changes, so there the address is not passed to the engine. The service worker starts before the service page, and until it is known
+  // whether this is incognito, the address waits; the extension itself does not wait.
   if (typeof C.runtime.setUninstallURL === 'function') {
     const setUrl = C.runtime.setUninstallURL.bind(C.runtime);
     let last = 0;
@@ -156,18 +156,18 @@
 
   const abs = (u) => { try { return new URL(u, location.href).href; } catch (e) { return u; } };
 
-  // ───────── вкладки и окна ─────────
-  // В WebView2 каждая страница — отдельная «вкладка» в своём «окне». MyBrowser сообщает, какие из них
-  // настоящие вкладки и какое окно браузера им соответствует (state), и здесь поля вкладок исправляются.
+  // ───────── tabs and windows ─────────
+  // In WebView2 every page is a separate "tab" in its own "window". MyBrowser reports which of them
+  // are real tabs and which browser window corresponds to them (state), and here the tab fields are corrected.
 
   const T = C.tabs, W = C.windows;
   const nt = T ? {
     query: T.query.bind(T), get: T.get.bind(T), update: T.update.bind(T),
     onCreated: T.onCreated, onUpdated: T.onUpdated, onRemoved: T.onRemoved,
   } : null;
-  const lastWin = new Map(); // tabId → окно MyBrowser (для onRemoved)
+  const lastWin = new Map(); // tabId → MyBrowser window (for onRemoved)
 
-  // Несколько обработчиков одного события (onUpdated и т.п.) в течение ~50 мс получают одно и то же состояние — один запрос.
+  // Several handlers of one event (onUpdated etc.) within ~50 ms get the same state: one request.
   function state() {
     const now = Date.now();
     if (stateMemo && now - stateAt < 50) return stateMemo;
@@ -175,7 +175,7 @@
     const p = stateMemo = req('state', {}, 4000).catch(() => null);
     p.then((st) => {
       if (st) incognito = !!st.incognito;
-      else if (stateMemo === p) stateMemo = null; // неудачу не запоминать
+      else if (stateMemo === p) stateMemo = null; // do not remember a failure
     });
     return p;
   }
@@ -192,8 +192,8 @@
     const list = await nt.query({ windowId });
     return list[0];
   }
-  // windowId от расширения — окно MyBrowser (как в исправленных вкладках); «текущее» — то, где расширение вызвали.
-  // У sender.tab (сообщения, порты) номер окна остаётся номером движка — расширение передаёт его сюда, переводим в окно MyBrowser.
+  // windowId from an extension is a MyBrowser window (as in corrected tabs); "current" is the one where the extension was invoked.
+  // In sender.tab (messages, ports) the window number stays the engine's number: the extension passes it here, we translate it to the MyBrowser window.
   function realWindow(vw, st) {
     if (vw === undefined || vw === null) return null;
     if (W && vw === W.WINDOW_ID_CURRENT) return st.current;
@@ -232,7 +232,7 @@
     setProp(T, 'getCurrent', api(async () => {
       if (IS_SW || myWindow == null) return undefined;
       const st = await state();
-      if (!st || !st.tabs[myWindow]) return undefined; // попап и окна расширения — не вкладки
+      if (!st || !st.tabs[myWindow]) return undefined; // popups and extension windows are not tabs
       return fixTab(await nativeOne(myWindow), st);
     }));
 
@@ -257,7 +257,7 @@
     setProp(T, 'remove', api(async (ids) => {
       ids = Array.isArray(ids) ? ids : [ids];
       const ws = [];
-      for (const id of ids) { try { ws.push((await nt.get(id)).windowId); } catch (e) { /* уже закрыта */ } }
+      for (const id of ids) { try { ws.push((await nt.get(id)).windowId); } catch (e) { /* already closed */ } }
       await req('tabRemove', { ws });
     }));
 
@@ -267,7 +267,7 @@
       props = Object.assign({}, props || {});
       if (id === undefined) {
         const [t] = await T.query({ active: true, currentWindow: true });
-        if (!t) throw new Error('Нет активной вкладки');
+        if (!t) throw new Error('No active tab');
         id = t.id;
       }
       const native = await nt.get(id);
@@ -297,7 +297,7 @@
       return req('capture', { format: opts.format || 'jpeg', quality: opts.quality });
     }));
 
-    // События вкладок движка: исправить поля и не показывать служебные страницы и попапы.
+    // Engine tab events: fix the fields and do not show service pages and popups.
     const wrapTabEvent = (ev, fix, now) => {
       if (!ev || typeof ev.addListener !== 'function') return;
       const map = new WeakMap();
@@ -310,7 +310,7 @@
           w = now ? (...a) => fire(fix(null, ...a)) : async (...a) => {
             let st = await state();
             let r = st ? fix(st, ...a) : a;
-            // Вкладки нет в запомненном состоянии — возможно, её только что открыли: спросить заново.
+            // The tab is not in the remembered state, perhaps it has just been opened: ask again.
             if (st && !r) { stateMemo = null; st = await state(); r = st ? fix(st, ...a) : a; }
             fire(r);
           };
@@ -323,16 +323,16 @@
     };
     wrapTabEvent(T.onCreated, (st, tab) => isListed(tab, st) ? [fixTab(tab, st)] : null);
     wrapTabEvent(T.onUpdated, (st, id, info, tab) => isListed(tab, st) ? [id, info, fixTab(tab, st)] : null);
-    // Закрытие вкладки — сразу, без запроса состояния: пока ответ идёт, расширение считает вкладку живой, спрашивает
-    // её через tabs.get и получает ошибку (Bitwarden после такой ошибки перестаёт обновлять список логинов в поле).
+    // Tab closing is delivered at once, without requesting the state: while the reply is on its way, the extension considers the tab alive, asks
+    // about it via tabs.get and gets an error (after such an error Bitwarden stops updating the list of logins in the field).
     wrapTabEvent(T.onRemoved, (st, id, info) => {
       const vw = lastWin.get(id);
       if (vw === undefined) return null;
-      setTimeout(() => lastWin.delete(id), 0); // обработчиков может быть несколько — окно нужно каждому
+      setTimeout(() => lastWin.delete(id), 0); // there may be several handlers, each needs the window
       return [id, Object.assign({}, info, { windowId: vw })];
     }, true);
 
-    // Переключение вкладок в MyBrowser движок не видит: событие присылает MyBrowser.
+    // The engine does not see tab switching in MyBrowser: the event is sent by MyBrowser.
     const activated = makeEvent(() => report('listen', { kind: 'tabActivated' }));
     setProp(T, 'onActivated', activated.api);
     const highlighted = makeEvent(() => report('listen', { kind: 'tabActivated' }));
@@ -340,7 +340,7 @@
     hostEvents.tabActivated = async (d) => {
       const st = await state();
       let tabId = null;
-      try { const t = await nativeOne(d.w); tabId = t && t.id; } catch (e) { /* нет */ }
+      try { const t = await nativeOne(d.w); tabId = t && t.id; } catch (e) { /* none */ }
       if (tabId == null) return;
       if (st && st.tabs[d.w]) lastWin.set(tabId, st.tabs[d.w].vw);
       activated.fire({ tabId, windowId: st ? (st.tabs[d.w] || {}).vw : d.w });
@@ -402,7 +402,7 @@
     hostEvents.windowFocus = (d) => focus.fire(d.vw);
   }
 
-  // ───────── значок расширения (action) ─────────
+  // ───────── extension icon (action) ─────────
 
   const A = C.action || C.browserAction;
   if (A) {
@@ -463,7 +463,7 @@
     for (const name of ['enable', 'disable']) {
       if (!na[name]) continue;
       setProp(A, name, api(async (tabId) => {
-        try { await na[name](tabId); } catch (e) { /* нет */ }
+        try { await na[name](tabId); } catch (e) { /* none */ }
         const w = await tabWindow(tabId);
         report('action', { op: name, w }, 'enable|' + w);
       }));
@@ -476,12 +476,12 @@
     hostEvents.actionClick = async (d) => {
       const st = await state();
       let tab = null;
-      try { tab = fixTab(await nativeOne(d.w), st); } catch (e) { /* без вкладки */ }
+      try { tab = fixTab(await nativeOne(d.w), st); } catch (e) { /* without a tab */ }
       clicked.fire(tab || { id: -1, windowId: -1, url: '', title: '', active: true, index: 0 });
     };
   }
 
-  // ───────── настройки, боковая панель ─────────
+  // ───────── options, sidebar ─────────
 
   setProp(C.runtime, 'openOptionsPage', api(async () => { await req('openOptions', {}); }));
 
@@ -490,13 +490,13 @@
     const nsp = { setOptions: sp.setOptions && sp.setOptions.bind(sp), setPanelBehavior: sp.setPanelBehavior && sp.setPanelBehavior.bind(sp) };
     if (nsp.setOptions) setProp(sp, 'setOptions', api(async (o) => {
       o = o || {};
-      try { await nsp.setOptions(o); } catch (e) { /* нет */ }
+      try { await nsp.setOptions(o); } catch (e) { /* none */ }
       const w = o.tabId != null ? (await nt.get(o.tabId).catch(() => null) || {}).windowId : null;
       report('sidePanel', { path: o.path ? abs(o.path) : undefined, enabled: o.enabled, w });
     }));
     if (nsp.setPanelBehavior) setProp(sp, 'setPanelBehavior', api(async (b) => {
       b = b || {};
-      try { await nsp.setPanelBehavior(b); } catch (e) { /* нет */ }
+      try { await nsp.setPanelBehavior(b); } catch (e) { /* none */ }
       report('sidePanel', { openOnAction: !!b.openPanelOnActionClick });
     }));
     setProp(sp, 'open', api(async (o) => {
@@ -506,7 +506,7 @@
     }));
   }
 
-  // ───────── загрузки ─────────
+  // ───────── downloads ─────────
 
   if (C.downloads) {
     const D = C.downloads;
@@ -550,7 +550,7 @@
     setProp(D, 'search', api(async (q) => req('downloadSearch', q || {})));
   }
 
-  // ───────── уведомления ─────────
+  // ───────── notifications ─────────
 
   if (C.notifications) {
     const N = C.notifications;
@@ -577,9 +577,9 @@
     setProp(N, 'getPermissionLevel', api(async () => 'granted'));
   }
 
-  // ───────── разрешения ─────────
-  // Окна запроса разрешения в WebView2 нет: запрос молча отклоняется, а попап расширения теряет фокус и закрывается.
-  // MyBrowser даёт необязательные разрешения сразу при установке, поэтому запрос просто отвечает, есть ли они.
+  // ───────── permissions ─────────
+  // WebView2 has no permission request window: the request is silently denied, and the extension popup loses focus and closes.
+  // MyBrowser grants optional permissions right at install, so a request just answers whether they are there.
 
   if (C.permissions && C.permissions.contains) {
     const P = C.permissions;
@@ -589,9 +589,9 @@
     }));
   }
 
-  // ───────── закладки ─────────
-  // В движке у chrome.bookmarks свои, невидимые закладки. Здесь они — закладки MyBrowser (панель закладок профиля):
-  // корень '0', панель закладок '1', «Другие закладки» '2' (в MyBrowser их нет — пишутся на панель).
+  // ───────── bookmarks ─────────
+  // In the engine chrome.bookmarks has its own invisible bookmarks. Here they are MyBrowser bookmarks (the profile's bookmarks bar):
+  // root '0', bookmarks bar '1', "Other bookmarks" '2' (MyBrowser has none, they are written to the bar).
 
   if (C.bookmarks) {
     const B = C.bookmarks;
@@ -616,10 +616,10 @@
     setProp(B, 'removeTree', api(async (id) => { await bm('removeTree', String(id)); }));
   }
 
-  // ───────── контекстные меню ─────────
-  // В WebView2 пункты chrome.contextMenus никуда не попадают. Здесь пункты уходят в служебную страницу (она хранит
-  // список расширения между запусками), MyBrowser показывает их в меню значка (contexts "action") и в меню страницы,
-  // а щелчок приходит обратно событием onClicked.
+  // ───────── context menus ─────────
+  // In WebView2 chrome.contextMenus items go nowhere. Here the items go to the service page (it keeps
+  // the extension's list between runs), MyBrowser shows them in the icon menu (contexts "action") and in the page menu,
+  // and a click comes back as the onClicked event.
 
   const CM = C.contextMenus || C.menus;
   const manifest = (() => { try { return C.runtime.getManifest(); } catch (e) { return {}; } })();
@@ -628,14 +628,14 @@
     const M = CM || {};
     if (!CM) setProp(C, 'contextMenus', M);
     const clickedMenu = makeEvent();
-    const onclicks = new Map(); // старый способ: create({ onclick }) — функция живёт только здесь
+    const onclicks = new Map(); // the old way: create({ onclick }), the function lives only here
     let seqId = 0;
-    // Служебная страница могла ещё не загрузиться (расширение только поставили) — повторяем, пока не ответит.
+    // The service page may not have loaded yet (the extension was just installed): retry until it answers.
     async function menuReq(args, op) {
       for (let i = 0; ; i++) {
         try { return await req(op || 'menu', args, 5000); } catch (e) {
           const msg = (e && e.message) || '';
-          if (i >= 40 || !/Receiving end|не ответил|Could not establish/i.test(msg)) throw e;
+          if (i >= 40 || !/Receiving end|did not respond|Could not establish/i.test(msg)) throw e;
           await new Promise((r) => setTimeout(r, 250));
         }
       }
@@ -647,7 +647,7 @@
       }
       return o;
     };
-    // Как в Chrome: create возвращает id сразу, результат — в колбэк (ошибка — в runtime.lastError).
+    // As in Chrome: create returns the id at once, the result goes to the callback (an error to runtime.lastError).
     function call(args, cb, value) {
       const p = menuReq(args).then(() => value);
       if (typeof cb === 'function') { p.then(() => { try { cb(); } catch (e) { console.error(e); } }, (e) => withLastError(e, cb)); return undefined; }
@@ -672,8 +672,8 @@
     setProp(M, 'onClicked', clickedMenu.api);
     if (M.ACTION_MENU_TOP_LEVEL_LIMIT === undefined) setProp(M, 'ACTION_MENU_TOP_LEVEL_LIMIT', 6);
     if (CM && C.menus && C.menus !== CM) setProp(C, 'menus', M);
-    // Расширение поставили, когда MyBrowser ещё не умел меню: его onInstalled уже отработал впустую. Один раз
-    // на версию повторяем onInstalled (reason «chrome_update», как при обновлении браузера), чтобы пункты создались.
+    // The extension was installed when MyBrowser had no menus yet: its onInstalled has already run for nothing. Once
+    // per version we replay onInstalled (reason "chrome_update", as on a browser update) so that the items get created.
     if (IS_SW && C.runtime.onInstalled) {
       const installed = [];
       const ev = C.runtime.onInstalled;
@@ -697,16 +697,16 @@
     };
   }
 
-  // ───────── события от MyBrowser ─────────
+  // ───────── events from MyBrowser ─────────
 
   function hostEventsHandler(msg) {
     const x = msg && msg.__mb;
     if (!x || x.t !== 'event') return;
-    stateMemo = null; // событие от MyBrowser значит, что вкладки или окна уже другие: запомненное состояние устарело
+    stateMemo = null; // an event from MyBrowser means tabs or windows are different already: the remembered state is stale
     const h = hostEvents[x.kind];
     if (h) { try { h(x.data || {}); } catch (e) { console.error(e); } }
   }
-  // Свой обработчик — в обход фильтра выше (он прячет __mb только от обработчиков расширения).
+  // Our own handler bypasses the filter above (it hides __mb only from the extension's handlers).
   rawAddMessage(hostEventsHandler);
 
   hostEvents.announce = () => { for (const x of sent.values()) send(x.kind, x.data); if (IS_SW) state(); };

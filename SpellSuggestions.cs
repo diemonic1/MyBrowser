@@ -5,14 +5,14 @@ using System.Runtime.InteropServices.ComTypes;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Варианты исправления слова из проверки орфографии Windows — той же, которой пользуется движок. Сам движок в событии
-/// меню страницы отдаёт пункты «spellcheck» без подписей (варианты он ищет позже и в событие не дописывает).
+/// Correction suggestions for a word from the Windows spell checker, the same one the engine uses. The engine itself in the page menu
+/// event gives "spellcheck" items without labels (it searches the suggestions later and does not add them to the event).
 /// </summary>
 public static class SpellSuggestions
 {
     private const int Max = 5;
 
-    /// <summary>Варианты для слова с ошибкой; пусто — их нет или проверка орфографии недоступна.</summary>
+    /// <summary>Suggestions for a misspelled word; empty: there are none or spell check is unavailable.</summary>
     public static Task<List<string>> ForAsync(string word, IReadOnlyList<string> languages) => Task.Run(() =>
     {
         var result = new List<string>();
@@ -21,7 +21,7 @@ public static class SpellSuggestions
         {
             if (factory.IsSupported(language, out var supported) != 0 || supported == 0) continue;
             if (factory.CreateSpellChecker(language, out var checker) != 0) continue;
-            // 1 (S_FALSE) — для этого языка слово написано верно, вариантов нет.
+            // 1 (S_FALSE): for this language the word is spelled correctly, no suggestions.
             if (checker.Suggest(word, out var found) != 0) continue;
             var one = new string[1];
             while (result.Count < Max && found.Next(1, one, 0) == 0)

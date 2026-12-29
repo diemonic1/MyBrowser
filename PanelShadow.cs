@@ -6,15 +6,15 @@ using Microsoft.UI.Xaml.Hosting;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Тень под панелью внутри окна (история, подсказки строки адреса). Тот же способ, что у всплывающей панели и попапа:
-/// спрайт с тенью, у которого маска — форма панели (не слой с эффектом: тот при частичной перерисовке теряет содержимое,
-/// см. «Что выяснили пробами», п. 3 в docs/ARCHITECTURE.md).
+/// Shadow under a panel inside a window (history, address bar suggestions). Same method as for the edge panel and popup:
+/// a sprite with a shadow masked by the panel shape (not a layer with an effect: that one loses content on partial redraw,
+/// see "What probes showed", item 3 in docs/ARCHITECTURE.md).
 /// </summary>
 public static class PanelShadow
 {
     /// <summary>
-    /// Рисует тень под <paramref name="body"/> на пустой подложке <paramref name="host"/> — она стоит в той же ячейке, под панелью,
-    /// и растянута так же. Форма — скруглённый прямоугольник размером с подложку.
+    /// Draws a shadow under <paramref name="body"/> on an empty backing <paramref name="host"/>, which sits in the same cell, under the panel,
+    /// and is stretched the same way. The shape is a rounded rectangle the size of the backing.
     /// </summary>
     public static void Attach(FrameworkElement host, double radius, Windows.UI.Color fill, float blur = 18, float opacity = 0.55f, float dy = 3)
     {

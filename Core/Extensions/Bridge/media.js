@@ -1,5 +1,5 @@
-// MyBrowser: медиаклавиши для расширений. Скрипт расширения живёт в своём мире: его navigator.mediaSession.setActionHandler
-// медиапанель браузера (MediaControls.cs, мир страницы) не видит. Передаём ей, что обработчик есть, и вызываем его по её просьбе.
+// MyBrowser: media keys for extensions. An extension script lives in its own world: the browser's media bar (MediaControls.cs, page world)
+// does not see its navigator.mediaSession.setActionHandler. We tell it that a handler exists and call it at its request.
 (() => {
   if (self.__mbMediaHook) return;
   self.__mbMediaHook = true;
@@ -17,5 +17,5 @@
       const [to, action] = String(e.detail).split('|');
       if (to === id && typeof handlers[action] === 'function') handlers[action]({ action });
     });
-  } catch (e) { /* медиасеанса нет */ }
+  } catch (e) { /* no media session */ }
 })();

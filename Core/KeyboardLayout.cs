@@ -1,8 +1,8 @@
 namespace MyBrowser;
 
 /// <summary>
-/// Текст, набранный не в той раскладке: «ghbdtn» → «привет», «куьфлу» → «remake».
-/// Клавиши — стандартные русская (ЙЦУКЕН) и английская (QWERTY). Результат в нижнем регистре.
+/// Text typed in the wrong keyboard layout, read as if the keys had been pressed in the other one.
+/// The keys are the standard Russian (JCUKEN) and English (QWERTY) ones. The result is in lower case.
 /// </summary>
 public static class KeyboardLayout
 {
@@ -19,10 +19,10 @@ public static class KeyboardLayout
         return map;
     }
 
-    /// <summary>Набранное в английской раскладке — как если бы набрали в русской.</summary>
+    /// <summary>What was typed in the English layout, as if typed in the Russian one.</summary>
     public static string ToRussian(string text) => Convert(text, EnToRu);
 
-    /// <summary>Набранное в русской раскладке — как если бы набрали в английской.</summary>
+    /// <summary>What was typed in the Russian layout, as if typed in the English one.</summary>
     public static string ToEnglish(string text) => Convert(text, RuToEn);
 
     private static string Convert(string text, Dictionary<char, char> map)

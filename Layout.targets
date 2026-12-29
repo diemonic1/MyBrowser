@@ -1,14 +1,14 @@
 <Project>
 
-  <!-- Раскладка готовой программы: в корне publish только MyBrowser.exe, всё остальное — в папке app.
-       Как это устроено и почему работает — docs/ARCHITECTURE.md, «Раскладка файлов программы».
-       1. В exe вписан путь к app\MyBrowser.dll (штатное место в заготовке exe от .NET, до 1024 байт).
-       2. В манифесте exe у библиотек Windows App SDK — loadFrom из папки MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY
-          (её ставит сам SDK до запуска Main; тот же способ у него для сборки одним файлом).
-       3. Лишнее в работе (описания .winmd, чужие языки, старые копии библиотек) в publish не попадает. -->
+  <!-- Layout of the finished program: the publish root holds only MyBrowser.exe, everything else is in the app folder.
+       How it is built and why it works: docs/ARCHITECTURE.md, the section on the layout of the program files.
+       1. The path to app\MyBrowser.dll is written into the exe (the regular slot in the .NET exe template, up to 1024 bytes).
+       2. In the exe manifest the Windows App SDK libraries have loadFrom from the MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY folder
+          (the SDK itself sets it before Main runs; it uses the same approach for single-file builds).
+       3. What is not needed to run (.winmd descriptions, other languages, old copies of libraries) does not get into publish. -->
   <PropertyGroup>
     <LayoutFolder>app</LayoutFolder>
-    <!-- Языки стандартных надписей WinUI (меню полей ввода и т. п.) -->
+    <!-- Languages of the standard WinUI labels (the input field menu and so on) -->
     <LayoutLanguages>;en-us;ru-ru;</LayoutLanguages>
     <LayoutUnused>^(onnxruntime.*|DirectML|Microsoft\.Windows\.AI\..*|Microsoft\.Windows\.Workloads.*|Microsoft\.Windows\.Widgets|NPUDetect|DWriteCore|Microsoft\.Graphics\.Imaging|Microsoft\.UI\.Designer|WindowsAppRuntime\.DeploymentExtensions\..*|WindowsAppSdk\.AppxDeploymentExtensions\..*|PushNotificationsLongRunningTask\.ProxyStub|SessionHandleIPCProxyStub)\.dll$|^workloads.*\.json$|^RestartAgent\.exe$|^WindowsAppRuntime\.png$</LayoutUnused>
   </PropertyGroup>
@@ -67,10 +67,10 @@
         var target = Folder + "\\" + Dll;
         if (find(target) >= 0) return true;
         var at = find(Dll);
-        if (at < 0) { Log.LogError("В " + Exe + " не нашлось (или нашлось не одно) место с именем " + Dll + " — раскладка app не получится."); return false; }
+        if (at < 0) { Log.LogError("No single slot named " + Dll + " was found in " + Exe + " (none or more than one), so the app layout cannot be produced."); return false; }
         var value = Encoding.UTF8.GetBytes(target);
         for (var i = Encoding.UTF8.GetByteCount(Dll); i <= value.Length; i++)
-            if (bytes[at + i] != 0) { Log.LogError("В " + Exe + " не хватает места для пути " + target); return false; }
+            if (bytes[at + i] != 0) { Log.LogError("Not enough room in " + Exe + " for the path " + target); return false; }
         Array.Copy(value, 0, bytes, at, value.Length);
         File.WriteAllBytes(Exe, bytes);
       ]]></Code>
@@ -82,15 +82,15 @@
       <_LayoutDll Include="@(MicrosoftWindowsAppSDKFiles)" Condition="'%(Extension)' == '.dll' and '%(RecursiveDir)' == ''" />
       <_LayoutDll Include="@(MicrosoftWindowsAppSDKDllFiles)" />
     </ItemGroup>
-    <Error Condition="'@(_LayoutDll)' == ''" Text="Не нашлись библиотеки Windows App SDK для манифеста (Layout.targets)." />
+    <Error Condition="'@(_LayoutDll)' == ''" Text="Windows App SDK libraries for the manifest were not found (Layout.targets)." />
     <LayoutRedirectManifest Manifest="$(ApplicationManifest)" Dlls="@(_LayoutDll)" />
   </Target>
 
   <Target Name="LayoutPublishFiles" AfterTargets="ComputeFilesToPublish">
     <ItemGroup>
-      <!-- Описания типов нужны только при сборке -->
+      <!-- Type descriptions are needed only during the build -->
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.winmd'" />
-      <!-- Нейросети, виджеты и установщики Windows App SDK: программа ими не пользуется -->
+      <!-- Windows App SDK neural networks, widgets and installers: the program does not use them -->
       <_LayoutUnused Include="@(ResolvedFileToPublish)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)%(Extension)', '$(LayoutUnused)', RegexOptions.IgnoreCase))" />
       <ResolvedFileToPublish Remove="@(_LayoutUnused)" />
       <_LayoutMui Include="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.mui'" />
@@ -98,7 +98,7 @@
       <_LayoutMuiExtra Include="@(_LayoutMui)" Condition="!$(LayoutLanguages.Contains(';%(Language);'))" />
       <ResolvedFileToPublish Remove="@(_LayoutMuiExtra)" />
       <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" RelativePath="$(LayoutFolder)\%(RelativePath)" Condition="'%(RelativePath)' != '$(AssemblyName).exe'" />
-      <!-- Вне папки exe разметку окон WinUI ищет только под именем resources.pri -->
+      <!-- Outside the exe folder WinUI looks for window markup only under the name resources.pri -->
       <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" RelativePath="$(LayoutFolder)\resources.pri" Condition="'%(Filename)%(Extension)' == '$(AssemblyName).pri'" />
     </ItemGroup>
   </Target>

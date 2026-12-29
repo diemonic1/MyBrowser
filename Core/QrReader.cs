@@ -5,15 +5,15 @@ using ZXingCpp;
 namespace MyBrowser;
 
 /// <summary>
-/// QR-код, найденный на снимке страницы. <paramref name="Corners"/> — углы кода (по кругу от левого верхнего) в долях
-/// ширины и высоты снимка: место на странице не зависит от масштаба экрана.
+/// A QR code found in a page shot. <paramref name="Corners"/>: the code's corners (clockwise from top left) as fractions
+/// of the shot width and height: the place on the page does not depend on the screen scale.
 /// </summary>
 public sealed record QrCode(string Text, (double X, double Y)[] Corners)
 {
-    /// <summary>Адрес, если в коде ссылка на сайт (http, https или «www.…»); иначе null — такие данные копируют.</summary>
+    /// <summary>The address if the code holds a site link (http, https or "www.…"); otherwise null, such data is copied.</summary>
     public string? Url { get; } = LinkOf(Text);
 
-    /// <summary>Подпись в меню: одна строка, длинное обрезано в конце (домен всегда виден).</summary>
+    /// <summary>Menu caption: one line, a long one is cut at the end (the domain is always visible).</summary>
     public string Label
     {
         get
@@ -32,15 +32,15 @@ public sealed record QrCode(string Text, (double X, double Y)[] Corners)
     }
 }
 
-/// <summary>Поиск QR-кодов на картинке — на этом компьютере (библиотека zxing-cpp), никуда ничего не отправляется.</summary>
+/// <summary>Finding QR codes in an image, on this computer (the zxing-cpp library), nothing is sent anywhere.</summary>
 public static class QrReader
 {
-    /// <summary>Больше этого числа точек снимок не увеличиваем: он и так подробный, а поиск стал бы долгим.</summary>
+    /// <summary>A shot with more pixels than this is not enlarged: it is detailed enough already, and the search would become slow.</summary>
     private const long MaxEnlarge = 9_000_000;
 
     /// <summary>
-    /// Все коды на картинке, сверху вниз. Второй проход — по картинке, увеличенной вдвое: мелкие коды (2–3 точки на
-    /// клетку) в исходном размере не читаются.
+    /// All codes in the image, top to bottom. The second pass is over the image enlarged twice: small codes (2–3 pixels per
+    /// cell) do not read at the original size.
     /// </summary>
     public static async Task<List<QrCode>> ReadAsync(IRandomAccessStream image)
     {
@@ -84,8 +84,8 @@ public static class QrReader
     }
 
     /// <summary>
-    /// Текст кода. Кодировку в QR-кодах обычно не указывают, а пишут в UTF-8 — библиотека на коротком русском тексте
-    /// ошибается, поэтому, если байты — правильный UTF-8, читаем их сами.
+    /// Code text. The encoding in QR codes is usually not specified, and UTF-8 is written: the library gets short Russian text
+    /// wrong, so if the bytes are valid UTF-8, we read them ourselves.
     /// </summary>
     private static string TextOf(Barcode b)
     {
@@ -96,7 +96,7 @@ public static class QrReader
 
     private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
 
-    /// <summary>Тот же код, найденный вторым проходом (одинаковые коды в разных местах — разные).</summary>
+    /// <summary>The same code found by the second pass (identical codes in different places are different).</summary>
     private static bool Same(QrCode a, QrCode b)
     {
         if (a.Text != b.Text) return false;

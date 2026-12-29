@@ -1,12 +1,12 @@
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Небольшой свой список популярных сервисов — только те, на которые поисковики в подсказках ссылку не дают (гугл диск, яндекс почта)
-/// или дают не ту (steam → steambuy.com, миро → mirsud.spb.ru). Остальное находит <see cref="SiteSuggest"/>, дублировать его не нужно.
+/// A small own list of popular services: only those for which search engines give no link in suggestions (Google Drive, Yandex Mail)
+/// or give the wrong one (steam → steambuy.com, miro → mirsud.spb.ru). The rest <see cref="SiteSuggest"/> finds, no need to duplicate it.
 /// </summary>
 public static class ServiceList
 {
-    /// <summary>Names — как это набирают, через запятую, строчными буквами. Порядок — важность: по «гугл» первым идёт сам Google.</summary>
+    /// <summary>Names: how people type it, comma separated, lowercase. Order is importance: for "google" (in Russian) Google itself comes first.</summary>
     private sealed record Entry(string Title, string Url, string Names, string? Icon = null);
 
     private const string G = "https://ssl.gstatic.com/";
@@ -75,8 +75,8 @@ public static class ServiceList
     ];
 
     /// <summary>
-    /// Подходящие сервисы: сначала те, чьё название начинается с набранного, потом — где с него начинается другое слово
-    /// («диск» → Google Диск, Яндекс Диск). Раскладка не важна, как и у закладок.
+    /// Matching services: first those whose name starts with what was typed, then those where another word starts with it
+    /// ("disk", in Russian → Google Drive, Yandex Disk). Keyboard layout does not matter, as with bookmarks.
     /// </summary>
     public static IEnumerable<SiteSuggest.Service> Find(string q)
     {
@@ -92,21 +92,21 @@ public static class ServiceList
             foreach (var t in typed)
             {
                 if (name == t) return 3;
-                if (t.Length < 3) continue; // по двум буквам подошло бы слишком многое
+                if (t.Length < 3) continue; // two letters would match far too much
                 if (name.StartsWith(t, StringComparison.Ordinal)) best = Math.Max(best, 2);
                 else if (name.Contains(" " + t, StringComparison.Ordinal)) best = Math.Max(best, 1);
             }
         return best;
     }
 
-    /// <summary>Поисковик прислал тот же сервис под другим адресом: Gmail → gmail.com, когда в списке mail.google.com.</summary>
+    /// <summary>The search engine sent the same service under another address: Gmail → gmail.com while the list has mail.google.com.</summary>
     public static bool Same(SiteSuggest.Service own, SiteSuggest.Service other) =>
         All.Any(e => e.Url == own.Url && e.Names.Split(',').Contains(other.Title.ToLowerInvariant()));
 
-    /// <summary>Адрес для показа: у страниц одного сайта (yandex.ru/maps, yandex.ru/pogoda) — вместе с разделом.</summary>
+    /// <summary>Address to show: for pages of one site (yandex.ru/maps, yandex.ru/pogoda) with the section.</summary>
     private static string Address(string url) => UrlUtil.HostOf(url) + new Uri(url).AbsolutePath.TrimEnd('/');
 
     internal static IEnumerable<string> Urls => All.Select(e => e.Url);
-    /// <summary>Значки, взятые по прямому адресу.</summary>
+    /// <summary>Icons taken from a direct URL.</summary>
     internal static IEnumerable<(string Title, string Url)> Icons => All.Where(e => e.Icon != null).Select(e => (e.Title, e.Icon!));
 }

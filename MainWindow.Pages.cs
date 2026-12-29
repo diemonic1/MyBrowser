@@ -3,30 +3,30 @@ using Microsoft.Web.WebView2.Core;
 
 namespace MyBrowser.Next;
 
-// Что подключается к каждой странице (вкладке, стартовой, приложению): окна страницы (alert/confirm/prompt),
-// панель над выделенным текстом, медиапанель Windows. Этап 14 плана.
+// What is hooked to every page (tab, start page, app): page dialogs (alert/confirm/prompt),
+// the selected text panel, the Windows media panel. Plan stage 14.
 public sealed partial class MainWindow
 {
-    /// <summary>Окна страниц, звук, медиапанель, сеть. Зовётся один раз при построении окна (когда окно вопросов уже есть или будет).</summary>
+    /// <summary>Page dialogs, sound, media panel, network. Called once when the window is built (when the dialog host already exists or will).</summary>
     private void BuildPageExtras()
     {
         if (_isPrimary)
         {
-            // Окна-вопросы страниц приложений — в основном окне; у вкладок — в окне вкладки (AttachPageExtras).
+            // App page dialogs are in the primary window; tab ones are in the tab's window (AttachPageExtras).
             ScriptDialogs.Host = () => _dialogs;
             ScriptDialogs.Reveal = RevealForDialog;
         }
         InitAudio();
-        if (_isPrimary) WatchNetwork(); // сеть и ссылки приложений — одни на программу
+        if (_isPrimary) WatchNetwork(); // the network and app links are one per program
     }
 
     /// <summary>
-    /// <paramref name="tab"/> — вкладка (null у стартовой страницы и приложений), <paramref name="site"/> — приложение.
-    /// Вызывается один раз для страницы сразу после подключения к движку, до первого перехода.
+    /// <paramref name="tab"/> — tab (null for the start page and apps), <paramref name="site"/> — app.
+    /// Called once per page right after connecting to the engine, before the first navigation.
     /// </summary>
     private void AttachPageExtras(CoreWebView2 cw, TabContext context, BrowserTab? tab, Site? site)
     {
-        // Ссылка на chrome://settings… (и edge://settings…) в странице открывает наши настройки, а не страницу движка (WPF: OnNavigationStarting).
+        // A chrome://settings… (or edge://settings…) link in a page opens our settings, not the engine page (WPF: OnNavigationStarting).
         cw.NavigationStarting += (_, e) =>
         {
             if (!IsSettingsLink(e.Uri)) return;
@@ -36,7 +36,7 @@ public sealed partial class MainWindow
             {
                 var w = tab != null ? Host(tab) : site != null ? Focused ?? this : this;
                 w.OpenSettingsLink(target);
-                if (site != null) { _edge?.ClosePopup(); w.BringToFront(); } // из приложения — показать браузер
+                if (site != null) { _edge?.ClosePopup(); w.BringToFront(); } // from an app — bring up the browser
             });
         };
         if (tab != null || site == null) ScriptDialogs.Attach(cw, () => Host(tab)._dialogs, () => Host(tab).RevealForDialog());
@@ -45,7 +45,7 @@ public sealed partial class MainWindow
         {
             if (site != null)
             {
-                // Страница приложения: вопрос там, где она на экране; спрятанная без щелчка ничего не запускает.
+                // App page: the question is where it is on screen; a hidden one without a click launches nothing.
                 var own = site.View is { } view ? ScriptDialogs.HostFor(view) : null;
                 if (own == null && !byUser) return;
                 var main = Focused ?? this;
@@ -53,7 +53,7 @@ public sealed partial class MainWindow
                 return;
             }
             var w = Host(tab);
-            // Вкладку открыли только ради этой ссылки (window.open("") и переход, «Открыть в новой вкладке») — она пустая и не нужна.
+            // The tab was opened only for this link (window.open("") and navigation, "Open in new tab") — it is empty and not needed.
             if (tab is { Removed: false } && (cw.Source is null or "" or "about:blank") && !cw.CanGoBack) w.CloseTab(tab);
             w.OpenAppLink(url, from, byUser, context);
         });
@@ -67,29 +67,29 @@ public sealed partial class MainWindow
             () => site?.Name ?? UrlUtil.HostOf(cw.Source), context.Kind == PageOwnerKind.Incognito));
     }
 
-    /// <summary>Адрес наших настроек: chrome://settings…, edge://settings…, browser://settings (и «Данные сайтов»).</summary>
+    /// <summary>Address of our settings: chrome://settings…, edge://settings…, browser://settings (and "Site data").</summary>
     internal static bool IsSettingsLink(string? url) => url != null && (UrlUtil.IsSettings(url)
         || url.StartsWith("chrome://settings", StringComparison.OrdinalIgnoreCase) || url.StartsWith("edge://settings", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Открывает настройки по адресу из страницы или расширения (данные сайтов — сразу на своём разделе).</summary>
+    /// <summary>Opens settings by an address from a page or extension (site data — straight to its section).</summary>
     internal void OpenSettingsLink(string url)
     {
         var lower = url.ToLowerInvariant();
         OpenSettings(UrlUtil.IsSiteData(url) || lower.Contains("sitedata") || lower.Contains("content/all") ? "site_data" : null);
     }
 
-    /// <summary>Ссылка на приложение компьютера: запустить или спросить в этом окне. <paramref name="from"/> — кто просит (null — сам человек).</summary>
-    /// <param name="context">Чья страница просит; null — само окно.</param>
+    /// <summary>A link to a computer program: launch or ask in this window. <paramref name="from"/> — who asks (null — the person).</summary>
+    /// <param name="context">Whose page asks; null — the window itself.</param>
     private void OpenAppLink(string url, string? from, bool byUser, TabContext? context = null) =>
         _ = AppLinks.OpenAsync(url, from, byUser, _dialogs, RevealForDialog, remember: KeepsAddresses(context ?? WindowContext));
 
-    /// <summary>Клавиши внутри страницы: фокус в WebView2 — XAML-акселераторы не срабатывают, поэтому сочетания ловит скрипт.</summary>
+    /// <summary>Keys inside a page: with focus in WebView2 XAML accelerators do not fire, so a script catches shortcuts.</summary>
     private void AttachKeys(CoreWebView2 cw, BrowserTab? tab, Site? site)
     {
         cw.WebMessageReceived += (_, e) =>
         {
             string? message = null;
-            try { message = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+            try { message = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
             if (message != null) Host(tab).OnPageKeyMessage(message, tab, site);
         };
         _ = AddKeyScriptAsync(cw);
@@ -98,17 +98,17 @@ public sealed partial class MainWindow
     private static async Task AddKeyScriptAsync(CoreWebView2 cw)
     {
         try { await cw.AddScriptToExecuteOnDocumentCreatedAsync(KeyScript); }
-        catch { /* страницу закрыли */ }
+        catch { /* the page was closed */ }
     }
 
-    /// <summary>Лупа над выделенным текстом: поиск в новой вкладке рядом с открытой.</summary>
+    /// <summary>Magnifier over selected text: search in a new tab next to the open one.</summary>
     private void SearchSelection(string text, TabContext context, bool fromApp)
     {
         OpenTab(UrlUtil.SearchUrl(_ui.SearchEngine, text), context, activate: true, after: _active);
-        if (fromApp) BringToFront(); // искали из приложения (попап, окно) — показываем браузер
+        if (fromApp) BringToFront(); // searched from an app (popup, window) — show the browser
     }
 
-    /// <summary>Копирует текст; буфер обмена занят другой программой — ещё две попытки через 30 мс (как в WPF-версии).</summary>
+    /// <summary>Copies text; if the clipboard is held by another program — two more attempts 30 ms apart (as in the WPF version).</summary>
     private static async void CopyText(string text, bool incognito = false)
     {
         for (var attempt = 0; ; attempt++)
@@ -128,7 +128,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Главное окно спрятано (трей, свёрнуто) — вывести, чтобы вопрос страницы был виден.</summary>
+    /// <summary>The main window is hidden (tray, minimized) — bring it up so the page dialog is visible.</summary>
     private void RevealForDialog()
     {
         if (!AppWindow.IsVisible || _presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized) BringToFront();

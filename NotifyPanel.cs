@@ -10,8 +10,8 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Колокольчик на боковой панели: карточка с режимом «не беспокоить» (как в настройках уведомлений) и историей последних
-/// 10 уведомлений. Слой растянут на всю страницу: щелчок мимо карточки закрывает её.
+/// The bell on the sidebar: a card with "do not disturb" mode (as in the notification settings) and a history of the last
+/// 10 notifications. The layer is stretched over the whole page: a click outside the card closes it.
 /// </summary>
 public sealed class NotifyPanel : Grid
 {
@@ -111,10 +111,10 @@ public sealed class NotifyPanel : Grid
 
     private readonly Grid _host;
 
-    /// <summary>Колокольчик, у которого открывается панель: она встаёт вровень с ним (как в WPF-версии), а не в верхнем углу страницы.</summary>
+    /// <summary>The bell the panel opens at: it lines up with it (as in the WPF version), not in the top corner of the page.</summary>
     public FrameworkElement? Anchor { get; set; }
 
-    /// <summary>Панель у правого края страницы (колокольчик — в шапке справа), а не у боковой панели.</summary>
+    /// <summary>Panel at the right edge of the page (the bell is in the header on the right), not at the sidebar.</summary>
     public bool AtRight { get; set; }
 
     public void Show()
@@ -134,7 +134,7 @@ public sealed class NotifyPanel : Grid
         double top = 4;
         try
         {
-            UpdateLayout(); // панель только что стала видимой — размеры ещё не посчитаны
+            UpdateLayout(); // the panel has just become visible, sizes are not computed yet
             if (Anchor is { XamlRoot: not null } a && XamlRoot != null && ActualHeight > 0)
             {
                 _host.Measure(new Windows.Foundation.Size(ActualWidth, double.PositiveInfinity));
@@ -156,7 +156,7 @@ public sealed class NotifyPanel : Grid
         Closed?.Invoke();
     }
 
-    /// <summary>Режим «не беспокоить» изменился (в том числе с самого уведомления) — панель обновляет статус и кнопки.</summary>
+    /// <summary>"Do not disturb" mode changed (also from the notification itself): the panel updates status and buttons.</summary>
     public void RefreshDnd()
     {
         if (IsOpen) BuildDnd();
@@ -188,7 +188,7 @@ public sealed class NotifyPanel : Grid
                 Background = new SolidColorBrush(active ? Look.ActiveCard : Colors.Transparent), CornerRadius = new CornerRadius(13),
                 BorderBrush = new SolidColorBrush(Look.Line2), BorderThickness = new Thickness(1), Padding = new Thickness(10, 0, 10, 0), Child = label,
             };
-            // Ширина — по тексту (кириллица шире, чем «длина × 7,2»), не влезающие кнопки переносятся на строку ниже.
+            // Width follows the text (Cyrillic is wider than "length × 7.2"), buttons that do not fit wrap to the next line.
             label.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
             var chip = Look.Button(chipBox, Math.Ceiling(label.DesiredSize.Width) + 22, 28, "", () => { _setDnd(until()); BuildDnd(); });
             chip.Margin = new Thickness(0, 0, 4, 4);

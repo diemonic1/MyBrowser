@@ -6,34 +6,34 @@ using Microsoft.Web.WebView2.Core;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Приложение — сайт, закреплённый на панелях (как PinnedSite в WPF-версии). Страница создаётся при первом открытии
-/// (или сразу при запуске, если «загружать сразу») и живёт в попапе приложения.
+/// An app is a site pinned on the sidebar or edge panel (like PinnedSite in the WPF version). The page is created on first opening
+/// (or right at startup if "load right away") and lives in the app popup.
 /// </summary>
 public sealed class Site
 {
     private readonly SiteConfig _config;
 
-    /// <summary>Чьё приложение: все его страницы — этого владельца.</summary>
+    /// <summary>Whose app it is: all its pages belong to this owner.</summary>
     public TabContext Context { get; }
 
     public Site(SiteConfig config, TabContext context)
     {
         Context = context;
         _config = config;
-        // Свои иконки для сервисов, чей значок с сайта плохо смотрится (как IconService.Builtin в WPF-версии) — главнее всего.
+        // Own icons for services whose site icon looks bad (like IconService.Builtin in the WPF version) take priority over everything.
         if (BuiltinIcon(StartUrl) is { } builtin)
         {
             Icon = new BitmapImage(new Uri(builtin)) { DecodePixelType = DecodePixelType.Logical };
-            IconWidth = int.MaxValue; // favicon сайта её не заменит
+            IconWidth = int.MaxValue; // the site favicon will not replace it
         }
         else if (context.Store.Files is FolderFiles folder && folder.PathOf(Store.IconFile(Id)) is var path && System.IO.File.Exists(path))
         {
             Icon = new BitmapImage(new Uri(path)) { DecodePixelType = DecodePixelType.Logical };
-            IconWidth = PngWidth(path); // чтобы значок со страницы не заменил сохранённый логотип мельче его
+            IconWidth = PngWidth(path); // so that an icon from the page does not replace a saved logo with a smaller one
         }
     }
 
-    /// <summary>Ширина картинки PNG по заголовку (0 — не PNG или не прочитался): сохранённые значки — PNG (IconFetch).</summary>
+    /// <summary>PNG picture width from its header (0: not a PNG or unreadable): saved icons are PNG (IconFetch).</summary>
     private static int PngWidth(string path)
     {
         try
@@ -66,7 +66,7 @@ public sealed class Site
     public string Id => _config.Id;
     public string Name => _config.Name;
 
-    /// <summary>Переименовать приложение (подпись и буква на иконке).</summary>
+    /// <summary>Rename the app (label and letter on the icon).</summary>
     public void Rename(string name)
     {
         _config.Name = name;
@@ -79,11 +79,11 @@ public sealed class Site
     public bool IsExtra { get => _config.Extra; set { _config.Extra = value; Session.SaveSoon(); } }
     public string? IconUrl => _config.IconUrl;
     public SiteConfig Config => _config;
-    /// <summary>Значок приложения (null — нет, рисуется буква). Ширина найденного значка — чтобы более крупный заменял мелкий.</summary>
+    /// <summary>App icon (null: none, a letter is drawn). The width of the found icon lets a larger one replace a smaller.</summary>
     public BitmapImage? Icon { get; private set; }
     public int IconWidth { get; private set; }
 
-    /// <summary>Новый значок (из сети или каталога): панели перестраиваются и рисуют его.</summary>
+    /// <summary>New icon (from the network or the catalog): the panels rebuild and draw it.</summary>
     public void SetIcon(BitmapImage icon, int width)
     {
         Icon = icon;
@@ -91,7 +91,7 @@ public sealed class Site
         Changed?.Invoke();
     }
 
-    /// <summary>Значок приложения файлом PNG (свой из Assets или сохранённый с сайта); null — нет, рисуется буква.</summary>
+    /// <summary>App icon as a PNG file (own from Assets or saved from the site); null: none, a letter is drawn.</summary>
     public byte[]? IconPng()
     {
         try
@@ -110,7 +110,7 @@ public sealed class Site
         Session.SaveSoon();
     }
 
-    /// <summary>Где и как стоит отдельное окно приложения (раскладка «Отдельным окном»); null — не ставили.</summary>
+    /// <summary>Where and how the app's separate window stands (the "Separate window" layout); null: never placed.</summary>
     public WindowPlace? Window
     {
         get => _config.Window;
@@ -119,52 +119,52 @@ public sealed class Site
 
     public string Letter => Name.Length > 0 ? Name[..1].ToUpperInvariant() : "?";
 
-    /// <summary>Цвет квадратика с буквой, если иконки нет (как BrandBrush в WPF-версии).</summary>
+    /// <summary>Color of the letter square when there is no icon (like BrandBrush in the WPF version).</summary>
     public Windows.UI.Color LetterColor => ColorText.ForName(Name);
 
-    /// <summary>Страница приложения (null — не загружена в память).</summary>
+    /// <summary>App page (null: not loaded into memory).</summary>
     public PageView? View { get; private set; }
 
     public bool IsAlive => View != null;
 
-    /// <summary>Страница приложения подключилась к движку — окно браузера добавляет свои пункты в меню страницы.</summary>
+    /// <summary>The app page attached to the engine: the browser window adds its items to the page menu.</summary>
     public static event Action<Site, CoreWebView2>? PageReady;
-    /// <summary>Приложение просит открыть ссылку в новом окне (окно браузера решает, куда её деть).</summary>
+    /// <summary>The app asks to open a link in a new window (the browser window decides where to put it).</summary>
     public static event Action<Site, CoreWebView2NewWindowRequestedEventArgs>? NewWindowRequested;
-    /// <summary>Страница приложения закрывается (выгрузили из памяти).</summary>
+    /// <summary>The app page is closing (unloaded from memory).</summary>
     public static event Action<Site, CoreWebView2>? PageClosing;
-    /// <summary>Обещанная страницей «картинка в картинке» (звонок в приложении).</summary>
+    /// <summary>"Picture-in-picture" promised by the page (a call in the app).</summary>
     internal PictureHint? Picture { get; private set; }
 
-    /// <summary>Страница сейчас загружается.</summary>
+    /// <summary>The page is loading now.</summary>
     public bool IsLoading { get; private set; }
-    /// <summary>Последняя загрузка не удалась из-за сети — страницу надо перезагрузить, когда сеть вернётся.</summary>
+    /// <summary>The last load failed because of the network: reload the page when the network returns.</summary>
     public bool LoadFailed { get; private set; }
 
     private bool _isInPopup;
-    /// <summary>Приложение сейчас открыто в попапе.</summary>
+    /// <summary>The app is open in the popup now.</summary>
     public bool IsInPopup
     {
         get => _isInPopup;
         set { if (_isInPopup != value) { _isInPopup = value; Changed?.Invoke(); } }
     }
 
-    /// <summary>До этого времени уведомления приложения не показываются (см. Notifier.StartupQuiet).</summary>
+    /// <summary>App notifications are not shown until this time (see Notifier.StartupQuiet).</summary>
     public DateTime NotifyQuietUntilUtc { get; private set; }
 
-    /// <summary>Приложение прислало уведомление (JSON из NotifyScript): приложение, текст сообщения.</summary>
+    /// <summary>The app sent a notification (JSON from NotifyScript): app, message text.</summary>
     public static event Action<Site, string>? NotificationPosted;
-    /// <summary>Глушить ли звук страниц (режим «не беспокоить»).</summary>
+    /// <summary>Whether to mute page sound ("do not disturb" mode).</summary>
     public static Func<bool> MuteAudio { get; set; } = () => false;
 
-    /// <summary>Нажали на уведомление: страница получает click у своего Notification.</summary>
+    /// <summary>The notification was clicked: the page gets click on its Notification.</summary>
     public void PostNotificationClick(int id)
     {
         try { View?.CoreWebView2?.PostWebMessageAsString("notifyclick|" + id); }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Звук приложения глушится на время «не беспокоить».</summary>
+    /// <summary>App sound is muted while "do not disturb" is on.</summary>
     public void ApplyMute()
     {
         try { if (View?.CoreWebView2 is { } cw) cw.IsMuted = MuteAudio(); }
@@ -173,8 +173,8 @@ public sealed class Site
 
     private int _badge;
     /// <summary>
-    /// Счётчик непрочитанных: что прислал скрипт страницы (navigator.setAppBadge, Telegram Web), иначе из заголовка
-    /// («(3) Telegram», «Входящие (5) — Почта», «[2] Чат» — <see cref="BadgeParser"/>).
+    /// Unread count: what the page script sent (navigator.setAppBadge, Telegram Web), otherwise from the title
+    /// ("(3) Telegram", "Inbox (5) — Mail", "[2] Chat"; <see cref="BadgeParser"/>).
     /// </summary>
     public int Badge
     {
@@ -185,15 +185,15 @@ public sealed class Site
     private int _titleBadge, _scriptBadge = -1;
     private void UpdateBadge() => Badge = _scriptBadge >= 0 ? _scriptBadge : _titleBadge;
 
-    /// <summary>Попытки уточнить значок по открытой странице за сеанс (как IconAttempts WPF-версии).</summary>
+    /// <summary>Attempts to refine the icon from the open page per session (like IconAttempts of the WPF version).</summary>
     public int IconAttempts { get; set; }
 
     public string BadgeText => _badge > 99 ? "99+" : _badge.ToString();
 
-    /// <summary>Что-то видимое на панели изменилось: загружено или нет, открыто, счётчик.</summary>
+    /// <summary>Something visible on the sidebar changed: loaded or not, open, badge.</summary>
     public event Action? Changed;
 
-    /// <summary>Создаёт страницу (если её ещё нет) в контейнере <paramref name="host"/>.</summary>
+    /// <summary>Creates the page (if not there yet) in the container <paramref name="host"/>.</summary>
     public WebView2 EnsureView(Panel host)
     {
         if (View != null) return View;
@@ -223,26 +223,26 @@ public sealed class Site
             cw.NavigationCompleted += (_, e) =>
             {
                 IsLoading = false;
-                if (appLink) return; // ссылка на приложение (mailto:) — страница осталась прежней, а не «не загрузилась»
+                if (appLink) return; // an app link (mailto:): the page stayed as before, it did not "fail to load"
                 LoadFailed = !e.IsSuccess && Network.IsNetworkError(e.WebErrorStatus);
             };
             cw.IsMuted = MuteAudio();
-            // Уведомления: Notification API страницы подменён своим (NotifyScript), сообщения идут сюда.
+            // Notifications: the page's Notification API is replaced with our own (NotifyScript), messages come here.
             await cw.AddScriptToExecuteOnDocumentCreatedAsync(NotifyScripts.Notify);
             await cw.AddScriptToExecuteOnDocumentCreatedAsync(NotifyScripts.Badge);
             cw.WebMessageReceived += (_, e) =>
             {
                 string? m = null;
-                try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+                try { m = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
                 if (m == null || View != view) return;
                 if (m.StartsWith("notify|")) NotificationPosted?.Invoke(this, m[7..]);
                 else if (m.StartsWith("badge|") && int.TryParse(m[6..], out var n)) { _scriptBadge = Math.Max(-1, n); UpdateBadge(); }
             };
-            // Новая страница — прежнее число скрипта уже не действует, пока новая его не пришлёт.
+            // New page: the script's previous number no longer applies until the new one sends it.
             cw.NavigationStarting += (_, e) => { if (!e.IsRedirected) { _scriptBadge = -1; UpdateBadge(); } };
-            // Значок приложения уточняется по открытой странице: её значок и объявленные ею иконки.
+            // The app icon is refined from the open page: its favicon and the icons it declares.
             cw.NavigationCompleted += (s, e) => { if (e.IsSuccess && View == view) _ = Apps.RefreshIconFromPageAsync(this, cw); };
-            cw.NavigationStarting += (_, _) => NotifyQuietUntilUtc = DateTime.MaxValue; // пока грузится — без уведомлений
+            cw.NavigationStarting += (_, _) => NotifyQuietUntilUtc = DateTime.MaxValue; // no notifications while loading
             cw.NavigationCompleted += (_, _) => NotifyQuietUntilUtc = DateTime.UtcNow + Notifier.StartupQuiet;
             cw.DocumentTitleChanged += (_, _) =>
             {
@@ -250,28 +250,28 @@ public sealed class Site
                 UpdateBadge();
                 if (View == view) Context.Store.UpdateTitle(cw.Source ?? "", cw.DocumentTitle ?? "");
             };
-            // Открыли страницу в приложении — в историю профиля (как в WPF-версии: только успешные загрузки).
+            // A page opened in the app goes to the profile history (as in the WPF version: only successful loads).
             cw.NavigationCompleted += (_, e) =>
             {
-                // Стартовая страница, открытая в приложении, в историю не попадает (как во вкладках).
+                // The start page opened in an app does not go to history (as in tabs).
                 if (e.IsSuccess && View == view && !UrlUtil.IsStartPage(cw.Source, Session.Ui.StartUrl))
                     Context.Store.RecordVisit(cw.Source ?? "", cw.DocumentTitle ?? "", Id);
             };
             LoadGuard.Watch(this, view);
             view.CoreWebView2.Navigate(StartUrl);
         }
-        catch (OperationCanceledException) { /* профиль закрыли раньше, чем подготовился движок */ }
+        catch (OperationCanceledException) { /* the profile was closed before the engine got ready */ }
         catch (Exception ex)
         {
             Journal.Log(ex);
-            // Где бы страница к тому времени ни была — в попапе, в окне, спрятанная «в памяти», — откроется в ней. Выгруженную не трогаем.
+            // Wherever the page is by then (popup, window, hidden "in memory"), it opens there. An unloaded one is left alone.
             if (!attached && ex is TimeoutException) view.LoadWhenLate(() => View == view, () => _ = LoadAsync(view));
         }
     }
 
     /// <summary>
-    /// Переносит страницу приложения в другой контейнер (попап ↔ отдельное окно). Страницы нет — создаёт её там.
-    /// Страница не пересоздаётся: открытая переписка, звонок и вход остаются как были.
+    /// Moves the app page to another container (popup ↔ separate window). If there is no page, creates it there.
+    /// The page is not recreated: an open chat, call and sign-in stay as they were.
     /// </summary>
     public WebView2 MoveTo(Panel host)
     {
@@ -283,7 +283,7 @@ public sealed class Site
             try { host.Children.Add(view); }
             catch
             {
-                // Не вышло — страница остаётся, где была, а не повисает ни в одном окне.
+                // Failed: the page stays where it was instead of hanging in no window.
                 try { from?.Children.Add(view); } catch (Exception ex) { Journal.Log(ex); }
                 throw;
             }
@@ -291,14 +291,14 @@ public sealed class Site
         return view;
     }
 
-    /// <summary>Выгружает страницу из памяти.</summary>
+    /// <summary>Unloads the page from memory.</summary>
     public void Unload()
     {
         if (View is not { } view) return;
         View = null;
         PageWindow.ClosePictureOf(view);
         if (view.Parent is Panel p) p.Children.Remove(view);
-        try { if (view.CoreWebView2 is { } closing) PageClosing?.Invoke(this, closing); } catch { /* страница уже закрыта */ }
+        try { if (view.CoreWebView2 is { } closing) PageClosing?.Invoke(this, closing); } catch { /* the page is already closed */ }
         IsLoading = LoadFailed = false;
         try { view.Close(); } catch (Exception ex) { Journal.Log(ex); }
         _titleBadge = 0;

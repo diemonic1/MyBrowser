@@ -1,14 +1,14 @@
 namespace MyBrowser;
 
 /// <summary>
-/// Окна другого профиля, когда сам профиль делают основным: они закрываются и открываются снова уже обычными его окнами. Между тем и другим
-/// адреса и места — только здесь, в памяти: на диск они попадут уже с данными своего профиля. Получить их может только он сам.
+/// Windows of another profile when that profile is made the main one: they close and reopen as its ordinary windows. Between the two,
+/// addresses and positions are only here, in memory: they reach the disk already with their own profile's data. Only that profile can get them.
 /// </summary>
 public sealed class WindowHandover
 {
     private readonly Dictionary<string, List<WindowState>> _windows = new();
 
-    /// <summary>Окно, где открыта только стартовая, не запоминается: возвращать в нём нечего.</summary>
+    /// <summary>A window with only the start page open is not remembered: there is nothing to return in it.</summary>
     public void Keep(string profileId, IEnumerable<WindowState> windows)
     {
         var kept = windows.Where(w => w.Tabs.Count > 0).ToList();
@@ -17,12 +17,12 @@ public sealed class WindowHandover
         else _windows[profileId] = kept;
     }
 
-    /// <summary>Окна этого профиля; второй раз — уже ничего.</summary>
+    /// <summary>Windows of this profile; a second time, nothing.</summary>
     public List<WindowState> Take(string? profileId) => profileId != null && _windows.Remove(profileId, out var windows) ? windows : [];
 
     /// <summary>
-    /// Профиль, ради которого их закрыли, не открылся: чьи остались и какие в них были адреса. Дальше их здесь нет. Профиля с паролем в ответе не бывает:
-    /// его адреса нельзя отдавать другому профилю.
+    /// The profile they were closed for did not open: whose remained and what addresses were in them. They are not here afterwards. A password-protected profile is never in the answer:
+    /// its addresses must not be given to another profile.
     /// </summary>
     public List<(ProfileInfo Profile, string Url)> Drop(IEnumerable<ProfileInfo> profiles)
     {

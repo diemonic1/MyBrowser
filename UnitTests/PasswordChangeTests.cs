@@ -1,8 +1,8 @@
 namespace MyBrowser.UnitTests;
 
 /// <summary>
-/// Установка и снятие пароля, прерванные на любом шаге: после следующего запуска данные целы и открываются, лишних копий нет;
-/// есть сомнение — открытая копия остаётся.
+/// Setting and removing a password, interrupted at any step: after the next start the data is intact and opens, there are no extra copies;
+/// when in doubt, the open copy stays.
 /// </summary>
 public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
 {
@@ -11,7 +11,7 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
     private static readonly DateTime Stamp = new(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
     private readonly VaultTests.Keys _keys;
     private readonly AppConfig _config = new();
-    private readonly ProfileInfo _p = new() { Id = "p1", Name = "Работа", CreatedUtc = Stamp };
+    private readonly ProfileInfo _p = new() { Id = "p1", Name = "Work", CreatedUtc = Stamp };
     private string Dir => ProfileStore.ProfileDir(_p.Id);
     private string Web => ProfileStore.PlainWebDir(_p);
     private string DataVault => ProfileStore.DataVaultPath(_p.Id);
@@ -22,13 +22,13 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
     {
         _keys = keys;
         TestData.ClearStore();
-        Store.LoadProblem = null; // могла остаться от проверок испорченных настроек
+        Store.LoadProblem = null; // could be left over from the tests of corrupted settings
         _config.Profiles.RemoveAll(p => p.Id == "p1");
         _config.Profiles.Add(_p);
         TestData.WriteText(Dir, "profile.json", "{\"a\":1}");
-        TestData.WriteText(Dir, "icons/s.png", "значок");
-        TestData.WriteText(Dir, "avatar.png", "лицо");
-        TestData.WriteText(Web, "EBWebView/Default/Cookies", "входы");
+        TestData.WriteText(Dir, "icons/s.png", "icon");
+        TestData.WriteText(Dir, "avatar.png", "face");
+        TestData.WriteText(Web, "EBWebView/Default/Cookies", "logins");
         Store.SaveChecked(_config);
     }
 
@@ -43,7 +43,7 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
         PasswordChange.Seal(_p, _keys.Crypto, _keys.Private, TimeSpan.Zero);
         _p.Crypto = _keys.Crypto;
         Store.SaveChecked(_config);
-        PasswordChange.Checkpoint?.Invoke("настройки");
+        PasswordChange.Checkpoint?.Invoke("settings");
         PasswordChange.Finish(_p);
     }
 
@@ -52,14 +52,14 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
         PasswordChange.Unseal(_p, _keys.Private);
         _p.Crypto = null;
         Store.SaveChecked(_config);
-        PasswordChange.Checkpoint?.Invoke("настройки");
+        PasswordChange.Checkpoint?.Invoke("settings");
         PasswordChange.Finish(_p);
     }
 
     [Fact]
-    public void Фоновая_страница_зависла_при_запуске_пароль_не_задаётся_и_данные_не_тронуты()
+    public void Background_page_hung_at_start_so_the_password_is_not_set_and_data_is_untouched()
     {
-        // Профиль перестали ждать, но WebView2 ещё может запустить в его папке движок: открытые входы появились бы там после шифрования.
+        // The profile is no longer waited for, but WebView2 may still start an engine in its folder: open logins would appear there after encryption.
         using (EngineFolders.Open(Web))
             Assert.Throws<IOException>(() => PasswordChange.Seal(_p, _keys.Crypto, _keys.Private, TimeSpan.Zero));
         Assert.True(File.Exists(Path.Combine(Web, "EBWebView", "Default", "Cookies")));
@@ -69,7 +69,7 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
         AssertSealed();
     }
 
-    /// <summary>Программа упала на шаге <paramref name="step"/> (считая с нуля); false — столько шагов нет.</summary>
+    /// <summary>The program crashed at step <paramref name="step"/> (counting from zero); false — there are not that many steps.</summary>
     private static bool CrashAt(int step, Action change)
     {
         var n = 0;
@@ -79,7 +79,7 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
         finally { PasswordChange.Checkpoint = null; }
     }
 
-    /// <summary>Следующий запуск программы: профиль — такой, как записан в настройках.</summary>
+    /// <summary>The next start of the program: the profile is as recorded in the settings.</summary>
     private ProfileInfo Restart()
     {
         PasswordChange.SettleAll();
@@ -90,15 +90,15 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
     {
         var data = ProfileVault.ReadFiles(DataVault, _keys.Private);
         Assert.Equal(["icons/s.png", "profile.json"], data.Keys.Order(StringComparer.Ordinal));
-        Assert.Equal("значок", Encoding.UTF8.GetString(data["icons/s.png"]));
-        Assert.Equal("входы", Encoding.UTF8.GetString(ProfileVault.ReadFiles(WebVault, _keys.Private)["EBWebView/Default/Cookies"]));
+        Assert.Equal("icon", Encoding.UTF8.GetString(data["icons/s.png"]));
+        Assert.Equal("logins", Encoding.UTF8.GetString(ProfileVault.ReadFiles(WebVault, _keys.Private)["EBWebView/Default/Cookies"]));
     }
 
     private void AssertOpen()
     {
         Assert.Equal("{\"a\":1}", File.ReadAllText(Path.Combine(Dir, "profile.json")));
-        Assert.Equal("значок", File.ReadAllText(Path.Combine(Dir, "icons", "s.png")));
-        Assert.Equal("входы", File.ReadAllText(Path.Combine(Web, "EBWebView", "Default", "Cookies")));
+        Assert.Equal("icon", File.ReadAllText(Path.Combine(Dir, "icons", "s.png")));
+        Assert.Equal("logins", File.ReadAllText(Path.Combine(Web, "EBWebView", "Default", "Cookies")));
     }
 
     private void AssertNoOpen()
@@ -116,11 +116,11 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
             Assert.False(File.Exists(DataVault) || File.Exists(WebVault));
         }
         Assert.False(File.Exists(MarkFile));
-        Assert.Equal("лицо", File.ReadAllText(Path.Combine(Dir, "avatar.png")));
+        Assert.Equal("face", File.ReadAllText(Path.Combine(Dir, "avatar.png")));
     }
 
     [Fact]
-    public void Туда_и_обратно()
+    public void There_and_back()
     {
         Set();
         AssertClean(Restart());
@@ -133,7 +133,7 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Упала_на_любом_шаге_запуск_доводит_или_откатывает(bool sets)
+    public void Crashed_at_any_step_and_the_start_finishes_or_rolls_back(bool sets)
     {
         var results = new HashSet<bool>();
         var steps = 0;
@@ -142,9 +142,9 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
             TestData.ClearStore();
             _p.Crypto = null;
             TestData.WriteText(Dir, "profile.json", "{\"a\":1}");
-            TestData.WriteText(Dir, "icons/s.png", "значок");
-            TestData.WriteText(Dir, "avatar.png", "лицо");
-            TestData.WriteText(Web, "EBWebView/Default/Cookies", "входы");
+            TestData.WriteText(Dir, "icons/s.png", "icon");
+            TestData.WriteText(Dir, "avatar.png", "face");
+            TestData.WriteText(Web, "EBWebView/Default/Cookies", "logins");
             Store.SaveChecked(_config);
             if (!sets) Set();
             if (!CrashAt(steps, sets ? Set : Remove)) break;
@@ -152,12 +152,12 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
             AssertClean(p);
             results.Add(p.HasPassword);
         }
-        Assert.True(steps > 8, "шагов: " + steps);
-        Assert.Equal(2, results.Count); // были и откаты, и доведённые до конца
+        Assert.True(steps > 8, "steps: " + steps);
+        Assert.Equal(2, results.Count); // there were both rollbacks and completions
     }
 
     [Fact]
-    public void Архив_битый_открытая_копия_остаётся()
+    public void Broken_archive_leaves_the_open_copy()
     {
         foreach (var vault in new[] { DataVault, WebVault })
         {
@@ -180,13 +180,13 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
             TestData.ClearStore();
             _p.Crypto = null;
             TestData.WriteText(Dir, "profile.json", "{\"a\":1}");
-            TestData.WriteText(Web, "EBWebView/Default/Cookies", "входы");
+            TestData.WriteText(Web, "EBWebView/Default/Cookies", "logins");
             Store.SaveChecked(_config);
         }
     }
 
     [Fact]
-    public void Открытое_новее_архива_или_без_отметки_остаётся()
+    public void Open_data_newer_than_the_archive_or_without_a_mark_stays()
     {
         PasswordChange.Seal(_p, _keys.Crypto, _keys.Private, TimeSpan.Zero);
         _p.Crypto = _keys.Crypto;
@@ -202,29 +202,29 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
     }
 
     [Fact]
-    public void Занятый_файл_убирается_при_следующем_запуске_даже_если_профилем_уже_пользовались()
+    public void Locked_file_is_removed_at_the_next_start_even_if_the_profile_was_already_used()
     {
         using (new FileStream(Path.Combine(Dir, "icons", "s.png"), FileMode.Open, FileAccess.Read, FileShare.Read)) Set();
         Assert.True(File.Exists(Path.Combine(Dir, "icons", "s.png")));
         Assert.True(PasswordChange.IsUnfinished("p1"));
-        // Профиль открыли с паролем, он переписал архив — и не раз.
+        // The profile was opened with the password, it rewrote the archive — more than once.
         for (var i = 0; i < 3; i++)
         {
             var files = VaultFiles.Open(_p, _keys.Private);
-            files.Write("новое", [(byte)i]);
+            files.Write("new", [(byte)i]);
             Assert.True(files.Close());
         }
         Restart();
         AssertNoOpen();
         Assert.False(File.Exists(MarkFile));
-        Assert.Equal([2], ProfileVault.ReadFiles(DataVault, _keys.Private)["новое"]);
+        Assert.Equal([2], ProfileVault.ReadFiles(DataVault, _keys.Private)["new"]);
     }
 
     [Fact]
-    public void Настройки_вернулись_к_старым_ничего_не_удаляется()
+    public void Settings_went_back_to_old_ones_and_nothing_is_deleted()
     {
         using (new FileStream(Path.Combine(Dir, "icons", "s.png"), FileMode.Open, FileAccess.Read, FileShare.Read)) Set();
-        _p.Crypto = null; // config.json из старой копии: пароля как будто нет
+        _p.Crypto = null; // config.json from an old copy: as if there were no password
         Store.SaveChecked(_config);
         Restart();
         AssertSealed();
@@ -232,24 +232,24 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
     }
 
     [Fact]
-    public void Настройки_из_резервной_копии_ничего_не_трогаем()
+    public void Settings_from_a_backup_copy_mean_nothing_is_touched()
     {
         PasswordChange.Seal(_p, _keys.Crypto, _keys.Private, TimeSpan.Zero);
         File.WriteAllText(Path.Combine(Store.Dir, "config.json"), "{");
         PasswordChange.SettleAll();
         AssertOpen();
         AssertSealed();
-        PasswordChange.SettleAll(); // второй раз Store.Load говорит уже Ok
+        PasswordChange.SettleAll(); // the second time Store.Load already says Ok
         AssertSealed();
     }
 
     [Fact]
-    public void Без_места_для_последнего_сеанса_пароль_не_снимается()
+    public void Without_room_for_the_last_session_the_password_is_not_removed()
     {
         Set();
         var files = VaultFiles.Open(_p, _keys.Private);
-        files.Write("новое", [1]);
-        using (new FileStream(DataVault, FileMode.Open, FileAccess.Read, FileShare.Read)) // записать архив нельзя
+        files.Write("new", [1]);
+        using (new FileStream(DataVault, FileMode.Open, FileAccess.Read, FileShare.Read)) // the archive cannot be written
         {
             Assert.False(files.Close());
             Assert.True(VaultFiles.HasPending);
@@ -260,11 +260,11 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
         Assert.False(VaultFiles.HasPending);
         PasswordChange.Settle(_p);
         AssertNoOpen();
-        Assert.Equal([1], ProfileVault.ReadFiles(DataVault, _keys.Private)["новое"]);
+        Assert.Equal([1], ProfileVault.ReadFiles(DataVault, _keys.Private)["new"]);
     }
 
     [Fact]
-    public void Отметка_уходит_с_профилем_и_не_выдаёт_имён_файлов()
+    public void Mark_goes_with_the_profile_and_does_not_reveal_file_names()
     {
         PasswordChange.Seal(_p, _keys.Crypto, _keys.Private, TimeSpan.Zero);
         Assert.DoesNotContain("s.png", File.ReadAllText(MarkFile));
@@ -274,14 +274,14 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
     }
 
     [Fact]
-    public void Удалённый_профиль_с_занятым_файлом_доудаляет_следующий_запуск()
+    public void Deleted_profile_with_a_locked_file_is_finished_off_by_the_next_start()
     {
         var cookies = Path.Combine(Web, "EBWebView", "Default", "Cookies");
         using (File.Open(cookies, FileMode.Open, FileAccess.Read, FileShare.None)) ProfileStore.DeleteAll(_p);
         Assert.True(File.Exists(cookies));
         Assert.False(Directory.Exists(Dir));
 
-        // Настройки ещё помнят профиль — он вернулся: не трогать, отметку снять.
+        // The settings still remember the profile — it came back: do not touch it, remove the mark.
         File.Copy(Path.Combine(ProfileStore.WebRoot, "p1.deleted"), Path.Combine(ProfileStore.WebRoot, "p2.deleted"));
         TestData.WriteText(ProfileStore.ProfileDir("p2"), "profile.json", "{}");
         _config.Profiles.Remove(_p);
@@ -294,7 +294,7 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
     }
 
     [Fact]
-    public void Папку_профиля_без_отметки_об_удалении_запуск_не_трогает()
+    public void Start_does_not_touch_a_profile_folder_without_a_deletion_mark()
     {
         _config.Profiles.Remove(_p);
         Store.SaveChecked(_config);
@@ -303,25 +303,25 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
     }
 
     [Fact]
-    public void Доудаление_не_верит_настройкам_из_резервной_копии()
+    public void Finishing_the_deletion_does_not_trust_settings_from_a_backup()
     {
         File.WriteAllText(Path.Combine(ProfileStore.WebRoot, "p1.deleted"), "");
         _config.Profiles.Remove(_p);
         Store.SaveChecked(_config);
         Store.SaveChecked(_config);
-        File.WriteAllText(Path.Combine(Store.Dir, "config.json"), "{битый");
+        File.WriteAllText(Path.Combine(Store.Dir, "config.json"), "{broken");
         PasswordChange.SettleAll();
         AssertOpen();
     }
 
     [Fact]
-    public void Удалили_профиль_чью_папку_ещё_открывает_движок_доудаляет_следующий_запуск()
+    public void Deleted_profile_whose_folder_the_engine_is_still_opening_is_finished_off_by_the_next_start()
     {
         var mark = Path.Combine(ProfileStore.WebRoot, "p1.deleted");
         using (EngineFolders.Open(Web)) ProfileStore.DeleteAll(_p);
         Assert.True(File.Exists(mark));
         Assert.False(Directory.Exists(Dir));
-        // Зависший движок всё-таки запустился и создал папку заново.
+        // The hung engine started after all and created the folder anew.
         TestData.WriteText(Web, "Local State", "{}");
         _config.Profiles.Remove(_p);
         Store.SaveChecked(_config);
@@ -330,12 +330,12 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
     }
 
     [Fact]
-    public void Профиль_вернулся_после_удаления_при_открывавшейся_папке_его_данные_целы()
+    public void Profile_came_back_after_deletion_while_the_folder_was_opening_and_its_data_is_intact()
     {
         using (EngineFolders.Open(Web)) ProfileStore.DeleteAll(_p);
         TestData.WriteText(Web, "Local State", "{}");
         TestData.WriteText(Dir, "profile.json", "{}");
-        Store.SaveChecked(_config); // «Оставить»: профиль снова в списке
+        Store.SaveChecked(_config); // "Keep": the profile is in the list again
         PasswordChange.SettleAll();
         Assert.True(File.Exists(Path.Combine(Web, "Local State")));
         Assert.True(File.Exists(Path.Combine(Dir, "profile.json")));
@@ -343,7 +343,7 @@ public class PasswordChangeTests : IClassFixture<VaultTests.Keys>, IDisposable
     }
 
     [Fact]
-    public void Открывают_папку_другого_профиля_отметка_не_задерживается()
+    public void Opening_another_profiles_folder_does_not_hold_back_the_mark()
     {
         using (EngineFolders.Open(ProfileStore.PlainWebDir(new ProfileInfo { Id = "p11" }))) ProfileStore.DeleteAll(_p);
         Assert.False(File.Exists(Path.Combine(ProfileStore.WebRoot, "p1.deleted")));

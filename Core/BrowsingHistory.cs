@@ -3,15 +3,15 @@ using System.Text.Json.Serialization;
 
 namespace MyBrowser;
 
-/// <summary>Посещённая страница в истории профиля.</summary>
+/// <summary>A visited page in the profile history.</summary>
 public sealed class HistoryEntry
 {
-    /// <summary>Постоянное имя записи: по нему синхронизация узнаёт её на другом устройстве.</summary>
+    /// <summary>Permanent name of the record: sync recognizes it by this on another device.</summary>
     public string Id { get; set; } = "";
     public string Url { get; set; } = "";
     public string Title { get; set; } = "";
     public DateTime TimeUtc { get; set; }
-    /// <summary>Приложение, в котором открыли страницу (null — вкладка).</summary>
+    /// <summary>The app the page was opened in (null: a tab).</summary>
     public string? SiteId { get; set; }
 
     [JsonIgnore] public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? UrlUtil.HostOf(Url) : Title;
@@ -23,17 +23,17 @@ public sealed class HistoryEntry
 
     public static string NewId() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
 
-    /// <summary>Id записи, сделанной до появления Id: из адреса и времени, чтобы у копии данных на другом устройстве он вышел тем же.</summary>
+    /// <summary>Id of a record made before Ids existed: built from address and time, so that a copy of the data on another device gets the same one.</summary>
     public static string LegacyId(string url, DateTime time) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url + "|" + time.Ticks)))[..16].ToLowerInvariant();
 }
 
-/// <summary>Заголовок дня в списке истории («Сегодня», «Вчера», «5 декабря»).</summary>
+/// <summary>Day heading in the history list ("Today", "Yesterday", "December 5").</summary>
 public sealed record HistoryDay(string Text);
 
 /// <summary>
-/// История просмотров профиля: какие страницы открывали во вкладках и приложениях. У каждого профиля своя
-/// (history.json в файлах профиля — у профиля с паролем только зашифрованной). Новые записи — первыми.
+/// Browsing history of a profile: which pages were opened in tabs and apps. Each profile has its own
+/// (history.json among the profile files, encrypted only for a password-protected profile). Newest records first.
 /// </summary>
 public sealed class BrowsingHistory
 {
@@ -47,21 +47,21 @@ public sealed class BrowsingHistory
     };
 
     private ProfileFiles? _files;
-    // Запись — не чаще раза в 10 секунд и в фоне: история до 5000 записей, сериализовать и писать её на каждый
-    // переход в окне программы заметно подтормаживало.
+    // Written at most once in 10 seconds and in the background: the history holds up to 5000 records, and serializing and writing it on every
+    // navigation on the UI thread noticeably slowed things down.
     private readonly UiTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(10) };
-    /// <summary>Номер последней правки и номер записанной: старый снимок не перезапишет более свежий файл.</summary>
+    /// <summary>Number of the last change and of the written one: an old snapshot will not overwrite a newer file.</summary>
     private long _changes, _saved;
-    /// <summary>Фоновая запись идёт — следующая подождёт (одна за раз).</summary>
+    /// <summary>A background write is running: the next one waits (one at a time).</summary>
     private volatile bool _writing;
-    /// <summary>Фоновая и немедленная (Flush) записи не пишут файл одновременно.</summary>
+    /// <summary>Background and immediate (Flush) writes never write the file at the same time.</summary>
     private readonly object _writeLock = new();
 
     public List<HistoryEntry> Items { get; private set; } = new();
 
     public BrowsingHistory() => _saveTimer.Tick += (_, _) => FlushInBackground();
 
-    /// <param name="ready">Уже прочитанное из <paramref name="files"/> (<see cref="Load"/>); null — прочитать сейчас.</param>
+    /// <param name="ready">What has already been read from <paramref name="files"/> (<see cref="Load"/>); null: read now.</param>
     public void Reload(ProfileFiles? files, List<HistoryEntry>? ready = null)
     {
         Flush();
@@ -70,7 +70,7 @@ public sealed class BrowsingHistory
         lock (_writeLock) _saved = _changes;
     }
 
-    /// <summary>Читает историю из файлов профиля, ничего не меняя в открытой (можно в фоне).</summary>
+    /// <summary>Reads history from the profile files without changing anything in the opened one (safe in the background).</summary>
     public static List<HistoryEntry> Load(ProfileFiles files)
     {
         var items = new List<HistoryEntry>();
@@ -89,9 +89,9 @@ public sealed class BrowsingHistory
     }
 
     /// <summary>
-    /// Открыли страницу. Тот же адрес подряд не дублируется — у записи обновляется время. Не дублируется и адрес,
-    /// открытый только что среди последних записей (перенаправления туда и обратно, сайты, меняющие адрес на лету), —
-    /// запись поднимается наверх.
+    /// A page was opened. The same address in a row is not duplicated: the record's time is updated. Neither is an address
+    /// opened just now among the latest records (redirects back and forth, sites that change the address on the fly):
+    /// the record is moved to the top.
     /// </summary>
     public void Record(string url, string title, string? siteId)
     {
@@ -114,7 +114,7 @@ public sealed class BrowsingHistory
         Touch();
     }
 
-    /// <summary>Заголовок страницы пришёл позже адреса.</summary>
+    /// <summary>The page title arrived after the address.</summary>
     public void UpdateTitle(string url, string title)
     {
         if (_files == null || title.Length == 0) return;
@@ -124,7 +124,7 @@ public sealed class BrowsingHistory
         Touch();
     }
 
-    /// <summary>Удалить одну запись (корзина у строки в списке истории).</summary>
+    /// <summary>Delete one record (the trash button of a row in the history list).</summary>
     public void Remove(HistoryEntry entry)
     {
         if (Items.Remove(entry)) Touch();
@@ -137,7 +137,7 @@ public sealed class BrowsingHistory
         Flush();
     }
 
-    /// <summary>Записи, объединённые с другими устройствами (синхронизация); новые — первыми.</summary>
+    /// <summary>Records merged with other devices (sync); newest first.</summary>
     public void Replace(List<HistoryEntry> items)
     {
         if (_files == null) return;
@@ -145,29 +145,29 @@ public sealed class BrowsingHistory
         Touch();
     }
 
-    /// <summary>История изменилась (открыли страницу, удалили запись).</summary>
+    /// <summary>History changed (a page was opened, a record deleted).</summary>
     public event Action? Changed;
 
     private void Touch()
     {
         Changed?.Invoke();
         _changes++;
-        // Не откладываем запись при каждом переходе — иначе при постоянной работе она не наступила бы никогда.
+        // The write is not postponed on every navigation, otherwise under constant use it would never happen.
         if (!_saveTimer.IsEnabled) _saveTimer.Start();
     }
 
-    /// <summary>Снимок записей (копии: пока пишется файл, у записей в окне программы меняются время и заголовок).</summary>
+    /// <summary>Snapshot of the records (copies: while the file is being written, time and title of records change on the UI thread).</summary>
     private List<HistoryEntry> Snapshot() =>
         Items.Select(x => x.Copy()).ToList();
 
-    /// <summary>Плановая запись: снимок — здесь, сериализация и запись файла — в фоне.</summary>
+    /// <summary>Scheduled write: the snapshot is taken here, serialization and file writing happen in the background.</summary>
     private void FlushInBackground()
     {
         _saveTimer.Stop();
         if (_files is not { } files) return;
         var version = _changes;
         lock (_writeLock) if (version <= _saved) return;
-        if (_writing) { _saveTimer.Start(); return; } // прошлая запись ещё идёт — попробуем позже
+        if (_writing) { _saveTimer.Start(); return; } // the previous write is still running, try later
         _writing = true;
         var snapshot = Snapshot();
         Task.Run(() =>
@@ -177,7 +177,7 @@ public sealed class BrowsingHistory
                 var json = JsonSerializer.Serialize(snapshot, Json);
                 lock (_writeLock)
                 {
-                    if (version <= _saved) return; // пока сериализовали, Flush уже записал свежее
+                    if (version <= _saved) return; // while serializing, Flush has already written something newer
                     files.WriteText(FileName, json);
                     _saved = version;
                 }
@@ -187,12 +187,12 @@ public sealed class BrowsingHistory
         });
     }
 
-    /// <summary>Записать сейчас и дождаться (закрытие профиля, выход, очистка): после этого файл на диске свежий.</summary>
+    /// <summary>Write now and wait (closing a profile, exit, clearing): after this the file on disk is up to date.</summary>
     public void Flush()
     {
         _saveTimer.Stop();
         if (_files == null) return;
-        // Ждёт фоновую запись, если она идёт, и пишет, только если с тех пор что-то поменялось.
+        // Waits for the background write, if running, and writes only if something changed since.
         lock (_writeLock)
         {
             if (_changes <= _saved) return;

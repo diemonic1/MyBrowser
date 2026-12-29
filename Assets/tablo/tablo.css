@@ -11,7 +11,7 @@
 
 html,body{min-height:100%}
 
-/* полосы прокрутки у страницы нет: появляясь, она сдвигала всё содержимое. Плитки, не вошедшие в окно, листаются колесом */
+/* the page has no scrollbar: when it appeared, it shifted all the content. Tiles that do not fit in the window are scrolled with the wheel */
 html{scrollbar-width:none}
 
 body{
@@ -24,11 +24,11 @@ body{
 
 button,input,select{font-family:inherit}
 
-/* выделять можно только текст в полях ввода */
+/* only text in input fields can be selected */
 body{-webkit-user-select:none;user-select:none}
 input,textarea{-webkit-user-select:text;user-select:text}
 
-/* ---------- обои ---------- */
+/* ---------- wallpaper ---------- */
 
 #bg{
   position:fixed;inset:0;z-index:-2;
@@ -37,14 +37,14 @@ input,textarea{-webkit-user-select:text;user-select:text}
 }
 #dim{position:fixed;inset:0;z-index:-1;pointer-events:none;transition:background .3s}
 
-/* ---------- колонка ---------- */
+/* ---------- column ---------- */
 
 #page{
   display:flex;flex-direction:column;align-items:center;
   padding-bottom:80px;
 }
 
-/* ---------- часы ---------- */
+/* ---------- clock ---------- */
 
 .clockwrap{
   display:flex;flex-direction:column;align-items:center;
@@ -59,11 +59,11 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .datebox{display:flex;flex-direction:column}
 .date{white-space:nowrap}
 
-/* погода под датой */
+/* weather under the date */
 .weather{display:none;color:inherit;text-decoration:none;align-items:center;gap:.4em;white-space:nowrap;line-height:1}
 .weather svg{flex:none;width:1.35em;height:1.35em;overflow:visible}
 
-/* выбор города в настройках */
+/* city choice in settings */
 .wt-search{width:100%}
 .wt-found{margin:4px 0}
 .wt-found button{display:block;width:100%;padding:7px 10px;border:none;border-radius:8px;background:none;color:#fff;font-size:13px;text-align:left;cursor:pointer}
@@ -76,7 +76,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .wt-card small{display:block;color:#999;font-size:12px}
 .wt-card .weather{display:flex;margin:10px 0 6px;font-size:26px}
 
-/* ---------- поиск ---------- */
+/* ---------- search ---------- */
 
 .search-container{position:relative;z-index:5;max-width:calc(100vw - 32px)}
 
@@ -91,7 +91,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .search-container{transition:transform .25s}
 .search-container:focus-within{transform:scale(1.015)}
 
-/* кнопки справа в строке поиска */
+/* buttons on the right of the search box */
 .sbtns{position:absolute;top:0;bottom:0;display:flex;align-items:center;gap:2px;z-index:2}
 .sbtn{
   position:relative;border:none;border-radius:50%;background:transparent;cursor:pointer;
@@ -99,7 +99,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
   width:var(--s);height:var(--s);flex:none;
   transition:background .15s,transform .15s,width .2s,opacity .2s,visibility .2s;
 }
-/* кнопки сервисов видны только когда строка поиска в фокусе */
+/* service buttons are visible only when the search box has focus */
 .sbtn.ext{width:0;opacity:0;visibility:hidden;overflow:hidden}
 .search-container:focus-within .sbtn.ext{width:var(--s);opacity:1;visibility:visible;overflow:visible}
 .sbtn:hover{background:rgba(0,0,0,.08);transform:scale(1.08)}
@@ -125,7 +125,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
   background:#fff;color:#000;border-radius:15px;overflow:hidden;
   box-shadow:0 10px 40px rgba(0,0,0,.4);display:none;
 }
-/* список не входит в окно (высоту ставит fitSuggestions) — листается внутри себя */
+/* the list does not fit in the window (fitSuggestions sets the height), it scrolls inside itself */
 .suggestions.long{overflow-y:scroll;overscroll-behavior:contain}
 .suggestions.long::-webkit-scrollbar{width:10px}
 .suggestions.long::-webkit-scrollbar-track{margin:8px 0}
@@ -141,7 +141,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .sug-line{height:1px;margin:4px 18px;background:rgba(0,0,0,.12)}
 .suggestion:hover,.suggestion.active{background:#f0f0f0}
 
-/* ---------- плитки ---------- */
+/* ---------- tiles ---------- */
 
 .links{
   display:flex;flex-wrap:wrap;gap:var(--tile-gap);
@@ -168,7 +168,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .tile.drop-after::before{right:calc(var(--tile-gap) / -2 - 2px)}
 .tile.drop-into{transform:scale(1.06);box-shadow:0 0 0 3px #fff,0 12px 30px rgba(0,0,0,.4)}
 
-/* лицевая сторона плитки */
+/* front face of a tile */
 
 .face{
   position:absolute;inset:0;border-radius:inherit;overflow:hidden;
@@ -198,7 +198,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 }
 .face .word{flex:none;white-space:nowrap;line-height:1;pointer-events:none}
 
-/* папка */
+/* folder */
 
 .tile.folder{
   background:rgba(255,255,255,.35);
@@ -215,7 +215,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 
 
 
-/* ---------- оверлей папки ---------- */
+/* ---------- folder overlay ---------- */
 
 .fo{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center}
 .fo.open{display:flex}
@@ -250,7 +250,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 }
 .icon-btn:hover{background:rgba(255,255,255,.18)}
 
-/* ---------- шестерёнка ---------- */
+/* ---------- gear ---------- */
 
 .gear{
   position:fixed;right:18px;bottom:18px;z-index:30;
@@ -262,7 +262,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 }
 .gear:hover,.gear.active{opacity:.95;transform:rotate(90deg)}
 
-/* ---------- настройки ---------- */
+/* ---------- settings ---------- */
 
 .settings{
   position:fixed;top:14px;right:14px;bottom:14px;z-index:40;
@@ -331,7 +331,7 @@ input[type=color]::-webkit-color-swatch{border:none;border-radius:4px}
 
 .wp-preview{width:100%;height:130px;border-radius:10px;background:#333 center/cover no-repeat;margin:8px 0;border:1px solid rgba(255,255,255,.1)}
 
-/* список закладок в настройках */
+/* bookmark list in settings */
 
 .bm-list{margin-top:6px}
 .bm-item{
@@ -348,7 +348,7 @@ input[type=color]::-webkit-color-swatch{border:none;border-radius:4px}
 .bm-item button:hover{background:rgba(255,255,255,.15);color:#fff}
 .bm-item button:disabled{opacity:.25;cursor:default;background:none}
 
-/* ---------- диалоги ---------- */
+/* ---------- dialogs ---------- */
 
 .dlg{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center}
 .dlg.open{display:flex}
@@ -369,7 +369,7 @@ input[type=color]::-webkit-color-swatch{border:none;border-radius:4px}
 .dlg-footer{display:flex;gap:8px;margin-top:16px}
 .dlg-footer .sp{flex:1}
 
-/* ---------- поповер ---------- */
+/* ---------- popover ---------- */
 
 .popover{
   position:fixed;z-index:70;display:none;min-width:180px;

@@ -7,23 +7,23 @@ using Windows.System;
 
 namespace MyBrowser.Next;
 
-// Этап 12 плана: настройки — страница внутри окна браузера (вкладка «Настройки»), изменения применяются сразу.
+// Plan stage 12: settings — a page inside the browser window (the "Settings" tab), changes apply at once.
 public sealed partial class MainWindow
 {
     private SettingsPage? _settingsPage;
     private BrowserTab? _settingsTab;
-    /// <summary>Настройки, как их последний раз видела страница: по разнице с ними видно, что именно изменили.</summary>
+    /// <summary>Settings as the page last saw them: the difference shows what exactly was changed.</summary>
     private UiSettings? _applied;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _applyTimer;
     private UiSettings? _pendingUi;
     private bool _pendingPreview;
     private KeyboardAccelerator? _profileKey;
 
-    // ───────────────────────────── вкладка «Настройки» ─────────────────────────────
+    // ───────────────────────────── the "Settings" tab ─────────────────────────────
 
     private EdgeController? _edgeWatched;
 
-    /// <summary>Настройки показывают, куда перетащили панель у края. При запуске они бывают открыты раньше, чем построена панель.</summary>
+    /// <summary>Settings show where the edge panel was dragged. At start they are sometimes open before the panel is built.</summary>
     private void WatchEdgePlacement()
     {
         if (_edge == null || _settingsPage == null || _edgeWatched == _edge) return;
@@ -31,11 +31,11 @@ public sealed partial class MainWindow
         _edge.PlacementChanged += (side, offset) => { if (!_closed) _settingsPage?.EdgePlacementChanged(side, offset); };
     }
 
-    /// <summary>Открывает настройки во вкладке (одна на окно); <paramref name="section"/> — сразу нужный раздел.</summary>
+    /// <summary>Opens settings in a tab (one per window); <paramref name="section"/> — the needed section at once.</summary>
     public void OpenSettings(string? section = null, bool activate = true)
     {
         if (Session.Profile == null) return;
-        if (!IsRegular) // настройки — программы и профиля: их место в обычном окне
+        if (!IsRegular) // settings belong to the program and profile: their place is a regular window
         {
             Focused?.OpenSettings(section, activate);
             return;
@@ -61,7 +61,7 @@ public sealed partial class MainWindow
         if (reopened || section != null || _applied == null) _applied = Session.Ui.Clone();
         page.Load(Session.Ui, keepScroll: !reopened);
         if (section != null) page.ShowPageNamed(section);
-        if (!activate) return; // возвращается после перезапуска: открытой станет вкладка, что была открыта
+        if (!activate) return; // returns after restart: the tab that was open becomes the open one
         Activate(_settingsTab);
         BringToFront();
     }
@@ -74,13 +74,13 @@ public sealed partial class MainWindow
         _settingsTab = null;
     }
 
-    // ───────────────────────────── изменения настроек ─────────────────────────────
+    // ───────────────────────────── settings changes ─────────────────────────────
 
     private void OnSettingsChanged(UiSettings changed, bool previewEdge)
     {
         _pendingUi = changed;
         _pendingPreview |= previewEdge;
-        // Бегунок отдаёт десятки изменений в секунду: применяем не чаще, чем раз в 80 мс, последнее значение.
+        // A slider emits dozens of changes per second: apply at most once per 80 ms, the last value.
         if (_applyTimer == null)
         {
             _applyTimer = DispatcherQueue.CreateTimer();
@@ -95,8 +95,8 @@ public sealed partial class MainWindow
         .Where(p => p.CanRead && p.CanWrite).ToArray();
 
     /// <summary>
-    /// Переносит в общий объект настроек только то, что изменилось на странице: остальное (размеры окон расширений,
-    /// загрузок, отключённые сайты, время импорта закладок) программа меняет сама, и страница о них не знает.
+    /// Moves into the shared settings object only what changed on the page: the rest (extension window sizes,
+    /// downloads, disabled sites, bookmark import time) the program changes itself, and the page does not know about it.
     /// </summary>
     private void ApplyPendingSettings()
     {
@@ -123,15 +123,15 @@ public sealed partial class MainWindow
     private static bool Any(HashSet<string> names, params string[] prefixes) =>
         names.Any(n => prefixes.Any(n.StartsWith));
 
-    /// <summary>Что перестроить после изменения этих настроек (по названиям свойств UiSettings).</summary>
+    /// <summary>What to rebuild after these settings change (by UiSettings property names).</summary>
     private void ApplyUi(HashSet<string> names, bool preview)
     {
-        // Общее для программы — один раз; вид окна — в каждом открытом окне браузера.
+        // Program-wide things once; window appearance in every open browser window.
         if (names.Contains(nameof(UiSettings.HideTrayIcon))) Primary?._tray?.SetVisible(!_ui.HideTrayIcon);
-        if (names.Contains(nameof(UiSettings.HardwareAcceleration))) Engine.HardwareAcceleration = _ui.HardwareAcceleration; // со следующего запуска
+        if (names.Contains(nameof(UiSettings.HardwareAcceleration))) Engine.HardwareAcceleration = _ui.HardwareAcceleration; // from the next launch
         if (Any(names, "SearchEngine", "SearchButtons")) TabloPage.SearchChanged();
-        if (names.Contains(nameof(UiSettings.ExtGroups))) ExtensionsHub.RaiseChanged(); // менеджер и список в настройках — по новым группам
-        // Автоимпорт закладок включили или сменили браузер — проверить сразу, а не через 10 минут (как в WPF-версии).
+        if (names.Contains(nameof(UiSettings.ExtGroups))) ExtensionsHub.RaiseChanged(); // the manager and the list in settings follow the new groups
+        // Bookmark auto-import was enabled or the browser changed — check at once, not in 10 minutes (as in the WPF version).
         if (names.Contains(nameof(UiSettings.BookmarkSync)) || names.Contains(nameof(UiSettings.BookmarkSyncFile))) _ = Primary?.SyncBookmarksAsync();
         if (preview || Any(names, "Edge", "Panel", "Popup", "Hover", "Trigger", "ShowHandle", "Glow", "AnimationMs", "Tile", "Icon",
                 "Badge", "Open", "Active", "Loaded", "AccentColor"))
@@ -143,24 +143,24 @@ public sealed partial class MainWindow
         }
     }
 
-    // ───────────────────────────── синхронизация между устройствами ─────────────────────────────
+    // ───────────────────────────── sync between devices ─────────────────────────────
 
     /// <summary>
-    /// Удаляет профиль со всеми данными (спросили раньше). Открытый — сначала переключает на основной. Пока ждали, его открыли снова (или как раз
-    /// открывают) — не удаляется, об этом говорится; false — не удалён.
+    /// Deletes a profile with all data (asked earlier). The open one — first switches to the main one. While waiting, it was opened again (or is being
+    /// opened) — not deleted, and this is said; false — not deleted.
     /// </summary>
     internal static async Task<bool> DeleteProfileAsync(ProfileInfo p)
     {
         if (p.IsDefault || App.IsSwitching) return false;
         if (p == Session.Profile && Session.Config.Profiles.FirstOrDefault(x => x.IsDefault) is { } main)
             await App.SwitchProfileAsync(main);
-        await ProfileSealing.WaitAsync(p.Id); // долго: пока движок завершается, профили можно переключать
+        await ProfileSealing.WaitAsync(p.Id); // long: profiles can be switched while the engine finishes
         var deleted = false;
-        await App.RunAloneAsync(async () => // отсюда его уже никто не откроет
+        await App.RunAloneAsync(async () => // from here nobody can open it any more
         {
             if (p == Session.Profile || !Session.Config.Profiles.Contains(p)) return;
-            await ProfileSealing.WaitAsync(p.Id); // успели открыть и закрыть ещё раз
-            // Его движок — фоновый, вкладок или только что закрытого профиля — отпускает папку до удаления: занятая не удалилась бы.
+            await ProfileSealing.WaitAsync(p.Id); // it may have been opened and closed once more
+            // Its engine — a background one, of tabs or of a just closed profile — releases the folder before deletion: a busy one would not be deleted.
             await BackgroundProfiles.StopAsync(p.Id);
             await OtherProfiles.CloseAsync(p);
             await SyncHub.PauseAsync();
@@ -170,7 +170,7 @@ public sealed partial class MainWindow
             deleted = true;
             await Task.Run(() =>
             {
-                VaultFiles.DiscardPending(p.Id); // незаписанный сеанс не должен вернуть удалённые файлы
+                VaultFiles.DiscardPending(p.Id); // an unwritten session must not bring back deleted files
                 ProfileStore.DeleteAll(p);
             });
         });
@@ -180,13 +180,13 @@ public sealed partial class MainWindow
         return deleted;
     }
 
-    /// <summary>Настройки, которые ещё не применились (бегунок двигают прямо сейчас), — применить до прихода чужих.</summary>
+    /// <summary>Settings not applied yet (the slider is being moved right now) — apply before others' arrive.</summary>
     internal static void FlushPendingSettings()
     {
         foreach (var w in All.ToList()) w.ApplyPendingSettings();
     }
 
-    /// <summary>С другого устройства пришли настройки (уже в Session.Ui): перерисовать окна, панели и открытую страницу настроек.</summary>
+    /// <summary>Settings arrived from another device (already in Session.Ui): redraw windows, panels and the open settings page.</summary>
     internal static void SettingsSynced(HashSet<string> names)
     {
         Session.SaveSoon();
@@ -203,13 +203,13 @@ public sealed partial class MainWindow
         foreach (var w in All.ToList()) w._settingsPage?.RefreshPage();
     }
 
-    /// <summary>Имя или аватарка открытого профиля пришли с другого устройства.</summary>
+    /// <summary>The name or avatar of the open profile arrived from another device.</summary>
     internal static void ShowSynced(ProfileInfo p)
     {
         foreach (var w in All.ToList()) w.ShowProfileBadge(p);
     }
 
-    /// <summary>Сменились цвет, имя или аватарка какого-то профиля: перерисовать его вкладки в чужих окнах и его собственные окна.</summary>
+    /// <summary>A profile's color, name or avatar changed: redraw its tabs in others' windows and its own windows.</summary>
     internal static void RefreshTabOwners()
     {
         foreach (var w in All.ToList())
@@ -219,14 +219,14 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Пришли значки сайтов и закладок: перечитать и перерисовать.</summary>
+    /// <summary>Site and bookmark icons arrived: reread and redraw.</summary>
     internal static void IconsSynced()
     {
         Icons.Reset();
         foreach (var w in All.ToList()) w.RenderBookmarks(force: true);
     }
 
-    /// <summary>Что перестроить в этом окне после изменения настроек.</summary>
+    /// <summary>What to rebuild in this window after a settings change.</summary>
     private void ApplyUiToWindow(HashSet<string> names)
     {
         if (_closed) return;
@@ -239,7 +239,7 @@ public sealed partial class MainWindow
             ApplySidebar();
         if (Any(names, "TabText", "TabActiveColor", "FrameColor", "TabWidth", "TabHeight", "TabRadius", "TabReactions", "SpecialTabs", "BookmarkIconPx"))
         {
-            Root.RowDefinitions[0].Height = new GridLength(_strip.RowHeight); // высота шапки — по вкладкам
+            Root.RowDefinitions[0].Height = new GridLength(_strip.RowHeight); // header height follows the tabs
             SizeTitleButtons();
             _strip.RefreshAll();
             SizeDeviceButton();
@@ -260,7 +260,7 @@ public sealed partial class MainWindow
         if (Any(names, "Download")) UpdateDownloadsButton();
     }
 
-    /// <summary>Ширина, выравнивание и значки боковой панели.</summary>
+    /// <summary>Width, alignment and icons of the sidebar.</summary>
     private void ApplySidebar()
     {
         var width = SidebarHasApps ? Math.Clamp(_ui.SidebarWidth, 44, 120) * Math.Clamp(_ui.SidebarScale, 0.5, 3) : 44;
@@ -278,7 +278,7 @@ public sealed partial class MainWindow
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateCaption);
     }
 
-    /// <summary>Сочетание «мгновенно на основной профиль» — заново после смены в настройках.</summary>
+    /// <summary>The "instantly to main profile" shortcut — again after a change in settings.</summary>
     private void ApplyProfileHotkey()
     {
         if (_profileKey != null) Root.KeyboardAccelerators.Remove(_profileKey);
@@ -294,7 +294,7 @@ public sealed partial class MainWindow
         _profileKey = a;
     }
 
-    /// <summary>После экспорта или импорта данных новый запуск показывает итог окном.</summary>
+    /// <summary>After a data export or import the new launch shows the result in a window.</summary>
     private async Task ShowTransferResultAsync()
     {
         try
@@ -303,13 +303,13 @@ public sealed partial class MainWindow
             if (!File.Exists(file)) return;
             var lines = File.ReadAllText(file).Split('\n', 2);
             File.Delete(file);
-            // Запуск «свёрнутым в трей» — итог отдельным окном поверх всех, браузер не вытаскивается (как в WPF-версии).
+            // Launch "minimized to tray" — the result is a separate window on top of all, the browser is not pulled out (as in the WPF version).
             await Notice.Info(lines[0].Trim(), lines.Length > 1 ? lines[1].Trim() : "");
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    // ───────────────────────────── то, что настройки умеют делать с браузером ─────────────────────────────
+    // ───────────────────────────── what settings can do with the browser ─────────────────────────────
 
     private sealed class SettingsHost(MainWindow w) : ISettingsHost
     {
@@ -339,7 +339,7 @@ public sealed partial class MainWindow
 
         public void ShowOnTablo(System.Text.Json.Nodes.JsonObject show)
         {
-            // Единственная стартовая уже загружена — сообщение ей, иначе просьбу получит страница, которая сейчас откроется.
+            // The only start page is already loaded — send it a message, otherwise the page about to open gets the request.
             if (w._ui.StartMode == StartTabMode.Single && TabloPage.IsPage(w.StartUrl))
             {
                 TabloPage.Show(w._homeReady ? w._home?.CoreWebView2 : null, show);
@@ -396,7 +396,7 @@ public sealed partial class MainWindow
             catch (Exception ex) { Journal.Log(ex); }
         }
 
-        /// <summary>Экспорт и импорт делает отдельный запуск программы, когда эта копия и её движок закрылись.</summary>
+        /// <summary>Export and import are done by a separate launch of the program once this copy and its engine have closed.</summary>
         private static void Restart(string command, string path)
         {
             if (Environment.ProcessPath is not { } exe) return;
@@ -488,7 +488,7 @@ public sealed partial class MainWindow
         {
             if (p.Color == color) return;
             p.Color = color;
-            // У профиля с картинкой цвет на значке не виден — не перечитывать её на каждое движение в палитре.
+            // A profile with a picture does not show color on its icon — do not reread it on every palette movement.
             if (p == Session.Profile && !File.Exists(ProfileStore.AvatarPath(p.Id))) ShowSynced(p);
             RefreshTabOwners();
             Session.SaveSoon();

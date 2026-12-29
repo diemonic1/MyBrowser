@@ -1,6 +1,6 @@
 namespace MyBrowser.UnitTests;
 
-/// <summary>Перевод страниц: метки вокруг ссылок и язык текста (определяет Windows, без сети).</summary>
+/// <summary>Page translation: marks around links and the language of a text (determined by Windows, without a network).</summary>
 public class TranslationTests
 {
     private static TextPart Bare(string s) => new(s, true, false);
@@ -8,14 +8,14 @@ public class TranslationTests
     private static TextPart Code(string s) => new(s, false, true);
 
     [Fact]
-    public void Фраза_из_одного_куска()
+    public void Phrase_of_one_piece()
     {
         Assert.Equal("a &lt;b&gt; &amp; c<br>d", GoogleTranslator.Encode([Bare("  a <b> & c\nd ")]));
         Assert.Equal(["  Привет, «мир» "], GoogleTranslator.Decode([Bare("  Hello ")], "Привет, &laquo;мир&#187;"));
     }
 
     [Fact]
-    public void Ссылка_остаётся_на_своих_словах()
+    public void Link_stays_on_its_words()
     {
         TextPart[] parts = [Bare("Read "), Link("the docs"), Bare(" first.")];
         Assert.Equal("<a i=0>Read </a><a i=1>the docs</a><a i=2> first.</a>", GoogleTranslator.Encode(parts));
@@ -24,12 +24,12 @@ public class TranslationTests
     }
 
     [Fact]
-    public void Переводчик_поменял_слова_местами() =>
+    public void Translator_swapped_words() =>
         Assert.Equal(["", "Красная машина", " Джона"],
             GoogleTranslator.Decode([Bare("John's "), Link("red car"), Bare("")], "<a i=1>Красная машина</a> <a i=0>Джона</a>"));
 
     [Fact]
-    public void Код_не_переводится() =>
+    public void Code_is_not_translated() =>
         Assert.Equal(["Запустите ", "npm install", " сейчас"],
             GoogleTranslator.Decode([Bare("Run "), Code("npm install"), Bare(" now")], "<a i=0>Запустите</a> <a i=1>установку npm</a> <a i=2>сейчас</a>"));
 
@@ -40,7 +40,7 @@ public class TranslationTests
     [InlineData("<a i=1>x")]
     [InlineData("</a></a><b>")]
     [InlineData("<a i=99999999999>x</a>")]
-    public void Испорченные_метки_не_теряют_куски(string html) =>
+    public void Broken_marks_do_not_lose_pieces(string html) =>
         Assert.Equal(3, GoogleTranslator.Decode([Bare("a "), Link("b"), Bare(" c")], html).Length);
 
     [Theory]
@@ -49,7 +49,7 @@ public class TranslationTests
     [InlineData("nb", "no")]
     [InlineData("zh_CN", "zh")]
     [InlineData(null, "")]
-    public void Короткий_код_языка(string? tag, string expected) => Assert.Equal(expected, PageLanguage.Short(tag));
+    public void Short_language_code(string? tag, string expected) => Assert.Equal(expected, PageLanguage.Short(tag));
 
     private const string English = "This is a fairly long English sentence about nothing at all, written only for this check";
     private const string Russian = "Это довольно длинное русское предложение ни о чём, написанное только для этой проверки";
@@ -59,14 +59,14 @@ public class TranslationTests
     [InlineData(Russian, "ru")]
     [InlineData("Це досить довге речення українською мовою, написане лише для цієї перевірки", "uk")]
     [InlineData("  ", null)]
-    public void Windows_узнаёт_язык_текста(string text, string? expected) => Assert.Equal(expected, PageLanguage.Detect(text));
+    public void Windows_recognizes_the_language_of_a_text(string text, string? expected) => Assert.Equal(expected, PageLanguage.Detect(text));
 
     [Fact]
-    public void Перевод_предлагается_только_для_чужого_языка()
+    public void Translation_is_offered_only_for_a_foreign_language()
     {
-        Assert.Equal("en", PageLanguage.Foreign([English, English], "ru", "ru")); // атрибут lang у страницы неверный
+        Assert.Equal("en", PageLanguage.Foreign([English, English], "ru", "ru")); // the page's lang attribute is wrong
         Assert.Null(PageLanguage.Foreign([Russian, Russian], "en", "ru"));
-        Assert.Null(PageLanguage.Foreign([Russian, English], null, "ru")); // русский сайт с английскими вставками
-        Assert.Null(PageLanguage.Foreign(["OK", "Menu"], "en", "ru")); // текста мало
+        Assert.Null(PageLanguage.Foreign([Russian, English], null, "ru")); // a Russian site with English insertions
+        Assert.Null(PageLanguage.Foreign(["OK", "Menu"], "en", "ru")); // too little text
     }
 }

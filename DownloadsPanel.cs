@@ -16,8 +16,8 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Менеджер загрузок (как DownloadsPopup и DownloadsView WPF-версии): карточка в правом верхнем углу страницы, под кнопкой загрузок.
-/// Слой растянут на всю страницу: щелчок мимо карточки закрывает её. Строки живут, только пока карточка открыта.
+/// Download manager (like DownloadsPopup and DownloadsView of the WPF version): a card in the top right corner of the page, under the downloads button.
+/// The layer covers the whole page: a click outside the card closes it. Rows live only while the card is open.
 /// </summary>
 public sealed class DownloadsPanel : Grid
 {
@@ -40,10 +40,10 @@ public sealed class DownloadsPanel : Grid
     private readonly Func<DownloadList> _downloads;
     private DownloadList? _shown;
     public bool IsOpen => Visibility == Visibility.Visible;
-    /// <summary>Нажали «Показать в папке» и т. п. — карточка закрывается.</summary>
+    /// <summary>"Show in folder" and the like was clicked: the card closes.</summary>
     public event Action? Closed;
 
-    /// <param name="list">Чьи загрузки показывать: открытого профиля или сессии инкогнито. Меняется, только пока список закрыт.</param>
+    /// <param name="list">Whose downloads to show: the open profile's or the incognito session's. Changes only while the list is closed.</param>
     public DownloadsPanel(Window owner, Func<DownloadList> list)
     {
         _owner = owner;
@@ -91,7 +91,7 @@ public sealed class DownloadsPanel : Grid
         };
         Grid.SetRow(scroll, 1);
         root.Children.Add(scroll);
-        // Внизу — вход в раздел настроек «Загрузки» (папка, «спрашивать куда», кнопка), как в WPF-версии.
+        // At the bottom, a way into the "Downloads" settings section (folder, "ask where", button), as in the WPF version.
         var settings = LinkButton(L.T("downloads.settings"), () => { Hide(); SettingsRequested?.Invoke(); });
         settings.HorizontalAlignment = HorizontalAlignment.Left;
         settings.Height = 22;
@@ -119,12 +119,12 @@ public sealed class DownloadsPanel : Grid
     private UiSettings? _ui;
     private const double MinW = 320, MinH = 200;
 
-    /// <summary>Нажали «Настройки загрузок» внизу карточки.</summary>
+    /// <summary>"Download settings" at the bottom of the card was clicked.</summary>
     public event Action? SettingsRequested;
 
     /// <summary>
-    /// Ручки размера: левый и нижний края и левый нижний угол (карточка привязана к кнопке справа сверху, как менеджер расширений).
-    /// Размер запоминается в настройках (DownloadsWidth/Height), как у окна загрузок WPF-версии.
+    /// Resize handles: left and bottom edges and the bottom left corner (the card is anchored to the button at the top right, like the extension manager).
+    /// The size is remembered in settings (DownloadsWidth/Height), like the download window of the WPF version.
     /// </summary>
     private void AddGrips()
     {
@@ -165,7 +165,7 @@ public sealed class DownloadsPanel : Grid
         Session.SaveSoon();
     }
 
-    /// <summary>Сколько места карточке на странице.</summary>
+    /// <summary>How much space the card has on the page.</summary>
     private (double W, double H) Limits() =>
         (ActualWidth - _host.Margin.Right - 8, ActualHeight - _host.Margin.Top - 12);
 
@@ -197,7 +197,7 @@ public sealed class DownloadsPanel : Grid
         return b;
     }
 
-    // ───────────────────────────── показ ─────────────────────────────
+    // ───────────────────────────── show ─────────────────────────────
 
     public void Show(UiSettings ui)
     {
@@ -210,7 +210,7 @@ public sealed class DownloadsPanel : Grid
         Fill();
         _shown = _downloads();
         _shown.Items.CollectionChanged += ItemsChanged;
-        _shown.CheckFiles(); // на месте ли скачанные файлы — в фоне
+        _shown.CheckFiles(); // whether downloaded files are still there, in the background
         Motion.SetOpacity(_card, 0);
         Motion.SetTranslation(_card, new System.Numerics.Vector3(0, -8, 0));
         Motion.Fade(_card, 1, Motion.Show);
@@ -220,7 +220,7 @@ public sealed class DownloadsPanel : Grid
     public void Hide()
     {
         if (!IsOpen) return;
-        // Именно с того списка, что показывали: окно уже могло перейти к загрузкам другого владельца.
+        // Exactly the list that was shown: the window may already have moved to another owner's downloads.
         if (_shown != null) _shown.Items.CollectionChanged -= ItemsChanged;
         _shown = null;
         foreach (var u in _unsubscribe) u();
@@ -231,7 +231,7 @@ public sealed class DownloadsPanel : Grid
         Closed?.Invoke();
     }
 
-    /// <summary>Несколько правок подряд (очистка, повтор) — одно обновление списка.</summary>
+    /// <summary>Several edits in a row (clear, retry) mean one list update.</summary>
     private void ItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (_pending) return;
@@ -239,7 +239,7 @@ public sealed class DownloadsPanel : Grid
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { _pending = false; if (IsOpen) Fill(); });
     }
 
-    /// <summary>Строки по загрузкам не пересоздаются при каждой правке списка — только новые; лишние уходят.</summary>
+    /// <summary>Download rows are not recreated on every list change, only new ones; extra ones are removed.</summary>
     private void Fill()
     {
         var target = new List<UIElement>();
@@ -261,7 +261,7 @@ public sealed class DownloadsPanel : Grid
         }
     }
 
-    // ───────────────────────────── строка ─────────────────────────────
+    // ───────────────────────────── row ─────────────────────────────
 
     private FrameworkElement Row(DownloadRecord d)
     {
@@ -285,10 +285,10 @@ public sealed class DownloadsPanel : Grid
         nameLine.Children.Add(name);
         info.Children.Add(nameLine);
         Hint.Attach(dot, L.T("downloads.new_file_tip"), _owner, HintSide.Below);
-        Hint.Attach(name, () => d.Path, _owner, () => HintSide.Below); // полный путь файла
+        Hint.Attach(name, () => d.Path, _owner, () => HintSide.Below); // full file path
         var status = new TextBlock { FontSize = 12, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Look.UiFont };
         info.Children.Add(status);
-        // Полоска: две доли строки — скачанное и остаток.
+        // Bar: two parts of the row, downloaded and remaining.
         var bar = new Grid { Height = 4, Margin = new Thickness(0, 5, 0, 0), Background = new SolidColorBrush(Track), CornerRadius = new CornerRadius(2) };
         var done = new ColumnDefinition { Width = new GridLength(0, GridUnitType.Star) };
         var rest = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
@@ -297,7 +297,7 @@ public sealed class DownloadsPanel : Grid
         var fill = new Border { Background = new SolidColorBrush(NewDot), CornerRadius = new CornerRadius(2) };
         bar.Children.Add(fill);
         info.Children.Add(bar);
-        // Размер неизвестен — бегущая полоска: видно, что загрузка идёт, а не стоит.
+        // Size unknown: a running bar, so it is visible that the download goes on and is not stuck.
         var busy = new ProgressBar
         {
             IsIndeterminate = true, Height = 4, MinHeight = 4, Margin = new Thickness(0, 5, 0, 0), Foreground = new SolidColorBrush(NewDot),
@@ -358,7 +358,7 @@ public sealed class DownloadsPanel : Grid
             }
             row.Opacity = 1;
         }
-        // Подписка — только пока карточка открыта: загрузки живут всё время работы программы.
+        // Subscribed only while the card is open: downloads live as long as the program runs.
         PropertyChangedEventHandler changed = (_, e) =>
         {
             if (e.PropertyName is nameof(DownloadRecord.StatusText) or nameof(DownloadRecord.IsNew) or nameof(DownloadRecord.FileExists)
@@ -413,7 +413,7 @@ public sealed class DownloadsPanel : Grid
     }
 }
 
-/// <summary>Значки типов файлов из Windows (по расширению; сам файл может ещё не существовать).</summary>
+/// <summary>File type icons from Windows (by extension; the file itself may not exist yet).</summary>
 public static class FileIcons
 {
     private static readonly Dictionary<string, ImageSource?> Cache = new(StringComparer.OrdinalIgnoreCase);
@@ -445,7 +445,7 @@ public static class FileIcons
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hdc);
 
-    /// <summary>Значок типа файла (null — не получилось, строка покажет пустое место).</summary>
+    /// <summary>File type icon (null: failed, the row shows an empty place).</summary>
     public static ImageSource? For(string path)
     {
         var ext = System.IO.Path.GetExtension(path);
@@ -467,7 +467,7 @@ public static class FileIcons
         return Cache[ext] = result;
     }
 
-    /// <summary>Значок рисуется в 32-битную картинку с прозрачностью и переносится в WinUI.</summary>
+    /// <summary>The icon is drawn into a 32-bit picture with transparency and moved into WinUI.</summary>
     private static WriteableBitmap? ToBitmap(IntPtr icon, int size)
     {
         var dc = CreateCompatibleDC(IntPtr.Zero);

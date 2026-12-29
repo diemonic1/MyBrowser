@@ -14,7 +14,7 @@ public class IncognitoExtensionTests
     }
 
     [Fact]
-    public void По_умолчанию_расширение_в_инкогнито_не_разрешено()
+    public void By_default_an_extension_is_not_allowed_in_incognito()
     {
         Assert.False(new ExtensionProfileState { Enabled = true }.Incognito);
         Assert.False(JsonSerializer.Deserialize<ExtensionProfileState>("""{"Enabled":true}""")!.Incognito);
@@ -22,7 +22,7 @@ public class IncognitoExtensionTests
     }
 
     [Fact]
-    public void Работает_только_включённое_и_разрешённое()
+    public void Only_enabled_and_allowed_one_works()
     {
         Assert.True(IncognitoExtensions.IsAllowed(new() { Enabled = true, Incognito = true }, forbids: false));
         Assert.False(IncognitoExtensions.IsAllowed(new() { Enabled = false, Incognito = true }, forbids: false));
@@ -32,7 +32,7 @@ public class IncognitoExtensionTests
     }
 
     [Fact]
-    public void Способ_хранения_сессии_зависит_от_разрешений()
+    public void Session_storage_method_depends_on_permissions()
     {
         Assert.True(IncognitoExtensions.AnyAllowed(Profile((A, true, false), (B, true, true)), Free));
         Assert.False(IncognitoExtensions.AnyAllowed(Profile((B, true, true)), _ => true));
@@ -44,7 +44,7 @@ public class IncognitoExtensionTests
     }
 
     [Fact]
-    public void Сессия_повторяет_профиль_а_профиль_не_меняется()
+    public void Session_repeats_the_profile_and_the_profile_does_not_change()
     {
         var profile = Profile((A, true, true), (B, true, false));
         var session = new Dictionary<string, ExtensionProfileState>();
@@ -58,11 +58,11 @@ public class IncognitoExtensionTests
 
         profile.Extensions[A].Incognito = false;
         Assert.True(IncognitoExtensions.Apply(session, profile, Free));
-        Assert.True(session[A] is { Enabled: false, Hidden: true }); // убирается вместе с данными
+        Assert.True(session[A] is { Enabled: false, Hidden: true }); // removed together with the data
     }
 
     [Fact]
-    public void Другой_профиль_со_своими_разрешениями()
+    public void Another_profile_with_its_own_permissions()
     {
         var session = new Dictionary<string, ExtensionProfileState>();
         IncognitoExtensions.Apply(session, Profile((A, true, true)), Free);
@@ -74,7 +74,7 @@ public class IncognitoExtensionTests
     }
 
     [Fact]
-    public void Запрет_инкогнито_в_манифесте()
+    public void Incognito_ban_in_the_manifest()
     {
         ManifestInfo Read(string extra)
         {
@@ -90,23 +90,23 @@ public class IncognitoExtensionTests
     private static string Data(string dir, string kind = "Local Extension Settings") => Path.Combine(dir, kind, A);
 
     [Fact]
-    public void Данные_расширения_копируются_а_профиль_только_читается()
+    public void Extension_data_is_copied_and_the_profile_is_only_read()
     {
         var (from, to) = (TestData.NewFolder(), TestData.NewFolder());
         TestData.WriteText(Data(from), "CURRENT", "MANIFEST-1");
         TestData.WriteText(Data(from), "LOCK", "");
-        TestData.WriteText(Data(from), "000003.log", "настройки");
-        TestData.WriteText(Data(to), "старое.ldb", "чужое");
-        // Файл открыт движком: читать его это не мешает.
+        TestData.WriteText(Data(from), "000003.log", "settings");
+        TestData.WriteText(Data(to), "old.ldb", "foreign");
+        // The file is opened by the engine: that does not prevent reading it.
         using (var live = new FileStream(Path.Combine(Data(from), "000003.log"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete))
             Assert.True(ExtensionImport.CopyData(from, A, to));
         Assert.Equal(["000003.log", "CURRENT"], Directory.GetFiles(Data(to)).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal));
-        Assert.Equal("настройки", File.ReadAllText(Path.Combine(Data(to), "000003.log")));
+        Assert.Equal("settings", File.ReadAllText(Path.Combine(Data(to), "000003.log")));
         Assert.Equal(3, Directory.GetFiles(Data(from)).Length);
     }
 
     [Fact]
-    public void Нечего_копировать_или_слишком_много_остаётся_пусто()
+    public void Nothing_to_copy_or_too_much_stays_empty()
     {
         var (from, to) = (TestData.NewFolder(), TestData.NewFolder());
         Assert.False(ExtensionImport.CopyData(from, A, to));
@@ -117,7 +117,7 @@ public class IncognitoExtensionTests
     }
 
     [Fact]
-    public void Занятый_файл_не_оставляет_половины_копии()
+    public void Locked_file_does_not_leave_half_of_the_copy()
     {
         var (from, to) = (TestData.NewFolder(), TestData.NewFolder());
         TestData.WriteText(Data(from), "000003.log", "a");
@@ -128,7 +128,7 @@ public class IncognitoExtensionTests
     }
 
     [Fact]
-    public void Остатки_данных_убираются_перед_установкой()
+    public void Data_leftovers_are_removed_before_installation()
     {
         var to = TestData.NewFolder();
         TestData.WriteText(Data(to, "Sync Extension Settings"), "000003.log", "a");
@@ -137,21 +137,21 @@ public class IncognitoExtensionTests
     }
 
     [Fact]
-    public void Из_метки_файла_уходят_адреса_а_предупреждение_остаётся()
+    public void Addresses_leave_the_file_mark_and_the_warning_stays()
     {
-        var file = TestData.NewFile("f.zip", "данные");
+        var file = TestData.NewFile("f.zip", "data");
         var mark = file + ":Zone.Identifier";
-        Assert.True(ZoneMark.RemoveAddresses(file)); // метки нет — новой не появляется
+        Assert.True(ZoneMark.RemoveAddresses(file)); // no mark — no new one appears
         Assert.False(File.Exists(mark));
         File.WriteAllText(mark, "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://a.ru/page\r\nHostUrl=https://a.ru/f.zip?token=1\r\n");
         Assert.True(ZoneMark.RemoveAddresses(file));
         Assert.Equal("[ZoneTransfer]\r\nZoneId=3\r\n", File.ReadAllText(mark));
-        Assert.Equal("данные", File.ReadAllText(file));
-        Assert.True(ZoneMark.RemoveAddresses(file + ".нет"));
+        Assert.Equal("data", File.ReadAllText(file));
+        Assert.True(ZoneMark.RemoveAddresses(file + ".none"));
     }
 
     [Fact]
-    public void Не_вышло_почистить_метка_прежняя()
+    public void Failed_cleanup_leaves_the_mark_as_it_was()
     {
         var file = TestData.NewFile("f.exe", "x");
         var mark = file + ":Zone.Identifier";
@@ -167,5 +167,5 @@ public class IncognitoExtensionTests
     [InlineData("[ZoneTransfer]\r\nHostUrl=https://a.ru", "3")]
     [InlineData("[ZoneTransfer]\r\nZoneId=0", "3")]
     [InlineData("", "3")]
-    public void Зона_метки_не_слабее_интернета(string before, string zone) => Assert.Equal("[ZoneTransfer]\r\nZoneId=" + zone + "\r\n", ZoneMark.Clean(before));
+    public void Mark_zone_is_not_weaker_than_internet(string before, string zone) => Assert.Equal("[ZoneTransfer]\r\nZoneId=" + zone + "\r\n", ZoneMark.Clean(before));
 }

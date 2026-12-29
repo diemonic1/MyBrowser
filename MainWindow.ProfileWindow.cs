@@ -6,23 +6,23 @@ using Windows.UI;
 
 namespace MyBrowser.Next;
 
-// Окно другого профиля (docs/ARCHITECTURE.md, п. 77): дополнительное окно, чей владелец страниц — OtherProfile.Context. «+», строка адреса, ссылки,
-// история и загрузки в нём — того профиля. Закладок, приложений, уведомлений, расширений и синхронизации нет; настройки открываются в обычном окне.
-// Окно, как и каждая его вкладка, само держит профиль; закрыли всё — профиль отпускается, с паролем — запечатывается. После перезапуска не возвращается.
+// Another profile's window (docs/ARCHITECTURE.md, item 77): an extra window whose page owner is OtherProfile.Context. "+", address bar, links,
+// history and downloads in it are that profile's. No bookmarks, apps, notifications, extensions or sync; settings open in a regular window.
+// The window, like each of its tabs, holds the profile itself; everything closed — the profile is released, sealed if it has a password. Not restored after restart.
 public sealed partial class MainWindow
 {
-    /// <summary>Окно другого профиля.</summary>
+    /// <summary>Another profile's window.</summary>
     internal bool IsOther => _owner?.Other != null;
 
-    /// <summary>Приложения этого окна: в окне другого профиля их нет — они открытого.</summary>
+    /// <summary>This window's apps: another profile's window has none — they belong to the open one.</summary>
     private IReadOnlyList<Site> AppsHere => IsOther || Session.Profile == null ? [] : Apps.All;
 
-    /// <summary>Чьим будет новое окно, открытое из этого: из окна другого профиля — его же; null — обычным.</summary>
+    /// <summary>Whose a new window opened from this one is: from another profile's window — the same; null — a regular one.</summary>
     private ProfileInfo? SameOwner => IsOther ? WindowContext.Profile : null;
 
-    // ───────────────────────────── открыть ─────────────────────────────
+    // ───────────────────────────── open ─────────────────────────────
 
-    /// <summary>«Открыть в другом окне» у профиля в меню: ещё одно окно этого профиля. Открытого — обычное, с паролем — сначала пароль.</summary>
+    /// <summary>"Open in another window" of a profile in the menu: one more window of that profile. Of the open one — a regular one, with a password — password first.</summary>
     private void OpenProfileWindow(ProfileInfo p)
     {
         if (App.IsExiting || App.IsSwitching || Session.Profile == null) return;
@@ -33,13 +33,13 @@ public sealed partial class MainWindow
 
     private async Task UnlockWindowAsync(ProfileInfo p)
     {
-        var seat = new object(); // держит профиль, пока у него нет ни окна, ни вкладки
+        var seat = new object(); // holds the profile while it has neither window nor tab
         try
         {
             if (await OtherProfiles.UnlockAsync(p, seat, forWindow: true) is not { Other: { } other } context) return;
             try
             {
-                // Пока вводили пароль, программу могли попросить выйти: тогда профиль просто запечатается.
+                // While the password was being typed, the program could be asked to exit: then the profile is just sealed.
                 if (!App.IsExiting && !context.IsClosed) OpenWindow(from: _closed ? null : this, profile: p);
             }
             finally { other.Leave(seat); }
@@ -47,7 +47,7 @@ public sealed partial class MainWindow
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Меню по правой кнопке на профиле. Прежнее меню к этому времени закрылось: два сразу WinUI не показывает.</summary>
+    /// <summary>Right-click menu on a profile. The previous menu has closed by then: WinUI does not show two at once.</summary>
     private void ShowProfileItemMenu(ProfileInfo p)
     {
         var (cursor, corner) = (Native.Cursor(), Native.ElementRect(Root, _hwnd));
@@ -62,14 +62,14 @@ public sealed partial class MainWindow
         });
     }
 
-    // ───────────────────────────── вид ─────────────────────────────
+    // ───────────────────────────── appearance ─────────────────────────────
 
     private Border? _ownerChip;
     private Grid _ownerChipBadge = null!;
     private TextBlock _ownerChipName = null!;
     private string _ownerShown = "";
 
-    /// <summary>Справа от строки адреса, на месте кнопок расширений, — чьё это окно: аватарка и имя на цвете профиля. Щелчок — меню профилей.</summary>
+    /// <summary>Right of the address bar, in place of extension buttons — whose window this is: avatar and name on the profile color. Click — profile menu.</summary>
     private void BuildOwnerChip(Grid bar)
     {
         if (!IsOther) return;
@@ -96,7 +96,7 @@ public sealed partial class MainWindow
         ShowOwner();
     }
 
-    /// <summary>Имя, цвет и аватарка профиля окна — такие, какие сейчас. Не менялись — ничего не перерисовывается.</summary>
+    /// <summary>The window profile's name, color and avatar — as they are now. Unchanged — nothing is redrawn.</summary>
     private void ShowOwner()
     {
         if (_owner is not { Other: not null, Profile: { } p } || _ownerChip == null) return;
@@ -117,10 +117,10 @@ public sealed partial class MainWindow
         if (_active == null) SetTitle(StartTitle);
     }
 
-    /// <summary>Заголовок окна со стартовой страницей: у окна другого профиля — его имя.</summary>
+    /// <summary>Title of a window with the start page: another profile's window shows its name.</summary>
     private string StartTitle => IsOther ? WindowContext.Name + TitleSuffix : "MyBrowser";
 
-    /// <summary>История другого профиля читается с диска, когда понадобится впервые: панель открывается, как только прочитана.</summary>
+    /// <summary>Another profile's history is read from disk when first needed: the panel opens once it is read.</summary>
     private async Task ShowHistoryWhenReadAsync()
     {
         try
@@ -132,9 +132,9 @@ public sealed partial class MainWindow
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    // ───────────────────────────── закрыть ─────────────────────────────
+    // ───────────────────────────── close ─────────────────────────────
 
-    /// <summary>Закрывает эти окна. Других на экране не осталось, а основное спрятано крестиком — оно показывается: иначе программа закрылась бы вместе с ними.</summary>
+    /// <summary>Closes these windows. No others left on screen and the primary one is hidden by the cross — it is shown: otherwise the program would close with them.</summary>
     private static void CloseWindows(List<MainWindow> windows)
     {
         if (windows.Count == 0) return;
@@ -147,8 +147,8 @@ public sealed partial class MainWindow
     private static List<MainWindow> WindowsOf(TabContext context) => All.Where(w => !w._closed && w._owner == context).ToList();
 
     /// <summary>
-    /// Движок профиля без пароля падает раз за разом: в его окнах больше ничего не открыть. Они закрываются, а их вкладки можно вернуть через
-    /// Ctrl+Shift+T в обычном окне.
+    /// The engine of a profile without a password crashes again and again: nothing more can be opened in its windows. They close, and their tabs can be restored with
+    /// Ctrl+Shift+T in a regular window.
     /// </summary>
     internal static void CloseBrokenWindows(TabContext context)
     {
@@ -165,15 +165,15 @@ public sealed partial class MainWindow
         if (window._closedTabs.Count > ClosedTabsMax) window._closedTabs.RemoveRange(0, window._closedTabs.Count - ClosedTabsMax);
     }
 
-    // ───────────────────────────── профиль делают основным ─────────────────────────────
+    // ───────────────────────────── the profile is made the main one ─────────────────────────────
 
     private static readonly WindowHandover Handover = new();
 
     private IEnumerable<BrowserTab> SavedTabs() => _strip.Tabs.Where(t => !t.IsSettings && IsSaved(t.Url));
 
     /// <summary>
-    /// Этот профиль сейчас откроется в обычных окнах: его собственные закрываются, а вкладки и места запоминаются до <see cref="RestoreWindows"/> — там
-    /// они вернутся обычными окнами. Без ожиданий: на экране одно сменяется другим.
+    /// This profile is about to open in regular windows: its own windows close, and tabs and places are remembered until <see cref="RestoreWindows"/> — there
+    /// they return as regular windows. No waits: one replaces the other on screen.
     /// </summary>
     internal static void HandOverWindows(ProfileInfo p)
     {
@@ -197,6 +197,6 @@ public sealed partial class MainWindow
         };
     }
 
-    /// <summary>Открыт другой профиль, а не тот, чьи окна закрыли: их вкладки — в Ctrl+Shift+T. С паролем — никуда.</summary>
+    /// <summary>A different profile was opened, not the one whose windows were closed: their tabs go to Ctrl+Shift+T. With a password — nowhere.</summary>
     private static void DropHandover() => RememberIn(Primary, Handover.Drop(Session.Config.Profiles).Where(t => t.Profile != Session.Profile));
 }

@@ -9,43 +9,43 @@ using Windows.Storage.Streams;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Меню правой кнопки на странице. Пункты — те же, что даёт движок (вместе с нашими: поиск, картинка, расширения), но
-/// рисует меню программа: в открытое меню движка ничего не добавить, а QR-коды ищутся, пока меню уже на экране.
-/// Нашлись — в самом низу появляется пункт «Найдены QR-коды», внутри по пункту на код: наведение обводит код на странице
-/// (<see cref="QrHighlight"/>), нажатие открывает ссылку, а остальные данные копирует.
-/// Выбранный пункт движка выполняет сам движок (SelectedCommandId), поэтому всё работает как в его собственном меню.
+/// Right-click menu on a page. The items are those the engine provides (with ours: search, picture, extensions), but
+/// the program draws the menu: nothing can be added to an open engine menu, and QR codes are searched while the menu is already on screen.
+/// If found, a "QR codes found" item appears at the very bottom, with an item per code inside: hover outlines the code on the page
+/// (<see cref="QrHighlight"/>), a press opens a link and copies other data.
+/// The chosen engine item is executed by the engine itself (SelectedCommandId), so everything works as in its own menu.
 /// </summary>
 public static class PageMenu
 {
-    /// <summary>Меню открыто: щелчок по нему не «мимо» попапа приложения.</summary>
+    /// <summary>The menu is open: a click on it is not a "miss" of the app popup.</summary>
     public static bool IsOpen { get; private set; }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CoreWebView2, List<CoreWebView2ContextMenuItem>> Items = new();
 
     /// <summary>
-    /// Страница просит меню: прежние свои пункты больше не нужны. Подключать раньше всех, кто пункты добавляет (в том числе расширений):
-    /// иначе очистка сотрёт значки и отпустит пункты уже нового меню.
+    /// The page asks for a menu: previous own items are no longer needed. Subscribe before everyone who adds items (extensions too):
+    /// otherwise the cleanup wipes the icons and releases items of the new menu.
     /// </summary>
     public static void Attach(CoreWebView2 cw) => cw.ContextMenuRequested += (_, _) => Begin(cw);
 
     private static void Begin(CoreWebView2 cw)
     {
         Items.GetOrCreateValue(cw).Clear();
-        Badges.Clear(); // меню на экране одно
+        Badges.Clear(); // only one menu on screen
         Locked.Clear();
     }
 
-    /// <summary>Значки своих пунктов (аватарки профилей, значки расширений) по номеру команды: движку их отдать нельзя, он знает только картинки.</summary>
+    /// <summary>Icons of own items (profile avatars, extension icons) by command number: they cannot be given to the engine, it knows only pictures.</summary>
     private static readonly Dictionary<int, Func<FrameworkElement>> Badges = new();
-    /// <summary>Пункты с замком: перед открытием спросят пароль.</summary>
+    /// <summary>Items with a lock: they ask for a password before opening.</summary>
     private static readonly HashSet<int> Locked = new();
 
     /// <summary>
-    /// Свой пункт меню. Создавать только так: пункт, на который в программе никто не ссылается, сборщик мусора убирает вместе с его
-    /// CustomItemSelected, хотя в меню он остаётся, — и нажатие на него иногда ничего не делало (docs/ARCHITECTURE.md, п. 52).
+    /// Own menu item. Create only this way: an item nobody in the program references is collected by the garbage collector together with its
+    /// CustomItemSelected although it stays in the menu, and pressing it sometimes did nothing (docs/ARCHITECTURE.md, item 52).
     /// </summary>
-    /// <param name="badge">Значок 16×16: готовый значок (<see cref="IconElement"/>) или любой элемент.</param>
-    /// <param name="locked">Справа — замок.</param>
+    /// <param name="badge">16×16 icon: a ready one (<see cref="IconElement"/>) or any element.</param>
+    /// <param name="locked">A lock on the right.</param>
     public static CoreWebView2ContextMenuItem Item(CoreWebView2 cw, string label, CoreWebView2ContextMenuItemKind kind, Func<FrameworkElement>? badge = null, bool locked = false)
     {
         var item = cw.Environment.CreateContextMenuItem(label, null, kind);
@@ -55,7 +55,7 @@ public static class PageMenu
         return item;
     }
 
-    /// <param name="ready">Пункты, которые дописываются не сразу (адрес картинки): меню ждёт их.</param>
+    /// <param name="ready">Items completed later (the picture URL): the menu waits for them.</param>
     public static async Task ShowAsync(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, FrameworkElement? view,
         Task ready, Action<string> openUrl, Action<string> copy)
     {
@@ -63,13 +63,13 @@ public static class PageMenu
         var shown = false;
         try
         {
-            // Снимок — сразу: на играющем видео код может исчезнуть через мгновение.
+            // Snapshot at once: on a playing video the code may vanish in a moment.
             var scan = ScanAsync(cw);
             var spelling = SpellingAsync(e);
             await ready;
             var fixes = await spelling;
-            await Task.Yield(); // остальные обработчики события (расширения) дописывают свои пункты
-            // Страницу негде показать — пусть меню рисует движок (Handled не ставим).
+            await Task.Yield(); // other event handlers (extensions) add their items
+            // Nowhere to show the page: let the engine draw the menu (Handled is not set).
             if (view?.XamlRoot == null || e.MenuItems.Count == 0) return;
 
             var flyout = new MenuFlyout { AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = false, MenuFlyoutPresenterStyle = PresenterStyle() };
@@ -85,7 +85,7 @@ public static class PageMenu
                 open = false;
                 IsOpen = false;
                 highlight.Clear();
-                // Щелчок по пункту и закрытие приходят в одном действии — выполняем после обоих.
+                // The click on an item and the closing come in one action; execute after both.
                 if (!view.DispatcherQueue.TryEnqueue(Finish)) Finish();
             };
 
@@ -93,7 +93,7 @@ public static class PageMenu
             {
                 try
                 {
-                    if (view.XamlRoot != null) view.Focus(FocusState.Programmatic); // «Вставить», эмодзи — туда, где был курсор
+                    if (view.XamlRoot != null) view.Focus(FocusState.Programmatic); // "Paste", emoji go where the cursor was
                     if (command >= 0) e.SelectedCommandId = command;
                 }
                 catch (Exception ex) { Journal.Log(ex); }
@@ -118,16 +118,16 @@ public static class PageMenu
     private static void Complete(Windows.Foundation.Deferral deferral)
     {
         try { deferral.Complete(); }
-        catch (Exception ex) { Journal.Log(ex); } // страницу закрыли, пока меню было открыто
+        catch (Exception ex) { Journal.Log(ex); } // the page was closed while the menu was open
     }
 
-    // ───────────────────────────── исправление ошибок ─────────────────────────────
+    // ───────────────────────────── spelling correction ─────────────────────────────
 
-    /// <summary>Пункт движка с вариантом исправления: подписи у него нет, варианты движок находит уже после события.</summary>
+    /// <summary>Engine item with a correction: it has no label, the engine finds the suggestions after the event.</summary>
     private static bool IsSpelling(CoreWebView2ContextMenuItem x) =>
         x.Name.Equals("spellcheck", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(x.Label);
 
-    /// <summary>Варианты исправления слова под курсором (движок его выделяет); null — слово без ошибки.</summary>
+    /// <summary>Correction suggestions for the word under the cursor (the engine selects it); null: the word has no error.</summary>
     private static async Task<List<string>?> SpellingAsync(CoreWebView2ContextMenuRequestedEventArgs e)
     {
         try
@@ -135,7 +135,7 @@ public static class PageMenu
             if (!e.MenuItems.Any(IsSpelling)) return null;
             var word = ExtensionMenus.Safe(() => e.ContextMenuTarget.SelectionText)?.Trim();
             if (word == null) return [];
-            // Обычно это десятки миллисекунд; дольше меню не ждёт.
+            // Usually tens of milliseconds; the menu waits no longer.
             return await SpellSuggestions.ForAsync(word, Windows.System.UserProfile.GlobalizationPreferences.Languages.ToList())
                 .WaitAsync(TimeSpan.FromSeconds(1));
         }
@@ -146,7 +146,7 @@ public static class PageMenu
         }
     }
 
-    /// <summary>Варианты — в самом верху меню, полужирным.</summary>
+    /// <summary>Suggestions at the very top of the menu, in semibold.</summary>
     private static void AddFixes(IList<MenuFlyoutItemBase> to, List<string> fixes, Action<string> choose)
     {
         if (fixes.Count == 0) to.Add(new MenuFlyoutItem { Text = L.T("page_menu.no_spelling"), IsEnabled = false });
@@ -159,14 +159,14 @@ public static class PageMenu
         to.Add(new MenuFlyoutSeparator());
     }
 
-    /// <summary>Вставляет текст вместо выделенного слова, как при наборе: сайт видит обычный ввод.</summary>
+    /// <summary>Inserts text instead of the selected word, as when typing: the site sees ordinary input.</summary>
     private static async Task ReplaceSelectionAsync(CoreWebView2 cw, string text)
     {
         try { await cw.CallDevToolsProtocolMethodAsync("Input.insertText", new System.Text.Json.Nodes.JsonObject { ["text"] = text }.ToJsonString()); }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    // ───────────────────────────── QR-коды ─────────────────────────────
+    // ───────────────────────────── QR codes ─────────────────────────────
 
     private static async Task<List<QrCode>> ScanAsync(CoreWebView2 cw)
     {
@@ -198,7 +198,7 @@ public static class PageMenu
             item.Click += (_, _) => choose(code);
             item.PointerEntered += (_, _) => highlight.Show(code);
             item.PointerExited += (_, _) => highlight.Clear(code);
-            item.GotFocus += (_, _) => highlight.Show(code); // стрелками с клавиатуры
+            item.GotFocus += (_, _) => highlight.Show(code); // keyboard arrows
             item.LostFocus += (_, _) => highlight.Clear(code);
             sub.Items.Add(item);
         }
@@ -206,7 +206,7 @@ public static class PageMenu
         flyout.Items.Add(sub);
     }
 
-    // ───────────────────────────── пункты движка ─────────────────────────────
+    // ───────────────────────────── engine items ─────────────────────────────
 
     private static void Fill(IList<MenuFlyoutItemBase> to, IEnumerable<CoreWebView2ContextMenuItem> from, Action<int> choose)
     {
@@ -244,9 +244,9 @@ public static class PageMenu
     }
 
     /// <summary>
-    /// Редкое — подальше: «Другие инструменты» движка встают прямо над «Проверить» (его нет — в конец), а «Сохранить как» и «Печать»
-    /// убираются внутрь. Переставляется уже готовое меню программы: список пунктов движка не трогаем. Нет «Других инструментов»
-    /// (меню ссылки, картинки, текста) — всё остаётся на местах.
+    /// Rare ones go further away: the engine's "More tools" goes right above "Inspect" (without it, to the end), and "Save as" and "Print"
+    /// move inside it. The ready program menu is rearranged: the engine's item list is not touched. Without "More tools"
+    /// (link, picture or text menus) everything stays in place.
     /// </summary>
     private static void TuckRare(IList<MenuFlyoutItemBase> items)
     {
@@ -267,14 +267,14 @@ public static class PageMenu
         if (inspect == null) items.Add(new MenuFlyoutSeparator());
         items.Insert(inspect == null ? items.Count : items.IndexOf(inspect), tools);
 
-        // На месте убранных пунктов остались лишние разделители: первый и подряд.
+        // Extra separators remain where items were removed: leading and consecutive ones.
         for (var i = items.Count - 1; i >= 0; i--)
             if (items[i] is MenuFlyoutSeparator && (i == 0 || items[i - 1] is MenuFlyoutSeparator)) items.RemoveAt(i);
     }
 
     /// <summary>
-    /// Ставит на место значка пункта готовый элемент. Свойство Icon принимает только значки (глиф, картинку), а аватарка — круг с картинкой или
-    /// буквой: пустой глиф держит место, а содержимое его поля меняется, когда пункт построен. Обычный значок ставится сразу.
+    /// Puts a ready element in place of the item's icon. The Icon property takes only icons (glyph, picture), while an avatar is a circle with a picture or
+    /// letter: an empty glyph holds the place and its field content is changed once the item is built. An ordinary icon is set at once.
     /// </summary>
     private static void SetBadge(MenuFlyoutItemBase item, Func<FrameworkElement> badge)
     {
@@ -296,7 +296,7 @@ public static class PageMenu
         };
     }
 
-    /// <summary>Замок справа, на месте сочетания клавиш: у этого поля своего шрифта значков нет, он ставится, когда пункт построен.</summary>
+    /// <summary>A lock on the right, in place of the shortcut: that field has no icon font of its own, it is set once the item is built.</summary>
     private static void SetLock(MenuFlyoutItem item)
     {
         item.KeyboardAcceleratorTextOverride = "\uE72E";
@@ -318,16 +318,16 @@ public static class PageMenu
         return null;
     }
 
-    /// <summary>Подпись движка: «&amp;» перед буквой — её быстрая клавиша, «&amp;&amp;» — сам знак.</summary>
+    /// <summary>Engine label: "&amp;" before a letter marks its hotkey, "&amp;&amp;" is the sign itself.</summary>
     private static string Label(string label) => label.Replace("&&", "\u0001").Replace("&", "").Replace('\u0001', '&');
 
-    /// <summary>Значок расширения для его пункта; картинки нет — «кусочек пазла».</summary>
+    /// <summary>Extension icon for its item; without a picture, a "puzzle piece".</summary>
     internal static IconElement ExtensionIcon(ExtensionEntry e) =>
         ExtensionsHub.Icon(e) is { } image ? new ImageIcon { Source = image, Width = 16, Height = 16 } : Glyph("\uEA86");
 
     private static readonly Dictionary<string, ImageSource> Pictures = new();
 
-    /// <summary>Своя белая картинка пункта — Assets\menu-имя.png; ставится так же, как значки расширений. Файла нет — пункт без значка.</summary>
+    /// <summary>Own white item picture, Assets\menu-name.png; set the same way as extension icons. Without a file the item has no icon.</summary>
     internal static Func<FrameworkElement>? Picture(string name)
     {
         if (!Pictures.TryGetValue(name, out var image))
@@ -366,13 +366,13 @@ public static class PageMenu
         style.Setters.Add(new Setter(Control.BackgroundProperty, Look.Brush(Look.MenuBg)));
         style.Setters.Add(new Setter(Control.BorderBrushProperty, Look.Brush(Look.MenuBorder)));
         style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(10)));
-        style.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, 620d)); // ссылка из QR-кода видна целиком или почти
+        style.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, 620d)); // a link from a QR code is visible whole or nearly so
         return style;
     }
 
     /// <summary>
-    /// Точка меню на странице. Движок отдаёт её в пикселях экрана от угла страницы; если меню вызвали мышью, точнее сам
-    /// курсор (меню с клавиатуры открывается у выделения — там курсор далеко).
+    /// Menu point on the page. The engine gives it in screen pixels from the page corner; if the menu was called with the mouse, the cursor
+    /// itself is more precise (a keyboard menu opens at the selection, where the cursor is far).
     /// </summary>
     internal static Windows.Foundation.Point Place(CoreWebView2ContextMenuRequestedEventArgs e, FrameworkElement view)
     {

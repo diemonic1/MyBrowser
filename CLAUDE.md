@@ -1,52 +1,52 @@
 # MyBrowser
 
-WinUI 3 (.NET 9) + WebView2 браузер с закреплёнными сайтами-приложениями.
+A WinUI 3 (.NET 9) + WebView2 browser with pinned site apps.
 
-## Словарь понятий
+## Vocabulary
 
-Пользователь и код говорят одними словами — полный словарь в комментарии в начале `Core/Models.cs`. Коротко:
+The user and the code use the same words; the full vocabulary is in the comment at the start of `Core/Models.cs`. Briefly:
 
-- **Приложение** — закреплённый сайт (`PinnedSite`). Основные видны на панелях, дополнительные (`IsExtra`) — за кнопкой «⋯».
-- **Боковая панель** (боковая панель в браузере) — полоса с приложениями слева в окне браузера (`MainWindow`, `Sidebar`).
-- **Всплывающая панель** — панель с приложениями у края экрана (`EdgePanel`, управляет `EdgeController`).
-- **Попап приложения** — окно, в котором открывается приложение (`ServicePopup`); размеры и место запоминаются отдельно для открытия с боковой и со всплывающей панели (`PopupSource`).
-- **Отдельное окно** — раскладка попапа «Отдельным окном» (`AppWindow`), запоминает своё место (`PinnedSite.Window`).
-- **Вкладка** — обычная вкладка браузера (`BrowserTab`); стартовая вкладка как вкладка не рисуется.
-- **Табло** — встроенная стартовая страница (`TabloPage`, `Assets/tablo`): часы, поиск, плитки, обои. Показывается, если в настройках не указан другой адрес; её настройки хранятся в профиле.
-- **Уведомление** — всплывающее окно Windows от сайта (`ToastWindow`, `Notifier`).
-- **Профиль** — свой набор приложений, вкладок, закладок, истории, уведомлений и свой браузерный движок (`ProfileInfo`, `MainWindow.Profiles.cs`). Настройки интерфейса и панелей общие. У каждого свой цвет: выбранный или вычисленный по id (`ProfileColor`). Профиль с паролем хранится только зашифрованным (`ProfileVault`), пока открыт — в рабочей папке `Profiles\w-*`.
-- **Цвет профиля** — выбранный палитрой или, пока не выбран, постоянный из набора по id профиля; синхронизируется (`pcolor/<id>`).
-- **Инкогнито** — режим, после которого ничего не остаётся: одна сессия на все окна и вкладки (`IncognitoSession`), закрыли последнюю — папка движка удалена. Значок — улыбающаяся маска (`IncognitoMask`), обводка вкладки `#554AD9`, круг значка `#422FCB`. Расширения — только с галочкой «Разрешить в режиме инкогнито».
-- **Владелец страницы** — открытый профиль, другой профиль или инкогнито (`TabContext`, `PageStore`): туда страница и пишет историю, значки, загрузки.
-- **Особая вкладка** — вкладка, чей владелец не владелец окна: инкогнито или другой профиль в обычном окне. Из-за значка сайта выглядывает маска или аватарка, вокруг — обводка или полоса снизу (`Core/SpecialTab.cs`, `TabOwnerFrame`).
-- **Окно другого профиля** — отдельное окно, где всё — от профиля, который сейчас не открыт в программе (`MainWindow.ProfileWindow.cs`, `OtherProfile`).
-- **История** — посещённые страницы профиля (`BrowsingHistory`), кнопка под уведомлениями на боковой панели.
-- **Расширение** — расширение Chrome (папка `Extensions`). Файлы общие для всех профилей (библиотека `Store.Dir\extensions`, `ExtensionLibrary`), а вкл/выкл, закреплённые и данные расширений — свои у профиля (`ProfileData.Extensions`). Недостающие в WebView2 API (вкладки, значок, попапы, загрузки, уведомления) дают мост `Extensions/Bridge` и `ExtensionRuntime`.
-- **Перевод страницы** — кнопка «Перевести» между строкой адреса и расширениями (`PageTranslation`, `Core/Translation`); видна, если страница не на языке системы, стрелка — на какой язык.
-- **Менеджер расширений** — встроенный список расширений за кнопкой справа от строки адреса (`ExtensionsManagerPopup`); сам не расширение. Виды «Профессиональный» и «Компактный». Переключатель в шапке временно отключает все расширения и возвращает как было (`ProfileData.ExtensionsPaused`).
-- **Закреплённые расширения** — значки слева от кнопки менеджера (до 10, порядок перетаскиванием).
-- **Синхронизация** — одни и те же профили, приложения, закладки, история и настройки на всех устройствах через S3-хранилище пользователя (`Core/Sync`, `SyncHub`, раздел настроек «Синхронизация», значок на боковой панели). Каждое устройство пишет только свою папку в облаке и читает чужие; данные шифруются паролем синхронизации до отправки. Протокол для всех клиентов (и будущего Android) — `docs/SYNC.md`, устройство в этой программе — `docs/ARCHITECTURE.md`. Прежняя синхронизация закладок через расширение удалена, остался импорт из браузера.
+- **App** (приложение): a pinned site (`PinnedSite`). Main ones are shown on the panels, extra ones (`IsExtra`) are behind the "⋯" button.
+- **Sidebar** (боковая панель), the sidebar in the browser: the strip with apps on the left of the browser window (`MainWindow`, `Sidebar`).
+- **Edge panel** (всплывающая панель): a panel with apps at the screen edge (`EdgePanel`, managed by `EdgeController`).
+- **App popup** (попап приложения): the window in which an app opens (`ServicePopup`); size and position are remembered separately for opening from the sidebar and from the edge panel (`PopupSource`).
+- **Separate window** (отдельное окно): the "Separate window" popup layout (`AppWindow`), remembers its own position (`PinnedSite.Window`).
+- **Tab** (вкладка): an ordinary browser tab (`BrowserTab`); the start tab is not drawn as a tab.
+- **Tablo** (табло): the built-in start page (`TabloPage`, `Assets/tablo`): clock, search, tiles, wallpaper. Shown if no other address is set in settings; its settings are stored in the profile.
+- **Notification** (уведомление): a Windows popup window from a site (`ToastWindow`, `Notifier`).
+- **Profile** (профиль): its own set of apps, tabs, bookmarks, history, notifications and its own browser engine (`ProfileInfo`, `MainWindow.Profiles.cs`). Interface and panel settings are shared. Each has its own color: chosen or computed from the id (`ProfileColor`). A password-protected profile is stored only encrypted (`ProfileVault`), and while open it lives in the work folder `Profiles\w-*`.
+- **Profile color** (цвет профиля): chosen with the palette or, until chosen, a constant one from a set by profile id; it is synced (`pcolor/<id>`).
+- **Incognito** (инкогнито): a mode that leaves nothing behind: one session for all windows and tabs (`IncognitoSession`), when the last one is closed the engine folder is deleted. The icon is a smiling mask (`IncognitoMask`), tab outline `#554AD9`, badge circle `#422FCB`. Extensions only with the "Allow in Incognito mode" checkbox.
+- **Page owner** (владелец страницы): the open profile, another profile or incognito (`TabContext`, `PageStore`): that is where the page writes history, icons and downloads.
+- **Special tab** (особая вкладка): a tab whose owner is not the window's owner: incognito or another profile in an ordinary window. A mask or an avatar peeks out from behind the site icon, with an outline around or a stripe below (`Core/SpecialTab.cs`, `TabOwnerFrame`).
+- **Other profile's window** (окно другого профиля): a separate window where everything belongs to a profile that is not currently open in the program (`MainWindow.ProfileWindow.cs`, `OtherProfile`).
+- **History** (история): visited pages of the profile (`BrowsingHistory`), the button under notifications on the sidebar.
+- **Extension** (расширение): a Chrome extension (the `Extensions` folder). Files are shared by all profiles (the library `Store.Dir\extensions`, `ExtensionLibrary`), while on/off, pinned and extension data are per profile (`ProfileData.Extensions`). APIs missing in WebView2 (tabs, icon, popups, downloads, notifications) are provided by the `Extensions/Bridge` bridge and `ExtensionRuntime`.
+- **Page translation** (перевод страницы): the "Translate" button between the address bar and the extensions (`PageTranslation`, `Core/Translation`); visible if the page is not in the system language, the arrow chooses the target language.
+- **Extension manager** (менеджер расширений): the built-in extension list behind the button to the right of the address bar (`ExtensionsManagerPopup`); it is not an extension itself. "Professional" and "Compact" views. The switch in the header temporarily disables all extensions and restores them as they were (`ProfileData.ExtensionsPaused`).
+- **Pinned extensions** (закреплённые расширения): icons to the left of the manager button (up to 10, order by dragging).
+- **Sync** (синхронизация): the same profiles, apps, bookmarks, history and settings on all devices through the user's S3 storage (`Core/Sync`, `SyncHub`, the "Sync" settings section, the icon on the sidebar). Each device writes only its own folder in the cloud and reads the others'; data is encrypted with the sync password before sending. The protocol for all clients (and the future Android one) is `docs/SYNC.md`, the implementation in this program is in `docs/ARCHITECTURE.md`. The former bookmark sync through an extension has been removed, import from a browser remains.
 
-## Устройство репозитория
+## Repository layout
 
-- Корень — программа на **WinUI 3** (`MyBrowser.csproj`, Windows App SDK, без MSIX). Устройство программы, правила интерфейса и что выяснили пробами — `docs/ARCHITECTURE.md`.
-- `Core/` (`MyBrowser.Core.csproj`) — всё без интерфейса (модели, настройки, профили, закладки, история, перенос данных, библиотека расширений).
-  В `Core` нельзя ссылаться на WPF, WinUI и WebView2; что зависит от интерфейса — через `Core/Platform.cs`.
-- `Legacy/` — старая версия на WPF: хранится в git для сверки («как это было»), в сборку не входит (см. `Legacy/README.md`). Ничего нового туда не добавлять.
-- `run-tests.ps1`, `UnitTests/` — обычные тесты логики (без сети, на временных папках, ~20 с). Правка в `Core` — прогнать перед `release.ps1`; новая логика — добавить проверку.
-- `check-services.ps1`, `Tests/` — живая проверка внешних сервисов (перевод, подсказки, погода…): что отвалилось и почему. Новая привязка к сервису — добавить в `Tests/Checks.cs`.
-- `Locales/` — тексты программы по языкам. **В коде — никакого текста для человека, только ключ** (`L.T("…")`); правила — `docs/LOCALIZATION.md`.
-- `docs/LAUNCH.md` — команды запуска `MyBrowser.exe` с примерами (раскладка окон по мониторам).
-- `Assets/` — картинки и звуки, общие.
+- The root is the **WinUI 3** program (`MyBrowser.csproj`, Windows App SDK, without MSIX). How the program is built, interface rules and what experiments revealed: `docs/ARCHITECTURE.md`.
+- `Core/` (`MyBrowser.Core.csproj`): everything without an interface (models, settings, profiles, bookmarks, history, data transfer, extension library).
+  `Core` must not reference WPF, WinUI or WebView2; whatever depends on the interface goes through `Core/Platform.cs`.
+- `Legacy/`: the old WPF version: kept in git for comparison ("how it used to be"), not part of the build (see `Legacy/README.md`). Do not add anything new there.
+- `run-tests.ps1`, `UnitTests/`: ordinary logic tests (no network, on temporary folders, ~20 s). For a change in `Core`, run them before `release.ps1`; for new logic, add a check.
+- `check-services.ps1`, `Tests/`: a live check of external services (translation, suggestions, weather…): what broke and why. For a new binding to a service, add it to `Tests/Checks.cs`.
+- `Locales/`: the program's texts by language. **No text for humans in code, only a key** (`L.T("…")`); the rules are in `docs/LOCALIZATION.md`.
+- `docs/LAUNCH.md`: `MyBrowser.exe` launch commands with examples (window layout across monitors).
+- `Assets/`: pictures and sounds, shared.
 
-## Работа
+## Work
 
-- **После любых правок — сразу `release.ps1`**: штатно закрывает программу, собирает релиз в `publish` и запускает его на настоящих данных пользователя. Подробно — в `AGENTS.md` (обязательно прочитать).
-- **Пользователь проверил и всё хорошо — спросить, можно ли скопировать версию в его рабочую папку** `S:\Programs\14_Browsers\MyBrowser`; копировать только после согласия (порядок — в `AGENTS.md`).
-- Живое приложение курсором и скриншотами не гонять — в ответе перечислить, что проверить.
-- Все приложения и вкладки одного профиля используют один профиль WebView2 (`main`) в его папке, чтобы вход работал везде. У каждого профиля браузера своя папка движка (`ProfileStore.PlainWebDir`).
-- Все данные пользователя хранить только в `Store.Dir` (%APPDATA%\MyBrowser: общие настройки; данные профилей — в `profiles\<id>`) или `Store.WebDataDir` (%LOCALAPPDATA%\MyBrowser: профиль WebView2). Тогда они сами попадают в экспорт/импорт (`DataTransfer`). Кэши — в списке исключений `DataTransfer.SkipDirs`.
-- Программу не запускать напрямую из своей оболочки и не закрывать принудительно — только через `release.ps1` / `--exit` (причины — в `AGENTS.md`).
-- Закончив правку, коммитить и пушить — вместе с собранным `publish/MyBrowser.exe` (правила — в `AGENTS.md`). Новое о том, как устроена программа или что выяснили пробами, — дописывать в `docs/ARCHITECTURE.md`: пользователь очищает контекст между сессиями.
+- **After any change run `release.ps1` at once**: it closes the program the regular way, builds a release into `publish` and launches it on the user's real data. Details are in `AGENTS.md` (must read).
+- **When the user has checked and everything is fine, ask whether the version may be copied to their work folder** `S:\Programs\14_Browsers\MyBrowser`; copy only after consent (the procedure is in `AGENTS.md`).
+- Do not drive the live app with the cursor and screenshots; in the reply, list what to check.
+- All apps and tabs of one profile use one WebView2 profile (`main`) in its folder, so that sign-in works everywhere. Each browser profile has its own engine folder (`ProfileStore.PlainWebDir`).
+- Keep all user data only in `Store.Dir` (%APPDATA%\MyBrowser: shared settings; profile data is in `profiles\<id>`) or `Store.WebDataDir` (%LOCALAPPDATA%\MyBrowser: the WebView2 profile). Then it gets into export/import by itself (`DataTransfer`). Caches go into the exclusion list `DataTransfer.SkipDirs`.
+- Do not launch the program directly from your own shell and do not close it forcibly: only through `release.ps1` / `--exit` (reasons are in `AGENTS.md`).
+- Having finished a change, commit and push, together with the built `publish/MyBrowser.exe` (rules are in `AGENTS.md`). Add anything new about how the program is built or what experiments revealed to `docs/ARCHITECTURE.md`: the user clears the context between sessions.
 
 @AGENTS.md

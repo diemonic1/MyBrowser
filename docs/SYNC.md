@@ -1,488 +1,488 @@
-# Протокол синхронизации MyBrowser
+# MyBrowser sync protocol
 
-Документ для агента, который пишет ещё один клиент (в первую очередь Android). Здесь формат данных в облаке и правила слияния —
-всё, что должно совпадать у всех клиентов. Как это встроено в Windows-программу, — `ARCHITECTURE.md`, раздел «Синхронизация».
+A document for an agent writing one more client (first of all Android). It gives the data format in the cloud and the merge rules:
+everything that must match in all clients. How it is built into the Windows program is in `ARCHITECTURE.md`, the "Sync" section.
 
-- Проверочные примеры: `sync-vectors.json` рядом (получены из рабочего кода). Сначала добейся, чтобы на них проходили тесты, потом пиши остальное.
-- Образец: `Core/Sync/*.cs`, `SyncHub.cs` (класс `SyncHost`), `Core/ProfileVault.cs`. Если документ и код расходятся, прав код — исправь документ.
-- Меняешь протокол в одном клиенте — меняй здесь, в примерах и в остальных клиентах. Несовместимое изменение — новый `Format` в `manifest`.
-- **ДОЛЖЕН / НЕЛЬЗЯ** — нарушение портит данные на других устройствах. **Можно** — решает клиент.
+- Test vectors: `sync-vectors.json` next to this file (produced by the working code). First get tests passing on them, then write the rest.
+- Reference: `Core/Sync/*.cs`, `SyncHub.cs` (class `SyncHost`), `Core/ProfileVault.cs`. If the document and the code disagree, the code is right: fix the document.
+- If you change the protocol in one client, change it here, in the vectors and in the other clients. An incompatible change means a new `Format` in `manifest`.
+- **MUST / MUST NOT**: a violation corrupts data on other devices. **May**: the client decides.
 
-## 1. Главное за минуту
+## 1. The essentials in a minute
 
-- Сервера нет: только S3-бакет пользователя. Устройства не общаются напрямую.
-- Каждое устройство пишет **только** в свою папку `devices/<своё id>/` и держит там полную копию общих данных. Чужие папки только читает.
-- Данные — набор записей «ключ → значение, время, автор». При слиянии побеждает более поздняя. Порядок чтения файлов не важен.
-- Удаление — тоже запись (`x: true`). **Отсутствие записи или файла никогда не означает удаление.** Пустое облако ничего не стирает.
-- Всё шифруется на устройстве паролем синхронизации. Файлы профиля с паролем закрыты ещё и ключом профиля.
+- There is no server: only the user's S3 bucket. Devices do not talk to each other directly.
+- Each device writes **only** into its own folder `devices/<own id>/` and keeps a full copy of the shared data there. It only reads other folders.
+- The data is a set of records "key → value, time, author". In a merge the later one wins. The order of reading files does not matter.
+- A deletion is also a record (`x: true`). **The absence of a record or a file never means deletion.** An empty cloud erases nothing.
+- Everything is encrypted on the device with the sync password. Files of a password-protected profile are additionally sealed with the profile key.
 
-### Чего нельзя делать
+### What must not be done
 
-1. НЕЛЬЗЯ писать или удалять что-либо в чужой папке `devices/<другой id>/`.
-2. НЕЛЬЗЯ считать удалением то, что клиент не умеет показывать. Запись, которой клиент не понимает, остаётся с `hl: true, l: нет, p: true` (раздел 6.6) и публикуется дальше как есть.
-3. НЕЛЬЗЯ менять `s` и `d` записи, которую пользователь на этом устройстве не менял.
-4. НЕЛЬЗЯ писать `manifest` раньше файлов, на которые он ссылается.
-5. НЕЛЬЗЯ сохранять состояние синхронизации раньше самих данных (раздел 7, шаг 6).
-6. НЕЛЬЗЯ использовать один id устройства на двух устройствах. После восстановления из резервной копии или переноса на другой телефон — новый id.
-7. НЕЛЬЗЯ писать в журнал ключи, пароли и расшифрованные данные.
-8. НЕЛЬЗЯ молча разносить массовое удаление (раздел 7, шаг 3) и молча удалять профиль, удалённый на другом устройстве.
+1. MUST NOT write or delete anything in another device's folder `devices/<other id>/`.
+2. MUST NOT treat as deleted what the client cannot display. A record the client does not understand stays with `hl: true, l: none, p: true` (section 6.6) and is published further as is.
+3. MUST NOT change `s` and `d` of a record that the user on this device did not change.
+4. MUST NOT write `manifest` before the files it refers to.
+5. MUST NOT save the sync state before the data itself (section 7, step 6).
+6. MUST NOT use one device id on two devices. After restoring from a backup or moving to another phone, take a new id.
+7. MUST NOT write keys, passwords or decrypted data to the log.
+8. MUST NOT silently spread a mass deletion (section 7, step 3) and silently delete a profile deleted on another device.
 
-## 2. Хранилище S3
+## 2. S3 storage
 
-Параметры вводит пользователь; на всех устройствах они одинаковы, кроме ключей (у телефона может быть свой ключ доступа).
+The user enters the parameters; they are the same on all devices, except the keys (a phone may have its own access key).
 
-| Поле | Значение |
+| Field | Value |
 |---|---|
-| Адрес, регион | Cloud.ru: `https://s3.cloud.ru`, `ru-central-1`. Только https |
-| Бакет, папка | папка по умолчанию `mybrowser`; пробелы по краям и `/` по краям убираются |
-| Ключ доступа | Cloud.ru: `<tenant ID>:<Key ID>`. Tenant ID пуст или в Key ID уже есть `:` — берётся сам Key ID |
-| Секретный ключ | Key Secret |
+| Endpoint, region | Cloud.ru: `https://s3.cloud.ru`, `ru-central-1`. https only |
+| Bucket, folder | the default folder is `mybrowser`; spaces and `/` at the ends are stripped |
+| Access key | Cloud.ru: `<tenant ID>:<Key ID>`. If the tenant ID is empty or the Key ID already contains `:`, the Key ID itself is used |
+| Secret key | Key Secret |
 
-Запросы: GET, PUT, DELETE объекта и `ListObjectsV2` (`list-type=2`, `prefix`, `continuation-token`, пока `IsTruncated` = `true`). Адрес path-style: `https://сервер/бакет/имя`.
+Requests: GET, PUT, DELETE of an object and `ListObjectsV2` (`list-type=2`, `prefix`, `continuation-token`, while `IsTruncated` = `true`). Path-style address: `https://server/bucket/name`.
 
-Подпись — AWS Signature V4, сервис `s3`:
+The signature is AWS Signature V4, service `s3`:
 
-- подписываются ровно `host;x-amz-content-sha256;x-amz-date`; `x-amz-content-sha256` — sha256 тела (у пустого тела — sha256 пустой строки);
-- в пути каждый кусок между `/` кодируется отдельно, без изменений только `A-Z a-z 0-9 - . _ ~`; то же в запросе, параметры по алфавиту, `/` в `prefix` становится `%2F`;
-- готовые примеры с подписью — `s3Requests` в примерах.
+- exactly `host;x-amz-content-sha256;x-amz-date` are signed; `x-amz-content-sha256` is the sha256 of the body (for an empty body, the sha256 of an empty string);
+- in the path each piece between `/` is encoded separately, only `A-Z a-z 0-9 - . _ ~` stay unchanged; the same in the query, parameters in alphabetical order, `/` in `prefix` becomes `%2F`;
+- ready examples with a signature are `s3Requests` in the vectors.
 
-Поведение:
+Behaviour:
 
-- `GET manifest` — с `If-None-Match: <прошлый ETag>`; 304 — не менялся.
-- 404 — файла нет, это не ошибка. Но `NoSuchBucket` — ошибка настроек.
-- 429, 5xx, обрыв и тайм-аут — до 3 попыток с паузами 1,5 и 3 с.
-- **403 `AccessDenied` — повторить до 6 раз** (паузы 0,4; 0,8; 1,2… с). У Cloud.ru после выдачи прав одинаковые запросы какое-то время то проходят, то нет. 403 с другим кодом (`InvalidAccessKeyId`, `SignatureDoesNotMatch`) не повторять.
-- `RequestTimeTooSkewed` — у устройства сбиты часы, сказать об этом пользователю.
+- `GET manifest` with `If-None-Match: <previous ETag>`; 304 means unchanged.
+- 404 means there is no file, this is not an error. But `NoSuchBucket` is a settings error.
+- 429, 5xx, a dropped connection and a timeout: up to 3 attempts with pauses of 1.5 and 3 s.
+- **403 `AccessDenied`: retry up to 6 times** (pauses 0.4; 0.8; 1.2… s). At Cloud.ru, after rights are granted, identical requests sometimes succeed and sometimes fail for a while. Do not retry a 403 with another code (`InvalidAccessKeyId`, `SignatureDoesNotMatch`).
+- `RequestTimeTooSkewed`: the device clock is wrong, tell the user.
 
-Нужные права ключа — чтение, список, запись и удаление (роли `s3e.viewer` + `s3e.editor`).
+The key needs rights to read, list, write and delete (roles `s3e.viewer` + `s3e.editor`).
 
-## 3. Шифрование
+## 3. Encryption
 
-### 3.1. Ключ синхронизации
-
-```
-salt = SHA256( UTF8("MyBrowser.Sync|1|" + бакет + "|" + папка) )
-key  = PBKDF2-HMAC-SHA256( UTF8( NFKC(пароль синхронизации) ), salt, 600000 повторов, 32 байта )
-```
-
-Папка — уже без `/` по краям. Считается долго: в фоне, один раз. Пример — `deriveKey`.
-
-### 3.2. Любой файл в облаке («MBS1»)
+### 3.1. Sync key
 
 ```
-"MBS1" (4 байта) | nonce (12) | tag (16) | шифр
+salt = SHA256( UTF8("MyBrowser.Sync|1|" + bucket + "|" + folder) )
+key  = PBKDF2-HMAC-SHA256( UTF8( NFKC(sync password) ), salt, 600000 iterations, 32 bytes )
 ```
 
-- Шифр: AES-256-GCM от gzip(содержимое), AAD = UTF8 полного имени объекта (`mybrowser/devices/<id>/c`). Поэтому файл нельзя переименовать или скопировать под другим именем.
-- `nonce` случайный на каждую запись.
-- Не сошёлся tag — пароль синхронизации не тот (или файл испорчен). Остановиться и сказать пользователю; ничего не перезаписывать.
-- Проверка пароля до включения — открыть `manifest` любого другого устройства. Если других нет, попросить ввести пароль второй раз.
+The folder is already without `/` at the ends. It takes long to compute: in the background, once. Example: `deriveKey`.
 
-### 3.3. Первый байт содержимого
+### 3.2. Any file in the cloud ("MBS1")
 
-После расшифровки и распаковки у всех файлов, **кроме `manifest`**, первый байт — признак:
+```
+"MBS1" (4 bytes) | nonce (12) | tag (16) | ciphertext
+```
 
-- `0` — дальше само содержимое;
-- `1` — дальше содержимое, закрытое ключом профиля («MBV1», ниже).
+- Cipher: AES-256-GCM of gzip(content), AAD = UTF8 of the full object name (`mybrowser/devices/<id>/c`). Therefore a file cannot be renamed or copied under another name.
+- `nonce` is random for every write.
+- If the tag does not match, the sync password is wrong (or the file is corrupted). Stop and tell the user; overwrite nothing.
+- Checking the password before turning sync on: open the `manifest` of any other device. If there are no others, ask to enter the password a second time.
 
-У `manifest` этого байта нет, там сразу JSON.
+### 3.3. The first byte of the content
 
-### 3.4. Профиль с паролем («MBV1»)
+After decryption and unpacking, in all files **except `manifest`** the first byte is a flag:
 
-Ключи профиля лежат в записи `pcrypto/<id профиля>` (раздел 5.1):
+- `0`: the content itself follows;
+- `1`: what follows is content sealed with the profile key ("MBV1", below).
+
+`manifest` does not have this byte, the JSON starts right away.
+
+### 3.4. Password-protected profile ("MBV1")
+
+The profile keys are in the record `pcrypto/<profile id>` (section 5.1):
 
 - `PublicKey` — base64, RSA-3072, SubjectPublicKeyInfo;
-- `WrappedPrivateKey` — base64 от `nonce(12) | tag(16) | шифр`: PKCS#8, AES-256-GCM без AAD, ключ = PBKDF2-HMAC-SHA256(UTF8(пароль профиля), base64(`Salt`), `Iterations`, 32). Пароль профиля **не** нормализуется (в отличие от пароля синхронизации). Не сошёлся tag — пароль неверный.
+- `WrappedPrivateKey` is base64 of `nonce(12) | tag(16) | ciphertext`: PKCS#8, AES-256-GCM without AAD, key = PBKDF2-HMAC-SHA256(UTF8(profile password), base64(`Salt`), `Iterations`, 32). The profile password is **not** normalized (unlike the sync password). If the tag does not match, the password is wrong.
 
-Поток «MBV1», все числа little-endian:
+The "MBV1" stream, all numbers little-endian:
 
 ```
-"MBV1" | uint16 длина W | W = RSA-OAEP( ключ AES(32) | prefix(4) )
-затем блоки: int32 длина (старший бит = последний блок) | шифр | tag(16)
+"MBV1" | uint16 length of W | W = RSA-OAEP( AES key(32) | prefix(4) )
+then blocks: int32 length (high bit = last block) | ciphertext | tag(16)
 ```
 
-- Блок — AES-256-GCM; до шифрования в нём ровно 1 048 576 байт, у последнего — остаток (может быть 0). Последний блок есть всегда.
-- nonce = prefix(4) | int64 номер блока с 0. AAD = один байт: `1` у последнего блока, `0` у остальных.
-- Оборвался до последнего блока — файл испорчен.
+- A block is AES-256-GCM; before encryption it holds exactly 1 048 576 bytes, the last one the remainder (may be 0). The last block is always present.
+- nonce = prefix(4) | int64 block number from 0. AAD = one byte: `1` for the last block, `0` for the others.
+- If the stream breaks off before the last block, the file is corrupted.
 
-Закрытый ключ держать в памяти, только пока профиль открыт, потом затирать.
+Keep the private key in memory only while the profile is open, then wipe it.
 
-### 3.5. Ловушки Android/Java
+### 3.5. Android/Java traps
 
-- `Cipher` в режиме GCM отдаёт и ждёт `шифр | tag`. В MBS1 и `WrappedPrivateKey` tag стоит **перед** шифром, в блоках MBV1 — после.
-- `RSA/ECB/OAEPWithSHA-256AndMGF1Padding` по умолчанию берёт MGF1 с SHA-1. Нужен SHA-256 в обоих местах: `OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, PSource.PSpecified.DEFAULT)`.
-- `ByteBuffer` по умолчанию big-endian — ставить `LITTLE_ENDIAN`.
-- NFKC — `java.text.Normalizer.Form.NFKC`. PBKDF2 — `PBKDF2WithHmacSHA256` (API 26+); проверь на примере с кириллицей.
-- Числа `s` и `d` (время) — `Long`, не `Int` и не `Double`.
-- Секреты на устройстве — через Android Keystore; папку состояния исключить из автоматической резервной копии Android (иначе повторится id устройства).
+- `Cipher` in GCM mode returns and expects `ciphertext | tag`. In MBS1 and `WrappedPrivateKey` the tag is **before** the ciphertext, in MBV1 blocks after it.
+- `RSA/ECB/OAEPWithSHA-256AndMGF1Padding` takes MGF1 with SHA-1 by default. SHA-256 is needed in both places: `OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, PSource.PSpecified.DEFAULT)`.
+- `ByteBuffer` is big-endian by default: set `LITTLE_ENDIAN`.
+- NFKC is `java.text.Normalizer.Form.NFKC`. PBKDF2 is `PBKDF2WithHmacSHA256` (API 26+); check on an example with Cyrillic.
+- The numbers `s` and `d` (time) are `Long`, not `Int` and not `Double`.
+- Keep secrets on the device through Android Keystore; exclude the state folder from Android's automatic backup (otherwise the device id gets duplicated).
 
-## 4. Файлы устройства
+## 4. A device's files
 
-Папка `<папка>/devices/<id>/`. Id — случайный, у Windows 12 знаков hex; годится строка из `a-z0-9`. Имя профиля в именах файлов — его id.
+The folder `<folder>/devices/<id>/`. The id is random, 12 hex characters on Windows; any string of `a-z0-9` will do. The profile name in file names is its id.
 
-| Файл | Содержимое | Ключ профиля |
+| File | Contents | Profile key |
 |---|---|---|
-| `manifest` | главный файл, пишется последним | нет |
-| `c` | общее: настройки, профили, расширения | нет |
-| `p-<профиль>` | данные профиля | да |
-| `h-<профиль>` | история | да |
-| `t-<профиль>` | вкладки, открытые сейчас на этом устройстве | да |
-| `q-<профиль>` | просьбы закрыть вкладки на других устройствах (раздел 5.4) | да |
-| `b-c`, `b-<профиль>` | указатель картинок и других файлов | `b-c` нет, `b-<профиль>` да |
-| `k-<32 hex>` | пачка картинок; не меняется, новая пачка — новое имя | как у группы |
-| `x-<профиль>-<расширение>` | данные расширения (только профили без пароля) | нет |
+| `manifest` | the main file, written last | no |
+| `c` | shared: settings, profiles, extensions | no |
+| `p-<profile>` | profile data | yes |
+| `h-<profile>` | history | yes |
+| `t-<profile>` | tabs open on this device right now | yes |
+| `q-<profile>` | requests to close tabs on other devices (section 5.4) | yes |
+| `b-c`, `b-<profile>` | index of pictures and other files | `b-c` no, `b-<profile>` yes |
+| `k-<32 hex>` | a pack of pictures; never changes, a new pack gets a new name | as for the group |
+| `x-<profile>-<extension>` | extension data (only profiles without a password) | no |
 
-«Да» — если в общих данных есть живая запись `pcrypto/<профиль>`, файл пишется с признаком `1`, иначе с `0`.
-Исключение: у профиля здесь есть пароль, а живой `pcrypto` нет — его файлы не писать вовсе, пока пользователь не решит (раздел 7, п. 5). На ПК с 2.0.153, на Android с 1.0.125.
+"Yes" means: if the shared data has a live record `pcrypto/<profile>`, the file is written with flag `1`, otherwise with `0`.
+Exception: the profile has a password here but there is no live `pcrypto`: do not write its files at all until the user decides (section 7, item 5). On PC since 2.0.153, on Android since 1.0.125.
 
 `manifest`:
 
 ```json
-{"Format":1,"Name":"Телефон","Utc":"2026-12-22T19:18:23Z","Files":{"c":"<версия>","p-default":"<версия>"}}
+{"Format":1,"Name":"Phone","Utc":"2026-12-22T19:18:23Z","Files":{"c":"<version>","p-default":"<version>"}}
 ```
 
-- `Files` — все файлы, кроме `k-*` и самого `manifest`. Чего в `Files` нет, того для других не существует.
-- Версия — любая строка, которая меняется вместе с содержимым и не меняется без него. Чужие версии только сравниваются на равенство. Windows берёт отпечаток (раздел 5.3) от содержимого + строки `PublicKey`. Считать от содержимого **до** шифрования: шифр каждый раз разный.
-- `Format` больше 1 — остановиться и попросить обновить программу.
-- `Requests` (необязательно) — `{"Month":"2026-12","Counts":{"GET":120,"PUT":8}}`: сколько запросов к хранилищу это устройство сделало за месяц,
-  для «Статистики» в настройках. `Month` — по часам устройства, ключи `Counts` — методы HTTP, каждая попытка считается отдельно.
-  Едет попутно: **из-за одних этих чисел `manifest` НЕЛЬЗЯ отправлять**, иначе счётчик сам порождал бы запросы. Показывая, складывать только числа
-  своего текущего месяца; пропавшее устройство до конца месяца остаётся в сумме. Файл у себя — `requests.json` в папке синхронизации.
-- `Call` (необязательно) — последний призыв этого устройства «пришлите всё сейчас» (раздел 7): строка, у каждого призыва своя (Windows и Android пишут время UTC).
-  Чужие значения сравниваются только на равенство: часы у устройств расходятся.
+- `Files` is all files except `k-*` and `manifest` itself. What is not in `Files` does not exist for others.
+- A version is any string that changes together with the content and does not change without it. Other devices' versions are only compared for equality. Windows takes the fingerprint (section 5.3) of the content + the `PublicKey` string. Compute it from the content **before** encryption: the ciphertext differs every time.
+- `Format` greater than 1: stop and ask to update the program.
+- `Requests` (optional): `{"Month":"2026-12","Counts":{"GET":120,"PUT":8}}`, how many requests to the storage this device has made this month,
+  for "Statistics" in settings. `Month` is by the device clock, the keys of `Counts` are HTTP methods, every attempt counts separately.
+  It rides along: **`manifest` MUST NOT be sent because of these numbers alone**, otherwise the counter itself would produce requests. When showing, add up only the numbers
+  of your own current month; a device that disappeared stays in the sum until the end of the month. Your own file is `requests.json` in the sync folder.
+- `Call` (optional): this device's last call "send everything now" (section 7): a string, each call has its own (Windows and Android write UTC time).
+  Others' values are compared only for equality: device clocks differ.
 
-`c`, `p-*`, `h-*` — один формат:
+`c`, `p-*`, `h-*` share one format:
 
 ```json
-{"items":{"bm/abc":{"v":{"t":"Пример","u":"https://example.com/","p":""},"s":1766430000000,"d":"a1b2c3d4e5f6"},"bm/old":{"s":1766430000001,"d":"a1b2c3d4e5f6","x":true}}}
+{"items":{"bm/abc":{"v":{"t":"Example","u":"https://example.com/","p":""},"s":1766430000000,"d":"a1b2c3d4e5f6"},"bm/old":{"s":1766430000001,"d":"a1b2c3d4e5f6","x":true}}}
 ```
 
-| Поле | Смысл |
+| Field | Meaning |
 |---|---|
-| `v` | значение, любой JSON; у удалённой записи нет |
-| `s` | время изменения, мс Unix UTC; `0` — было на устройстве до первой синхронизации |
-| `d` | id устройства, которое изменило |
-| `x` | `true` — удалено |
+| `v` | value, any JSON; a deleted record has none |
+| `s` | time of change, ms Unix UTC; `0` means it was on the device before the first sync |
+| `d` | id of the device that made the change |
+| `x` | `true`: deleted |
 
-Поля `l`, `hl`, `p` (раздел 6) — только в местном состоянии, в облако их не писать.
+The fields `l`, `hl`, `p` (section 6) exist only in the local state, do not write them to the cloud.
 
-## 5. Записи
+## 5. Records
 
-Имена полей с большой буквы — именно так. Поля со значением null не пишутся. Перечисления — строкой (`"Google"`), время в `c` — ISO 8601 UTC. Незнакомые поля в значении не ломают чтение; меняя запись, по возможности сохраняй их.
+Field names start with a capital letter, exactly so. Fields with a null value are not written. Enumerations are strings (`"Google"`), time in `c` is ISO 8601 UTC. Unknown fields in a value do not break reading; when changing a record, keep them if possible.
 
-### 5.1. Общее — файл `c`
+### 5.1. Shared: the file `c`
 
-| Ключ | Значение |
+| Key | Value |
 |---|---|
-| `ui/<Настройка>` | значение свойства `UiSettings` (`Core/Models.cs`) |
-| `profile/<id>` | `{"n":"имя","b":уведомления в фоне,"c":"создан"}`. Основной профиль — id `default`, есть всегда, пароля не имеет |
-| `pname/default` | слово, которое пользователь сам набрал именем основного профиля, хотя оно совпало с именем по умолчанию. Обычно записи нет |
-| `pcrypto/<id>` | `{"Salt","Iterations","WrappedPrivateKey","PublicKey"}` — у профиля есть пароль |
-| `pcolor/<id>` | `"#RRGGBB"` — цвет профиля, выбранный руками. Не выбран — записи нет |
-| `avatar/<id>` | `"b:<отпечаток>"` — png, группа `c` |
-| `ext/<id расширения>` | `{"s":"Store"}` или `{"s":"Unpacked","k":"ключ","h":"b:<отпечаток zip>"}`; у обоих ещё `"n"` — название для показа, `"i"` — значок, base64 от png до 8 КБ (без `b:`, лежит прямо в записи) |
+| `ui/<Setting>` | value of a `UiSettings` property (`Core/Models.cs`) |
+| `profile/<id>` | `{"n":"name","b":background notifications,"c":"created"}`. The main profile is id `default`, always exists, has no password |
+| `pname/default` | a word the user typed themselves as the main profile's name although it matched the default name. Usually there is no record |
+| `pcrypto/<id>` | `{"Salt","Iterations","WrappedPrivateKey","PublicKey"}`: the profile has a password |
+| `pcolor/<id>` | `"#RRGGBB"`: a profile color chosen by hand. Not chosen means no record |
+| `avatar/<id>` | `"b:<fingerprint>"`: png, group `c` |
+| `ext/<extension id>` | `{"s":"Store"}` or `{"s":"Unpacked","k":"key","h":"b:<zip fingerprint>"}`; both also have `"n"` (display name) and `"i"` (icon, base64 of a png up to 8 KB, without `b:`, lies right in the record) |
 
-`n` и `i` только дополняют: есть в записи — оставить как есть, даже если здесь название на другом языке; нет — вписать своё. Иначе устройства переписывали бы их друг у друга по кругу.
-Записей без `n` не бояться: их сделала старая версия, показывать id.
+`n` and `i` only add: if the record has them, leave them as they are, even if the name here is in another language; if not, fill in your own. Otherwise devices would overwrite each other's in circles.
+Do not fear records without `n`: an old version made them, show the id.
 
-Id профиля приходит из облака и попадает в пути: принимать только `A-Za-z0-9-_`, до 64 знаков.
+The profile id comes from the cloud and ends up in paths: accept only `A-Za-z0-9-_`, up to 64 characters.
 
-**Цвет профиля** (примеры — `profileColor`). Пока пользователь его не выбрал, цвет вычисляется из id и нигде не хранится, поэтому сразу одинаков на всех устройствах:
-
-```
-h = 2166136261;  для каждого байта UTF-8 id:  h = ((h xor байт) * 16777619) mod 2^32        (FNV-1a, 32 бита)
-цвет = набор[h mod 12]        h — число без знака: в Java/Kotlin — toUInt() или Integer.remainderUnsigned
-набор = #FF4060 #C43300 #EE7430 #946320 #C29200 #8AA80F #0A8F35 #22AD96 #107C96 #1FA2FF #2F5FD0 #CC1A73
-```
-
-- Набор и его порядок менять НЕЛЬЗЯ: у всех сменились бы цвета, а у устройств разных версий они разошлись бы.
-- Запись создаёт только пользователь, выбрав цвет. Вычисленный цвет в `pcolor` НЕЛЬЗЯ писать. Писать большими буквами, читать любыми.
-- «Вернуть цвет по умолчанию» — удалить запись (`x`): на других устройствах цвет снова станет вычисленным.
-- Отдельная запись, а не поле в `profile/<id>`, — потому что старая версия, переименовав профиль, записала бы его без цвета. Незнакомую запись она передаёт дальше как есть (6.6).
-- Не «#RRGGBB» или негодный id — пропустить: здешний цвет не меняется, запись остаётся как есть. Профиля с таким id здесь ещё нет — оставить ждать (`p`). Сначала применять `profile/`, потом `pcolor/`.
-- Удаляя профиль, удали и `pcolor`. На другом устройстве, пока пользователь не ответил, удалять ли профиль и там, его цвет не сбрасывать (`hl`, `l` = цвет); «Оставить» — `change` и для `pcolor`.
-- Буква на цвете — белая; если `299·R + 587·G + 114·B > 160000`, то тёмная (`#1A1A1A`). На наборе она везде белая.
-
-**Поля `profile/<id>` сливаются по отдельности** (примеры — `profileFields`; ПК с 2.0.184, Android с 1.0.142). `n` и `b` лежат в одной записи, и устройство, ещё не видевшее чужого переименования, записало бы её целиком, вернув прежнее имя. После merge, для каждой живой записи профиля, которую diff признал изменённой здесь:
+**Profile color** (vectors: `profileColor`). Until the user has chosen one, the color is computed from the id and stored nowhere, so it is the same on all devices at once:
 
 ```
-было  = expected до diff;  моё = снимок устройства;  сменил(f) = было[f] != моё[f]
-чужая = самая поздняя (s, d) из: общая запись до diff, живые записи этого ключа в прочитанных сейчас чужих файлах
-они_позже = (чужая.s, чужая.d) > (s после diff, me)
-итог  = чужая.v;  для f из n, b: сменил(f) и (не они_позже или чужая.v[f] == было[f]) → итог[f] = моё[f]
-итог != items[k].v → change(k, итог);  l, hl, p — по разнице здешнего вида с новым общим
+h = 2166136261;  for each UTF-8 byte of the id:  h = ((h xor byte) * 16777619) mod 2^32        (FNV-1a, 32 bit)
+color = set[h mod 12]        h is unsigned: in Java/Kotlin use toUInt() or Integer.remainderUnsigned
+set = #FF4060 #C43300 #EE7430 #946320 #C29200 #8AA80F #0A8F35 #22AD96 #107C96 #1FA2FF #2F5FD0 #CC1A73
 ```
 
-- Одно и то же поле сменили на обоих — побеждает позднее, как у всех записей. Запись удалена (`x`) — не сливать.
-- Формат прежний, старым версиям ничего не нужно, но сами они по-прежнему пишут запись целиком. Не покрыто: два прохода в одни и те же секунды, когда ни один ещё не видел файла другого.
+- The set and its order MUST NOT be changed: everyone's colors would change, and on devices with different versions they would diverge.
+- Only the user creates the record, by choosing a color. A computed color MUST NOT be written to `pcolor`. Write in capitals, read any case.
+- "Restore the default color" deletes the record (`x`): on other devices the color becomes computed again.
+- A separate record rather than a field in `profile/<id>` because an old version, on renaming a profile, would write it back without the color. An unknown record it passes on as is (6.6).
+- Not "#RRGGBB" or an unsuitable id: skip it: the local color does not change, the record stays as is. If there is no profile with that id here yet, leave it waiting (`p`). Apply `profile/` first, then `pcolor/`.
+- When deleting a profile, delete `pcolor` too. On another device, while the user has not answered whether to delete the profile there as well, do not reset its color (`hl`, `l` = color); "Keep" does `change` for `pcolor` too.
+- The letter on the color is white; if `299·R + 587·G + 114·B > 160000`, it is dark (`#1A1A1A`). On the set it is white everywhere.
 
-**Имя основного профиля** (примеры — `mainName`). Пока пользователь его не менял, каждое устройство показывает имя по умолчанию на своём языке. Нетронутость не хранится, а вычисляется:
+**The fields of `profile/<id>` are merged separately** (vectors: `profileFields`; PC since 2.0.184, Android since 1.0.142). `n` and `b` lie in one record, and a device that has not yet seen another's rename would write it whole, bringing back the old name. After merge, for every live profile record that diff recognized as changed here:
 
 ```
-СЛОВА = "Основной", "Main"
-нетронуто = n из profile/default входит в СЛОВА  и  n не равно значению живой записи pname/default
-показать: нетронуто → имя по умолчанию на языке интерфейса; иначе → n
+was   = expected before diff;  mine = the device's snapshot;  changed(f) = was[f] != mine[f]
+other = the latest (s, d) among: the shared record before diff, live records of this key in the other devices' files read now
+they_are_later = (other.s, other.d) > (s after diff, me)
+result = other.v;  for f of n, b: changed(f) and (not they_are_later or other.v[f] == was[f]) → result[f] = mine[f]
+result != items[k].v → change(k, result);  l, hl, p by the difference of the local view from the new shared one
 ```
 
-- Сравнение точное. Только для профиля `default`; у остальных имя всегда показывается как есть.
-- `n` нетронутого имени — то слово, которое записано: при показе, смене языка и обновлении программы его НЕЛЬЗЯ переписывать. Поэтому переноса данных нет, спорить устройствам не о чем, а старые клиенты видят обычное имя.
-- `СЛОВА` НЕЛЬЗЯ менять и дополнять, даже когда появится новый язык: клиент с другим списком принял бы новое слово за набранное. Создавая профиль, писать `n` из `СЛОВА`: для русского «Основной», для любого другого языка "Main".
-- Пользователь переименовал основной профиль — `n` = набранное. Набрал одно из `СЛОВА` — ещё и `pname/default` = это слово, в том же проходе. Запись с этим словом уже есть, а `n` сменилось — после diff, до merge `change(pname/default, то же слово)` с тем же `s`, что у `profile/default`: иначе отметка другого устройства, где без связи набрали другое слово, оказалась бы новее, а имя — старее. Набрал то, что и так показано, — это не правка, ничего не писать.
-- `pname/default` никогда не удаляется: после другого имени она ни на что не влияет. Не строка — пропустить. `pname/` с другим id — неизвестная запись (6.6).
-- **Имя по умолчанию не должно побеждать набранное.** Два правила первой синхронизации, больше нигде слияние не меняется:
-  1. diff, записи `profile/default` ещё нет, `join` нет, имя нетронуто → `s = 1`, а не `now`. Устройство, подключённое к пустому облаку одновременно, победит, если имя на нём набрали; присоединившееся позже (`s = 0`) — нет.
-  2. `join`, после merge: здесь имя набрано, а в общих данных нетронуто → `change(profile/default, общее значение с n = здешнее)`; здешнее — одно из `СЛОВА` → так же `pname/default`. Остальные поля — из облака.
-     Прежнее здешнее значение остаётся в `l`, `hl` и `p` — по разнице с новым. Оба имени набраны — главнее облако, как у всех записей.
+- If the same field was changed on both, the later wins, as for all records. A deleted record (`x`) is not merged.
+- The format is the same, old versions need nothing, but they still write the whole record. Not covered: two passes within the same seconds when neither has yet seen the other's file.
 
-Почему так:
+**Name of the main profile** (vectors: `mainName`). Until the user has changed it, each device shows the default name in its own language. Untouchedness is not stored but computed:
 
-- Отдельная запись, а не поле в `profile/<id>`, — как у цвета: старый ПК, переключив уведомления профиля, записал бы его без поля. Незнакомую запись старые версии передают дальше.
-- Отметка у набранного, а не у нетронутого: нетронутых профилей большинство, и для них не нужно ни записи, ни переноса. Ошибка или потеря записи меняет только показанное слово: «Основной» вместо "Main" или наоборот.
-- Старый клиент (ПК до 2.0.181, Android до 1.0.139 включительно) показывает `n` как есть. Если на нём назвать профиль одним из `СЛОВА`, новые сочтут имя нетронутым: отличить нечем.
-- Сохранили то же, что показано, — не правка: окно переименования открывают и закрывают и просто так, а закреплённое этим имя перестало бы следовать за языком.
+```
+WORDS = "Основной", "Main"
+untouched = n of profile/default is in WORDS  and  n is not equal to the value of a live record pname/default
+show: untouched → the default name in the interface language; otherwise → n
+```
 
-Пароль профиля:
+- The comparison is exact. Only for the `default` profile; other profiles' names are always shown as is.
+- `n` of an untouched name is whatever word was written: it MUST NOT be rewritten on display, language change or program update. Therefore there is no data migration, devices have nothing to argue about, and old clients see an ordinary name.
+- `WORDS` MUST NOT be changed or extended, even when a new language appears: a client with a different list would take the new word for a typed one. When creating a profile, write `n` from `WORDS`: «Основной» for Russian, "Main" for any other language.
+- The user renamed the main profile: `n` = what was typed. If they typed one of `WORDS`, also `pname/default` = that word, in the same pass. If a record with that word already exists and `n` changed, then after diff, before merge, `change(pname/default, same word)` with the same `s` as `profile/default`: otherwise the mark of another device where a different word was typed while offline would be newer, and the name older. Typing what is already shown is not an edit, write nothing.
+- `pname/default` is never deleted: after a different name it affects nothing. Not a string: skip it. `pname/` with another id is an unknown record (6.6).
+- **The default name must not beat a typed one.** Two rules of the first sync, merge changes nowhere else:
+  1. diff, there is no `profile/default` record yet, no `join`, the name is untouched → `s = 1` instead of `now`. A device connected to an empty cloud at the same time wins if a name was typed on it; one that joined later (`s = 0`) does not.
+  2. `join`, after merge: a name is typed here but in the shared data it is untouched → `change(profile/default, shared value with n = local)`; if the local one is one of `WORDS`, `pname/default` likewise. Other fields come from the cloud.
+     The previous local value stays in `l`, `hl` and `p` by its difference from the new one. If both names are typed, the cloud prevails, as for all records.
 
-- `pcrypto` сменился, а `PublicKey` прежний — сменили пароль; ключи и данные те же, просто взять новую запись.
-- `PublicKey` другой или появился у профиля, который здесь без пароля, — профиль **не синхронизировать**, пока пользователь не введёт этот пароль; сказать об этом. После ввода использовать пришедшие ключи, свои не создавать.
-- Профиль без закрытого ключа в памяти (закрыт) не читать и не публиковать; его файлы в своём `manifest` остаются прежними. Одно исключение — следующий пункт.
-- **Прежние файлы закрыть ключом профиля.** Живой `pcrypto` есть, а в **своей** папке лежат файлы этого профиля с признаком `0` — пароль ввели на другом устройстве, а здесь ещё нет, или задали закрытому профилю.
-  Клиент ДОЛЖЕН, не открывая профиль и не спрашивая пароль, взять их из своей папки и записать под теми же именами с признаком `1`: для этого хватает `PublicKey` из `pcrypto`.
-  - Касается `p-`, `h-`, `t-`, `q-`, `b-` и `k-`; `x-*` профиля с паролем удаляются. Содержание не меняется: ни записи, ни их `s` и `d`. Локальные данные и состояние не трогать, новые правки не добавлять — они уйдут, когда введут пароль.
-  - Пачки пишутся под новыми именами, `b-` со ссылками на них — после них, `manifest` — последним, прежние пачки удаляются только потом. Оборвалось — следующий проход повторяет с прежних пачек. «Тихие» файлы не ждут.
-  - Файл с признаком `1` под прежним ключом (пароль сняли и задали заново) без закрытого ключа не перечитать: оставить как есть до открытия профиля.
-  - Версия файла меняется, и другие устройства прочитают его ещё раз; это безвредно. Формат и протокол прежние, старым версиям ничего не нужно.
-  - Чужую папку закрыть нельзя (раздел 1): файлы выключенного устройства останутся прежними, пока оно не выйдет на связь.
-  - ПК — с 2.0.178 (`SyncEngine.SealOwnAsync`). Android (`SyncEngine.reseal`) — с 1.0.135; с 1.0.126 — только закрытому профилю.
+Why so:
 
-### 5.2. Профиль — файлы `p-<профиль>` и `h-<профиль>`
+- A separate record rather than a field in `profile/<id>`, as with the color: an old PC, on toggling profile notifications, would write it without the field. Old versions pass an unknown record on.
+- The mark is on the typed name, not the untouched one: most profiles are untouched, and they need neither a record nor a migration. An error or loss of the record changes only the shown word: «Основной» instead of "Main" or the reverse.
+- An old client (PC before 2.0.181, Android up to 1.0.139 inclusive) shows `n` as is. If a profile is named one of `WORDS` on it, new ones will consider the name untouched: there is nothing to tell them apart by.
+- Saving the same thing that is shown is not an edit: the rename window is also opened and closed just so, and a name pinned by that would stop following the language.
 
-| Ключ | Значение |
+Profile password:
+
+- `pcrypto` changed but `PublicKey` is the same: the password was changed; keys and data are the same, just take the new record.
+- `PublicKey` is different or appeared for a profile that has no password here: **do not sync** the profile until the user enters that password; tell them so. After entry use the keys received, do not create your own.
+- Do not read or publish a profile without the private key in memory (closed); its files stay as before in your `manifest`. One exception is the next item.
+- **Seal the former files with the profile key.** There is a live `pcrypto`, but **your own** folder holds files of this profile with flag `0`: the password was entered on another device but not yet here, or was set on a closed profile.
+  The client MUST, without opening the profile or asking for the password, take them from its own folder and write them under the same names with flag `1`: the `PublicKey` from `pcrypto` is enough for this.
+  - Applies to `p-`, `h-`, `t-`, `q-`, `b-` and `k-`; `x-*` of a password-protected profile are deleted. The content does not change: neither records nor their `s` and `d`. Do not touch local data and state, do not add new edits: they go out when the password is entered.
+  - Packs are written under new names, the `b-` with references to them after them, `manifest` last, old packs are deleted only afterwards. If interrupted, the next pass repeats from the old packs. "Quiet" files do not wait.
+  - A file with flag `1` under a former key (the password was removed and set again) cannot be reread without the private key: leave it as is until the profile is opened.
+  - The file version changes and other devices read it once more; this is harmless. The format and protocol are the same, old versions need nothing.
+  - Another device's folder cannot be sealed (section 1): the files of a switched-off device stay as before until it comes online.
+  - PC since 2.0.178 (`SyncEngine.SealOwnAsync`). Android (`SyncEngine.reseal`) since 1.0.135; since 1.0.126 only for a closed profile.
+
+### 5.2. Profile: the files `p-<profile>` and `h-<profile>`
+
+| Key | Value |
 |---|---|
-| `site/<id>` | приложение: `{"Id","Url","Name","IconUrl"?,"Preload","KeepAlive","Extra"}`. `Extra` — за кнопкой «⋯» |
-| `sites` | порядок приложений: массив id |
-| `pins` | закреплённые расширения: массив id |
-| `exh/<id расширения>` | `true` — расширение удалено из этого профиля |
-| `bm/<id>` | закладка: `{"t":"название","u":"адрес"?,"f":"откуда импортирована"?,"p":"id папки"}`. Нет `u` — папка. `p` = `""` — панель закладок |
-| `bmo/<id папки>` | порядок внутри папки: массив id; `bmo/` (пустой id) — панель |
-| `f/<путь>` | файл: `"b:<отпечаток>"`, группа `<профиль>` |
-| `h/<id>` | файл `h-*`: `{"u":"адрес","t":"название","d":время в мс,"s":"id приложения"?}` |
+| `site/<id>` | app: `{"Id","Url","Name","IconUrl"?,"Preload","KeepAlive","Extra"}`. `Extra` means behind the "⋯" button |
+| `sites` | order of apps: array of ids |
+| `pins` | pinned extensions: array of ids |
+| `exh/<extension id>` | `true`: the extension is removed from this profile |
+| `bm/<id>` | bookmark: `{"t":"title","u":"address"?,"f":"where imported from"?,"p":"folder id"}`. No `u` means a folder. `p` = `""` is the bookmarks bar |
+| `bmo/<folder id>` | order inside a folder: array of ids; `bmo/` (empty id) is the bar |
+| `f/<path>` | file: `"b:<fingerprint>"`, group `<profile>` |
+| `h/<id>` | file `h-*`: `{"u":"address","t":"title","d":time in ms,"s":"app id"?}` |
 
-**Порядок и дерево.** Порядок и сами элементы меняются независимо, поэтому при показе и применении:
+**Order and tree.** The order and the items themselves change independently, therefore when showing and applying:
 
-1. Элементы идут по списку порядка; кого в нём нет — в конец, по id (сравнение по кодам символов).
-2. Id из порядка, которых уже нет, пропускаются.
-3. Папка закладки удалена, не является папкой или получился круг (папки переложили друг в друга на разных устройствах) — закладка встаёт на панель. Проверять, обходя id по возрастанию: тогда у всех получится одинаково (`SyncProfile.ApplyBookmarks`).
+1. Items go by the order list; those not in it go to the end, by id (comparison by character codes).
+2. Ids from the order that no longer exist are skipped.
+3. If a bookmark's folder is deleted, is not a folder, or a cycle arose (folders were moved into each other on different devices), the bookmark goes onto the bar. Check by walking ids in ascending order: then everyone gets the same result (`SyncProfile.ApplyBookmarks`).
 
-Пустой список порядка не пишется. Удаляя папку, удали и записи всего её содержимого и её `bmo/`.
+An empty order list is not written. When deleting a folder, delete also the records of all its contents and its `bmo/`.
 
-**История.** Не больше 5000 записей, новые первыми. Вытесненная пределом запись **не удаляется через `x`**, а просто выбрасывается из состояния; `x` — только когда удалил пользователь. Id новой записи — случайный (16 hex).
+**History.** No more than 5000 records, newest first. A record pushed out by the limit is **not deleted through `x`**, it is simply dropped from the state; `x` only when the user deleted it. The id of a new record is random (16 hex).
 
-**Файлы `f/`** — только эти пути, путь с `..`, `\` или `:` отбрасывать:
+**`f/` files** are only these paths; discard a path with `..`, `\` or `:`:
 
-| Путь | Что это |
+| Path | What it is |
 |---|---|
-| `icons/<id приложения>.png` | значок приложения |
-| `tab-icons/<сайт>.png` | значок сайта (хост без `www.` в начале); в имени всё, кроме букв, цифр, `.` и `-`, заменено на `_`. Пропажа здесь — не удаление: это кэш |
-| `bookmark-icons/p_<sha1 hex>.png`, `bookmark-icons/pinned.txt` | значок закладки, sha1 от UTF8 адреса без `#якоря`, без `/` в конце, в нижнем регистре; `pinned.txt` — такие адреса закладок, у которых значок выбран вручную, по одному в строке |
-| `tablo/settings.json`, `tablo/wallpaper` | настройки встроенной стартовой страницы ПК (табло) и свои обои (картинка любого формата). Только эти два имени. Клиент без табло передаёт их дальше как есть (6.6) |
+| `icons/<app id>.png` | app icon |
+| `tab-icons/<site>.png` | site icon (host without a leading `www.`); in the name everything except letters, digits, `.` and `-` is replaced by `_`. Its disappearance here is not a deletion: it is a cache |
+| `bookmark-icons/p_<sha1 hex>.png`, `bookmark-icons/pinned.txt` | bookmark icon, sha1 of the UTF8 address without `#anchor`, without a trailing `/`, in lowercase; `pinned.txt` lists the addresses of bookmarks whose icon was chosen by hand, one per line |
+| `tablo/settings.json`, `tablo/wallpaper` | settings of the PC's built-in start page (tablo) and custom wallpaper (a picture of any format). Only these two names. A client without tablo passes them on as is (6.6) |
 
-Значки брать со страниц, которые открыл пользователь; если у сайта закладки значка нет — можно в фоне взять его из корня сайта (`/apple-touch-icon.png`, `/favicon.ico`, `<link rel=icon>` главной). Полный адрес закладки в фоне НЕ запрашивать (такой запрос уже запускал пользователю вебхуки), адреса локальных сетей — не запрашивать совсем.
+Take icons from pages the user opened; if a bookmarked site has no icon, it may be fetched in the background from the site root (`/apple-touch-icon.png`, `/favicon.ico`, `<link rel=icon>` of the main page). Do NOT request the full bookmark address in the background (such a request has already triggered the user's webhooks), and do not request local network addresses at all.
 
-### 5.3. Картинки: указатель и пачки
+### 5.3. Pictures: index and packs
 
-Отпечаток = первые 40 знаков hex от SHA-256 содержимого (пример — `hash`).
+Fingerprint = the first 40 hex characters of the SHA-256 of the content (vector: `hash`).
 
-`b-<группа>` — `{"<отпечаток>":{"Pack":"k-…","Offset":0,"Length":123}}`. Встречаются служебные ключи `seal:…` с пустым `Pack` — пропускать.
+`b-<group>` is `{"<fingerprint>":{"Pack":"k-…","Offset":0,"Length":123}}`. There are service keys `seal:…` with an empty `Pack`: skip them.
 
-- Найти картинку: у устройств, чей `manifest` содержит `b-<группа>`, найти отпечаток → скачать пачку → вырезать `Offset`, `Length` → **сверить отпечаток**. Не нашлась — оставить запись ждать (`p`) и попробовать в другой раз.
-- Указатель ссылается только на пачки **своей** папки. Картинку, полученную от другого устройства, клиент кладёт в свою пачку: устройство-источник может исчезнуть.
-- Пачки по ~6 МБ. Сначала пачки, потом `b-*`, потом `manifest`.
-- Профилю задали или сняли пароль — его пачки и указатель пишутся заново новыми именами, старые удаляются.
-- Свои `k-*`, на которые указатель больше не ссылается, удалять после записи `manifest`.
+- Finding a picture: among devices whose `manifest` contains `b-<group>`, find the fingerprint → download the pack → cut out `Offset`, `Length` → **verify the fingerprint**. Not found: leave the record waiting (`p`) and try another time.
+- An index refers only to packs of **its own** folder. A client puts a picture received from another device into its own pack: the source device may disappear.
+- Packs are ~6 MB. Packs first, then `b-*`, then `manifest`.
+- A password was set on or removed from a profile: its packs and index are written anew under new names, old ones are deleted.
+- Delete your own `k-*` that the index no longer refers to after writing `manifest`.
 
-### 5.4. Вкладки и данные расширений
+### 5.4. Tabs and extension data
 
-- `t-<профиль>` — массив `[{"Id":"…","Url":"https://…","Title":"…"}]`, только http(s). Не сливается: у каждого устройства своя группа вкладок, и пишет её только оно само.
-  `Id` — постоянный, пока вкладка открыта (переживает перезапуск), только `A-Za-z0-9-_`; у вкладки, открытой заново, он новый. Нет `Id` (старая версия) — закрыть такую вкладку издалека нельзя, крестик не показывать.
-  Закрыли все вкладки — уходит `[]`: так другие узнают, что вкладок нет.
-  Вкладки инкогнито и вкладки другого профиля, открытые в окне этого, сюда не пишутся (раздел 8).
-- `q-<профиль>` — `{"<id устройства>":[{"Id":"…","Url":"…","At":<мс UTC>}]}`: просьба закрыть вкладку на том устройстве. Просьб нет — `{}`; если файла ещё не было, пустой не создавать.
-  - Кого просят: на каждом проходе смотрит у других `q-*` с новой версией и закрывает вкладки, у которых совпали **и `Id`, и `Url`** (ушла на другой адрес — ею пользуются, не трогать). Закрыл — свой `t-*` отправить в этом же проходе.
-  - Кто просит: сразу прячет вкладку у себя и отправляет `q-*` как обычную правку (через 5 с). Просьба снимается, когда в `t-*` того устройства больше нет такой пары `Id` + `Url`, когда его папки не стало или через 30 дней.
-- Чужие `t-*` открытого профиля читать на проходе, только если их версия сменилась. Показ: выбор устройства над списком вкладок виден, только если хоть у одного другого устройства есть вкладки.
-  Нажатие открывает копию у себя, у того устройства вкладка остаётся. Новая вкладка всегда открывается у себя.
-- `x-*` — zip с папками `Local Extension Settings/`, `Sync Extension Settings/` и подобными (LevelDB Chromium). Нужен один раз при первой установке расширения. Клиент без расширений Chrome его не читает и не пишет.
+- `t-<profile>` is an array `[{"Id":"…","Url":"https://…","Title":"…"}]`, http(s) only. It is not merged: each device has its own group of tabs, and only it writes it.
+  `Id` is constant while the tab is open (survives a restart), only `A-Za-z0-9-_`; a tab opened anew has a new one. No `Id` (old version): such a tab cannot be closed remotely, do not show the cross.
+  All tabs closed: `[]` is sent, so others learn there are no tabs.
+  Incognito tabs and another profile's tabs open in this profile's window are not written here (section 8).
+- `q-<profile>` is `{"<device id>":[{"Id":"…","Url":"…","At":<ms UTC>}]}`: a request to close a tab on that device. No requests: `{}`; if there was no file yet, do not create an empty one.
+  - The one asked: on every pass looks for others' `q-*` with a new version and closes tabs where **both `Id` and `Url`** match (moved to another address means it is in use, do not touch). Having closed, send your `t-*` in the same pass.
+  - The one asking: hides the tab at once and sends `q-*` as an ordinary edit (in 5 s). The request is withdrawn when that device's `t-*` no longer has such an `Id` + `Url` pair, when its folder is gone, or after 30 days.
+- Read others' `t-*` of the open profile in a pass only if their version changed. Display: the device choice above the tab list is visible only if at least one other device has tabs.
+  A click opens a copy here; the tab stays on that device. A new tab always opens here.
+- `x-*` is a zip with the folders `Local Extension Settings/`, `Sync Extension Settings/` and the like (Chromium LevelDB). Needed once, at the first installation of the extension. A client without Chrome extensions neither reads nor writes it.
 
-## 6. Состояние и слияние
+## 6. State and merging
 
-На каждый раздел (`c`, `p-*`, `h-*`) клиент хранит состояние: `items` (записи) и `seen` (id устройства → версия его файла, уже влитая сюда). У записи в состоянии есть местные поля:
+For each partition (`c`, `p-*`, `h-*`) the client keeps a state: `items` (records) and `seen` (device id → version of its file already merged here). A record in the state has local fields:
 
-- `hl` — здешний вид отличается от общего; тогда `l` — здешнее значение (нет `l` — здесь записи нет);
-- `p` — пришла с другого устройства и здесь ещё не применена.
+- `hl`: the local view differs from the shared one; then `l` is the local value (no `l` means there is no record here);
+- `p`: came from another device and is not yet applied here.
 
-`shared(i)` = нет, если `x`, иначе `v`. **`expected(i)`** = `l`, если `hl`, иначе `shared(i)`. Это то, что должно быть на устройстве, если пользователь ничего не менял.
+`shared(i)` = none if `x`, otherwise `v`. **`expected(i)`** = `l` if `hl`, otherwise `shared(i)`. This is what must be on the device if the user changed nothing.
 
-Значения сравнивать как JSON-значения или в одном своём постоянном виде. Чужой `v` хранить как пришёл.
+Compare values as JSON values or in one canonical form of your own. Keep another's `v` as it came.
 
-### 6.1. Найти свои правки (diff)
+### 6.1. Finding your own edits (diff)
 
-`local` — снимок данных устройства в виде «ключ → значение», `now` — часы, `me` — свой id, `join` — раздел 6.4.
-
-```
-для каждой (k, v) из local:
-    нет items[k]            → items[k] = {v, s: join или k начинается с "f/tablo/" ? 0 : now, d: me}
-                              (k = "profile/default", имя нетронуто и не join → s = 1, см. 5.1)
-    v == expected           → ничего
-    не x и v == items[k].v  → убрать l, hl, p            (вернулось к общему)
-    k = "ui/SpecialTabs"   → change(k, v)                (запись есть, только если пользователь выбрал, — см. 6.6)
-    k начинается с "ui/", p и hl и нет l → l = v         (настройка появилась после обновления — не правка)
-    k начинается с "f/tablo/", hl и нет l, не x → l = v, p = true   (чужое табло ещё не применено — своё старое не правка)
-    иначе                   → change(k, v)
-для каждой items[k], которой нет в local: k начинается с "f/tablo/", hl и нет l, не x → p = true
-для каждой items[k], которой нет в local и expected есть:
-    x                       → убрать l, hl, p
-    k = "ui/SpecialTabs"    → hl = true, l нет, p = true    (её потеряла прежняя версия: применить заново, не удалять)
-    k начинается с "f/tab-icons/" → hl = true, l нет, p = false   (кэш почищен, это не удаление)
-    иначе                   → change(k, удалено)
-
-change(k, v): v или x; s = max(now, прежний s + 1); d = me; убрать l, hl, p
-```
-
-### 6.2. Влить чужое (merge)
+`local` is a snapshot of the device data as "key → value", `now` is the clock, `me` is your id, `join` is section 6.4.
 
 ```
-для каждой (k, r) из чужого файла:
-    нет items[k]: r.x и r.s < now − 180 дней → пропустить
-                  иначе items[k] = r; если не r.x — hl = true, l нет, p = true
-    r.s < i.s, или r.s == i.s и r.d <= i.d (по кодам символов) → пропустить
-    иначе: here = expected(i); взять v, s, d, x из r;
-           hl = (here != shared), l = here если hl; p = hl
-затем выбросить удалённые (x) без hl старше 180 дней
+for each (k, v) in local:
+    no items[k]             → items[k] = {v, s: join or k starts with "f/tablo/" ? 0 : now, d: me}
+                              (k = "profile/default", name untouched and not join → s = 1, see 5.1)
+    v == expected           → nothing
+    not x and v == items[k].v → remove l, hl, p           (returned to shared)
+    k = "ui/SpecialTabs"   → change(k, v)                (the record exists only if the user chose, see 6.6)
+    k starts with "ui/", p and hl and no l → l = v        (the setting appeared after an update, not an edit)
+    k starts with "f/tablo/", hl and no l, not x → l = v, p = true   (another's tablo not yet applied: your old one is not an edit)
+    otherwise               → change(k, v)
+for each items[k] not in local: k starts with "f/tablo/", hl and no l, not x → p = true
+for each items[k] not in local and expected exists:
+    x                       → remove l, hl, p
+    k = "ui/SpecialTabs"    → hl = true, no l, p = true     (an older version lost it: apply again, do not delete)
+    k starts with "f/tab-icons/" → hl = true, no l, p = false   (the cache was cleared, this is not a deletion)
+    otherwise               → change(k, deleted)
+
+change(k, v): v or x; s = max(now, previous s + 1); d = me; remove l, hl, p
 ```
 
-После merge у `profile/<id>` сливаются отдельные поля (5.1).
+### 6.2. Merging others' data (merge)
 
-### 6.3. После применения
+```
+for each (k, r) from another's file:
+    no items[k]: r.x and r.s < now − 180 days → skip
+                  otherwise items[k] = r; if not r.x: hl = true, no l, p = true
+    r.s < i.s, or r.s == i.s and r.d <= i.d (by character codes) → skip
+    otherwise: here = expected(i); take v, s, d, x from r;
+           hl = (here != shared), l = here if hl; p = hl
+then drop deleted (x) ones without hl older than 180 days
+```
 
-Снять снимок заново. Для каждой применённой записи: `hl = (снимок != shared)`, `l = снимок`, `p = false`. Для записей, которые изменились попутно (порядок, папка), — то же без `p`. Не получилось применить (картинка не скачалась) — оставить `p`.
+After merge, the separate fields of `profile/<id>` are merged (5.1).
 
-### 6.4. Первое подключение (`join`)
+### 6.3. After applying
 
-Состояния раздела ещё нет, а в облаке он есть. Тогда облако главнее: свои записи получают `s = 0`.
+Take the snapshot again. For each applied record: `hl = (snapshot != shared)`, `l = snapshot`, `p = false`. For records that changed along the way (order, folder), the same without `p`. If applying failed (a picture did not download), leave `p`.
 
-До diff ДОЛЖЕН заменить свои id на облачные, иначе всё удвоится (`SyncProfile.AdoptIds`):
+### 6.4. First connection (`join`)
 
-- приложение — тот же адрес без учёта регистра и `/` в конце;
-- закладка — та же папка, название и адрес; обходить сверху вниз, чтобы сначала совпали папки.
+The partition has no state yet, but the cloud has it. Then the cloud prevails: your records get `s = 0`.
 
-Облако пустое — `s = now` (нетронутое имя основного профиля — `s = 1`). Набранное здесь имя основного профиля побеждает нетронутое из облака (5.1).
+Before diff you MUST replace your ids with the cloud ones, otherwise everything doubles (`SyncProfile.AdoptIds`):
 
-### 6.5. Порядок «diff, потом merge»
+- an app: the same address ignoring case and a trailing `/`;
+- a bookmark: the same folder, title and address; walk from top to bottom so that folders match first.
 
-Сначала свои правки, потом чужие. Наоборот нельзя: влитое, но не применённое выглядело бы как правка пользователя.
+The cloud is empty: `s = now` (an untouched main profile name: `s = 1`). A main profile name typed here beats an untouched one from the cloud (5.1).
 
-### 6.6. Клиент умеет не всё
+### 6.5. The order is "diff, then merge"
 
-У Android не будет многого: боковых панелей, расширений Chrome. Для таких записей:
+Your own edits first, then others'. The reverse is not allowed: what was merged but not applied would look like the user's edit.
 
-- в `local` их не класть и в «применено» не отмечать: они остаются `hl, p` без `l`, `expected` = нет, и diff их не трогает;
-- публиковать их дальше в своём файле как есть — копия у каждого устройства полная;
-- картинки таких записей (`ext/*`, до ~8 МБ) можно не хранить и не выкладывать;
-- если клиент **начал** поддерживать ключ, сначала применить облачное значение и только потом включать ключ в `local`. Поправка на это в diff есть только для `ui/`.
+### 6.6. A client cannot do everything
 
-**Прежняя версия на тех же данных.** Если на этом устройстве могут снова запустить прежнюю версию клиента (на Windows — копию из другой папки), она примет за удалённую запись,
-которой не знает, но которая в состоянии лежит как применённая. Windows хранит `pcolor/` на диске как неизвестную (`hl`, `p`, без `l`), а настоящие отметки — рядом, в местном поле `own`
-(`SyncState.ForDisk`); прежняя версия его отбрасывает. В облако `own` не писать. Так же лежит `ui/SpecialTabs`. У неё «не выбрано» — это `null`, и записи тогда нет;
-поэтому её пропажа из `config.json` — не удаление и не правка. Остальные `ui/` так не защищены: новую настройку делать такой же (`SyncState.LateSetting`).
-Новым записям `own` не помогает: Windows 2.0.151–2.0.181 понимает это поле у любой записи, решит, что запись применена, и удалит её. Поэтому `pname/default` лежит как неизвестная без `own` и после каждого запуска применяется заново. Android устанавливается только поверх, ему это не нужно.
+Android will lack much: sidebars, Chrome extensions. For such records:
 
-Клиент показывает закладки, но не умеет менять порядок — всё равно включает `sites` и `bmo/*` в `local` такими, какие они есть у него после применения.
+- do not put them into `local` and do not mark them "applied": they stay `hl, p` without `l`, `expected` = none, and diff does not touch them;
+- keep publishing them in your own file as is: every device's copy is complete;
+- the pictures of such records (`ext/*`, up to ~8 MB) need not be stored or uploaded;
+- if a client **starts** supporting a key, apply the cloud value first and only then include the key in `local`. diff has a correction for this only for `ui/`.
 
-## 7. Один проход
+**An older version on the same data.** If an older version of the client may be launched on this device again (on Windows, a copy from another folder), it will take for deleted a record
+that it does not know but that lies in the state as applied. Windows keeps `pcolor/` on disk as unknown (`hl`, `p`, without `l`), and the real marks next to it, in the local field `own`
+(`SyncState.ForDisk`); an older version discards it. Do not write `own` to the cloud. `ui/SpecialTabs` is stored the same way. For it "not chosen" is `null`, and then there is no record;
+therefore its disappearance from `config.json` is neither a deletion nor an edit. Other `ui/` are not protected this way: make a new setting the same kind (`SyncState.LateSetting`).
+`own` does not help new records: Windows 2.0.151–2.0.181 understands this field on any record, decides the record is applied and deletes it. Therefore `pname/default` is stored as unknown without `own` and is applied again after every launch. Android is only installed over itself and does not need this.
 
-1. Прочитать `manifest` других устройств (`If-None-Match`). Список устройств — `ListObjectsV2` по `<папка>/devices/`: при запуске и раз в 15 минут. Своего `manifest` в облаке нет, а раньше был — облако очистили: забыть, что отправлено, и отправить всё заново.
-2. Раздел `c`, затем профили: `p-*`, `h-*`. Скачивать только файлы, чья версия отличается от `seen`.
-3. Снимок → проверка на массовое удаление → diff → merge. Пропало 20 и больше закладок и приложений и это не меньше половины — спросить «Удалить везде» / «Вернуть»; до ответа раздел не применять и не публиковать. «Вернуть» — пропавшим записям `hl = true`, `l` нет, `p = true`.
-4. Применить ожидающее (`p`) к данным, как они есть **сейчас**: пользователь мог что-то поменять, пока шла сеть. Данные менять в одном потоке, коротко.
-5. Удалённый на другом устройстве профиль — спросить: «Удалить» здесь или «Оставить» (тогда `change` с прежним значением, и он вернётся всем).
-   Возвращать разом всё, что ему принадлежит: `profile`, `pcrypto`, `pcolor`, `avatar`. До ответа цвет и файл аватарки не трогать: применили удаление — возвращать нечего.
-   - Переименовали его здесь до ответа — он ожил для всех: остальные записи вернуть тем же проходом (ПК и Android).
-   - Переименовали позже, чем удалили там, но до прихода удаления: имя побеждает, а остальные записи удалены. Отличить от снятого пароля можно по файлу `c` того устройства: `profile` и `pcrypto` удалены в один миг
-     (равные `s` и `d`) — удаляли профиль целиком, записи вернуть. Протокол не меняется. Есть на ПК (`ProfileRecords.RestoreRevived`) и на Android с 1.0.125.
-   - Профиль жив, `pcrypto` удалён, а здесь пароль есть: пароль сняли там или профиль вернула без ключей старая версия — по записям не отличить. Файлы не отправлять, спросить: вернуть пароль всем или снять и здесь.
-6. Сохранить данные на диск, **потом** состояние. При обрыве между ними запись применится ещё раз, и это безвредно; наоборот — старые данные приняли бы за новую правку.
-7. Отправить изменившиеся файлы: `c`, `p-`, `h-`, `t-`, `k-`, `x-`, затем `b-`, последним `manifest`. Только после `manifest` запомнить на диске, что отправлено. Оборвалось — в следующий раз обязательно дописать `manifest`, даже если новых правок нет.
-8. Удалить из своей папки лишнее: файлы удалённых профилей, ненужные `k-*`.
+A client that shows bookmarks but cannot change the order still includes `sites` and `bmo/*` in `local` as it has them after applying.
 
-Что отправлено, хранить с отпечатком ключа синхронизации: сменили пароль, бакет или папку — отправить всё заново.
+## 7. One pass
 
-**Ритм Windows:** через 5 с после правки; проверка раз в минуту; после ошибки реже, до 10 минут. На Android: так же, пока программа на экране, проход при открытии и при уходе в фон; в фоне — не чаще, чем разрешает WorkManager (15 минут). В покое проход ДОЛЖЕН обходиться без записи в облако и на диск.
+1. Read the other devices' `manifest` (`If-None-Match`). The device list is `ListObjectsV2` over `<folder>/devices/`: at startup and once every 15 minutes. If your own `manifest` is not in the cloud but was before, the cloud was cleared: forget what was sent and send everything anew.
+2. Partition `c`, then profiles: `p-*`, `h-*`. Download only files whose version differs from `seen`.
+3. Snapshot → mass deletion check → diff → merge. If 20 or more bookmarks and apps disappeared and that is no less than half, ask "Delete everywhere" / "Restore"; until answered do not apply or publish the partition. "Restore": missing records get `hl = true`, no `l`, `p = true`.
+4. Apply the pending (`p`) to the data as it is **now**: the user may have changed something while the network was busy. Change data on one thread, briefly.
+5. A profile deleted on another device: ask "Delete" here or "Keep" (then `change` with the previous value, and it comes back for everyone).
+   Bring back at once everything that belongs to it: `profile`, `pcrypto`, `pcolor`, `avatar`. Until answered do not touch the color and the avatar file: once the deletion is applied there is nothing to bring back.
+   - Renamed here before the answer: it has come alive for everyone: bring back the other records in the same pass (PC and Android).
+   - Renamed later than it was deleted there but before the deletion arrived: the name wins, while the other records are deleted. It can be told apart from a removed password by that device's `c` file: `profile` and `pcrypto` were deleted at the same instant
+     (equal `s` and `d`): the whole profile was deleted, bring the records back. The protocol does not change. Present on PC (`ProfileRecords.RestoreRevived`) and on Android since 1.0.125.
+   - The profile is alive, `pcrypto` is deleted, but there is a password here: the password was removed there, or an old version brought the profile back without keys; they cannot be told apart by the records. Do not send files; ask: restore the password for everyone or remove it here too.
+6. Save the data to disk, **then** the state. If interrupted between them, the record is applied once more, which is harmless; the other way round, old data would be taken for a new edit.
+7. Send the changed files: `c`, `p-`, `h-`, `t-`, `k-`, `x-`, then `b-`, `manifest` last. Only after `manifest` record on disk what was sent. If interrupted, next time be sure to finish writing `manifest`, even if there are no new edits.
+8. Delete the excess from your folder: files of deleted profiles, unneeded `k-*`.
 
-**История и вкладки** (`h-*`, `t-*`) — «тихие»: уходят через 5 минут после того, как изменились, и не едут попутно с другими файлами (в `manifest` остаётся прежняя версия). Не ждут, если такого файла в облаке ещё нет или он закрыт не нынешним ключом профиля (пароль поставили, сменили или сняли).
-Сразу — если пользователь открыл окно синхронизации, если браузер закрывают любым штатным способом (на телефоне — уходит с экрана) или если вкладку закрыли по просьбе другого устройства.
+Store what was sent together with the sync key fingerprint: if the password, bucket or folder changed, send everything anew.
 
-**Призыв.** Окно синхронизации открыли — устройство пишет в свой `manifest` новый `Call` (это единственный случай, когда `manifest` отправляется без других изменений) и две минуты,
-пока окно открыто, проверяет облако раз в 5 секунд. Остальные видят его при своей обычной проверке, то есть в течение минуты.
+**The Windows rhythm:** 5 s after an edit; a check once a minute; less often after an error, up to 10 minutes. On Android: the same while the app is on screen, a pass on opening and on going to the background; in the background no more often than WorkManager allows (15 minutes). At rest a pass MUST do without writing to the cloud or to disk.
 
-- Увидел `Call`, на который ещё не отвечал, — в этом же проходе отправить и «тихие» файлы (`h-*`, `t-*`), не дожидаясь пяти минут. Нечего отправлять — ничего не писать.
-- Запомнить призыв отвеченным только **после** удачной отправки. Хранить в памяти достаточно: после перезапуска лишний ответ безвреден.
-- Ответ **НЕ ДОЛЖЕН** менять свой `Call`, иначе устройства будили бы друг друга по кругу.
-- `Call` остаётся в следующих `manifest`, пока программа не перезапущена: иначе правка сразу после призыва стёрла бы его раньше, чем его увидят.
-- Нет `Call` — призыва нет (старая версия или перезапуск). Телефон в фоне облако не проверяет и призыва не видит, но своё он отправил, уходя с экрана.
+**History and tabs** (`h-*`, `t-*`) are "quiet": they are sent 5 minutes after they changed and do not ride along with other files (the previous version stays in `manifest`). They do not wait if the file is not in the cloud yet or is not sealed with the current profile key (a password was set, changed or removed).
+At once: if the user opened the sync window, if the browser is closed by any regular way (on a phone, leaves the screen), or if a tab was closed on request of another device.
 
-**Цвет состояния** (значок, кольцо вокруг профиля): зелёный — всё, кроме истории и вкладок, синхронизировано; белый — есть неотправленные правки (закладки, настройки, приложения…) или идёт синхронизация, которую запустил пользователь;
-красный — ошибка. История и вкладки цвет не меняют никогда.
+**The call.** When the sync window is opened, the device writes a new `Call` into its `manifest` (this is the only case when `manifest` is sent without other changes) and for two minutes,
+while the window is open, checks the cloud every 5 seconds. Others see it during their ordinary check, that is, within a minute.
 
-**Окно синхронизации** открыли — проход начинается сразу, отдельной кнопки «Синхронизировать сейчас» в нём нет. Внутри — свёрнутый «Журнал синхронизации»: что и когда отправлено и получено (только количества, без названий и адресов; хранится на устройстве).
+- On seeing a `Call` you have not answered yet, send the "quiet" files (`h-*`, `t-*`) in the same pass too, without waiting five minutes. Nothing to send: write nothing.
+- Remember the call as answered only **after** a successful send. Keeping it in memory is enough: after a restart an extra answer is harmless.
+- The answer **MUST NOT** change your own `Call`, otherwise devices would wake each other in circles.
+- `Call` stays in subsequent `manifest`s until the program is restarted: otherwise an edit right after the call would erase it before it is seen.
+- No `Call` means no call (old version or restart). A phone in the background does not check the cloud and does not see the call, but it sent its data when leaving the screen.
 
-Бесплатно в Cloud.ru в месяц: 15 ГБ, 1 млн GET, 100 тыс. PUT и LIST.
+**Status color** (the icon, the ring around the profile): green means everything except history and tabs is synced; white means there are unsent edits (bookmarks, settings, apps…) or a sync the user started is running;
+red means an error. History and tabs never change the color.
 
-Закрывая, шифруя или удаляя профиль, сначала дождаться конца прохода: иначе он допишет открытый файл в уже закрытую папку.
+When the **sync window** is opened, a pass starts at once; it has no separate "Sync now" button. Inside is a collapsed "Sync log": what was sent and received and when (only counts, without names or addresses; kept on the device).
 
-## 8. Что синхронизируется
+Free in Cloud.ru per month: 15 GB, 1M GET, 100k PUT and LIST.
+
+Before closing, encrypting or deleting a profile, wait for the pass to finish: otherwise it would write an open file into an already closed folder.
+
+## 8. What is synced
 
 | | |
 |---|---|
-| Да | профили, их имена (кроме нетронутого имени основного) и цвета, приложения, закладки, история, настройки, значки, аватарки, стартовая страница (табло), список расширений, открытые вкладки (у каждого устройства свои; с других их можно открыть у себя и закрыть там), названия и значки расширений |
-| Один раз | данные расширения — при первой установке |
-| Нет | входы и cookie, места и размеры окон, загрузки, уведомления, «не беспокоить», вкл/выкл расширений (приезжают выключенными) и разрешение «в режиме инкогнито» |
-| Никогда | инкогнито: ни вкладок, ни истории, ни адресов и значков, ни загрузок, ни выбранного там звука сайтов; вкладки других профилей (чужая вкладка — в файлах своего профиля, и то только история) |
-| Нет, `ui/` | свойства из `SyncHost.OwnSettings` в `SyncHub.cs` (монитор, папка загрузок, аппаратное ускорение, автоимпорт…) |
+| Yes | profiles, their names (except the untouched main profile name) and colors, apps, bookmarks, history, settings, icons, avatars, start page (tablo), extension list, open tabs (each device has its own; from others they can be opened here and closed there), extension names and icons |
+| Once | extension data, at the first installation |
+| No | sign-ins and cookies, window positions and sizes, downloads, notifications, "do not disturb", extension on/off (they arrive switched off) and the "in incognito mode" permission |
+| Never | incognito: no tabs, no history, no addresses or icons, no downloads, no site sound chosen there; tabs of other profiles (another's tab goes into its own profile's files, and even then only history) |
+| No, `ui/` | the properties in `SyncHost.OwnSettings` in `SyncHub.cs` (monitor, downloads folder, hardware acceleration, auto-import…) |
 
-Настройки `ui/`: клиент применяет те, что у него есть и значат то же самое (например, `SearchEngine`, `AccentColor`, `StartUrl`, `MutedSites`), остальные — по разделу 6.6. `SpecialTabs` (`"Outline"` / `"Bar"`, чем выделены особые вкладки ПК) телефону не нужна: передавать дальше как есть. Настройку, которая нужна только телефону, не писать под существующим именем; решить с пользователем, синхронизировать ли её вообще.
+`ui/` settings: a client applies those it has and that mean the same (for example `SearchEngine`, `AccentColor`, `StartUrl`, `MutedSites`), the rest follow section 6.6. `SpecialTabs` (`"Outline"` / `"Bar"`, how special tabs are marked on PC) is not needed by a phone: pass it on as is. Do not write a setting needed only by the phone under an existing name; decide with the user whether to sync it at all.
 
-## 9. Подключение устройства
+## 9. Connecting a device
 
-Поля: адрес, регион, tenant ID (только Cloud.ru), бакет, папка, Key ID, Key Secret, название устройства, пароль синхронизации (от 8 знаков).
+Fields: endpoint, region, tenant ID (Cloud.ru only), bucket, folder, Key ID, Key Secret, device name, sync password (8 characters or more).
 
-1. «Проверить связь»: записать `devices/<id>/test`, прочитать, сравнить, удалить; затем список и чужие `manifest` (заодно проверится пароль).
-2. Посчитать размер отправки, не отправляя, и показать.
-3. Спросить согласие. До него в облако уходит только пробный файл.
-4. Отключение: данные на устройстве остаются; удалить свою папку в облаке — по выбору пользователя.
+1. "Test connection": write `devices/<id>/test`, read, compare, delete; then the list and others' `manifest` (this checks the password too).
+2. Calculate the upload size without sending and show it.
+3. Ask for consent. Before it only the test file goes to the cloud.
+4. Disconnecting: data on the device stays; deleting your folder in the cloud is the user's choice.
 
-## 10. Порядок работы для агента
+## 10. Work order for the agent
 
-1. Прочитать этот файл, затем `Core/Sync/SyncState.cs`, `SyncEngine.cs`, `SyncProfile.cs`.
-2. Шифрование и подпись. Тесты по `sync-vectors.json`: `deriveKey`, `hash`, `sealedFiles`, `passwordProfile`, `profileColor`, `mainName`, `s3Requests`.
-3. `diff` и `merge` чистыми функциями, без Android. Тесты: разделы `diff` и `merge` примеров (`state`, `local`/`remote` → `result`).
-4. Проход поверх интерфейса «хранилище» (get, put, delete, list) с подделкой в памяти. Тесты на двух «устройствах» — список ниже.
-5. Настоящий S3 — сначала в **отдельной папке** (например, `mybrowser-test`), не в рабочей папке пользователя.
-6. Обмен с Windows-версией в тестовой папке, в обе стороны. Только потом — рабочая.
+1. Read this file, then `Core/Sync/SyncState.cs`, `SyncEngine.cs`, `SyncProfile.cs`.
+2. Encryption and signing. Tests on `sync-vectors.json`: `deriveKey`, `hash`, `sealedFiles`, `passwordProfile`, `profileColor`, `mainName`, `s3Requests`.
+3. `diff` and `merge` as pure functions, without Android. Tests: the `diff` and `merge` sections of the vectors (`state`, `local`/`remote` → `result`).
+4. A pass over a "storage" interface (get, put, delete, list) with an in-memory fake. Tests on two "devices": the list is below.
+5. A real S3: first in a **separate folder** (for example `mybrowser-test`), not in the user's working folder.
+6. Exchange with the Windows version in a test folder, both ways. Only then the working one.
 
-Проверки на двух устройствах (Windows-версия их проходит):
+Checks on two devices (the Windows version passes them):
 
-- повторный проход без изменений ничего не пишет ни в облако, ни на диск; то же после перезапуска;
-- подключение второго устройства с похожими закладками и приложениями: без двойников, настройки — из облака;
-- одновременно: на одном переименовали и добавили в папку, на другом удалили эту папку — добавленное не пропало, деревья одинаковы;
-- папки переложили друг в друга — деревья одинаковы, закладки целы;
-- удаление закладки, приложения и истории доходит до второго;
-- 5000 записей истории плюс 10 новых на другом устройстве — списки одинаковы, потом покой;
-- облако очистили — на устройствах всё цело, копии отправлены заново;
-- пропало больше половины закладок — без ответа не разносится, «Вернуть» возвращает, «Удалить везде» удаляет;
-- профиль с паролем: до ввода пароля не читается, после — данные приехали, правка ушла обратно; первый байт его файлов — `1`;
-- неверный пароль синхронизации — понятная ошибка, в облаке ничего не изменилось;
-- смена пароля синхронизации — в своей папке не осталось файлов под старым ключом;
-- обрыв на записи `manifest` — следующий проход его дописывает, картинки второй раз не уходят;
-- призыв: вкладки уходят сразу и один раз, ответ не становится призывом; отправка ответа или самого призыва оборвалась — повторяется;
-- **неизвестные клиенту записи** (`ui/Неизвестная`, `ext/…`) после прохода клиента живы на втором устройстве, `s` и `d` прежние.
+- a repeated pass without changes writes nothing to the cloud or to disk; the same after a restart;
+- connecting a second device with similar bookmarks and apps: no duplicates, settings from the cloud;
+- simultaneously: on one renamed and added to a folder, on the other deleted that folder: what was added is not lost, trees are identical;
+- folders moved into each other: trees are identical, bookmarks intact;
+- deletion of a bookmark, an app and history reaches the second;
+- 5000 history records plus 10 new ones on another device: lists are identical, then rest;
+- the cloud was cleared: everything is intact on devices, copies are sent anew;
+- more than half of the bookmarks disappeared: not spread without an answer, "Restore" brings back, "Delete everywhere" deletes;
+- a password-protected profile: not readable before the password is entered, after it the data arrived and an edit went back; the first byte of its files is `1`;
+- wrong sync password: a clear error, nothing changed in the cloud;
+- the sync password was changed: no files under the old key remain in your folder;
+- an interruption while writing `manifest`: the next pass finishes it, pictures do not go a second time;
+- the call: tabs are sent at once and once, the answer does not become a call; sending the answer or the call itself was interrupted: it is repeated;
+- **records unknown to the client** (`ui/Unknown`, `ext/…`) are alive on the second device after the client's pass, `s` and `d` unchanged.

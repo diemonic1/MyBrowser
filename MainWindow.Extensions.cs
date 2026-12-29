@@ -12,9 +12,9 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Расширения. Движок расширений профиля (ExtensionRuntime и его скрытая страница-мост; у инкогнито свой — SessionExtensions), закреплённые расширения
-// и кнопка менеджера справа от строки адреса, попапы и боковые панели расширений (слоями над страницей), страницы настроек —
-// вкладками. Установка из Chrome Web Store — MainWindow.WebStore.cs. Сам список расширений — ExtensionsPanel.cs, окно моста — ExtensionBridge.
+// Extensions. The profile's extension engine (ExtensionRuntime and its hidden bridge page; incognito has its own — SessionExtensions), pinned extensions
+// and the manager button right of the address bar, extension popups and side panels (layers above the page), options pages —
+// as tabs. Installing from Chrome Web Store — MainWindow.WebStore.cs. The extension list itself — ExtensionsPanel.cs, the bridge window — ExtensionBridge.
 public sealed partial class MainWindow
 {
     private readonly StackPanel _pinnedPanel = new() { Orientation = Orientation.Horizontal };
@@ -24,12 +24,12 @@ public sealed partial class MainWindow
     private Grid _extPopupLayer = null!;
     private ExtensionPage? _extPopup;
     private ExtensionPage? _extSide;
-    /// <summary>Окна расширений из chrome.windows.create(type: popup/panel) — и профиля, и инкогнито, — по своим номерам окна для расширений.</summary>
+    /// <summary>Extension windows from chrome.windows.create(type: popup/panel) — profile and incognito — by their extension window ids.</summary>
     private readonly Dictionary<int, ExtensionWindow> _extWindows = new();
     private static int _extWindowSeq = 2_000_000;
     private ExtensionBridge? _extBridge;
     private int _homeEngine;
-    /// <summary>Страницы расширений (попап, боковая панель): окно движка и номер окна MyBrowser, откуда её открыли. Чья страница — у неё самой.</summary>
+    /// <summary>Extension pages (popup, side panel): the engine window and the id of the MyBrowser window it was opened from. Whose page it is — it knows itself.</summary>
     private readonly Dictionary<ExtensionPage, (int Engine, int Vw)> _extPages = new();
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _extUpdateTimer;
     private bool _extActive;
@@ -37,12 +37,12 @@ public sealed partial class MainWindow
     private DateTime _lastPopupClosedUtc;
     private Dictionary<string, (Grid B, ExtensionEntry E, double Size, double Spacing)> _pinnedButtons = new();
 
-    /// <summary>Номер окна браузера для расширений (chrome.windows).</summary>
+    /// <summary>Browser window id for extensions (chrome.windows).</summary>
     private const int ExtVw = 1000001;
 
-    // ───────────────────────────── кнопки у строки адреса ─────────────────────────────
+    // ───────────────────────────── buttons by the address bar ─────────────────────────────
 
-    /// <summary>Закреплённые расширения и кнопка менеджера — в панели навигации после строки адреса (колонка 5; перевод — 4, загрузки — 6).</summary>
+    /// <summary>Pinned extensions and the manager button — in the navigation bar after the address bar (column 5; translate — 4, downloads — 6).</summary>
     private void BuildExtensionsBar(Grid bar)
     {
         _extManagerImage = new Image { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -56,7 +56,7 @@ public sealed partial class MainWindow
         bar.Children.Add(host);
     }
 
-    /// <summary>Слои над страницей: список расширений и подложка попапа расширения (щелчок мимо попапа закрывает его).</summary>
+    /// <summary>Layers above the page: the extension list and the extension popup backdrop (a click outside the popup closes it).</summary>
     private void BuildExtensionsOverlay()
     {
         _extPanel = new ExtensionsPanel(this);
@@ -79,7 +79,7 @@ public sealed partial class MainWindow
 
         if (_isPrimary)
         {
-            // Список расширений один на программу; окна вопросов, вкладки и попапы — у того окна, с которым сейчас работают.
+            // One extension list per program; dialogs, tabs and popups belong to the window in use now.
             ExtensionsHub.Dialogs = () => (FocusedAny ?? this)._dialogs;
             ExtensionsHub.Hwnd = () => (FocusedAny ?? this)._hwnd;
             ExtensionsHub.Save = Session.SaveSoon;
@@ -102,11 +102,11 @@ public sealed partial class MainWindow
             else
             {
                 _extPopup?.Close();
-                // Ушли в другую программу (Alt+Tab) — менеджер закрывается; окно выбора папки или файла из него — нет.
+                // Switched to another program (Alt+Tab) — the manager closes; a folder or file picker opened from it does not close it.
                 if (!ExtensionsHub.Picking && !_dialogs.IsOpen) _extPanel.Hide();
             }
         };
-        // Окно тащат или растягивают — расширениям новое место уходит, когда оно остановилось, а не на каждый пиксель.
+        // While the window is dragged or resized, extensions get the new position once it stops, not on every pixel.
         var moved = DispatcherQueue.CreateTimer();
         moved.Interval = TimeSpan.FromMilliseconds(300);
         moved.IsRepeating = false;
@@ -125,17 +125,17 @@ public sealed partial class MainWindow
         _extPanel.Show(_ui, _extManagerButton);
     }
 
-    /// <summary>Чьи расширения сейчас у строки адреса.</summary>
+    /// <summary>Whose extensions are at the address bar now.</summary>
     private TabContext? _barOf;
 
-    /// <summary>Кнопки расширений — для открытой страницы: у инкогнито — только разрешённых, а в приватном режиме и у другого профиля — никаких.</summary>
+    /// <summary>Extension buttons are for the open page: incognito gets only allowed ones, private mode and another profile get none.</summary>
     private void ShowExtensionButtons()
     {
         _extManagerButton.Visibility = _pinnedPanel.Visibility = ActiveOther != null || ActiveIncognito is { HasExtensions: false } ? Visibility.Collapsed : Visibility.Visible;
         if (_barOf != null && _barOf != ActiveContext) RenderExtensionsBar();
     }
 
-    /// <summary>Закреплённые расширения (до 10) и значок кнопки менеджера. Кнопки, что уже есть, только обновляются: панель не мигает.</summary>
+    /// <summary>Pinned extensions (up to 10) and the manager button icon. Existing buttons are only updated: the bar does not flicker.</summary>
     private void RenderExtensionsBar()
     {
         var size = _ui.AddressBarIconSize;
@@ -173,7 +173,7 @@ public sealed partial class MainWindow
         public Image Icon = null!;
         public Border Badge = null!;
         public TextBlock BadgeText = null!;
-        /// <summary>Подпись значка для открытой вкладки (action.setTitle) или имя расширения.</summary>
+        /// <summary>Icon tooltip for the open tab (action.setTitle) or the extension name.</summary>
         public string Title = "";
     }
 
@@ -198,15 +198,15 @@ public sealed partial class MainWindow
         Grid? b = null;
         b = Look.Button(content, Math.Max(30, size + 14), Math.Max(30, size + 14), "", () =>
         {
-            // Отпустили после перетаскивания над самой кнопкой — это не щелчок. Флаг сбрасывает обработчик отпускания ниже
-            // (он срабатывает после этого), иначе после перетаскивания за пределы кнопки следующий щелчок пропадал.
+            // Releasing over the button after a drag is not a click. The flag is reset by the release handler below
+            // (it runs after this), otherwise after dragging beyond the button the next click was lost.
             if (_extDragged) return;
             ClickExtension(e.Id, b!);
         });
         b.Margin = new Thickness(0, 0, _ui.AddressBarIconSpacing, 0);
         b.Tag = e.Id;
         b.RightTapped += (_, ev) => { ev.Handled = true; PinnedMenu(e, b); };
-        // Перетаскивание: потянули кнопку дальше 6 px — она встаёт на новое место среди закреплённых.
+        // Drag: pulled the button more than 6 px — it takes a new place among the pinned ones.
         b.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, ev) =>
         {
             if (!ev.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
@@ -234,7 +234,7 @@ public sealed partial class MainWindow
                 .Count(g => g.TransformToVisual(_pinnedPanel).TransformPoint(new Point(g.ActualWidth / 2, 0)).X < x);
             ExtensionsHub.MovePin(e.Id, index);
         }), true);
-        // Подсказка вешается один раз: текст берётся из состояния, которое обновляет UpdatePinnedButton.
+        // The tooltip is attached once: the text comes from the state that UpdatePinnedButton updates.
         Hint.Attach(b, () => state.Title, this, () => HintSide.Below);
         UpdatePinnedButton(b, e);
         return b;
@@ -250,7 +250,7 @@ public sealed partial class MainWindow
             if ((string?)b.Tag == id && ExtensionLibrary.Find(id) is { } e) UpdatePinnedButton(b, e);
     }
 
-    /// <summary>Значок, бейдж и подпись кнопки — для открытой вкладки (action.* бывают свои у вкладки).</summary>
+    /// <summary>Icon, badge and tooltip of the button — for the open tab (action.* can be per tab).</summary>
     private void UpdatePinnedButton(Grid b, ExtensionEntry e)
     {
         if (b.Children.Count == 0 || b.Children[^1] is not Grid { Tag: PinnedState s }) return;
@@ -276,11 +276,11 @@ public sealed partial class MainWindow
     private int? ActiveEngineWindow() =>
         _active is { EngineWindow: > 0 } t ? t.EngineWindow : _active == null && _homeEngine > 0 ? _homeEngine : null;
 
-    /// <summary>Открытая вкладка для пунктов меню расширений: среда, которой она видна, окно движка и адрес страницы.</summary>
+    /// <summary>Open tab for extension menu items: the runtime that sees it, the engine window and the page address.</summary>
     internal (ExtensionRuntime? Runtime, int? Window, string? Url) ActiveTabForExtensions()
     {
         string? url = null;
-        try { url = CurrentView?.CoreWebView2?.Source; } catch { /* страница закрывается */ }
+        try { url = CurrentView?.CoreWebView2?.Source; } catch { /* the page is closing */ }
         return (ActiveContext.Extensions, ActiveEngineWindow(), url);
     }
 
@@ -302,7 +302,7 @@ public sealed partial class MainWindow
         menu.ShowAt(button);
     }
 
-    /// <summary>Галочка «Разрешить в режиме инкогнито» в меню расширения; поставили — рассказать, что это значит и когда заработает.</summary>
+    /// <summary>The "Allow in Incognito mode" check item in the extension menu; once checked, explain what it means and when it takes effect.</summary>
     internal Look.MenuItem IncognitoItem(ExtensionEntry e)
     {
         var on = ExtensionsHub.IsIncognitoAllowed(e.Id);
@@ -328,14 +328,14 @@ public sealed partial class MainWindow
         else if (action == "options") OpenExtensionOptions(e.Id);
     }
 
-    // ───────────────────────────── попапы, настройки, боковые панели ─────────────────────────────
+    // ───────────────────────────── popups, options, side panels ─────────────────────────────
 
-    /// <summary>Щелчок по значку расширения: попап, боковая панель или action.onClicked.</summary>
+    /// <summary>Click on an extension icon: popup, side panel or action.onClicked.</summary>
     private void ClickExtension(string id, FrameworkElement anchor)
     {
         if (ActiveContext.Extensions is not { } rt)
         {
-            _clickWhenReady = (id, this); // расширения ещё запускаются — сработает, когда будут готовы
+            _clickWhenReady = (id, this); // extensions are still starting — fires when they are ready
             return;
         }
         var tw = ActiveEngineWindow();
@@ -343,7 +343,7 @@ public sealed partial class MainWindow
         else rt.ClickAction(id, tw, null);
     }
 
-    /// <summary>Значок, по которому щёлкнули раньше, чем запустились расширения.</summary>
+    /// <summary>The icon clicked before extensions started.</summary>
     private static (string Id, MainWindow Window)? _clickWhenReady;
 
     internal static void RunWaitingClick()
@@ -354,12 +354,12 @@ public sealed partial class MainWindow
         if (w.Shown && w._pinnedPanel.Children.OfType<Grid>().FirstOrDefault(b => (string?)b.Tag == click.Id) is { } button) w.ClickExtension(click.Id, button);
     }
 
-    /// <summary>Попап расширения у его кнопки (или у кнопки менеджера, если расширение не закреплено).</summary>
-    /// <param name="owner">Чьё расширение просит; null — человек, в менеджере: для открытой страницы.</param>
+    /// <summary>Extension popup at its button (or at the manager button if the extension is not pinned).</summary>
+    /// <param name="owner">Whose extension asks; null — a person, in the manager: for the open page.</param>
     internal void OpenExtensionPopup(string id, TabContext? owner = null)
     {
         if (ActiveContext.Extensions is not { } rt) return;
-        if (owner != null && owner != ActiveContext) return; // расширение просит свой попап, а на экране — страница, о которой оно не знает
+        if (owner != null && owner != ActiveContext) return; // the extension asks for its popup, but the screen shows a page it does not know
         if (owner == null && !rt.IsEnabled(id))
         {
             _ = _dialogs.Info(L.T("extensions.incognito.not_working_title"), (IncognitoSession.Forbids(id) == true ? ExtensionsHub.IncognitoNote(id) : null) ?? L.T("extensions.incognito.allow_in_menu"));
@@ -374,7 +374,7 @@ public sealed partial class MainWindow
 
     private void ShowExtensionPopup(string id, string url, FrameworkElement anchor)
     {
-        // Попап этого расширения уже открыт (или только что закрылся от этого же щелчка) — щелчок его закрывает.
+        // This extension's popup is already open (or has just closed from this same click) — the click closes it.
         if (_extPopup is { } open && open.ExtensionId == id) { open.Close(); return; }
         if (_lastPopupClosedExt == id && DateTime.UtcNow - _lastPopupClosedUtc < TimeSpan.FromMilliseconds(350)) return;
         _extPopup?.Close();
@@ -390,7 +390,7 @@ public sealed partial class MainWindow
             var corner = toLayer.TransformPoint(new Point(anchor.ActualWidth, anchor.ActualHeight));
             var anchorTop = toLayer.TransformPoint(new Point(0, 0)).Y;
             var left = Math.Max(8, Math.Min(corner.X - page.Width, layerW - page.Width - 8));
-            // Под значком; не помещается — над ним (если там есть место); иначе прижат к низу страницы.
+            // Below the icon; if it does not fit, above it (if there is room); otherwise pressed to the bottom of the page.
             var top = corner.Y + 4;
             if (top + page.Height > layerH - 8 && anchorTop - 4 - page.Height >= 4) top = anchorTop - 4 - page.Height;
             top = Math.Max(4, Math.Min(top, layerH - page.Height - 8));
@@ -410,14 +410,14 @@ public sealed partial class MainWindow
         _ = page.StartAsync(url);
     }
 
-    /// <summary>Страница расширения для chrome.tabs: её окно движка принадлежит окну <paramref name="owner"/> (по умолчанию — этому).</summary>
+    /// <summary>Extension page for chrome.tabs: its engine window belongs to window <paramref name="owner"/> (this one by default).</summary>
     private void TrackPage(ExtensionPage page, int? owner = null)
     {
         page.EngineWindow += w => { _extPages[page] = (w, owner ?? _vw); page.Context.Extensions?.StateChanged(); };
         page.OpenInTab += url =>
         {
             if (page.Context.IsClosed) return;
-            var host = owner == null || !page.Context.IsIncognito ? this : HostFor(page.Context) ?? this; // отдельные окна расширений держит основное окно
+            var host = owner == null || !page.Context.IsIncognito ? this : HostFor(page.Context) ?? this; // separate extension windows are held by the primary window
             host.OpenTab(url, page.Context, activate: true, after: host._active);
         };
         page.OpenApp += (url, byUser) => OpenAppLink(url, "chrome-extension://" + page.ExtensionId, byUser, page.Context);
@@ -428,14 +428,14 @@ public sealed partial class MainWindow
         };
     }
 
-    /// <summary>Страница настроек расширения — вкладкой браузера, с адресом chrome-extension://… в строке адреса.</summary>
-    /// <param name="owner">В чьей вкладке: у инкогнито — настройки копии, работающей в этой сессии; null — для открытой страницы.</param>
+    /// <summary>Extension options page — as a browser tab, with the chrome-extension://… address in the address bar.</summary>
+    /// <param name="owner">In whose tab: incognito gets the options of the copy running in that session; null — for the open page.</param>
     internal void OpenExtensionOptions(string id, TabContext? owner = null)
     {
         owner ??= ActiveContext;
         if (owner.Other != null || owner.IsIncognito && !ExtensionsHub.WorksIn(id, owner))
         {
-            // В инкогнито и у страницы другого профиля его нет — настройки в профиле, а его страницы живут в обычных окнах.
+            // Incognito and another profile's page do not have it — options live in the profile, and its pages live in regular windows.
             Focused?.OpenExtensionOptions(id, TabContext.Open);
             return;
         }
@@ -444,7 +444,7 @@ public sealed partial class MainWindow
         if (info.OptionsPage is not { Length: > 0 } page || !ExtensionsHub.IsEnabled(id)) return;
         var url = $"chrome-extension://{id}/{page.TrimStart('/')}";
         BringToFront();
-        // Настройки расширения — всегда отдельной вкладкой с её адресом (уже открыты — переходим на неё).
+        // Extension options are always a separate tab with their address (already open — switch to it).
         if (_strip.Tabs.FirstOrDefault(t => t.Context == owner && string.Equals(t.Url, url, StringComparison.OrdinalIgnoreCase)) is { } opened) { Activate(opened); return; }
         OpenTab(url, owner, activate: true);
     }
@@ -472,27 +472,27 @@ public sealed partial class MainWindow
         _ = page.StartAsync(url);
     }
 
-    // ───────────────────────────── вкладки для chrome.tabs ─────────────────────────────
+    // ───────────────────────────── tabs for chrome.tabs ─────────────────────────────
 
-    /// <summary>Среды расширений, которым видно это окно: профиля — обычное, инкогнито — то, где есть страницы сессии.</summary>
+    /// <summary>Extension runtimes that see this window: the profile one — a regular window, incognito — the one with session pages.</summary>
     private IEnumerable<ExtensionRuntime> Runtimes()
     {
         if (IsRegular && ExtensionsHub.Runtime is { } own) yield return own;
         if (IncognitoSession.Current is { Extensions: { } rt } session && Sees(session)) yield return rt;
     }
 
-    /// <summary>В окне бывают страницы этого владельца: для его расширений оно — окно браузера.</summary>
+    /// <summary>The window has pages of this owner: for its extensions it is a browser window.</summary>
     private bool Sees(TabContext owner) =>
         !_closed && (owner.IsIncognito ? _owner == owner || _strip.Tabs.Any(t => t.Context == owner) : IsRegular);
 
-    /// <summary>Окна или вкладки изменились, а чьи — сразу не сказать.</summary>
+    /// <summary>Windows or tabs changed, and whose cannot be told right away.</summary>
     private static void ExtStateChanged()
     {
         ExtensionsHub.Runtime?.StateChanged();
         IncognitoSession.Current?.Extensions?.StateChanged();
     }
 
-    /// <summary>Сессия инкогнито кончилась: её страницы расширений закрываются.</summary>
+    /// <summary>The incognito session ended: its extension pages are closed.</summary>
     internal static void CloseExtensionPages(TabContext context)
     {
         foreach (var w in All.ToList())
@@ -506,10 +506,10 @@ public sealed partial class MainWindow
     internal static DialogHost? DialogsFor(TabContext context) => HostFor(context)?._dialogs;
     internal static void RevealFor(TabContext context) => HostFor(context)?.RevealForDialog();
 
-    /// <summary>Регистрирует страницу как «вкладку» для chrome.tabs (по окну движка); tab == null — стартовая страница.</summary>
+    /// <summary>Registers a page as a "tab" for chrome.tabs (by engine window); tab == null — start page.</summary>
     private async Task RegisterExtHostAsync(CoreWebView2 cw, BrowserTab? tab)
     {
-        // Страницу видят расширения только её владельца: номера окон у движков могут совпасть.
+        // Only the owner's extensions see a page: engine window ids can coincide.
         var owner = tab?.Context ?? WindowContext;
         if (!owner.HasExtensions) return;
         try
@@ -517,17 +517,17 @@ public sealed partial class MainWindow
             if (await ExtensionRuntime.WindowIdAsync(cw) is not { } w) return;
             if (tab != null) tab.EngineWindow = w;
             else _homeEngine = w;
-            // Открытая вкладка получила номер окна движка только сейчас: при её открытии (ExtActivated) сообщить расширениям было нечего.
+            // The open tab got its engine window id only now: when it opened (ExtActivated) there was nothing to tell extensions.
             if (tab == null ? _active == null : Host(tab)._active == tab) owner.Extensions?.TabActivated(w);
             else owner.Extensions?.StateChanged();
         }
-        catch { /* страницу уже закрыли */ }
+        catch { /* the page is already closed */ }
     }
 
     /// <summary>
-    /// Страницы приложений (попап, отдельное окно) — тоже «вкладки» для расширений (WPF: RegisterExtHostAsync у PinnedSite):
-    /// пункты расширений в меню приложения («Перевести», «Сохранить») приходят с вкладкой, и расширение может с ней работать.
-    /// Окно браузера для chrome.windows у них — основное, открытыми они не считаются. Приложение → окно движка его страницы.
+    /// App pages (popup, separate window) are "tabs" for extensions too (WPF: RegisterExtHostAsync of PinnedSite):
+    /// extension items in the app menu ("Translate", "Save") come with a tab, and the extension can work with it.
+    /// Their browser window for chrome.windows is the primary one, they are not considered open. App → engine window of its page.
     /// </summary>
     private static readonly Dictionary<Site, int> ExtApps = new();
 
@@ -535,14 +535,14 @@ public sealed partial class MainWindow
 
     private async Task RegisterExtAppAsync(Site site, CoreWebView2 cw)
     {
-        if (!site.Context.IsOpenProfile) return; // номера окон у движков совпадают (RegisterExtHostAsync)
+        if (!site.Context.IsOpenProfile) return; // engine window ids coincide (RegisterExtHostAsync)
         try
         {
             if (await ExtensionRuntime.WindowIdAsync(cw) is not { } w || site.View?.CoreWebView2 != cw) return;
             ExtApps[site] = w;
             ExtensionsHub.Runtime?.StateChanged();
         }
-        catch { /* страницу уже закрыли */ }
+        catch { /* the page is already closed */ }
     }
 
     private static void UnregisterExtApp(Site site)
@@ -555,14 +555,14 @@ public sealed partial class MainWindow
     private void UnregisterExtTab(BrowserTab tab)
     {
         if (tab.EngineWindow == 0) return;
-        ExtensionsHub.TabClosed(tab.Context.Extensions, tab.EngineWindow); // значки и бейджи, выставленные для этой вкладки, больше не нужны
+        ExtensionsHub.TabClosed(tab.Context.Extensions, tab.EngineWindow); // icons and badges set for this tab are no longer needed
         tab.Context.Extensions?.StateChanged();
     }
 
-    /// <summary>Открытую вкладку закрывают: tabs.onActivated уйдёт после её закрытия (как в Chrome), см. CloseTab.</summary>
+    /// <summary>The open tab is being closed: tabs.onActivated is sent after it closes (as in Chrome), see CloseTab.</summary>
     private bool _closingTab;
 
-    /// <summary>Сменилась открытая страница окна: расширениям — tabs.onActivated, кнопкам — значки этой вкладки.</summary>
+    /// <summary>The open page of the window changed: extensions get tabs.onActivated, buttons get this tab's icons.</summary>
     private void ExtActivated()
     {
         if (!_closingTab)
@@ -577,18 +577,18 @@ public sealed partial class MainWindow
             if (b.Tag is string id && ExtensionLibrary.Find(id) is { } e) UpdatePinnedButton(b, e);
     }
 
-    /// <summary>Подключение страницы (вкладки или стартовой) к расширениям: Chrome Web Store, меню расширений, номер окна движка.</summary>
+    /// <summary>Hooking a page (tab or start page) to extensions: Chrome Web Store, extension menus, engine window id.</summary>
     private void AttachExtensions(PageView view, BrowserTab? tab)
     {
         if (!view.Context.HasExtensions) return;
         var cw = view.CoreWebView2;
-        if (view.Context.IsOpenProfile) // установка из магазина — только в открытом профиле
+        if (view.Context.IsOpenProfile) // installing from the store — only in the open profile
         {
             AttachStore(cw);
             cw.WebMessageReceived += (_, e) =>
             {
                 string? m = null;
-                try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+                try { m = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
                 if (m != null) HandleStoreMessage(cw, e.Source, m);
             };
         }
@@ -596,7 +596,7 @@ public sealed partial class MainWindow
         _ = RegisterExtHostAsync(cw, tab);
     }
 
-    /// <summary>Пункты расширений в контекстном меню страницы (в том числе страницы приложения).</summary>
+    /// <summary>Extension items in the page context menu (app pages included).</summary>
     private static void AttachExtensionMenu(CoreWebView2 cw, TabContext context, Func<int> window)
     {
         cw.ContextMenuRequested += (_, e) =>
@@ -610,9 +610,9 @@ public sealed partial class MainWindow
         };
     }
 
-    // ───────────────────────────── движок расширений профиля ─────────────────────────────
+    // ───────────────────────────── the profile's extension engine ─────────────────────────────
 
-    /// <summary>Запуск движка расширений профиля: скрытая страница-мост и сверка с библиотекой.</summary>
+    /// <summary>Start of the profile's extension engine: hidden bridge page and matching with the library.</summary>
     private async Task StartExtensionsAsync()
     {
         var context = WindowContext;
@@ -626,29 +626,29 @@ public sealed partial class MainWindow
                 var version = env.BrowserVersionString.Split(' ')[0];
                 if (version.Count(c => c == '.') == 3) ExtensionLibrary.ProdVersion = version;
             }
-            catch { /* версия по умолчанию */ }
-            await ExtensionsHub.RefreshDevAsync(); // правки в папках dev-расширений, пока программа была закрыта (диск — в фоне)
-            // Программа обновилась — свежий мост в копиях расширений (инкогнито могло открыться раньше и взять прежние).
+            catch { /* default version */ }
+            await ExtensionsHub.RefreshDevAsync(); // edits in dev extension folders made while the program was closed (disk work in background)
+            // The program was updated — a fresh bridge in the extension copies (incognito could open earlier and take the old ones).
             if (await Task.Run(ExtensionLibrary.UpgradeShims)) _ = IncognitoSession.RefreshExtensionsAsync();
             if (context.IsClosed || Session.Data != data) return;
             var bridge = new ExtensionBridge();
             _extBridge = bridge;
             var cw = await context.Engine.TrackAsync(() => bridge.StartAsync(env));
-            OpenTrace.Step("расширения: мост подключён");
-            if (context.IsClosed || _extBridge != bridge) { bridge.Shutdown(); return; } // профиль уже закрыли
+            OpenTrace.Step("extensions: bridge connected");
+            if (context.IsClosed || _extBridge != bridge) { bridge.Shutdown(); return; } // the profile is already closed
             var rt = new ExtensionRuntime(cw, new ExtUi(this, context), data.Extensions, Session.SaveSoon) { Paused = data.ExtensionsPaused };
             ExtensionsHub.ProfileId = profile.Id;
             ExtensionsHub.Pinned = data.PinnedExtensions;
             ExtensionsHub.Runtime = rt;
             await rt.StartAsync();
-            OpenTrace.Step("расширения: готовы");
+            OpenTrace.Step("extensions: ready");
             if (context.IsClosed) return;
             RunWaitingClick();
             ExtensionsHub.WatchUnpacked();
             ExtensionsHub.RaiseChanged();
             StartExtensionUpdates();
         }
-        catch (OperationCanceledException) { /* профиль закрыли раньше, чем подготовился движок */ }
+        catch (OperationCanceledException) { /* the profile was closed before the engine was ready */ }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
@@ -669,7 +669,7 @@ public sealed partial class MainWindow
         ExtensionsHub.RaiseChanged();
     }
 
-    /// <summary>Автообновление из Chrome Web Store: через 2 минуты после запуска, затем раз в 6 часов.</summary>
+    /// <summary>Auto-update from Chrome Web Store: 2 minutes after start, then every 6 hours.</summary>
     private void StartExtensionUpdates()
     {
         if (_extUpdateTimer != null) return;
@@ -685,26 +685,26 @@ public sealed partial class MainWindow
         _extUpdateTimer.Start();
     }
 
-    // ───────────────────────────── для движка расширений (IExtensionUi) ─────────────────────────────
+    // ───────────────────────────── for the extension engine (IExtensionUi) ─────────────────────────────
 
-    /// <summary>Окна браузера для расширений сессии инкогнито.</summary>
+    /// <summary>Browser windows for extensions of an incognito session.</summary>
     internal static IExtensionUi ExtensionUiFor(TabContext owner) => new ExtUi(Primary!, owner);
 
-    /// <summary>Окна браузера глазами расширений одного владельца: в них только его страницы. Чужих — ни в списках, ни в номерах, ни в действиях.</summary>
-    /// <param name="w">Основное окно: оно живёт всю программу и держит отдельные окна расширений.</param>
+    /// <summary>Browser windows as seen by one owner's extensions: only its pages in them. Others are not in lists, ids or actions.</summary>
+    /// <param name="w">The primary window: it lives as long as the program and holds separate extension windows.</param>
     private sealed class ExtUi(MainWindow w, TabContext owner) : IExtensionUi
     {
         private static IEnumerable<BrowserTab> TabsOf(MainWindow win, TabContext owner) => win._strip.Tabs.Where(t => t.Context == owner && !t.IsSettings);
 
-        /// <summary>Окно, с которым работают: у инкогнито — то, где есть его страницы.</summary>
+        /// <summary>Window in use: for incognito — the one with its pages.</summary>
         private MainWindow Current => owner.IsClosed ? throw new InvalidOperationException("No window.") : HostFor(owner) ?? w;
 
-        /// <summary>Окно браузера, к которому обращается расширение: по номеру окна, иначе то, с которым работают.</summary>
+        /// <summary>Browser window the extension addresses: by window id, otherwise the one in use.</summary>
         private MainWindow Target(int? vw) => WindowByVw(vw) ?? Current;
 
         private MainWindow? WindowByVw(int? vw) => vw == null ? null : All.FirstOrDefault(x => x._vw == vw && x.Sees(owner));
 
-        /// <summary>Окно, в котором вкладка с этим окном движка.</summary>
+        /// <summary>Window holding the tab with this engine window.</summary>
         private (MainWindow Window, BrowserTab Tab)? FindTab(int engineWindow)
         {
             foreach (var win in All)
@@ -714,29 +714,29 @@ public sealed partial class MainWindow
 
         private IEnumerable<PageWindow> Pages => PageWindow.All.Where(x => x.View.Context == owner && !x.IsPicture && x.EngineWindow != 0);
 
-        /// <summary>Отдельные окна расширений.</summary>
+        /// <summary>Separate extension windows.</summary>
         private IEnumerable<KeyValuePair<int, ExtensionWindow>> OwnWindows => w._extWindows.Where(x => x.Value.Page.Context == owner);
 
         private ExtensionWindow? OwnWindow(int vw) => OwnWindows.FirstOrDefault(x => x.Key == vw).Value;
 
-        /// <summary>Отдельное окно расширения, страница которого — с этим окном движка.</summary>
+        /// <summary>Separate extension window whose page has this engine window.</summary>
         private ExtensionWindow? ExtWindowOf(int engineWindow) =>
             w._extPages.FirstOrDefault(x => x.Key.Context == owner && x.Value.Engine == engineWindow) is { Key: not null } page ? OwnWindow(page.Value.Vw) : null;
 
         public ExtensionTabsState BuildState(int bridgeWindow)
         {
             var st = new ExtensionTabsState { Incognito = owner.IsIncognito };
-            // Все окна браузера: у каждого свой номер для chrome.windows, вкладки нумеруются внутри окна.
+            // All browser windows: each has its own id for chrome.windows, tabs are numbered within a window.
             foreach (var win in All)
             {
-                // Основное окно при выходе уже закрыто, но из списка не уходит: AppWindow у него больше нет.
+                // The primary window is already closed on exit but stays in the list: it has no AppWindow any more.
                 if (!win.Sees(owner) || win.AppWindow == null) continue;
-                // Настройки, страницы других владельцев и ещё не открытые расширению не видны: пропуск в номерах выдал бы, что они есть.
+                // Settings, other owners' pages and not yet opened ones are invisible to the extension: gaps in numbering would reveal them.
                 var n = 0;
                 foreach (var t in TabsOf(win, owner))
                     if (t.EngineWindow > 0 && t.EngineWindow != bridgeWindow) st.Tabs[t.EngineWindow] = (win._vw, t == win._active, n++);
                 if (win.WindowContext == owner && win._homeEngine > 0 && win._homeEngine != bridgeWindow) st.Tabs[win._homeEngine] = (win._vw, win._active == null, n++);
-                // Страницы приложений — за вкладками основного окна.
+                // App pages come after the primary window's tabs.
                 if (win._isPrimary && owner.IsOpenProfile)
                     foreach (var aw in ExtApps.Values)
                         if (aw > 0 && aw != bridgeWindow) st.Tabs.TryAdd(aw, (win._vw, false, n++));
@@ -749,8 +749,8 @@ public sealed partial class MainWindow
                 {
                     if (page.Context != owner) continue;
                     st.Popups[engine] = vw;
-                    // Страница в отдельном окне расширения — вкладка этого окна, как в Chrome: расширение находит её через
-                    // tabs.query и закрывает (Bitwarden — окно разблокировки после ввода ПИН-кода).
+                    // A page in a separate extension window is a tab of that window, as in Chrome: the extension finds it via
+                    // tabs.query and closes it (Bitwarden — the unlock window after entering a PIN).
                     if (OwnWindow(vw) != null) st.Tabs[engine] = (vw, true, 0);
                 }
             foreach (var win in Pages)
@@ -775,8 +775,8 @@ public sealed partial class MainWindow
         public async Task<int> CreateTabAsync(string url, bool active, int? vw)
         {
             var win = Target(vw);
-            if (IsSettingsLink(url)) { win.OpenSettingsLink(url); return 0; } // адрес настроек — наши настройки, а не страница движка
-            if (AppLinks.Is(url)) { win.OpenAppLink(url, "chrome-extension://", byUser: false, owner); return 0; } // какое расширение — здесь не известно
+            if (IsSettingsLink(url)) { win.OpenSettingsLink(url); return 0; } // settings address — our settings, not an engine page
+            if (AppLinks.Is(url)) { win.OpenAppLink(url, "chrome-extension://", byUser: false, owner); return 0; } // which extension is not known here
             var tab = win.OpenTab(url, owner, active, after: win._active);
             if (tab.Loaded != null) await tab.Loaded;
             if (tab.EngineWindow == 0 && tab.View.CoreWebView2 is { } cw) await win.RegisterExtHostAsync(cw, tab);
@@ -800,8 +800,8 @@ public sealed partial class MainWindow
         }
 
         /// <summary>
-        /// chrome.windows.create: «popup»/«panel» — отдельное маленькое окно расширения заданного размера без строки адреса;
-        /// обычное — новое окно браузера с этими вкладками.
+        /// chrome.windows.create: "popup"/"panel" — a separate small extension window of the given size without an address bar;
+        /// a normal one — a new browser window with these tabs.
         /// </summary>
         public async Task<int> CreateWindowAsync(IReadOnlyList<string> urls, string type, int? width, int? height, int? left, int? top, bool focused)
         {
@@ -818,7 +818,7 @@ public sealed partial class MainWindow
                 win.Closed += (_, _) =>
                 {
                     w._extWindows.Remove(vw);
-                    // Окно браузера могло стать активным раньше, чем это закрылось: расширения узнали бы о прежнем состоянии.
+                    // The browser window could become active before this one closed: extensions would learn about the old state.
                     if (All.FirstOrDefault(x => x._extActive && x.Sees(owner)) is { } now) owner.Extensions?.WindowFocused(now._vw);
                     else owner.Extensions?.StateChanged();
                 };
@@ -830,7 +830,7 @@ public sealed partial class MainWindow
                 if (opened._strip.Tabs.FirstOrDefault()?.Loaded is { } loading) await loading;
                 return opened._vw;
             }
-            // Новое окно открыть нельзя (профиль меняется) — вкладки в окне, с которым работают.
+            // A new window cannot be opened (profile is changing) — tabs go to the window in use.
             target = Current;
             var tab = target.OpenTab(urls.FirstOrDefault() ?? target._ui.StartUrl, owner, activate: focused);
             foreach (var u in urls.Skip(1)) target.OpenTab(u, owner, activate: false, after: tab);
@@ -842,9 +842,9 @@ public sealed partial class MainWindow
         {
             if (OwnWindow(vw) is { } win) win.Close();
             else if (Pages.FirstOrDefault(x => x.Vw == vw) is { } page) page.Close();
-            else if (WindowByVw(vw) is { _isPrimary: false } browser) // основное окно расширение не закрывает
+            else if (WindowByVw(vw) is { _isPrimary: false } browser) // an extension does not close the primary window
             {
-                // Чужих вкладок расширение не видит, и закрыть их вместе с окном не может: уходят только свои.
+                // The extension does not see others' tabs and cannot close them with the window: only its own go.
                 if (browser.WindowContext == owner && browser._strip.Tabs.All(t => t.IsSettings || t.Context == owner))
                 {
                     if (!browser.AsksBeforeClose()) browser.Close();
@@ -868,8 +868,8 @@ public sealed partial class MainWindow
 
         public async Task<string> CaptureAsync(string format, int? quality)
         {
-            // Снимок — только своей страницы: страниц других владельцев расширение не видит.
-            var cw = (Current.CurrentView as PageView is { } page && page.Context == owner ? page.CoreWebView2 : null) ?? throw new InvalidOperationException("Нет открытой страницы.");
+            // Capture only its own page: the extension does not see other owners' pages.
+            var cw = (Current.CurrentView as PageView is { } page && page.Context == owner ? page.CoreWebView2 : null) ?? throw new InvalidOperationException("No open page.");
             using var ms = new Windows.Storage.Streams.InMemoryRandomAccessStream();
             var png = format == "png";
             await cw.CapturePreviewAsync(png ? CoreWebView2CapturePreviewImageFormat.Png : CoreWebView2CapturePreviewImageFormat.Jpeg, ms);
@@ -881,7 +881,7 @@ public sealed partial class MainWindow
             return "data:image/" + (png ? "png" : "jpeg") + ";base64," + Convert.ToBase64String(bytes);
         }
 
-        // «Сохранить как…»: окно выбора места, как у загрузок страниц (WPF: SaveFileDialog). Окно — в потоке интерфейса.
+        // "Save as…": a location picker, like page downloads (WPF: SaveFileDialog). The dialog is on the UI thread.
         public Task<string?> ChooseSavePathAsync(string suggestedName)
         {
             var name = string.Concat((suggestedName.Length > 0 ? suggestedName : "download").Split(System.IO.Path.GetInvalidFileNameChars()));
@@ -895,7 +895,7 @@ public sealed partial class MainWindow
             return done.Task;
         }
 
-        /// <summary>Файл, скачанный расширением, — в менеджер загрузок (как любой другой).</summary>
+        /// <summary>A file downloaded by an extension goes to the download manager (like any other).</summary>
         public void DownloadFinished(string extId, string path)
         {
             if (!owner.IsClosed) Downloads.AddFinished(owner.Downloads, "", path);
@@ -913,19 +913,19 @@ public sealed partial class MainWindow
             w._notifier.ShowToast(record, e != null ? ExtensionsHub.Icon(e) : null, click);
         }
 
-        public void CloseNotification(string extId, string id) { /* окно уведомления уходит само */ }
+        public void CloseNotification(string extId, string id) { /* the notification window goes away by itself */ }
 
         public void ActionChanged(string extId) => ExtensionsHub.RaiseAction(extId);
 
         public BookmarkStore Bookmarks => Session.Profile != null ? Session.Bookmarks : throw new InvalidOperationException("No profile.");
 
-        public void BookmarkCreated(string url) { /* значок новой закладки подбирает панель закладок при показе */ }
+        public void BookmarkCreated(string url) { /* the bookmarks bar picks up the new bookmark icon when shown */ }
     }
 }
 
 /// <summary>
-/// Скрытое окно со страницей-мостом расширений (https://mybrowser-bridge.internal). Живёт, пока открыт профиль:
-/// спрятано средствами DWM (работает, но не видно и не ловит мышь), не берёт фокус и не появляется в Alt+Tab.
+/// Hidden window with the extension bridge page (https://mybrowser-bridge.internal). Lives while the profile is open:
+/// hidden by DWM (works but is not visible and does not catch the mouse), takes no focus and does not show in Alt+Tab.
 /// </summary>
 public sealed class ExtensionBridge : Window
 {
@@ -961,7 +961,7 @@ public sealed class ExtensionBridge : Window
 
     public void Shutdown()
     {
-        try { _view.Close(); } catch { /* уже */ }
-        try { Close(); } catch { /* уже */ }
+        try { _view.Close(); } catch { /* already closed */ }
+        try { Close(); } catch { /* already closed */ }
     }
 }

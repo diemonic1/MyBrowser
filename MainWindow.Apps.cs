@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Input;
 
 namespace MyBrowser.Next;
 
-// Этап 10 плана: приложения боковой панели — «⋯», меню приложения, добавление сайта, файлы над иконками.
+// Plan stage 10: sidebar apps — "⋯", the app menu, adding a site, files over the icons.
 public sealed partial class MainWindow
 {
     private MoreTile? _more;
@@ -12,7 +12,7 @@ public sealed partial class MainWindow
     private readonly HashSet<Site> _wired = new();
     private bool _appsWired;
 
-    /// <summary>Перестраивает иконки боковой панели: основные приложения и «⋯» с дополнительными.</summary>
+    /// <summary>Rebuilds the sidebar icons: the main apps and "⋯" with the extra ones.</summary>
     private void RebuildSidebar()
     {
         if (!_appsWired)
@@ -27,7 +27,7 @@ public sealed partial class MainWindow
                 if (!IsOther) ShowSidebarMenu();
             };
         }
-        // Значок в трее и уведомление по счётчику — одни на программу: их ведёт основное окно.
+        // The tray icon and the badge notification are one per program: the primary window runs them.
         if (_isPrimary) foreach (var site in _sites.Where(s => _wired.Add(s))) site.Changed += () => OnSiteChanged(site);
         foreach (var t in _tiles) t.Detach();
         _tiles.Clear();
@@ -58,15 +58,15 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Приложение нажали в первую секунду запуска, когда попапы ещё не построены.</summary>
+    /// <summary>An app was clicked in the first second after launch, before the popups are built.</summary>
     private async Task OpenWhenReadyAsync(Site site)
     {
         if (await EdgeReadyAsync() is { } edge && Shown && Apps.All.Contains(site)) edge.OpenFromSidebar(site);
     }
 
     /// <summary>
-    /// Перестановка приложений на боковой панели (как в WPF-версии): приложение удерживают секунду — оно увеличивается,
-    /// и его можно перетащить на другое место. Сдвинули мышь раньше секунды — ни щелчка, ни перетаскивания.
+    /// Rearranging apps on the sidebar (as in the WPF version): hold an app for a second — it grows,
+    /// and can be dragged to another place. Move the mouse before the second is up — neither a click nor a drag.
     /// </summary>
     private void WireReorder(AppTile tile)
     {
@@ -83,7 +83,7 @@ public sealed partial class MainWindow
             if (!pressed || cancelled || pointer == null) return;
             dragging = true;
             Hint.HideNow();
-            cell.CapturePointer(pointer); // курсор уходит с иконки — движения всё равно приходят ей
+            cell.CapturePointer(pointer); // the cursor leaves the icon — moves still come to it
             tile.SetDragging(true);
         };
         cell.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
@@ -108,7 +108,7 @@ public sealed partial class MainWindow
                 }
                 return;
             }
-            // Иконка встаёт на место той, над которой курсор; переставляются соседи — сама она остаётся в дереве (и с захватом мыши).
+            // The icon takes the place of the one under the cursor; the neighbours are moved — it stays in the tree itself (and keeps mouse capture).
             var me = _sitesPanel.Children.IndexOf(cell);
             for (var i = 0; i < _tiles.Count; i++)
             {
@@ -140,7 +140,7 @@ public sealed partial class MainWindow
         cell.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, _) => Finish(false)), true);
     }
 
-    /// <summary>Правая кнопка по пустому месту боковой панели: добавить приложение (до раздела настроек, этап 12).</summary>
+    /// <summary>Right click on empty space of the sidebar: add an app (up to the settings section, stage 12).</summary>
     private void ShowSidebarMenu()
     {
         var menu = Look.Menu(
@@ -152,7 +152,7 @@ public sealed partial class MainWindow
         menu.ShowAt(_sidebar);
     }
 
-    /// <summary>Окно «Добавить сайт»: адрес или сервис из каталога; приложение встаёт на панели, значок ищется у самого сайта.</summary>
+    /// <summary>The "Add a site to the sidebar" window: an address or a service from the catalog; the app lands on the sidebar, the icon is looked for on the site itself.</summary>
     public async Task AddAppAsync(bool extra)
     {
         if (Session.Profile == null || _dialogs.IsOpen) return;
@@ -161,23 +161,23 @@ public sealed partial class MainWindow
         Apps.Add(r.Url, r.Name, r.IconUrl, extra, png: null);
     }
 
-    // ───────────────────────────── для всплывающих окон: где «⋯», что под файлами ─────────────────────────────
+    // ───────────────────────────── for popups: where "⋯" is, what lies under files ─────────────────────────────
 
     private bool SidebarVisible =>
         SidebarHasApps && !_pageFullScreen && AppWindow.IsVisible && _presenter.State != OverlappedPresenterState.Minimized && _sidebar.XamlRoot != null;
 
-    /// <summary>Кнопка «⋯» боковой панели на экране — под ней открывается список дополнительных приложений.</summary>
+    /// <summary>The sidebar "⋯" button on screen — the list of extra apps opens under it.</summary>
     private MoreAnchor? SidebarMoreAnchor()
     {
         if (_more == null || _look == null || !SidebarVisible) return null;
         return new MoreAnchor(_more.ScreenRect(_hwnd), Apps.All.Where(s => s.IsExtra).ToList(), _look, _hwnd);
     }
 
-    /// <summary>Файлы тащат над боковой панелью: иконка приложения под курсором (задержка — открыть его попап) или «⋯».</summary>
+    /// <summary>Files are dragged over the sidebar: the app icon under the cursor (holding there opens its popup) or "⋯".</summary>
     private DragTarget? SidebarDragTarget(Native.POINT p)
     {
         if (_edge == null || !SidebarVisible) return null;
-        // Окно браузера может быть закрыто другими окнами: считаем, только если под курсором именно оно.
+        // The browser window may be covered by other windows: count it only if it is the one under the cursor.
         if (!Native.BelongsTo(Native.RootWindowAt(p), _hwnd)) return null;
         if (_tiles.FirstOrDefault(t => t.ScreenRect(_hwnd).Contains(p)) is { } tile)
             return _edge.SiteTarget(tile.Site, PopupSource.Sidebar, tile.Highlight);

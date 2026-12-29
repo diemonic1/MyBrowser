@@ -5,25 +5,25 @@ using System.Text.RegularExpressions;
 namespace MyBrowser;
 
 /// <summary>
-/// Список расширений в текстовом файле: по строке на расширение, «имя | версия | включено | адрес в Web Store или папка».
-/// При чтении обязателен только адрес (или id): подойдёт и список, набранный руками.
+/// A list of extensions in a text file: a line per extension, "name | version | enabled | Web Store address or folder".
+/// Only the address (or id) is required when reading: a hand-typed list works too.
 /// </summary>
 public static class ExtensionListFile
 {
-    /// <summary>Слова «включено» и «выключено» в файле: читаются и русские, и английские — список переносят между компьютерами с разным языком.</summary>
+    /// <summary>The words for "enabled" and "disabled" in the file: both Russian and English are read, since lists are moved between computers with different languages.</summary>
     private static readonly string[] OnTexts = ["включено", "on"], OffTexts = ["выключено", "off"];
     private static string StateText(bool on) => (on ? OnTexts : OffTexts)[Languages.Base(L.Code) == "ru" ? 0 : 1];
     private const long MaxBytes = 4 * 1024 * 1024;
 
-    /// <summary>Строка списка: у расширения из Web Store есть <see cref="Id"/>, у распакованного — <see cref="Folder"/>.</summary>
+    /// <summary>A list line: a Web Store extension has <see cref="Id"/>, an unpacked one has <see cref="Folder"/>.</summary>
     public sealed record Item(string Name, string Version, bool Enabled, string? Id, string? Folder);
 
-    /// <summary>Расширения из файла и число строк, в которых расширение не нашлось.</summary>
+    /// <summary>Extensions from the file and the number of lines in which no extension was found.</summary>
     public sealed record Content(List<Item> Items, int Unread);
 
-    // Id — ровно 32 буквы a–p, не часть более длинного слова; вокруг него может быть адрес магазина.
+    // The id is exactly 32 letters a–p, not part of a longer word; the store address may surround it.
     private static readonly Regex StoreId = new(@"(?:https?://[^\s|]*)?(?<![A-Za-z0-9])([a-p]{32})(?![A-Za-z0-9])[^\s|]*", RegexOptions.CultureInvariant);
-    // Только папка на диске этого компьютера: сетевой путь из чужого файла открывать нельзя (Windows отправит туда вход пользователя).
+    // Only a folder on this computer's disk: a network path from someone else's file must not be opened (Windows would send the user's logon there).
     private static readonly Regex LocalFolder = new(@"^[A-Za-z]:[\\/]", RegexOptions.CultureInvariant);
     private static readonly Regex VersionText = new(@"^\d+(\.\d+)*$", RegexOptions.CultureInvariant);
 
@@ -89,7 +89,7 @@ public static class ExtensionListFile
                 version = parts[^1];
                 parts.RemoveAt(parts.Count - 1);
             }
-            // В самом имени тоже бывает «|».
+            // The name itself may contain "|" too.
             var name = string.Join(" | ", parts);
             items.Add(new Item(name.Length > 0 ? name : id ?? Path.GetFileName(folder!.TrimEnd('\\', '/')), version, enabled, id, folder));
         }
@@ -98,11 +98,11 @@ public static class ExtensionListFile
 
     private static bool IsAny(string text, string[] words) => words.Contains(text, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Строка списка для расширения из библиотеки.</summary>
+    /// <summary>The list line for an extension from the library.</summary>
     public static Item From(ExtensionEntry e, string name, bool enabled) =>
         e.IsDev && e.SourcePath != null ? new Item(name, e.Version, enabled, null, e.SourcePath) : new Item(name, e.Version, enabled, e.Id, null);
 
-    /// <summary>Это расширение в библиотеке; null — ещё не установлено.</summary>
+    /// <summary>This extension in the library; null: not installed yet.</summary>
     public static ExtensionEntry? Installed(Item item) => item.Id != null
         ? ExtensionLibrary.Find(item.Id)
         : ExtensionLibrary.Entries.FirstOrDefault(e => e.IsDev && e.SourcePath != null && SamePath(e.SourcePath, item.Folder!));
@@ -113,7 +113,7 @@ public static class ExtensionListFile
         catch { return false; }
     }
 
-    /// <summary>Ставит расширение: из Web Store свежей версией, распакованное — из его папки.</summary>
+    /// <summary>Installs the extension: from the Web Store as a fresh version, an unpacked one from its folder.</summary>
     public static Task<ExtensionEntry> InstallAsync(Item item) => item.Id != null
         ? ExtensionLibrary.InstallFromStoreAsync(item.Id)
         : Task.Run(() => ExtensionLibrary.InstallFolder(item.Folder!, ExtensionSource.Unpacked, item.Folder));

@@ -5,30 +5,30 @@ using System.Text.Json.Nodes;
 namespace MyBrowser;
 
 /// <summary>
-/// Записи общих данных, которые принадлежат профилю. Удаляются вместе с ним, а если пользователь оставил удалённый в другом месте профиль —
-/// возвращаются тоже вместе: без ключей его файлы ушли бы в облако без ключа профиля. Новую запись о профиле добавлять сюда
-/// (<see cref="MainName.Record"/> здесь не нужна: основной профиль не удаляется).
+/// Records of the shared data that belong to a profile. They are deleted together with it, and if the user kept a profile deleted elsewhere,
+/// they return together too: without the keys its files would go to the cloud without the profile key. Add a new record about a profile here
+/// (<see cref="MainName.Record"/> is not needed here: the main profile is not deleted).
 /// </summary>
 public static class ProfileRecords
 {
     public const string Profile = "profile/", Crypto = "pcrypto/", Avatar = "avatar/";
-    /// <summary>Всё, кроме самого профиля.</summary>
+    /// <summary>Everything except the profile itself.</summary>
     private static readonly string[] Belongings = [Crypto, ProfileColor.Key, Avatar];
 
-    /// <summary>Профиль живой для всех.</summary>
+    /// <summary>The profile is alive for everyone.</summary>
     private static bool IsAlive(SyncState state, string id) => state.Items.TryGetValue(Profile + id, out var it) && !it.X;
 
-    /// <summary>Удалено на другом устройстве, но здесь ещё есть.</summary>
+    /// <summary>Deleted on another device but still here.</summary>
     private static bool IsGoneElsewhere(SyncItem it) => it is { X: true, HasL: true, L: not null };
 
-    /// <summary>«Оставить»: профиль и всё, что ему принадлежит, снова живые, и для всех.</summary>
+    /// <summary>"Keep": the profile and everything that belongs to it are alive again, and for everyone.</summary>
     public static void Restore(SyncState state, string id, long now, string device)
     {
         foreach (var kind in Belongings.Prepend(Profile))
             if (state.Items.TryGetValue(kind + id, out var it) && IsGoneElsewhere(it)) SyncState.Change(it, it.L, now, device);
     }
 
-    /// <summary>Записи, удалённые вместе со своим профилем, о котором пользователя ещё не спросили: ключ записи → время удаления.</summary>
+    /// <summary>Records deleted together with their profile about which the user has not been asked yet: record key → deletion time.</summary>
     public static Dictionary<string, long> DeletedWithProfile(SyncState state)
     {
         var result = new Dictionary<string, long>();
@@ -40,9 +40,9 @@ public static class ProfileRecords
     }
 
     /// <summary>
-    /// Профиль ожил без ответа пользователя — его переименовали здесь или оставили на другом устройстве: то, что удалили вместе с ним
-    /// (<paramref name="before"/> — до сверки), возвращается тоже. Или наоборот: здесь его переименовали позже, чем удалили там, и имя победило;
-    /// в файле того устройства (<paramref name="documents"/>) профиль удалён в тот же миг, что и ключи, — значит, пароль отдельно не снимали.
+    /// The profile came back to life without the user's answer (it was renamed here or kept on another device): what was deleted with it
+    /// (<paramref name="before"/>: before reconciliation) returns too. Or the reverse: here it was renamed later than it was deleted there, and the name won;
+    /// in that device's file (<paramref name="documents"/>) the profile was deleted at the same instant as the keys, so the password was not removed separately.
     /// </summary>
     public static void RestoreRevived(SyncState state, IReadOnlyDictionary<string, long> before, IEnumerable<IReadOnlyDictionary<string, SyncItem>> documents, long now, string device)
     {
@@ -59,23 +59,23 @@ public static class ProfileRecords
                         if (items.TryGetValue(kind + key[Profile.Length..], out var own) && own.X && own.S == profile.S && own.D == profile.D) Return(kind + key[Profile.Length..], own.S);
     }
 
-    // ───────────────────────────── поля одной записи ─────────────────────────────
+    // ───────────────────────────── fields of one record ─────────────────────────────
 
-    /// <summary>Поля <c>profile/&lt;id&gt;</c>, которые меняет пользователь, — каждое само по себе.</summary>
+    /// <summary>Fields of <c>profile/&lt;id&gt;</c> that the user changes, each on its own.</summary>
     private static readonly string[] Fields = ["n", "b"];
 
-    /// <summary>Запись профиля, которую поменяли здесь: какой она была на устройстве, какой стала (и когда) и что было в общих данных.</summary>
+    /// <summary>A profile record changed here: what it was on the device, what it became (and when) and what was in the shared data.</summary>
     public sealed record Edit(string Key, JsonObject Base, JsonObject Mine, long Time, SyncItem Shared)
     {
         public bool Changed(string field) => !JsonNode.DeepEquals(Base[field], Mine[field]);
     }
 
-    /// <summary>Живые записи профилей до сверки: здешний вид и общий.</summary>
+    /// <summary>Live profile records before reconciliation: the local view and the shared one.</summary>
     public static Dictionary<string, (string Here, SyncItem Shared)> Before(SyncState state) =>
         state.Items.Where(i => i.Key.StartsWith(Profile, StringComparison.Ordinal) && !i.Value.X && i.Value.Expected != null)
             .ToDictionary(i => i.Key, i => (i.Value.Expected!, i.Value.Public()));
 
-    /// <summary>Что из <paramref name="before"/> поменяли здесь. Вызывать после сверки со своими данными, до слияния с чужими.</summary>
+    /// <summary>What of <paramref name="before"/> was changed here. Call after reconciling with own data, before merging with others'.</summary>
     public static List<Edit> Edits(SyncState state, IReadOnlyDictionary<string, (string Here, SyncItem Shared)> before)
     {
         var edits = new List<Edit>();
@@ -86,8 +86,8 @@ public static class ProfileRecords
     }
 
     /// <summary>
-    /// После слияния: запись одна на имя и уведомления, и устройство, ещё не видевшее чужого переименования, записало её целиком. Поменянное только
-    /// с одной стороны берётся оттуда, где поменяли; поменяли с обеих — побеждает поздняя, как у всех записей.
+    /// After the merge: the record is one for name and notifications, and a device that had not yet seen a rename elsewhere wrote it whole. What was changed only
+    /// on one side is taken from where it was changed; changed on both, the later wins, as with all records.
     /// </summary>
     public static void MergeFields(SyncState state, IEnumerable<Edit> edits, IReadOnlyCollection<IReadOnlyDictionary<string, SyncItem>> documents, long now, string device)
     {
@@ -118,16 +118,16 @@ public static class ProfileRecords
     }
 
     /// <summary>
-    /// Профили, у которых здесь пароль есть, а из общих данных его ключи удалены, хотя сам профиль жив: пароль сняли на другом устройстве
-    /// или профиль вернулся без ключей (так делали версии до 2.0.153). По записям одно от другого не отличить — решает пользователь.
+    /// Profiles that have a password here while their keys were removed from the shared data although the profile itself is alive: the password was removed on another device
+    /// or the profile returned without keys (versions before 2.0.153 did that). The records cannot tell one from the other, the user decides.
     /// </summary>
     public static List<string> LostKeys(SyncState state) =>
         state.Items.Where(i => i.Key.StartsWith(Crypto, StringComparison.Ordinal) && IsGoneElsewhere(i.Value) && IsAlive(state, i.Key[Crypto.Length..]))
             .Select(i => i.Key[Crypto.Length..]).ToList();
 
     /// <summary>
-    /// Аватарка с другого устройства — в файл <paramref name="path"/> (<paramref name="value"/> null — удалена); false — картинка ещё не скачалась. <paramref name="profileDeleted"/> —
-    /// вместе с ней удалён и сам профиль: до ответа пользователя файл остаётся, иначе «Оставить» было бы нечего вернуть.
+    /// An avatar from another device goes into the file <paramref name="path"/> (<paramref name="value"/> null: removed); false: the image has not downloaded yet. <paramref name="profileDeleted"/>:
+    /// the profile itself was deleted with it: until the user answers the file stays, otherwise "Keep" would have nothing to return.
     /// </summary>
     public static async Task<bool> ApplyAvatarAsync(string path, string? value, bool profileDeleted, Func<string, Task<byte[]?>> blob)
     {

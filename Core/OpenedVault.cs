@@ -3,10 +3,10 @@ using System.Security.Cryptography;
 namespace MyBrowser;
 
 /// <summary>
-/// Открытый сейчас профиль с паролем: расшифрованные файлы, рабочая папка движка и ключ. Кем бы он ни был открыт — самим окном или вкладкой в окне
-/// другого профиля, — он один: открыть второй, пока жив первый, нельзя, иначе две рабочие папки писались бы врозь и одна затёрла бы другую.
-/// Вкладки уступают его окну целиком (профиль сделали основным), второй распаковки нет. Кончается всегда одинаково — <see cref="ProfileSealing.Start"/>.
-/// Зовётся из потока интерфейса.
+/// The password-protected profile open now: decrypted files, engine work folder and key. Whoever opened it, the window itself or a tab in the window of
+/// another profile, there is only one: a second cannot be opened while the first is alive, otherwise two work folders would be written separately and one would overwrite the other.
+/// Tabs yield it to the window entirely (the profile was made the main one), there is no second unpacking. It always ends the same way: <see cref="ProfileSealing.Start"/>.
+/// Called from the UI thread.
 /// </summary>
 public sealed class OpenedVault
 {
@@ -26,8 +26,8 @@ public sealed class OpenedVault
     }
 
     /// <summary>
-    /// Начинает распаковку движка профиля; файлы уже расшифрованы (<see cref="ProfileSealing.OpenFilesAsync"/>). Дальше отвечает только этот объект:
-    /// вызвавший обязан дойти до <see cref="ProfileSealing.Start"/>. Свою копию ключа вызвавший затирает сам.
+    /// Starts unpacking the profile's engine; the files are already decrypted (<see cref="ProfileSealing.OpenFilesAsync"/>). From then on only this object is responsible:
+    /// the caller must get to <see cref="ProfileSealing.Start"/>. The caller wipes its own copy of the key.
     /// </summary>
     public static OpenedVault Open(ProfileInfo p, VaultFiles files, byte[] key)
     {
@@ -35,25 +35,25 @@ public sealed class OpenedVault
         return Opened[p.Id] = new OpenedVault(p, files, key);
     }
 
-    /// <summary>Все открытые: выход из программы не кончается, пока каждый не запечатан.</summary>
+    /// <summary>All open ones: the program does not finish exiting until each is sealed.</summary>
     public static List<OpenedVault> All => Opened.Values.ToList();
 
     public static bool IsOpen(string id) => Opened.ContainsKey(id);
 
-    /// <summary>Копия ключа (затереть после использования); null — уже забыт.</summary>
+    /// <summary>A copy of the key (wipe after use); null: already forgotten.</summary>
     public byte[]? CopyKey() => _key?.ToArray();
 
-    /// <summary>Ключ больше не нужен: дальше данные только пишутся, а для этого хватает открытого ключа.</summary>
+    /// <summary>The key is no longer needed: from now on data is only written, and the public key is enough for that.</summary>
     public void ForgetKey()
     {
         if (_key != null) CryptographicOperations.ZeroMemory(_key);
         _key = null;
     }
 
-    /// <summary>Данные вернулись из копии, спасённой после падения, и об этом ещё не сказали.</summary>
+    /// <summary>The data was returned from a copy rescued after a crash, and this has not been told yet.</summary>
     public bool TellRecovered() => Work.Recovered && !_told && (_told = true);
 
-    /// <summary>Закрывается. false — это уже сделано: запечатывает кто-то один.</summary>
+    /// <summary>Closing. false: already done, only one does the sealing.</summary>
     internal bool End()
     {
         if (_ended) return false;

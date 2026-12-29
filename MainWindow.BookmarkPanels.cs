@@ -10,13 +10,13 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Этап 6 плана: окна открытых папок и перетаскивание закладок (порт MainWindow.BookmarkPanels.cs).
-//  • Окна папок — карточки на слое поверх страницы (не отдельные окна): слой растянут на всю страницу, щелчок мимо карточек
-//    закрывает папки. Закрываются также Esc, уходом в другую программу, сменой размера окна и открытием закладки.
-//  • Кнопки панели и строки папок не пересоздаются при каждой правке: меняются только затронутые.
-//  • Перетаскивание одно на панель и все папки: копия закладки едет за курсором, полоска показывает место,
-//    папка под курсором подсвечивается (отпустить — закладка ляжет в её конец), а если задержаться — раскрывается.
-//  • Вынесли закладку за окно — своё перетаскивание сменяется обычным перетаскиванием Windows (адрес в другую программу).
+// Plan stage 6: open folder windows and bookmark dragging (port of MainWindow.BookmarkPanels.cs).
+//  • Folder windows are cards on a layer above the page (not separate windows): the layer covers the whole page, a click outside the cards
+//    closes the folders. They also close on Esc, switching to another program, window resize and opening a bookmark.
+//  • Bar buttons and folder rows are not recreated on every edit: only the affected ones change.
+//  • One drag for the bar and all folders: a copy of the bookmark follows the cursor, a line shows the spot,
+//    the folder under the cursor is highlighted (release — the bookmark goes to its end), and if you linger it opens.
+//  • Bookmark carried out of the window — our drag is replaced by a regular Windows drag (the address goes to another program).
 public sealed partial class MainWindow
 {
     private static readonly Color PanelBackground = Look.MenuBg;
@@ -28,7 +28,7 @@ public sealed partial class MainWindow
     private Microsoft.UI.Dispatching.DispatcherQueueTimer _hoverTimer = null!, _dwell = null!;
     private Action? _hoverAction;
 
-    /// <summary>Строка папки или закладки в окне папки: подсвечивается под курсором и пока открыта её подпапка.</summary>
+    /// <summary>A folder or bookmark row in a folder window: highlighted under the cursor and while its subfolder is open.</summary>
     private sealed partial class BookmarkRow : HandGrid
     {
         public Border Glow { get; } = new() { CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Look.CardHover), IsHitTestVisible = false };
@@ -50,7 +50,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Открытое окно папки. Folder = null — «»» (закладки, не поместившиеся на панели).</summary>
+    /// <summary>An open folder window. Folder = null — "»" (bookmarks that did not fit on the bar).</summary>
     private sealed class FolderPanel
     {
         public required BookmarkNode? Folder { get; init; }
@@ -65,11 +65,11 @@ public sealed partial class MainWindow
         public required Border Marker { get; init; }
         public Dictionary<BookmarkNode, (BookmarkRow Row, string Sig)> RowCache { get; } = new();
         public FrameworkElement? Empty { get; set; }
-        /// <summary>Строка, чья подпапка сейчас открыта (горит).</summary>
+        /// <summary>The row whose subfolder is open now (lit).</summary>
         public BookmarkRow? OpenRow { get; set; }
     }
 
-    /// <summary>Открытые окна папок: [0] — с панели или «»», дальше — вложенные папки.</summary>
+    /// <summary>Open folder windows: [0] — from the bar or "»", then nested folders.</summary>
     private readonly List<FolderPanel> _panels = new();
 
     private void InitBookmarkPanels()
@@ -83,8 +83,8 @@ public sealed partial class MainWindow
         _dwell.IsRepeating = false;
         _dwell.Tick += (_, _) => DwellElapsed();
 
-        // Слой окон папок: на всю страницу, под панелью закладок. Сам он сквозной (без фона): щелчок и колесо мимо карточек
-        // сразу доходят до страницы (как в WPF-версии), а папки закрывает общий обработчик нажатий окна (CloseFoldersOnPress).
+        // Folder window layer: covers the whole page, below the bookmarks bar. The layer is click-through (no background): clicks and wheel outside the cards
+        // go straight to the page (as in the WPF version), and the folders are closed by the window's common press handler (CloseFoldersOnPress).
         _folderCanvas = new Canvas();
         _folderLayer = new Grid { Visibility = Visibility.Collapsed };
         _folderLayer.Children.Add(_folderCanvas);
@@ -95,8 +95,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Нажатие в любом месте окна мимо открытых папок (страница, строка адреса, боковая панель, пустое место панели закладок)
-    /// закрывает их. Средняя кнопка мимо папки оставляет её открытой; кнопки самой панели закладок решают сами (открыть другую папку и т. п.).
+    /// A press anywhere in the window outside the open folders (page, address bar, sidebar, empty spot of the bookmarks bar)
+    /// closes them. A middle click outside a folder keeps it open; the bar buttons decide for themselves (open another folder, etc.).
     /// </summary>
     private void CloseFoldersOnPress(object sender, PointerRoutedEventArgs e)
     {
@@ -108,7 +108,7 @@ public sealed partial class MainWindow
         CloseBookmarkPanels();
     }
 
-    /// <summary>Слои над всем окном: копия закладки при перетаскивании и окна вопросов. Зовётся последним из Build.</summary>
+    /// <summary>Layers over the whole window: the bookmark copy while dragging and dialogs. Called last from Build.</summary>
     private void BuildTopLayers()
     {
         _dragLayer = new Canvas { IsHitTestVisible = false };
@@ -132,7 +132,7 @@ public sealed partial class MainWindow
         };
         Root.KeyboardAccelerators.Add(esc);
 
-        // Ушли в другую программу или сдвинули окно — папки закрываются.
+        // Switched to another program or moved the window — folders close.
         Activated += (_, e) =>
         {
             if (e.WindowActivationState == WindowActivationState.Deactivated && _drag == null) CloseBookmarkPanels();
@@ -150,11 +150,11 @@ public sealed partial class MainWindow
         };
     }
 
-    // ───────────────────────────── открытие и закрытие ─────────────────────────────
+    // ───────────────────────────── opening and closing ─────────────────────────────
 
     private void OpenFolderPanel(BookmarkNode folder, FrameworkElement button)
     {
-        // С папки на папку (наведением при открытой) — без нового проявления, как в WPF-версии: проявляется только первая.
+        // Folder to folder (by hover while one is open) — no new fade-in, as in the WPF version: only the first one fades in.
         var switching = _panels.Count > 0;
         CloseBookmarkPanels();
         OpenPanel(folder, () => folder.Children ??= new(), button, 0, fade: !switching);
@@ -178,12 +178,12 @@ public sealed partial class MainWindow
         ClosePanelsFrom(level);
         HideOtherOverlays();
         _folderLayer.Visibility = Visibility.Visible;
-        _folderLayer.UpdateLayout(); // место слоя известно сразу — окно встаёт куда надо уже в первый раз
+        _folderLayer.UpdateLayout(); // the layer position is known right away — the window lands correctly the first time
         var rows = new StackPanel();
         var scroll = new ScrollViewer
         {
             Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            // До самого низа страницы (20 — рамка, поля карточки и зазор снизу); прокрутка — только когда место кончилось.
+            // Down to the very bottom of the page (20 — border, card padding and the bottom gap); scrolling only when space runs out.
             MaxHeight = Math.Max(160, _folderLayer.ActualHeight - 20),
         };
         var marker = new Border
@@ -218,13 +218,13 @@ public sealed partial class MainWindow
         _folderCanvas.Children.Add(host);
         Motion.SetOpacity(host, fade ? 0 : 1);
         PlacePanel(panel);
-        // Размер известен после разметки; пока её нет — прячем, чтобы не мелькало в углу.
+        // The size is known after layout; until then it is hidden so it does not flash in the corner.
         host.Visibility = Visibility.Visible;
         if (fade) Motion.Fade(host, 1, Motion.Show);
         return panel;
     }
 
-    /// <summary>Левый край — под левым краем кнопки (у «»» — правый под правым); вложенная — справа от строки (или слева, если справа не помещается).</summary>
+    /// <summary>Left edge under the button's left edge (for "»" right under right); a nested one goes right of the row (or left if it does not fit).</summary>
     private void PlacePanel(FolderPanel panel)
     {
         var layerW = _folderLayer.ActualWidth > 0 ? _folderLayer.ActualWidth : Root.ActualWidth;
@@ -255,15 +255,15 @@ public sealed partial class MainWindow
         Canvas.SetTop(panel.Host, y);
     }
 
-    /// <summary>Закрывает окна папок с этого уровня и глубже.</summary>
+    /// <summary>Closes folder windows from this level down.</summary>
     private void ClosePanelsFrom(int level)
     {
         for (var i = _panels.Count - 1; i >= level && i >= 0; i--)
         {
             var p = _panels[i];
             _panels.RemoveAt(i);
-            // Из этой папки несут закладку: её строка держит мышь, и убрать строку из окна — значит оборвать перетаскивание.
-            // Поэтому окно папки только становится невидимым, а убирается, когда закладку отпустят (DropParked).
+            // A bookmark is being carried from this folder: its row holds the mouse, and removing the row from the window would break the drag.
+            // So the folder window only becomes invisible and is removed when the bookmark is released (DropParked).
             if (_drag != null && IsInside(_drag.Source, p.Host))
             {
                 _parkedHost = p.Host;
@@ -278,16 +278,16 @@ public sealed partial class MainWindow
         }
         if (_panels.Count == 0)
         {
-            // Спрятать слой — тоже потерять захват мыши.
+            // Hiding the layer would also lose mouse capture.
             if (_parkedHost == null) _folderLayer.Visibility = Visibility.Collapsed;
             HighlightFolder(null);
         }
     }
 
-    /// <summary>Закрытое (невидимое) окно папки, из которой сейчас несут закладку: его строка держит захват мыши.</summary>
+    /// <summary>A closed (invisible) folder window a bookmark is being carried from: its row holds mouse capture.</summary>
     private Grid? _parkedHost;
 
-    /// <summary>Закладку отпустили — окно папки, из которой её взяли, больше не нужно.</summary>
+    /// <summary>The bookmark is released — the folder window it was taken from is no longer needed.</summary>
     private void DropParked()
     {
         if (_parkedHost is not { } host) return;
@@ -304,7 +304,7 @@ public sealed partial class MainWindow
         if (_panels.Count > 0) ClosePanelsFrom(0);
     }
 
-    /// <summary>Закладки поменялись — открытые папки показывают новое, оставаясь открытыми.</summary>
+    /// <summary>Bookmarks changed — open folders show the new content and stay open.</summary>
     private void RefreshPanels(bool force = false)
     {
         var all = BookmarkStore.Walk(Session.Bookmarks.Bar).ToHashSet();
@@ -321,7 +321,7 @@ public sealed partial class MainWindow
             FillPanel(p);
             if (i + 1 < _panels.Count && _panels[i + 1].Folder is { } sub)
             {
-                // Строка подпапки могла смениться — окно подпапки цепляется за новую.
+                // The subfolder row may have changed — the subfolder window attaches to the new one.
                 if (!p.RowCache.TryGetValue(sub, out var r)) { ClosePanelsFrom(i + 1); return; }
                 p.OpenRow = r.Row;
                 r.Row.SetLit(true);
@@ -366,7 +366,7 @@ public sealed partial class MainWindow
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        // «Размер иконок сайтов» действует и в открытых папках (как в WPF-версии).
+        // "Site icon size" applies in open folders too (as in the WPF version).
         var size = Math.Clamp(_ui.BookmarkIconPx, 12, 28);
         var icon = node.IsFolder ? FolderIcon(size) : SiteIcon(node.Url!, size);
         icon.Margin = new Thickness(0, 0, 10, 0);
@@ -396,14 +396,14 @@ public sealed partial class MainWindow
         {
             if (_drag != null) return;
             row.SetLit(true);
-            // Как в меню: задержались на папке — открывается её окно; на закладке — закрываются вложенные.
+            // As in a menu: lingering on a folder opens its window; on a bookmark closes the nested ones.
             if (_panels.IndexOf(panel) < 0) return;
             if (node.IsFolder) Hover(() => OpenSubPanel(panel, node, row));
             else Hover(() => { var at = _panels.IndexOf(panel); if (at >= 0) ClosePanelsFrom(at + 1); });
         };
         row.PointerExited += (_, _) => { if (panel.OpenRow != row) row.SetLit(false); };
         AttachNodeInput(row, node, panel);
-        // Папку, из которой несут закладку, закрыли и раскрыли снова — закладка на своём месте по-прежнему бледная.
+        // The folder the bookmark is carried from was closed and reopened — the bookmark stays dimmed in its place.
         if (_drag?.Node == node) Motion.SetOpacity(row, 0.4f);
         return row;
     }
@@ -419,7 +419,7 @@ public sealed partial class MainWindow
         row.SetLit(true);
     }
 
-    /// <summary>Задержка наведения (как у меню Windows): не дёргать окна, пока курсор просто проезжает.</summary>
+    /// <summary>Hover delay (like Windows menus): don't twitch windows while the cursor is just passing.</summary>
     private void Hover(Action action)
     {
         _hoverTimer.Stop();
@@ -427,7 +427,7 @@ public sealed partial class MainWindow
         _hoverTimer.Start();
     }
 
-    /// <summary>Щелчок по закладке или папке (без перетаскивания).</summary>
+    /// <summary>Click on a bookmark or folder (without dragging).</summary>
     private void ClickBookmark(BookmarkNode node, FrameworkElement element, FolderPanel? panel)
     {
         if (node.IsFolder)
@@ -441,15 +441,15 @@ public sealed partial class MainWindow
         OpenBookmark(node.Url!, newTab: IsControlDown());
     }
 
-    /// <summary>Открыли историю, меню или подсказки — окна папок мешали бы.</summary>
+    /// <summary>History, a menu or suggestions were opened — folder windows would be in the way.</summary>
     private void HideOtherOverlays() => _history?.Hide();
 
-    // ───────────────────────────── ввод: нажатие, щелчок, перетаскивание ─────────────────────────────
+    // ───────────────────────────── input: press, click, drag ─────────────────────────────
 
-    /// <summary>Нажали на закладку (на панели или в папке); перетаскивание начнётся, когда мышь сдвинется.</summary>
+    /// <summary>A bookmark was pressed (on the bar or in a folder); dragging starts when the mouse moves.</summary>
     private sealed record PressInfo(BookmarkNode Node, FrameworkElement Element, FolderPanel? Panel, Point At);
 
-    /// <summary>Куда упадёт закладка: в список List на место Index, или внутрь папки Into.</summary>
+    /// <summary>Where the bookmark will drop: into the list List at position Index, or inside the folder Into.</summary>
     private sealed record DropSpot(List<BookmarkNode> List, int Index, BookmarkNode? Into, FrameworkElement? Element, FolderPanel? Panel, bool After);
 
     private sealed class DragState
@@ -458,7 +458,7 @@ public sealed partial class MainWindow
         public required FrameworkElement Source { get; init; }
         public required Border Ghost { get; init; }
         public DropSpot? Spot { get; set; }
-        /// <summary>На чём сейчас задержались (папка раскроется) и что раскрыть.</summary>
+        /// <summary>What is being lingered on (a folder will open) and what to open.</summary>
         public object? DwellOn { get; set; }
         public Action? DwellOpen { get; set; }
     }
@@ -466,7 +466,7 @@ public sealed partial class MainWindow
     private PressInfo? _press;
     private DragState? _drag;
 
-    /// <summary>Общий ввод кнопки панели и строки папки: щелчок, средняя кнопка, правая кнопка, перетаскивание.</summary>
+    /// <summary>Common input of a bar button and a folder row: click, middle click, right click, drag.</summary>
     private void AttachNodeInput(FrameworkElement el, BookmarkNode node, FolderPanel? panel)
     {
         el.PointerPressed += (_, e) =>
@@ -476,7 +476,7 @@ public sealed partial class MainWindow
             {
                 e.Handled = true;
                 _press = new PressInfo(node, el, panel, e.GetCurrentPoint(Root).Position);
-                // Мышь — этой кнопке, пока не отпущена: движения приходят, где бы ни был курсор (над папкой, над страницей).
+                // The mouse belongs to this button until released: moves arrive wherever the cursor is (over a folder, over the page).
                 el.CapturePointer(e.Pointer);
             }
             else if (props.IsRightButtonPressed || props.IsMiddleButtonPressed) e.Handled = true;
@@ -486,11 +486,11 @@ public sealed partial class MainWindow
             if (_press == null && _drag == null) return;
             e.Handled = true;
             var p = e.GetCurrentPoint(Root).Position;
-            // Закладку вынесли за окно — дальше обычное перетаскивание Windows: адрес можно бросить в другую программу (как в WPF-версии).
+            // Bookmark carried out of the window — from here a regular Windows drag: the address can be dropped into another program (as in the WPF version).
             if (_drag is { Node: { IsFolder: false, Url: { } url } } && IsWebUrl(url)
                 && (p.X < 0 || p.Y < 0 || p.X > Root.ActualWidth || p.Y > Root.ActualHeight))
             {
-                CancelDrag(keepParked: true); // перетаскивание Windows начинается от этой же строки — она ещё нужна
+                CancelDrag(keepParked: true); // the Windows drag starts from this same row — it is still needed
                 el.ReleasePointerCaptures();
                 _ = StartOuterDragAsync(el, e.GetCurrentPoint(el));
                 return;
@@ -552,7 +552,7 @@ public sealed partial class MainWindow
         _press = null;
         if (_drag != null) { BookmarkDrop(); return; }
         if (press == null) return;
-        // Отпустили там же, где нажали, — это щелчок.
+        // Released where it was pressed — that is a click.
         if (Inflate(BoundsIn(press.Element), 2).Contains(at)) ClickBookmark(press.Node, press.Element, press.Panel);
     }
 
@@ -593,7 +593,7 @@ public sealed partial class MainWindow
         };
         _dragLayer.Children.Add(ghost);
         _drag = new DragState { Node = node, Source = press.Element, Ghost = ghost };
-        // Сама закладка на месте бледнеет: видно, что её несут.
+        // The bookmark itself dims in place: shows it is being carried.
         Motion.Fade(press.Element, 0.4f, Motion.HoverIn);
     }
 
@@ -604,12 +604,12 @@ public sealed partial class MainWindow
         object? dwellOn = null;
         Action? dwellOpen = null;
 
-        // Сначала окна папок — от самого вложенного: они поверх панели.
+        // Folder windows first, from the deepest: they are above the bar.
         for (var i = _panels.Count - 1; i >= 0 && spot == null; i--)
         {
             var panel = _panels[i];
             if (!BoundsIn(panel.Card).Contains(p)) continue;
-            // Прокрутили длинную папку — строки сдвинулись, отметку рисуем заново.
+            // A long folder was scrolled — rows moved, the mark is drawn again.
             if (AutoScroll(panel, p) && drag.Spot != null)
             {
                 ShowSpot(drag.Spot, null);
@@ -636,7 +636,7 @@ public sealed partial class MainWindow
                 }
                 break;
             }
-            // Пусто или ниже последней строки — в конец этой папки.
+            // Empty or below the last row — to the end of this folder.
             if (spot == null)
             {
                 var target = panel.Folder != null ? panel.Folder.Children ??= new() : Session.Bookmarks.Bar;
@@ -647,7 +647,7 @@ public sealed partial class MainWindow
             }
         }
 
-        // Панель закладок.
+        // Bookmarks bar.
         if (spot == null && BoundsIn(_bookmarksBar).Contains(p))
         {
             if (_bookmarksMore.Visibility == Visibility.Visible && BoundsIn(_bookmarksMore).Contains(p))
@@ -659,7 +659,7 @@ public sealed partial class MainWindow
             else spot = BarSpot(p, out dwellOn, out dwellOpen);
         }
 
-        // Папку в саму себя не положить.
+        // A folder cannot be put into itself.
         if (spot != null && drag.Node.IsFolder && (spot.List == drag.Node.Children || BookmarkStore.Walk(drag.Node.Children ?? new()).Any(n => n.Children == spot.List)))
             spot = null;
 
@@ -677,7 +677,7 @@ public sealed partial class MainWindow
     private static bool SameSpot(DropSpot? a, DropSpot? b) =>
         a != null && b != null && a.List == b.List && a.Index == b.Index && a.Into == b.Into && a.Element == b.Element && a.After == b.After;
 
-    /// <summary>Место на панели закладок под курсором.</summary>
+    /// <summary>Spot on the bookmarks bar under the cursor.</summary>
     private DropSpot? BarSpot(Point p, out object? dwellOn, out Action? dwellOpen)
     {
         dwellOn = null;
@@ -706,7 +706,7 @@ public sealed partial class MainWindow
         return new DropSpot(bar, visible, null, last, null, true);
     }
 
-    /// <summary>Показывает, куда упадёт закладка: убирает прошлую отметку и ставит новую (без пересоздания окон — не мигает).</summary>
+    /// <summary>Shows where the bookmark will drop: removes the previous mark and sets a new one (without recreating windows — no flicker).</summary>
     private void ShowSpot(DropSpot? old, DropSpot? spot)
     {
         if (old != null)
@@ -719,7 +719,7 @@ public sealed partial class MainWindow
         if (spot == null) return;
         if (spot.Into != null)
         {
-            // Папка под курсором: строка в окне — светлым фоном, кнопка на панели — рамкой.
+            // Folder under the cursor: a row in a window gets a light background, a bar button a border.
             if (spot.Element is BookmarkRow into) into.SetLit(true, IntoBackground);
             else if (spot.Element != null && _barLights.TryGetValue(spot.Element, out var barLight)) barLight(true);
             return;
@@ -740,7 +740,7 @@ public sealed partial class MainWindow
             m.Visibility = Visibility.Visible;
             return;
         }
-        // Панель: вертикальная полоска между кнопками.
+        // Bar: a vertical line between buttons.
         double x = 0;
         if (spot.Element != null)
         {
@@ -751,7 +751,7 @@ public sealed partial class MainWindow
         _dropMarker.Visibility = Visibility.Visible;
     }
 
-    /// <summary>Тянут к краю длинной папки — она прокручивается.</summary>
+    /// <summary>Dragged to the edge of a long folder — it scrolls.</summary>
     private bool AutoScroll(FolderPanel panel, Point p)
     {
         if (panel.Scroll.ScrollableHeight <= 0) return false;
@@ -766,7 +766,7 @@ public sealed partial class MainWindow
     private void DwellElapsed()
     {
         if (_drag?.DwellOpen is not { } open) return;
-        // Окно раскрытой папки — новые строки и место; прошлая отметка могла остаться на закрытом окне.
+        // The window of an opened folder means new rows and positions; the old mark may be left on a closed window.
         ShowSpot(_drag.Spot, null);
         _drag.Spot = null;
         open();
@@ -806,7 +806,7 @@ public sealed partial class MainWindow
         foreach (var p in _panels)
             if (p.RowCache.TryGetValue(drag.Node, out var r) && r.Row != drag.Source) Motion.Fade(r.Row, 1, Motion.HoverOut);
         _dragLayer.Children.Remove(drag.Ghost);
-        try { drag.Source.ReleasePointerCaptures(); } catch { /* элемента уже нет */ }
+        try { drag.Source.ReleasePointerCaptures(); } catch { /* the element is gone */ }
         if (!keepParked) DropParked();
     }
 }

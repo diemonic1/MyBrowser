@@ -8,30 +8,30 @@ using System.Text.Json.Nodes;
 namespace MyBrowser;
 
 /// <summary>
-/// Шифрование профиля с паролем.
+/// Encryption of a password-protected profile.
 ///
-/// Ключи. У профиля пара ключей RSA-3072: открытым можно только зашифровать (он лежит в config.json),
-/// закрытым — расшифровать; закрытый ключ зашифрован AES-256-GCM ключом из пароля (PBKDF2-SHA256, 600 000 повторов).
-/// Поэтому запечатать данные можно без пароля (при уходе из профиля, при выходе, после падения), а открыть — только с паролем.
+/// Keys. A profile has an RSA-3072 key pair: the public one can only encrypt (it lies in config.json),
+/// the private one decrypts; the private key is encrypted with AES-256-GCM using a key from the password (PBKDF2-SHA256, 600,000 iterations).
+/// So data can be sealed without the password (on leaving the profile, at exit, after a crash) but opened only with the password.
 ///
-/// Файл-хранилище (vault): «MBV1», затем случайный ключ AES-256 и начало nonce, зашифрованные открытым ключом (RSA-OAEP-SHA256),
-/// затем блоки по 1 МБ, каждый — AES-256-GCM со своим nonce (начало + номер блока) и отметкой «последний» (защита от обрезки).
-/// Внутри — сжатый простой архив файлов. В конце — случайные байты до кратного размера, а даты файла ставятся
-/// на дату создания профиля: по размеру и датам не видно, когда профилем пользовались.
+/// Vault file: "MBV1", then a random AES-256 key and the nonce prefix encrypted with the public key (RSA-OAEP-SHA256),
+/// then 1 MB blocks, each AES-256-GCM with its own nonce (prefix + block number) and a "last" mark (protection against truncation).
+/// Inside is a compressed simple archive of files. At the end are random bytes up to a multiple size, and the file dates are set
+/// to the profile creation date: size and dates do not show when the profile was used.
 /// </summary>
 public static class ProfileVault
 {
     private const int Iterations = 600_000;
     private const int ChunkSize = 1 << 20;
     private static readonly byte[] Magic = "MBV1"u8.ToArray();
-    /// <summary>Запись с ключом шифрования cookie браузерного движка (сам ключ в профиле привязан к пользователю Windows).</summary>
+    /// <summary>The entry with the cookie encryption key of the browser engine (the key itself in the profile is bound to the Windows user).</summary>
     private const string CookieKeyEntry = "\0cookie-key";
-    /// <summary>Маркер рабочей папки: по нему сторож и запуск узнают, чей это профиль.</summary>
+    /// <summary>Work folder marker: the guard and startup learn from it whose profile it is.</summary>
     public const string OwnerFile = "owner.json";
 
-    // ───────────────────────────── ключи ─────────────────────────────
+    // ───────────────────────────── keys ─────────────────────────────
 
-    /// <summary>Новая пара ключей под пароль. Возвращает закрытый ключ — его нужно затереть после использования.</summary>
+    /// <summary>A new key pair for a password. Returns the private key, which must be wiped after use.</summary>
     public static (ProfileCrypto Crypto, byte[] PrivateKey) Create(string password)
     {
         using var rsa = RSA.Create(3072);
@@ -41,7 +41,7 @@ public static class ProfileVault
         return (crypto, priv);
     }
 
-    /// <summary>Зашифровать закрытый ключ новым паролем (смена пароля: сами данные не перешифровываются).</summary>
+    /// <summary>Encrypt the private key with a new password (password change: the data itself is not re-encrypted).</summary>
     public static void Rewrap(ProfileCrypto crypto, byte[] privateKey, string password)
     {
         var salt = RandomNumberGenerator.GetBytes(16);
@@ -59,7 +59,7 @@ public static class ProfileVault
         finally { CryptographicOperations.ZeroMemory(key); }
     }
 
-    /// <summary>Закрытый ключ, если пароль верный; иначе null.</summary>
+    /// <summary>The private key if the password is right; otherwise null.</summary>
     public static byte[]? Unlock(ProfileCrypto crypto, string password)
     {
         var blob = Convert.FromBase64String(crypto.WrappedPrivateKey);
@@ -79,7 +79,7 @@ public static class ProfileVault
     private static byte[] Derive(string password, byte[] salt, int iterations) =>
         Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, iterations, HashAlgorithmName.SHA256, 32);
 
-    // ───────────────────────────── файлы профиля (data.vault) ─────────────────────────────
+    // ───────────────────────────── profile files (data.vault) ─────────────────────────────
 
     public static Dictionary<string, byte[]> ReadFiles(string vaultPath, byte[] privateKey)
     {
@@ -104,9 +104,9 @@ public static class ProfileVault
         });
     }
 
-    // ───────────────────────────── браузерный движок (рабочая папка) ─────────────────────────────
+    // ───────────────────────────── browser engine (work folder) ─────────────────────────────
 
-    /// <summary>Зашифровать данные открытым ключом профиля (файлы синхронизации профиля с паролем).</summary>
+    /// <summary>Encrypt data with the profile's public key (sync files of a password-protected profile).</summary>
     public static byte[] SealBytes(byte[] data, byte[] publicKey)
     {
         using var ms = new MemoryStream();
@@ -126,22 +126,22 @@ public static class ProfileVault
         return ms.ToArray();
     }
 
-    /// <summary>Папка, которую уже запечатали и сейчас удаляют, переименовывается с этой приставкой: такие не запечатываются снова.</summary>
+    /// <summary>A folder that has been sealed and is being deleted is renamed with this prefix: such ones are not sealed again.</summary>
     public const string SealedPrefix = "x-";
-    /// <summary>Отметка внутри папки: «уже запечатана, осталось удалить» (удаляется последней).</summary>
+    /// <summary>Mark inside a folder: "already sealed, only deletion is left" (deleted last).</summary>
     public const string SealedMarker = "sealed.flag";
     /// <summary>
-    /// Отметка внутри рабочей папки: «распакована не до конца». Кладётся до первого файла, снимается после последнего. Такую папку
-    /// не запечатывают никогда (в ней не все данные, архив целее), её удаляют.
+    /// Mark inside a work folder: "not fully unpacked". Put before the first file, removed after the last one. Such a folder
+    /// is never sealed (it has not all the data, the archive is more complete), it is deleted.
     /// </summary>
     public const string UnpackingMarker = "unpacking.flag";
 
     internal static bool IsMarker(string name) => name is OwnerFile or SealedMarker or UnpackingMarker;
 
     /// <summary>
-    /// Запечатывает рабочую папку браузерного движка в vault (без кэшей) и удаляет её (<paramref name="deleteAfter"/>).
-    /// Ключ cookie, привязанный к пользователю Windows, кладётся внутрь открытым — тогда профиль откроется и на другом
-    /// компьютере (после импорта). Хоть один файл не прочитался — исключение: прежний vault остаётся, папка не удаляется.
+    /// Seals the work folder of the browser engine into a vault (without caches) and deletes it (<paramref name="deleteAfter"/>).
+    /// The cookie key, bound to the Windows user, is put inside in the clear, so the profile opens on another
+    /// computer too (after import). If even one file cannot be read, an exception: the old vault stays and the folder is not deleted.
     /// </summary>
     public static void SealFolder(string folder, string vaultPath, byte[] publicKey, DateTime stamp, bool deleteAfter = true)
     {
@@ -168,8 +168,8 @@ public static class ProfileVault
                         if (dir == root && IsMarker(name)) continue;
                         var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
                         using var src = OpenForSeal(file);
-                        if (src == null) continue; // файл исчез, пока шли по папке
-                        // Ошибка посреди копирования портит архив — тогда запечатывание срывается целиком (исключение).
+                        if (src == null) continue; // the file disappeared while walking the folder
+                        // An error in the middle of copying spoils the archive, then sealing fails as a whole (exception).
                         WriteEntry(archive, relative, src.Length, s => CopyExactly(src, s, src.Length));
                     }
                 }
@@ -182,7 +182,7 @@ public static class ProfileVault
         if (deleteAfter) DeleteSealed(root);
     }
 
-    /// <summary>Открывает файл для запечатывания, повторяя, пока его держат; не открылся — исключение, исчез — null.</summary>
+    /// <summary>Opens a file for sealing, retrying while it is held; could not open: exception, disappeared: null.</summary>
     private static FileStream? OpenForSeal(string file)
     {
         for (var attempt = 1; ; attempt++)
@@ -201,14 +201,14 @@ public static class ProfileVault
     }
 
     /// <summary>
-    /// Удаляет уже запечатанную папку так, чтобы её остаток (если что-то не удалилось) никогда не запечатали снова поверх
-    /// настоящих данных: сначала отметка «запечатана», затем переименование с приставкой <see cref="SealedPrefix"/>,
-    /// затем удаление — отметка уходит последней.
+    /// Deletes an already sealed folder so that its remainder (if something was not deleted) is never sealed again over
+    /// the real data: first the "sealed" mark, then renaming with the <see cref="SealedPrefix"/> prefix,
+    /// then deletion, the mark goes last.
     /// </summary>
     public static void DeleteSealed(string folder)
     {
         if (!Directory.Exists(folder)) return;
-        try { File.WriteAllText(Path.Combine(folder, SealedMarker), ""); } catch (Exception ex) { PrivateJournal.LogGeneral("Отметка рабочей папки", ex); }
+        try { File.WriteAllText(Path.Combine(folder, SealedMarker), ""); } catch (Exception ex) { PrivateJournal.LogGeneral("Work folder mark", ex); }
         var target = folder;
         try
         {
@@ -218,11 +218,11 @@ public static class ProfileVault
             Directory.Move(folder, renamed);
             target = renamed;
         }
-        catch (Exception ex) { PrivateJournal.LogGeneral("Рабочая папка не переименовалась", ex); } // не переименовалась (что-то занято) — удаляем как есть, отметка уйдёт последней
+        catch (Exception ex) { PrivateJournal.LogGeneral("The work folder was not renamed", ex); } // not renamed (something is busy): delete as is, the mark goes last
         DeleteFolder(target);
     }
 
-    /// <summary>Проверяет, что vault целиком читается этим ключом (все блоки и записи на месте) — без распаковки на диск.</summary>
+    /// <summary>Checks that the whole vault reads with this key (all blocks and entries in place), without unpacking to disk.</summary>
     public static void Verify(string vaultPath, byte[] privateKey)
     {
         using var fs = File.OpenRead(vaultPath);
@@ -231,7 +231,7 @@ public static class ProfileVault
         foreach (var (_, _, read) in ReadArchive(inflate)) read(Stream.Null);
     }
 
-    /// <summary>Распаковывает vault браузерного движка в новую рабочую папку (зашифрованную EFS, скрытую).</summary>
+    /// <summary>Unpacks a browser engine vault into a new work folder (EFS-encrypted, hidden).</summary>
     public static UnsealStats UnsealFolder(string vaultPath, string folder, byte[] privateKey)
     {
         PrepareWorkFolder(folder);
@@ -239,11 +239,11 @@ public static class ProfileVault
     }
 
     /// <summary>
-    /// Распаковывает vault в уже созданную папку. Архив читает один поток, файлы создают несколько: в папке EFS дорого именно создание файла
-    /// (~8 мс при любом размере, docs/ARCHITECTURE.md, п. 60). Возвращается, только когда все потоки закончили, — и при ошибке, и при отмене:
-    /// папку после этого можно удалять. Архив обрезан или испорчен — исключение.
-    /// Файлы дописываются до самого диска: пропади питание сразу после, целая с виду папка с пустыми файлами запечаталась бы при следующем
-    /// запуске вместо настоящих данных.
+    /// Unpacks a vault into an already created folder. One thread reads the archive, several create files: in an EFS folder it is creating a file that is expensive
+    /// (~8 ms at any size, docs/ARCHITECTURE.md, item 60). Returns only when all threads have finished, on error and on cancel too:
+    /// after that the folder may be deleted. A truncated or corrupt archive is an exception.
+    /// Files are flushed all the way to disk: if power were lost right after, a folder that looks whole but has empty files would be sealed at the next
+    /// start in place of the real data.
     /// </summary>
     public static UnsealStats UnpackInto(string vaultPath, string folder, byte[] privateKey, CancellationToken ct = default,
         UnpackProgress? progress = null)
@@ -279,7 +279,7 @@ public static class ProfileVault
                 writer.Complete();
                 progress.Finish();
             }
-            // На другом компьютере (или у другого пользователя Windows) ключ cookie из профиля не открывается — шифруем его заново.
+            // On another computer (or for another Windows user) the cookie key from the profile does not open: encrypt it anew.
             var localState = Path.Combine(root, "EBWebView", "Local State");
             if (cookieKey != null && !CookieKey.CanRead(localState)) CookieKey.Write(localState, cookieKey);
         }
@@ -291,8 +291,8 @@ public static class ProfileVault
     }
 
     /// <summary>
-    /// Где в открытом архиве кончаются блоки с данными и начинается случайный хвост: по одним заголовкам блоков, ничего не расшифровывая.
-    /// Нужно только полоске загрузки — испорченный архив обнаружит само чтение.
+    /// Where in the open archive the data blocks end and the random tail begins: from block headers only, decrypting nothing.
+    /// Needed only for the loading bar, a corrupt archive will be detected by reading itself.
     /// </summary>
     private static long DataEnd(FileStream fs)
     {
@@ -310,14 +310,14 @@ public static class ProfileVault
                 fs.Position = next;
             }
         }
-        catch (EndOfStreamException) { /* обрезан */ }
+        catch (EndOfStreamException) { /* truncated */ }
         finally { fs.Position = start; }
         return fs.Length;
     }
 
     /// <summary>
-    /// Запись файлов в несколько потоков. Готовые к записи данные занимают в памяти не больше <see cref="MemoryLimit"/>: дальше чтение архива ждёт.
-    /// Большой файл пишет сам читающий поток, не собирая его в памяти. Dispose дожидается всех потоков.
+    /// Writing files in several threads. Data ready to be written takes no more than <see cref="MemoryLimit"/> in memory: beyond that, reading the archive waits.
+    /// A large file is written by the reading thread itself, without collecting it in memory. Dispose waits for all threads.
     /// </summary>
     private sealed class ParallelFiles : IDisposable
     {
@@ -337,15 +337,15 @@ public static class ProfileVault
         private bool _finished;
         private Exception? _error;
 
-        /// <param name="position">До какого места прочитан файл архива.</param>
+        /// <param name="position">Up to what point the archive file has been read.</param>
         public ParallelFiles(UnsealStats stats, UnpackProgress progress, Func<long> position, CancellationToken ct)
         {
             (_stats, _progress, _position, _ct) = (stats, progress, position, ct);
-            // Половина ядер: остальные нужны интерфейсу, который в это время открывается.
+            // Half of the cores: the rest are needed by the UI, which is opening at this time.
             _threads = new Thread[Math.Clamp(Environment.ProcessorCount / 2, 2, 8)];
             stats.Threads = _threads.Length;
             for (var i = 0; i < _threads.Length; i++)
-                (_threads[i] = new Thread(Work) { IsBackground = true, Name = "Распаковка профиля" }).Start();
+                (_threads[i] = new Thread(Work) { IsBackground = true, Name = "Profile unpacking" }).Start();
             _wake = ct.Register(() => { lock (_lock) Monitor.PulseAll(_lock); });
         }
 
@@ -387,7 +387,7 @@ public static class ProfileVault
             }
         }
 
-        /// <summary>Архив прочитан до конца: дождаться записи всего. Не записалось — исключение.</summary>
+        /// <summary>The archive is read to the end: wait for everything to be written. A write failure is an exception.</summary>
         public void Complete()
         {
             var from = Stopwatch.GetTimestamp();
@@ -420,7 +420,7 @@ public static class ProfileVault
                     EnsureFolder(job.Target);
                     using var file = File.OpenHandle(job.Target, FileMode.Create, FileAccess.Write, FileShare.None);
                     RandomAccess.Write(file, job.Data, 0);
-                    RandomAccess.FlushToDisk(file); // см. UnpackInto
+                    RandomAccess.FlushToDisk(file); // see UnpackInto
                 }
                 catch (Exception ex)
                 {
@@ -438,7 +438,7 @@ public static class ProfileVault
             }
         }
 
-        /// <summary>Папки создают тоже пишущие потоки: в EFS это так же долго, как файл.</summary>
+        /// <summary>Folders are created by the writing threads too: in EFS it takes as long as a file.</summary>
         private void EnsureFolder(string target)
         {
             var dir = Path.GetDirectoryName(target)!;
@@ -455,7 +455,7 @@ public static class ProfileVault
 
         public void Dispose()
         {
-            // Чтение архива сорвалось — недописанное уже не нужно.
+            // Reading the archive failed, the unwritten is no longer needed.
             lock (_lock) if (!_finished) _error ??= new OperationCanceledException();
             Join();
             _wake.Dispose();
@@ -463,7 +463,7 @@ public static class ProfileVault
             _queue.Clear();
         }
 
-        /// <summary>Большой файл пишется долго — отмена не ждёт его конца.</summary>
+        /// <summary>A large file takes long to write, cancellation does not wait for its end.</summary>
         private sealed class Cancellable(Stream to, CancellationToken ct, Action<int> wrote) : Stream
         {
             public override void Write(byte[] buffer, int offset, int count)
@@ -485,17 +485,17 @@ public static class ProfileVault
         }
     }
 
-    /// <summary>Рабочая папка: создаётся, шифруется EFS (новые файлы в ней шифруются Windows) и прячется.</summary>
+    /// <summary>Work folder: created, encrypted with EFS (new files in it are encrypted by Windows) and hidden.</summary>
     public static void PrepareWorkFolder(string folder)
     {
         var info = Directory.CreateDirectory(folder);
-        try { File.Encrypt(folder); } catch (Exception ex) { Journal.Log(ex); } // EFS есть не во всех редакциях Windows
-        try { info.Attributes |= FileAttributes.Hidden | FileAttributes.NotContentIndexed; } catch { /* не важно */ }
+        try { File.Encrypt(folder); } catch (Exception ex) { Journal.Log(ex); } // EFS is not in all editions of Windows
+        try { info.Attributes |= FileAttributes.Hidden | FileAttributes.NotContentIndexed; } catch { /* not important */ }
     }
 
     /// <summary>
-    /// Удаляет папку, повторяя, пока файлы заняты (до 5 секунд, с паузами — вызывать не из потока интерфейса).
-    /// Отметка «запечатана» (<see cref="SealedMarker"/>) удаляется последней.
+    /// Deletes a folder, retrying while files are busy (up to 5 seconds, with pauses, do not call from the UI thread).
+    /// The "sealed" mark (<see cref="SealedMarker"/>) is deleted last.
     /// </summary>
     public static void DeleteFolder(string folder)
     {
@@ -522,16 +522,16 @@ public static class ProfileVault
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                if (attempt == 9) PrivateJournal.LogGeneral("Папка профиля не удалилась", ex);
+                if (attempt == 9) PrivateJournal.LogGeneral("The profile folder was not deleted", ex);
                 else Thread.Sleep(500);
             }
         }
     }
 
-    /// <summary>То же в фоне — для вызова из потока интерфейса.</summary>
+    /// <summary>The same in the background, for calling from the UI thread.</summary>
     public static Task DeleteFolderAsync(string folder) => Task.Run(() => DeleteFolder(folder));
 
-    /// <summary>Ставит файлу и папке даты создания профиля — по ним не видно, когда файл переписывали.</summary>
+    /// <summary>Sets the profile creation dates on a file and folder: they do not show when the file was rewritten.</summary>
     public static void Restamp(string path, DateTime stamp)
     {
         try
@@ -545,10 +545,10 @@ public static class ProfileVault
                 Directory.SetLastAccessTimeUtc(dir, stamp);
             }
         }
-        catch { /* не важно */ }
+        catch { /* not important */ }
     }
 
-    // ───────────────────────────── внутреннее ─────────────────────────────
+    // ───────────────────────────── internal ─────────────────────────────
 
     private static void WriteVault(string vaultPath, byte[] publicKey, DateTime stamp, int padUnit, Action<Stream> writeArchive)
     {
@@ -560,8 +560,8 @@ public static class ProfileVault
         }
         catch
         {
-            try { File.Delete(tmp); } catch { /* уберёт запуск (SealOrphans) */ }
-            throw; // прежний vault не тронут
+            try { File.Delete(tmp); } catch { /* startup will remove it (SealOrphans) */ }
+            throw; // the old vault is untouched
         }
         PasswordChange.Replacing(vaultPath, tmp);
         File.Move(tmp, vaultPath, overwrite: true);
@@ -577,11 +577,11 @@ public static class ProfileVault
                 using (var deflate = new DeflateStream(enc, CompressionLevel.Fastest, leaveOpen: true))
                 {
                     writeArchive(deflate);
-                    deflate.WriteByte(0); // конец архива
+                    deflate.WriteByte(0); // end of archive
                 }
                 enc.Complete();
             }
-            // Случайный «хвост» до кратного размера: по размеру файла не видно, сколько в нём данных.
+            // Random "tail" up to a multiple size: the file size does not show how much data is in it.
             var pad = (int)((padUnit - fs.Length % padUnit) % padUnit);
             if (pad > 0) fs.Write(RandomNumberGenerator.GetBytes(pad));
             fs.Flush(flushToDisk: true);
@@ -600,13 +600,13 @@ public static class ProfileVault
         writeData(archive);
     }
 
-    /// <summary>Записи архива по очереди: путь, длина и функция, которая перекладывает данные записи в поток.</summary>
+    /// <summary>Archive entries one by one: path, length and a function that moves the entry's data into a stream.</summary>
     private static IEnumerable<(string Path, long Length, Action<Stream> Read)> ReadArchive(Stream s)
     {
         while (true)
         {
             var type = s.ReadByte();
-            if (type < 0) throw new EndOfStreamException(L.T("profiles.vault.truncated")); // конец архива — всегда нулевой байт
+            if (type < 0) throw new EndOfStreamException(L.T("profiles.vault.truncated")); // the end of the archive is always a zero byte
             if (type == 0) yield break;
             var lenBuf = new byte[2];
             s.ReadExactly(lenBuf);
@@ -633,7 +633,7 @@ public static class ProfileVault
         }
     }
 
-    /// <summary>Пишет зашифрованные блоки. Complete() обязателен: он пишет последний блок.</summary>
+    /// <summary>Writes encrypted blocks. Complete() is mandatory: it writes the last block.</summary>
     private sealed class EncryptStream : Stream
     {
         private readonly Stream _out;
@@ -714,7 +714,7 @@ public static class ProfileVault
         public override void SetLength(long value) => throw new NotSupportedException();
     }
 
-    /// <summary>Читает и проверяет зашифрованные блоки; обрезанный или испорченный файл — ошибка.</summary>
+    /// <summary>Reads and checks encrypted blocks; a truncated or corrupt file is an error.</summary>
     private sealed class DecryptStream : Stream
     {
         private readonly Stream _in;
@@ -804,20 +804,20 @@ public static class ProfileVault
     }
 }
 
-/// <summary>Что было в архиве движка и сколько времени ушло на запись файлов (журнал <see cref="OpenTrace"/>).</summary>
+/// <summary>What was in the engine archive and how long writing the files took (the <see cref="OpenTrace"/> log).</summary>
 public sealed class UnsealStats
 {
     private readonly Dictionary<string, (int Files, long Bytes)> _groups = new();
 
     public int Files { get; private set; }
     public long Bytes { get; private set; }
-    /// <summary>Из них маленьких, до 64 КБ.</summary>
+    /// <summary>Of them small ones, up to 64 KB.</summary>
     public int Small { get; private set; }
-    /// <summary>Сколько потоков писало файлы.</summary>
+    /// <summary>How many threads wrote files.</summary>
     public int Threads { get; internal set; }
-    /// <summary>Создание, запись и закрытие файлов — сумма по всем потокам.</summary>
+    /// <summary>Creating, writing and closing files, the sum over all threads.</summary>
     public TimeSpan DiskTime => TimeSpan.FromTicks(Interlocked.Read(ref _disk));
-    /// <summary>Сколько чтение архива простояло, дожидаясь записи.</summary>
+    /// <summary>How long reading the archive stood waiting for writes.</summary>
     public TimeSpan Waited { get; internal set; }
 
     private long _disk;
@@ -828,21 +828,21 @@ public sealed class UnsealStats
         Files++;
         Bytes += length;
         if (length <= 64 * 1024) Small++;
-        // Только раздел профиля движка (EBWebView/WV2Profile_main/<раздел>/…): глубже в названиях папок бывают адреса сайтов.
+        // Only the engine profile section (EBWebView/WV2Profile_main/<section>/…): deeper folder names may contain site addresses.
         var parts = path.Split('/');
-        var group = parts.Length > 3 && parts[1].StartsWith("WV2Profile_") ? parts[2] : "прочее";
+        var group = parts.Length > 3 && parts[1].StartsWith("WV2Profile_") ? parts[2] : "other";
         var g = _groups.GetValueOrDefault(group);
         _groups[group] = (g.Files + 1, g.Bytes + length);
     }
 
-    /// <summary>Самые многочисленные разделы: «Service Worker 120 файлов 15,2 МБ; …».</summary>
+    /// <summary>The most numerous sections: "Service Worker 120 files 15.2 MB; …".</summary>
     public string Top(int count = 8) => string.Join("; ", _groups.OrderByDescending(g => g.Value.Files).Take(count)
-        .Select(g => $"{g.Key} {g.Value.Files} ф. {g.Value.Bytes / 1048576.0:0.0} МБ"));
+        .Select(g => $"{g.Key} {g.Value.Files} files {g.Value.Bytes / 1048576.0:0.0} MB"));
 }
 
 /// <summary>
-/// Ключ, которым браузерный движок шифрует cookie: лежит в «Local State» как base64("DPAPI" + ключ, зашифрованный
-/// для пользователя Windows). На другом компьютере его нужно зашифровать заново.
+/// The key the browser engine encrypts cookies with: in "Local State" as base64("DPAPI" + key encrypted
+/// for the Windows user). On another computer it must be encrypted anew.
 /// </summary>
 public static class CookieKey
 {

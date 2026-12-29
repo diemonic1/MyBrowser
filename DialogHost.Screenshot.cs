@@ -10,19 +10,19 @@ namespace MyBrowser.Next;
 
 public sealed partial class DialogHost
 {
-    /// <summary>Картинку выше 16384 точек видеокарта не показывает — крупный вид складывается из полос.</summary>
+    /// <summary>The video card does not show a picture taller than 16384 pixels, so the large view is assembled from strips.</summary>
     private const int StripHeight = 4000;
 
     /// <summary>
-    /// Окно «Скриншот страницы»: снимок вписан целиком, нажатие показывает его крупно (по ширине, с прокруткой) и обратно.
-    /// Возвращает управление, когда окно уже на экране; внутренняя задача завершается, когда его закрыли.
+    /// "Page screenshot" dialog: the shot is fitted whole, a click shows it large (by width, with scrolling) and back.
+    /// Returns control when the dialog is already on screen; the inner task completes when it is closed.
     /// </summary>
-    /// <param name="save">Сохраняет файл и возвращает его адрес.</param>
+    /// <param name="save">Saves the file and returns its path.</param>
     public async Task<Task> OpenScreenshotAsync(PageShot shot, Func<Task<string>> save, Func<Task> copy)
     {
         var scale = XamlRoot.RasterizationScale;
         var cardWidth = Math.Clamp(XamlRoot.Size.Width - 80, 360, 1000);
-        var width = cardWidth - 42; // поля и рамка карточки
+        var width = cardWidth - 42; // card margins and border
         var height = Math.Max(160, XamlRoot.Size.Height - 230);
 
         var fit = Math.Min(1, Math.Min(width * scale / shot.Width, height * scale / shot.Height));
@@ -64,7 +64,7 @@ public sealed partial class DialogHost
                 {
                     if (large == null)
                     {
-                        // Справа — место под полосу прокрутки.
+                        // On the right, room for the scrollbar.
                         var strips = await StripsAsync(shot, Math.Min(1, (width - 16) * scale / shot.Width), scale);
                         strips.HorizontalAlignment = HorizontalAlignment.Center;
                         large = new ScrollViewer { Content = strips, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed };
@@ -85,7 +85,7 @@ public sealed partial class DialogHost
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         buttons.Children.Add(ButtonOf(L.T("common.save"), true, () => _ = Do(async () =>
         {
-            // Второе нажатие не плодит копии.
+            // A second click does not breed copies.
             if (saved == null || !File.Exists(saved)) saved = await save();
             status.Text = L.T("screenshot.saved", ("file", saved));
         }, L.T("screenshot.save_failed"))));
@@ -106,7 +106,7 @@ public sealed partial class DialogHost
         return Run(stack, _ => { }, () => (object?)null);
     }
 
-    /// <summary>Снимок, уменьшенный в <paramref name="k"/> раз, полосами друг под другом — точка в точку на экране с масштабом <paramref name="screen"/>.</summary>
+    /// <summary>The shot reduced <paramref name="k"/> times, in strips one under another, pixel for pixel on a screen with scale <paramref name="screen"/>.</summary>
     private static async Task<StackPanel> StripsAsync(PageShot shot, double k, double screen)
     {
         int w = Math.Max(1, (int)Math.Round(shot.Width * k)), h = Math.Max(1, (int)Math.Round(shot.Height * k));

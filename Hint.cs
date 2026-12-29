@@ -11,13 +11,13 @@ using WinUIEx;
 
 namespace MyBrowser.Next;
 
-/// <summary>Куда от элемента показывать подсказку.</summary>
+/// <summary>Which way from the element to show the tooltip.</summary>
 public enum HintSide { Below, Right, Left, Above }
 
 /// <summary>
-/// Подсказка в оформлении WPF-версии (#1E1E1E, рамка #333333, скругление 6, шрифт 12).
-/// Стандартная подсказка WinUI в окнах панели и попапа иногда рисовалась пустой белой плашкой и забирала щелчки
-/// у кнопок под ней. Эта — своё окно, сквозное для мыши: под ней всё нажимается.
+/// A tooltip in the WPF version's style (#1E1E1E, border #333333, corner radius 6, font 12).
+/// The standard WinUI tooltip in the panel and popup windows was sometimes drawn as an empty white box and took clicks away
+/// from buttons under it. This one is its own window, mouse-transparent: everything under it can be clicked.
 /// </summary>
 public static class Hint
 {
@@ -27,7 +27,7 @@ public static class Hint
     private static UIElement? _pending;
     private static Action? _show;
 
-    /// <param name="side">Сторона, где подсказка; вычисляется при показе (у панели зависит от края экрана).</param>
+    /// <param name="side">The side the tooltip is on; computed on showing (on the panel it depends on the screen edge).</param>
     public static void Attach(FrameworkElement e, Func<string> text, Window owner, Func<HintSide> side)
     {
         e.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, _) => Schedule(e, text, owner, side)), true);
@@ -41,7 +41,7 @@ public static class Hint
         Attach(e, () => text, owner, () => side);
 
     /// <summary>
-    /// Подсказка у курсора — для элементов, чьё окно неизвестно (пункты меню: меню живёт в своём всплывающем окне).
+    /// A tooltip at the cursor, for elements whose window is unknown (menu items: a menu lives in its own popup window).
     /// </summary>
     public static void AttachAtCursor(FrameworkElement e, string text)
     {
@@ -63,7 +63,7 @@ public static class Hint
             _timer.Tick += (_, _) => _show?.Invoke();
         }
         _timer.Stop();
-        _timer.Interval = _window?.Showing == true ? TimeSpan.FromMilliseconds(60) : Delay; // уже показана — следующая сразу
+        _timer.Interval = _window?.Showing == true ? TimeSpan.FromMilliseconds(60) : Delay; // already shown: the next one comes at once
         _show = Show;
         _timer.Start();
 
@@ -96,7 +96,7 @@ public static class Hint
 
     public static void Close()
     {
-        try { _window?.Close(); } catch { /* выход */ }
+        try { _window?.Close(); } catch { /* exiting */ }
         _window = null;
     }
 
@@ -139,8 +139,8 @@ public static class Hint
             }
             Native.MakeOverlay(_hwnd, noActivate: true);
             Native.SetClickThrough(_hwnd, true);
-            // Одна подсказка на все окна: переехала на монитор с другим масштабом — обратно на посчитанное место,
-            // а текст — по масштабу этого монитора, даже пока WinUI не заметил переезд.
+            // One tooltip for all windows: moved to a monitor with a different scale, back to the computed place,
+            // and the text by this monitor's scale, even while WinUI has not noticed the move.
             _fit = new PixelFit(_box);
             DpiGuard.Attach(_hwnd, () => Showing ? _placed : null);
             AppWindow.Show(false);
@@ -161,7 +161,7 @@ public static class Hint
             var origin = new POINT();
             ClientToScreen(ownerHwnd, ref origin);
             double l = origin.X + b.Left * k, t = origin.Y + b.Top * k, r = origin.X + b.Right * k, bt = origin.Y + b.Bottom * k;
-            // Размер подсказки — по масштабу монитора, где элемент (окно подсказки могло стоять на другом).
+            // Tooltip size by the scale of the element's monitor (the tooltip window could have been on another).
             var monitor = Native.MonitorOf(ownerHwnd);
             var mk = monitor?.Scale ?? k;
             _fit.Set(1, mk);
@@ -175,7 +175,7 @@ public static class Hint
                 case HintSide.Above: x = (l + r) / 2 - w / 2.0; y = t - gap - h; break;
                 default: x = (l + r) / 2 - w / 2.0; y = bt + gap; break;
             }
-            // Не за краем экрана.
+            // Not past the screen edge.
             if (monitor is { } m)
             {
                 x = Math.Clamp(x, m.Bounds.Left, Math.Max(m.Bounds.Left, m.Bounds.Right - w));
@@ -189,7 +189,7 @@ public static class Hint
             Motion.Fade(_box, 1, TimeSpan.FromMilliseconds(90));
         }
 
-        /// <summary>Под курсором и чуть правее (как подсказка Windows), не за краем экрана.</summary>
+        /// <summary>Below the cursor and slightly to the right (like a Windows tooltip), not past the screen edge.</summary>
         public void ShowAtCursor(string text)
         {
             _version++;

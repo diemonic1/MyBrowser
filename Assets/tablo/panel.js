@@ -1,11 +1,11 @@
-// Описание настроек табло: по нему строятся и панель под шестерёнкой (tablo.js), и раздел «Стартовая вкладка» в настройках
-// браузера (SettingsPage.Start.cs). Новую настройку добавлять сюда — появится в обоих местах.
-// Тексты — ключами: "@tablo.panel.…" — это строка из Locales/<язык>.json, её подставляет TabloPage.cs. id вкладки — имя для кода.
-// Внутри PANEL — строгий JSON без комментариев: программа читает его от первой «{» после «=» до последней «}».
-// label — подпись в панели; title и hint — название и пояснение в настройках браузера (нет — берётся label).
-// fonts — шрифт и подпись; третьим — единственная настройка, где его можно выбрать (в шрифте только цифры).
-// defaults и items — русский набор; sets — чем от него отличаются остальные, по языку, «*» — всем, кого здесь нет (Core/TabloDefaults.cs).
-// custom — то, что каждая сторона рисует сама; when — показывать, только если у другой настройки такое значение.
+// Description of tablo settings: both the panel under the gear (tablo.js) and the "Start tab" section in the browser
+// settings (SettingsPage.Start.cs) are built from it. Add a new setting here and it appears in both places.
+// Texts are keys: "@tablo.panel.…" is a string from Locales/<language>.json, substituted by TabloPage.cs. A tab id is a name for the code.
+// Inside PANEL is strict JSON without comments: the program reads it from the first "{" after "=" to the last "}".
+// label is the caption in the panel; title and hint are the name and explanation in the browser settings (if absent, label is used).
+// fonts: font and caption; the third item is the only setting where it can be chosen (the font has digits only).
+// defaults and items are the Russian set; sets are how the others differ from it, by language, "*" is for all not listed (Core/TabloDefaults.cs).
+// custom is what each side draws itself; when means show only if another setting has this value.
 const PANEL = {
 "defaults": {
   "clock": {"show": true, "font": "Special Sans Digits", "weight": 400, "size": 90, "height": 100, "color": "#ffffff", "spacing": 0, "seconds": false, "shadowColor": "#000000", "shadowOpacity": 0.5, "shadowX": 4, "shadowY": 5, "shadowBlur": 4},

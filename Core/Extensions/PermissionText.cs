@@ -4,8 +4,8 @@ using System.Text.Json.Nodes;
 namespace MyBrowser;
 
 /// <summary>
-/// Что расширение сможет делать — простыми словами, для вопроса перед установкой из Chrome Web Store.
-/// Необязательные права считаются наравне с обычными: в копии расширения они выдаются сразу (см. ExtensionPackage).
+/// What the extension will be able to do, in plain words, for the question before installing from the Chrome Web Store.
+/// Optional permissions count the same as ordinary ones: in the extension copy they are granted at once (see ExtensionPackage).
 /// </summary>
 public static class PermissionText
 {
@@ -23,7 +23,7 @@ public static class PermissionText
         ["declarativeNetRequest"] = L.T("extensions.permissions.block_content"), ["identity"] = L.T("extensions.permissions.identity"),
     };
 
-    /// <summary>Строки для вопроса; пусто — особых прав не просит.</summary>
+    /// <summary>Lines for the question; empty: asks for no special permissions.</summary>
     public static List<string> Describe(string manifestJson)
     {
         JsonObject? m;
@@ -52,7 +52,7 @@ public static class PermissionText
         return result;
     }
 
-    /// <summary>Сайт из шаблона адреса: «*://*.example.com/*» → «example.com», любой сайт → «*».</summary>
+    /// <summary>Site from an address pattern: "*://*.example.com/*" → "example.com", any site → "*".</summary>
     private static string HostOf(string pattern)
     {
         if (pattern == "<all_urls>") return "*";

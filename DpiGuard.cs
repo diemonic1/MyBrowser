@@ -5,14 +5,14 @@ using Microsoft.UI.Xaml.Media;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Смена масштаба у окон, которые программа сама ставит в пикселях экрана (всплывающая панель, попап приложения,
-/// список «⋯», уведомления, подсказки, отдельное окно при открытии).
+/// Scale change for windows the program places itself in screen pixels (edge panel, app popup,
+/// "⋯" list, notifications, tooltips, a separate window on opening).
 ///
-/// Окно переехало на монитор с другим масштабом (или масштаб монитора сменили в Windows) — приходит WM_DPICHANGED,
-/// и WinUI сам ставит окну «предложенный» Windows размер (старый, пересчитанный пропорцией масштабов), а свой масштаб
-/// (<c>RasterizationScale</c>) меняет ещё позже. У этих окон размер уже посчитан под новый монитор, поэтому после
-/// обработки сообщения окно возвращается туда, куда его поставила программа (<c>intended</c>; null — оставить как есть,
-/// например, когда попап тащит пользователь). Так было и в WPF-версии: «Windows может подправить размер окна — ставим ещё раз».
+/// A window moved to a monitor with a different scale (or the monitor scale was changed in Windows): WM_DPICHANGED arrives,
+/// and WinUI itself gives the window the size "suggested" by Windows (the old one rescaled by the scale ratio), and changes its own scale
+/// (<c>RasterizationScale</c>) even later. These windows already have a size computed for the new monitor, so after
+/// the message is handled the window is put back where the program placed it (<c>intended</c>; null means leave as is,
+/// for example while the user is dragging the popup). The WPF version did the same: "Windows may adjust the window size, set it again".
 /// </summary>
 public sealed class DpiGuard
 {
@@ -25,7 +25,7 @@ public sealed class DpiGuard
     private const uint WM_DPICHANGED = 0x02E0;
     private const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
 
-    /// <summary>Защитники живут, пока живёт программа: Windows держит указатель на их обработчик.</summary>
+    /// <summary>The guards live as long as the program: Windows holds a pointer to their handler.</summary>
     private static readonly List<DpiGuard> Alive = new();
 
     private readonly SubclassProc _proc;
@@ -37,12 +37,12 @@ public sealed class DpiGuard
         _intended = intended;
         _changed = changed;
         _proc = Proc;
-        SetWindowSubclass(hwnd, _proc, 0x4D42 /* своё число, чтобы не спутать с другими подклассами */, 0);
+        SetWindowSubclass(hwnd, _proc, 0x4D42 /* our own number, not to confuse with other subclasses */, 0);
     }
 
     /// <summary>
-    /// Следить за сменой масштаба окна <paramref name="hwnd"/>. <paramref name="changed"/> получает новый масштаб
-    /// монитора (1 = 100 %) уже после того, как окно поставлено на место.
+    /// Watch for scale changes of window <paramref name="hwnd"/>. <paramref name="changed"/> gets the new monitor
+    /// scale (1 = 100 %) after the window has been put back in place.
     /// </summary>
     public static void Attach(nint hwnd, Func<Native.RECT?> intended, Action<double>? changed = null) =>
         Alive.Add(new DpiGuard(hwnd, intended, changed));
@@ -50,7 +50,7 @@ public sealed class DpiGuard
     private nint Proc(nint hwnd, uint msg, nint wParam, nint lParam, nuint id, nuint data)
     {
         if (msg != WM_DPICHANGED) return DefSubclassProc(hwnd, msg, wParam, lParam);
-        var result = DefSubclassProc(hwnd, msg, wParam, lParam); // WinUI пересчитывает своё и ставит «предложенный» размер
+        var result = DefSubclassProc(hwnd, msg, wParam, lParam); // WinUI recalculates its own and sets the "suggested" size
         var scale = (wParam.ToInt64() & 0xFFFF) / 96.0;
         try
         {
@@ -58,7 +58,7 @@ public sealed class DpiGuard
             _changed?.Invoke(scale);
         }
         catch (Exception ex) { Journal.Log(ex); }
-        // WinUI может доделать смену масштаба позже, уже после сообщения: проверяем ещё раз, когда очередь дойдёт.
+        // WinUI may finish the scale change later, after the message: check once more when the queue gets to it.
         UiThread.Post(() =>
         {
             try { if (_intended() is { } r) Recheck(hwnd, r); }
@@ -67,14 +67,14 @@ public sealed class DpiGuard
         return result;
     }
 
-    /// <summary>Окно стоит не там (Windows или WinUI подправили) — ставим точно.</summary>
+    /// <summary>The window is in the wrong place (Windows or WinUI adjusted it): set it exactly.</summary>
     public static void Recheck(nint hwnd, Native.RECT r)
     {
         if (!Native.GetWindowRect(hwnd, out var now) || now.Left != r.Left || now.Top != r.Top || now.Width != r.Width || now.Height != r.Height)
             Put(hwnd, r);
     }
 
-    /// <summary>Проверить место окна ещё раз, когда до этого дойдёт очередь интерфейса (после переезда на другой монитор).</summary>
+    /// <summary>Check the window position once more when the UI queue gets to it (after moving to another monitor).</summary>
     public static void RecheckSoon(nint hwnd, Func<Native.RECT?> intended) => UiThread.Post(() =>
     {
         try { if (intended() is { } r) Recheck(hwnd, r); }
@@ -86,10 +86,10 @@ public sealed class DpiGuard
 }
 
 /// <summary>
-/// Содержимое постоянного размера (в единицах интерфейса) в окне, которое программа ставит в пикселях:
-/// единица интерфейса = <c>k × масштаб монитора</c> пикселей, какой бы масштаб ни считал своим WinUI.
-/// Пока окно только переехало на монитор с другим масштабом, у WinUI ещё прежний — без поправки содержимое
-/// было бы мельче или крупнее окна (так «ломалась» всплывающая панель на другом мониторе).
+/// Content of constant size (in interface units) in a window the program places in pixels:
+/// one interface unit = <c>k × monitor scale</c> pixels, whatever scale WinUI considers its own.
+/// While a window has just moved to a monitor with a different scale, WinUI still has the old one: without a correction the content
+/// would be smaller or larger than the window (that is how the edge panel "broke" on another monitor).
 /// </summary>
 public sealed class PixelFit
 {
@@ -105,7 +105,7 @@ public sealed class PixelFit
         e.Loaded += (_, _) => Update();
     }
 
-    /// <summary>Свой масштаб содержимого <paramref name="k"/> и масштаб монитора, под который посчитано окно.</summary>
+    /// <summary>Own content scale <paramref name="k"/> and the monitor scale the window was computed for.</summary>
     public void Set(double k, double monitorScale)
     {
         _k = k;
@@ -113,7 +113,7 @@ public sealed class PixelFit
         Update();
     }
 
-    /// <summary>Сдвиг содержимого в пикселях экрана (окно обрезано с края, а содержимое должно остаться на месте).</summary>
+    /// <summary>Content shift in screen pixels (the window is cut at an edge, while the content must stay in place).</summary>
     public void Offset(double dxPx, double dyPx)
     {
         _dx = dxPx;
@@ -133,7 +133,7 @@ public sealed class PixelFit
         var raster = root?.RasterizationScale is > 0 and var r ? r : _monitor;
         var f = _k * _monitor / raster;
         if (Math.Abs(_t.ScaleX - f) > 1e-6) _t.ScaleX = _t.ScaleY = f;
-        // Сдвиг — в единицах окна (после масштаба): пиксели / масштаб WinUI.
+        // The shift is in window units (after scale): pixels / WinUI scale.
         _t.TranslateX = _dx / raster;
         _t.TranslateY = _dy / raster;
     }

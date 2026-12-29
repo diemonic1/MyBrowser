@@ -3,8 +3,8 @@ using System.Text.Json;
 namespace MyBrowser.UnitTests;
 
 /// <summary>
-/// Профилю задали пароль, а здесь его ещё не ввели (или профиль закрыт): прежние файлы этого устройства в облаке закрываются ключом профиля,
-/// и при этом ничего не теряется ни здесь, ни у других, где бы отправка ни оборвалась.
+/// A password was set for the profile but not yet entered here (or the profile is closed): this device's former files in the cloud are closed with the profile key,
+/// and nothing is lost either here or on the others, wherever the sending breaks off.
 /// </summary>
 public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.Keys>
 {
@@ -14,7 +14,7 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
     {
         private readonly IObjectStore _store;
         private readonly string _id;
-        public readonly ProfileInfo Profile = new() { Id = "p1", Name = "Работа" };
+        public readonly ProfileInfo Profile = new() { Id = "p1", Name = "Work" };
         public readonly SyncProfile Data = new() { Files = new FolderFiles(TestData.NewFolder()) };
         public readonly Dictionary<string, string> Common = new();
         public List<TabState>? Open = [];
@@ -37,7 +37,7 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
             await Engine.RunAsync(force);
         }
 
-        /// <summary>Пароль ввели (или задали) здесь.</summary>
+        /// <summary>The password was entered (or set) here.</summary>
         public void SetPassword(ProfileCrypto crypto, byte[] privateKey)
         {
             Profile.Crypto = crypto;
@@ -51,7 +51,7 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
         public Task<Dictionary<string, string>> CaptureCommonAsync(SyncState state, Dictionary<string, Func<byte[]?>> blobs) => Task.FromResult(new Dictionary<string, string>(Common));
         public Task<ICollection<string>> ApplyCommonAsync(IReadOnlyDictionary<string, string?> changes, Func<string, Task<byte[]?>> blob)
         {
-            foreach (var (k, v) in changes) if (v == null) Common.Remove(k); else Common[k] = v; // свой Profile.Crypto не меняется: пароль здесь не вводили
+            foreach (var (k, v) in changes) if (v == null) Common.Remove(k); else Common[k] = v; // own Profile.Crypto does not change: the password was not entered here
             return Task.FromResult<ICollection<string>>(changes.Keys.ToList());
         }
         public List<ProfileInfo> Profiles() => [Profile];
@@ -66,7 +66,7 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
         public Task<Dictionary<string, byte[]>?> ExtensionDataAsync(ProfileInfo p) => Task.FromResult<Dictionary<string, byte[]>?>(null);
     }
 
-    /// <summary>Облако, где запись нужного файла обрывается; считает чтения и записи.</summary>
+    /// <summary>A cloud where writing the needed file breaks off; counts reads and writes.</summary>
     private sealed class Cloud : IObjectStore
     {
         public readonly MemoryStore Inner = new();
@@ -75,7 +75,7 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
         public Task<ObjectResult> GetAsync(string key, string? etag = null, CancellationToken ct = default) { Gets++; return Inner.GetAsync(key, etag, ct); }
         public Task PutAsync(string key, byte[] data, CancellationToken ct = default)
         {
-            if (FailOn != null && key[(key.LastIndexOf('/') + 1)..].StartsWith(FailOn)) throw new S3Exception("обрыв");
+            if (FailOn != null && key[(key.LastIndexOf('/') + 1)..].StartsWith(FailOn)) throw new S3Exception("cut off");
             Puts++;
             return Inner.PutAsync(key, data, ct);
         }
@@ -87,7 +87,7 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
 
     private byte[] Content(string path) => SyncCrypto.Open(Key, path, _cloud.Inner.Files[path]);
 
-    /// <summary>Файлы устройства, где есть данные профиля, и закрыт ли каждый ключом профиля.</summary>
+    /// <summary>The device's files that hold profile data, and whether each is closed with the profile key.</summary>
     private Dictionary<string, bool> Seals(string device) => _cloud.Inner.Files.Keys
         .Where(k => k.StartsWith($"f/devices/{device}/") && !k.EndsWith("/manifest") && !k.EndsWith("/c") && !k.EndsWith("/b-c"))
         .ToDictionary(k => k[(k.LastIndexOf('/') + 1)..], k => Content(k)[0] == 1);
@@ -100,40 +100,40 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
         Assert.All(seals, s => Assert.True(s.Value, s.Key));
     }
 
-    /// <summary>Два устройства с профилем без пароля; у b — свои закладка, значок и вкладка.</summary>
+    /// <summary>Two devices with a profile without a password; b has its own bookmark, icon and tab.</summary>
     private async Task<(Device A, Device B)> Pair()
     {
         var (a, b) = (new Device(_cloud, "a"), new Device(_cloud, "b"));
-        a.Data.Bar.Add(BookmarkNode.Link("общая", "https://x.ru/"));
+        a.Data.Bar.Add(BookmarkNode.Link("shared", "https://x.ru/"));
         await a.Sync();
         await b.Sync();
-        b.Data.Bar.Add(BookmarkNode.Link("своя", "https://b.ru/"));
-        b.Data.History = [new HistoryEntry { Id = "h1", Url = "https://h.ru/", Title = "И", TimeUtc = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc) }];
+        b.Data.Bar.Add(BookmarkNode.Link("own", "https://b.ru/"));
+        b.Data.History = [new HistoryEntry { Id = "h1", Url = "https://h.ru/", Title = "H", TimeUtc = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc) }];
         b.Data.Files.Write("icons/s.png", [1, 2, 3]);
-        b.Open = [new TabState { Id = "t1", Url = "https://t.ru/", Title = "Т" }];
+        b.Open = [new TabState { Id = "t1", Url = "https://t.ru/", Title = "T" }];
         await b.Sync();
         Assert.All(Seals("b"), s => Assert.False(s.Value, s.Key));
         return (a, b);
     }
 
     [Fact]
-    public async Task Пароль_задали_на_другом_устройстве_прежние_файлы_закрываются_и_читаются_теми_у_кого_он_есть()
+    public async Task Password_set_on_another_device_closes_former_files_and_they_are_read_by_those_who_have_it()
     {
         var (a, b) = await Pair();
-        a.SetPassword(keys.Crypto, keys.Private); // о последних правках b здесь ещё не знают
+        a.SetPassword(keys.Crypto, keys.Private); // b's latest edits are not known here yet
         await a.Sync();
         await b.Sync();
         AllSealed("b");
         Assert.Contains("Задайте этот же пароль", b.Engine.Skipped["p1"]);
-        Assert.Equal("общая,своя", b.Titles); // здешние данные не тронуты
+        Assert.Equal("shared,own", b.Titles); // the local data is untouched
 
-        await a.Sync(); // правки b, которых a не видело, не пропали
-        Assert.Equal("общая,своя", a.Titles);
+        await a.Sync(); // b's edits that a had not seen are not lost
+        Assert.Equal("shared,own", a.Titles);
         Assert.Equal("h1", a.Data.History.Single().Id);
         Assert.Equal([1, 2, 3], a.Data.Files.Read("icons/s.png")!);
         Assert.Equal("t1", a.Engine.OtherTabs("p1").Single().Tabs.Single().Id);
 
-        var c = new Device(_cloud, "c"); // новое устройство видит картинку и без a
+        var c = new Device(_cloud, "c"); // a new device sees the picture without a too
         c.SetPassword(keys.Crypto, keys.Private);
         foreach (var k in _cloud.Inner.Files.Keys.Where(k => k.StartsWith("f/devices/a/")).ToList()) _cloud.Inner.Files.Remove(k);
         await c.Sync();
@@ -141,7 +141,7 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
     }
 
     [Fact]
-    public async Task Потом_ничего_не_отправляется_и_не_читается_а_после_ввода_пароля_обмен_идёт_дальше()
+    public async Task After_that_nothing_is_sent_or_read_and_after_the_password_is_entered_the_exchange_goes_on()
     {
         var (a, b) = await Pair();
         a.SetPassword(keys.Crypto, keys.Private);
@@ -153,15 +153,15 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
         await b.Sync(force: false);
         var (gets, puts) = (_cloud.Gets, _cloud.Puts);
         await b.Sync(force: false);
-        Assert.Equal((gets + 1, puts), (_cloud.Gets, _cloud.Puts)); // только manifest соседа
+        Assert.Equal((gets + 1, puts), (_cloud.Gets, _cloud.Puts)); // only the neighbor's manifest
 
-        b.Data.Bar.Add(BookmarkNode.Link("пока без пароля", "https://c.ru/"));
+        b.Data.Bar.Add(BookmarkNode.Link("no password yet", "https://c.ru/"));
         await b.Sync();
         AllSealed("b");
         b.SetPassword(keys.Crypto, keys.Private);
         await b.Sync();
         await a.Sync();
-        Assert.Equal("общая,своя,пока без пароля", a.Titles);
+        Assert.Equal("shared,own,no password yet", a.Titles);
         AllSealed("b");
     }
 
@@ -173,7 +173,7 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
     [InlineData("b-p1", true)]
     [InlineData("manifest", false)]
     [InlineData("manifest", true)]
-    public async Task Оборвалось_на_любом_файле_данные_целы_и_следующий_проход_доводит_до_конца(string failOn, bool restart)
+    public async Task Broke_off_on_any_file_and_the_data_is_intact_and_the_next_pass_finishes(string failOn, bool restart)
     {
         var (a, b) = await Pair();
         a.SetPassword(keys.Crypto, keys.Private);
@@ -181,18 +181,18 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
         _cloud.FailOn = failOn;
         await Assert.ThrowsAsync<S3Exception>(() => b.Sync());
         _cloud.FailOn = null;
-        await a.Sync(); // застал половину
+        await a.Sync(); // found it half done
         if (restart) b.Restart();
         await b.Sync();
-        await b.Sync(); // уборка лишних пачек — по списку файлов
+        await b.Sync(); // extra packs are cleaned up by the file list
         AllSealed("b");
         await a.Sync();
-        Assert.Equal("общая,своя", a.Titles);
+        Assert.Equal("shared,own", a.Titles);
         Assert.Equal([1, 2, 3], a.Data.Files.Read("icons/s.png")!);
     }
 
     [Fact]
-    public async Task Файлы_закрытого_профиля_и_его_вкладки_закрываются_без_открытия()
+    public async Task Files_of_a_closed_profile_and_its_tabs_are_closed_without_opening()
     {
         var (_, b) = await Pair();
         b.SetPassword(keys.Crypto, keys.Private);
@@ -202,9 +202,9 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
     }
 
     [Fact]
-    public async Task Остались_открытыми_только_вкладки_закрываются_и_они()
+    public async Task Only_tabs_stayed_open_and_they_are_closed_too()
     {
-        // Так могла оставить прежняя версия: остальное закрыто, отметок в published.json нет.
+        // A previous version could leave it so: the rest is closed, there are no marks in published.json.
         var (_, b) = await Pair();
         const string tabs = "f/devices/b/t-p1";
         var open = _cloud.Inner.Files[tabs];
@@ -223,7 +223,7 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
     }
 
     [Fact]
-    public async Task Пароль_сняли_везде_файлы_снова_открыты_и_ничего_не_потеряно()
+    public async Task Password_removed_everywhere_and_files_are_open_again_and_nothing_is_lost()
     {
         var (a, b) = await Pair();
         a.SetPassword(keys.Crypto, keys.Private);
@@ -237,11 +237,11 @@ public class SealOwnSyncTests(VaultTests.Keys keys) : IClassFixture<VaultTests.K
         await b.Sync();
         Assert.All(Seals("b"), s => Assert.False(s.Value, s.Key));
         await a.Sync();
-        Assert.Equal("общая,своя", a.Titles);
+        Assert.Equal("shared,own", a.Titles);
     }
 
     [Fact]
-    public async Task Прикидка_размера_ничего_не_перезаписывает()
+    public async Task Size_estimate_overwrites_nothing()
     {
         var (a, b) = await Pair();
         a.SetPassword(keys.Crypto, keys.Private);

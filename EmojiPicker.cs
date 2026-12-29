@@ -8,7 +8,7 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-/// <summary>Выбор смайлика для вкладки: строка в её меню (<see cref="Row"/>) и окно со всеми смайликами и поиском (<see cref="Show"/>).</summary>
+/// <summary>Emoji choice for a tab: a row in its menu (<see cref="Row"/>) and a window with all emoji and search (<see cref="Show"/>).</summary>
 public static class EmojiPicker
 {
     public static readonly FontFamily Font = new("Segoe UI Emoji");
@@ -21,7 +21,7 @@ public static class EmojiPicker
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
     };
 
-    /// <summary>Нажимаемая клетка. Без Motion.AttachPress: клеток создаётся много, а он помнит каждый элемент.</summary>
+    /// <summary>A clickable cell. Without Motion.AttachPress: many cells are created, and it remembers every element.</summary>
     private static HandGrid Cell(FrameworkElement content, bool selected, Action click)
     {
         var hover = new Border { CornerRadius = new CornerRadius(7), Background = Look.Brush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)) };
@@ -35,8 +35,8 @@ public static class EmojiPicker
     }
 
     /// <summary>
-    /// Строка меню: сколько смайликов поместится по его ширине (сама меню не расширяет), последним — «+».
-    /// <paramref name="current"/> — реакция вкладки, она подсвечена и видна всегда.
+    /// Menu row: as many emoji as fit in its width (it does not widen the menu itself), "+" last.
+    /// <paramref name="current"/> is the tab's reaction, highlighted and always visible.
     /// </summary>
     public static FrameworkElement Row(string? current, Action<string> pick, Action more)
     {
@@ -66,12 +66,12 @@ public static class EmojiPicker
         return row;
     }
 
-    /// <summary>Окно со всеми смайликами: поиск, недавние, разделы.</summary>
+    /// <summary>Window with all emoji: search, recent, sections.</summary>
     public static void Show(FrameworkElement target, FlyoutShowOptions options, string? current, Action<string> pick)
     {
         var flyout = new Flyout
         {
-            AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = true, // внутри окна: только так виден курсор-рука (ARCHITECTURE.md, п. 38)
+            AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = true, // inside the window: the only way the hand cursor shows (ARCHITECTURE.md, item 38)
         };
         var style = new Style(typeof(FlyoutPresenter));
         style.Setters.Add(new Setter(Control.BackgroundProperty, Look.Brush(Look.MenuBg)));
@@ -103,7 +103,7 @@ public static class EmojiPicker
             Background = Look.Brush(Look.CardHover), Child = line,
         };
 
-        // Смайликов больше тысячи: в разметке только видимые строки (и пара соседних), остальные создаются при прокрутке.
+        // There are over a thousand emoji: only visible rows (and a couple of neighbors) are in the markup, the rest are created on scroll.
         List<(string? Title, IReadOnlyList<string> Items)> rows = [];
         var made = new Dictionary<int, FrameworkElement>();
         var canvas = new Canvas { Width = Columns * CellSize, Background = Look.Brush(Colors.Transparent), HorizontalAlignment = HorizontalAlignment.Left };
@@ -181,7 +181,7 @@ public static class EmojiPicker
         search.TextChanged += (_, _) => Fill();
         search.KeyDown += (_, e) =>
         {
-            // Enter — первый из найденных.
+            // Enter picks the first found.
             if (e.Key != VirtualKey.Enter || search.Text.Trim().Length == 0) return;
             e.Handled = true;
             if (rows.FirstOrDefault(r => r.Title == null).Items is { Count: > 0 } found) Choose(found[0]);

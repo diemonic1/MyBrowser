@@ -11,10 +11,10 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Менеджер расширений (как ExtensionsManagerPopup и ExtensionList WPF-версии): карточка в правом верхнем углу страницы, под
-/// кнопкой менеджера. Два вида (UiSettings.ExtPopupMode): профессиональный (строка с номером, кнопками и переключателем) и
-/// компактный (как в Яндекс Браузере: значок и имя, иголка и «⋯» — при наведении). Слой растянут на всю страницу: щелчок мимо
-/// карточки закрывает её.
+/// Extension manager (like ExtensionsManagerPopup and ExtensionList of the WPF version): a card in the top right corner of the page, under
+/// the manager button. Two views (UiSettings.ExtPopupMode): professional (a row with number, buttons and switch) and
+/// compact (as in Yandex Browser: icon and name, pin and "⋯" on hover). The layer covers the whole page: a click outside
+/// the card closes it.
 /// </summary>
 public sealed class ExtensionsPanel : Grid
 {
@@ -34,15 +34,15 @@ public sealed class ExtensionsPanel : Grid
 
     private readonly MainWindow _owner;
     private readonly Border _card;
-    // Список и счётчик создаются заново при каждом открытии (BuildCard): элемент, оставшийся ребёнком старой карточки,
-    // нельзя добавить в новую (COMException 0x800F1000), и менеджер переставал открываться.
+    // The list and counter are recreated on every opening (BuildCard): an element left as a child of the old card
+    // cannot be added to a new one (COMException 0x800F1000), and the manager stopped opening.
     private ScrollViewer _scroll = NewScroll();
     private TextBlock _count = NewCount();
     private TextBox? _search;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _searchTimer;
     private bool _pro;
     private bool _pending;
-    /// <summary>Место переключателя «все расширения» в шапке и состояние, которое он показывает (null — ещё не создан).</summary>
+    /// <summary>Place of the "all extensions" switch in the header and the state it shows (null: not created yet).</summary>
     private Border _all = new();
     private bool? _allOn;
 
@@ -55,13 +55,13 @@ public sealed class ExtensionsPanel : Grid
         Background = B(Colors.Transparent);
         PointerPressed += (_, e) =>
         {
-            if (e.OriginalSource is DependencyObject src && Inside(src, _host)) return; // карточка и ручки размера
+            if (e.OriginalSource is DependencyObject src && Inside(src, _host)) return; // the card and resize handles
             Hide();
         };
         var esc = new KeyboardAccelerator { Key = VirtualKey.Escape };
         esc.Invoked += (_, e) =>
         {
-            if (!IsOpen || _owner.Dialogs.IsOpen) return; // Esc закрывает окно-вопрос над менеджером, а не сам менеджер
+            if (!IsOpen || _owner.Dialogs.IsOpen) return; // Esc closes the question dialog above the manager, not the manager
             Hide();
             e.Handled = true;
         };
@@ -88,8 +88,8 @@ public sealed class ExtensionsPanel : Grid
     private const double MinW = 280, MinH = 220;
 
     /// <summary>
-    /// Ручки размера: левый и нижний края и левый нижний угол (карточка привязана к кнопке справа сверху, как в WPF-версии
-    /// окно менеджера). Размер запоминается отдельно для каждого вида.
+    /// Resize handles: left and bottom edges and the bottom left corner (the card is anchored to the button at the top right, like the manager
+    /// window in the WPF version). The size is remembered separately for each view.
     /// </summary>
     private void AddGrips()
     {
@@ -130,12 +130,12 @@ public sealed class ExtensionsPanel : Grid
         ExtensionsHub.SaveUi();
     }
 
-    /// <summary>Сколько места карточке на странице при нынешнем месте.</summary>
+    /// <summary>How much space the card has on the page at the current position.</summary>
     private (double W, double H) Limits() =>
         (ActualWidth - _host.Margin.Right - 8, ActualHeight - _host.Margin.Top - 12);
 
     /// <summary>
-    /// Под кнопкой менеджера, по её правому краю; размер — сохранённый, но не больше страницы (в маленьком окне не обрезается).
+    /// Under the manager button, aligned to its right edge; the size is the saved one but not bigger than the page (not clipped in a small window).
     /// </summary>
     private void Place()
     {
@@ -150,7 +150,7 @@ public sealed class ExtensionsPanel : Grid
                 right = Math.Clamp(ActualWidth - corner.X, 4, Math.Max(4, ActualWidth - MinW - 4));
                 top = Math.Max(4, corner.Y + 4);
             }
-            catch { /* кнопки уже нет — правый верхний угол */ }
+            catch { /* the button is gone: top right corner */ }
         }
         _host.Margin = new Thickness(0, top, right, 12);
         var (maxW, maxH) = Limits();
@@ -159,8 +159,8 @@ public sealed class ExtensionsPanel : Grid
     }
 
     /// <summary>
-    /// Невидимый элемент, который забирает фокус у страницы в компактном виде (там нет поля поиска): пока фокус в странице,
-    /// клавиши уходят движку, и Esc до менеджера не доходит.
+    /// An invisible element that takes focus from the page in compact view (there is no search field there): while focus is in the page,
+    /// keys go to the engine and Esc does not reach the manager.
     /// </summary>
     private readonly ContentControl _focusCatcher = new()
     {
@@ -175,7 +175,7 @@ public sealed class ExtensionsPanel : Grid
         return false;
     }
 
-    // ───────────────────────────── показ ─────────────────────────────
+    // ───────────────────────────── show ─────────────────────────────
 
     public void Show(UiSettings ui, FrameworkElement? anchor = null)
     {
@@ -194,7 +194,7 @@ public sealed class ExtensionsPanel : Grid
         }
         catch (Exception ex)
         {
-            // Не оставлять менеджер в полуоткрытом состоянии: следующий щелчок по кнопке должен открыть его заново.
+            // Do not leave the manager half open: the next click on the button must open it anew.
             Journal.Log(ex);
             _card.Child = null;
             Visibility = Visibility.Collapsed;
@@ -306,7 +306,7 @@ public sealed class ExtensionsPanel : Grid
         var hover = new Border { CornerRadius = new CornerRadius(8), Background = B(ButtonHover) };
         var cell = new HandGrid { Background = B(ButtonBg), CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Right };
         cell.Children.Add(hover);
-        // Отступ — у текста, а не у кнопки: иначе подсветка занимала бы только место под текстом.
+        // The margin is on the text, not the button: otherwise the highlight would cover only the area under the text.
         cell.Children.Add(new TextBlock
         {
             Text = text, FontSize = 13, Foreground = B(TextColor), FontFamily = Look.UiFont, HorizontalAlignment = HorizontalAlignment.Center,
@@ -351,7 +351,7 @@ public sealed class ExtensionsPanel : Grid
 
     private void Fill()
     {
-        // Переключатель пересоздаётся, только если состояние сменилось не им самим (например, в другом окне).
+        // The switch is recreated only if the state was changed not by itself (for example, in another window).
         if (_allOn != !ExtensionsHub.Paused)
         {
             _allOn = !ExtensionsHub.Paused;
@@ -365,7 +365,7 @@ public sealed class ExtensionsPanel : Grid
         _count.Text = L.T("extensions.installed_count", ("count", ExtensionsHub.Visible.Count));
     }
 
-    // ───────────────────────────── список ─────────────────────────────
+    // ───────────────────────────── list ─────────────────────────────
 
     private StackPanel BuildList(string? filter)
     {
@@ -420,7 +420,7 @@ public sealed class ExtensionsPanel : Grid
         return grid;
     }
 
-    // ───────────────────────────── строки ─────────────────────────────
+    // ───────────────────────────── rows ─────────────────────────────
 
     private static FrameworkElement IconOf(ExtensionEntry e, double size)
     {
@@ -457,7 +457,7 @@ public sealed class ExtensionsPanel : Grid
 
     private static FontIcon Glyph(string g) => new() { Glyph = g, FontFamily = Look.IconFont, FontSize = 13, Foreground = B(TextColor) };
 
-    /// <summary>Иголка: контур — не закреплено; закреплено — залитая (заливка и поверх контур, иначе у залитой нет палочки).</summary>
+    /// <summary>Pin: outline means not pinned; pinned is filled (fill plus outline on top, or the filled one has no stick).</summary>
     private static UIElement PinGlyph(bool pinned)
     {
         if (!pinned) return Glyph("");
@@ -504,7 +504,7 @@ public sealed class ExtensionsPanel : Grid
         return mark;
     }
 
-    /// <summary>Строка «имя + метки»: имя сокращается многоточием, метки (dev, «выключено») остаются видны.</summary>
+    /// <summary>A "name + tags" row: the name is cut with an ellipsis, the tags (dev, "off") stay visible.</summary>
     private static Grid NameLine(TextBlock name, params FrameworkElement[] marks)
     {
         var line = new Grid { VerticalAlignment = VerticalAlignment.Center };
@@ -517,7 +517,7 @@ public sealed class ExtensionsPanel : Grid
             Grid.SetColumn(marks[i], i + 1);
             line.Children.Add(marks[i]);
         }
-        // Колонка Auto сама не сокращает текст: ограничиваем имя тем, что остаётся строке после меток.
+        // An Auto column does not trim text by itself: limit the name to what the row has left after the tags.
         line.SizeChanged += (_, _) =>
         {
             var rest = marks.Sum(m => m.ActualWidth + m.Margin.Left + m.Margin.Right);
@@ -575,7 +575,7 @@ public sealed class ExtensionsPanel : Grid
         Grid? download = null;
         download = SmallButton(Glyph(""), L.T("extensions.download_tip"), () => DownloadMenu(e, download!));
         buttons.Children.Add(download);
-        // Пока отключены все, переключатель показывает, включится ли расширение вместе с остальными.
+        // While all are turned off, the switch shows whether the extension turns on together with the rest.
         var toggle = Toggle(ExtensionsHub.IsOn(e.Id), on => _ = ExtensionsHub.SetEnabledAsync(e.Id, on));
         toggle.Opacity = ExtensionsHub.Paused ? 0.45 : 1;
         buttons.Children.Add(toggle);
@@ -600,7 +600,7 @@ public sealed class ExtensionsPanel : Grid
         row.PointerExited += (_, _) => row.Background = B(normal);
     }
 
-    /// <summary>Компактная строка: значок и имя на всю ширину; иголка и «⋯» — поверх конца строки при наведении (иголка закреплённого видна всегда).</summary>
+    /// <summary>Compact row: icon and name across the full width; pin and "⋯" over the end of the row on hover (the pinned pin is always visible).</summary>
     private FrameworkElement CompactRow(ExtensionEntry e)
     {
         var enabled = ExtensionsHub.IsEnabled(e.Id);
@@ -662,7 +662,7 @@ public sealed class ExtensionsPanel : Grid
         return row;
     }
 
-    // ───────────────────────────── действия и меню ─────────────────────────────
+    // ───────────────────────────── actions and menu ─────────────────────────────
 
     private static void TogglePin(ExtensionEntry e) => _ = ExtensionsHub.TogglePinWithMessageAsync(e.Id);
 
@@ -689,7 +689,7 @@ public sealed class ExtensionsPanel : Grid
         menu.ShowAt(target);
     }
 
-    /// <summary>Меню «⋯» (и правая кнопка по строке): пункты самого расширения, включить/выключить, закрепить, параметры, о расширении, удалить.</summary>
+    /// <summary>The "⋯" menu (and right click on a row): the extension's own items, enable/disable, pin, options, about, remove.</summary>
     private void MoreMenu(ExtensionEntry e, FrameworkElement target)
     {
         var enabled = ExtensionsHub.IsEnabled(e.Id);

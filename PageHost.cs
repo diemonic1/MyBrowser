@@ -5,12 +5,12 @@ using Microsoft.UI.Xaml.Controls;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// У каждой страницы есть окно движка без содержимого (Chrome_WidgetWin_0) внутри окна программы: ему движок отдаёт фокус клавиатуры.
-/// WebView2 из WinUI ставит его в окно один раз, при создании. Страницу перенесли в другое окно — оно остаётся в прежнем: щелчок по
-/// странице отдавал фокус туда, и прежнее окно выскакивало поверх других программ (docs/ARCHITECTURE.md, п. 42).
-/// Поэтому при переносе окно движка переставляется вслед за страницей (<see cref="MoveTo"/>). Чьё оно, WebView2 не говорит —
-/// запоминаем при подключении страницы (<see cref="Claim"/>), а не вышло — когда страница получает фокус: движок передаёт его своему окну.
-/// Здесь же защита от вылета: фокус в страницу, чьё окно движка стоит в отключённом или свёрнутом окне, роняет программу (п. 36).
+/// Every page has an engine window without content (Chrome_WidgetWin_0) inside the program window: the engine gives it keyboard focus.
+/// WebView2 from WinUI puts it into a window once, at creation. When a page is moved to another window, it stays in the old one: a click on
+/// the page gave focus there, and the old window popped over other programs (docs/ARCHITECTURE.md, item 42).
+/// So on a move the engine window is moved along with the page (<see cref="MoveTo"/>). WebView2 does not say whose it is,
+/// so we remember it when the page is attached (<see cref="Claim"/>), or, failing that, when the page gets focus: the engine passes it to its window.
+/// Also here is crash protection: focusing a page whose engine window is in a disabled or minimized window crashes the program (item 36).
 /// </summary>
 internal static class PageHost
 {
@@ -29,14 +29,14 @@ internal static class PageHost
 
     private const int WH_CBT = 5, HCBT_SETFOCUS = 9;
 
-    private static readonly HookProc Proc = OnHook; // держим ссылку, иначе делегат соберёт GC
+    private static readonly HookProc Proc = OnHook; // keep a reference, otherwise the GC collects the delegate
     private static nint _hook;
-    /// <summary>Страница, которая сейчас в фокусе.</summary>
+    /// <summary>The page that has focus now.</summary>
     private static WebView2? _focused;
-    /// <summary>Опознанные окна движка: чьё какое.</summary>
+    /// <summary>Identified engine windows: which belongs to whom.</summary>
     private static readonly Dictionary<nint, WeakReference<WebView2>> Owners = new();
 
-    /// <summary>Вызывать в конструкторе страницы: наш обработчик фокуса должен сработать раньше, чем обработчик WebView2.</summary>
+    /// <summary>Call in the page constructor: our focus handler must run before the WebView2 one.</summary>
     public static void Attach(WebView2 view)
     {
         if (_hook == 0) _hook = SetWindowsHookExW(WH_CBT, Proc, 0, GetCurrentThreadId());
@@ -45,8 +45,8 @@ internal static class PageHost
     }
 
     /// <summary>
-    /// Страницу поставили в окно <paramref name="window"/>: её окно движка — туда же. Вызывать сразу после переноса, до передачи фокуса.
-    /// Страница ещё ни разу не была в фокусе — её окно неизвестно; тогда его переставит <see cref="Learn"/> при первом фокусе.
+    /// The page was put into <paramref name="window"/>: move its engine window there too. Call right after the move, before passing focus.
+    /// If the page has never had focus, its window is unknown; then <see cref="Learn"/> moves it on the first focus.
     /// </summary>
     public static void MoveTo(WebView2 view, nint window)
     {
@@ -56,8 +56,8 @@ internal static class PageHost
     }
 
     /// <summary>
-    /// Можно ли отдать странице фокус: ни её окно, ни окно, где стоит её окно движка, не отключены и не свёрнуты. Иначе движок ответит
-    /// E_INVALIDARG, а WebView2 из WinUI уронит программу. Окно движка, оставшееся в чужом окне, заодно возвращается к странице.
+    /// Whether the page may be given focus: neither its window nor the one holding its engine window is disabled or minimized. Otherwise the engine replies
+    /// E_INVALIDARG and WebView2 from WinUI crashes the program. An engine window left in a foreign window is returned to the page along the way.
     /// </summary>
     public static bool CanFocus(WebView2 view)
     {
@@ -78,8 +78,8 @@ internal static class PageHost
     }
 
     /// <summary>
-    /// GotFocus приходит позже решения о переходе (<see cref="PageView"/>): за это время окно могли отключить или свернуть, а отменить
-    /// переход уже нельзя — следом сработает обработчик WebView2. На время его работы окно движка уходит в невидимое служебное окно.
+    /// GotFocus arrives after the focus change is decided (<see cref="PageView"/>): meanwhile the window could be disabled or minimized, and the change
+    /// can no longer be cancelled; the WebView2 handler runs next. For its duration the engine window moves to an invisible service window.
     /// </summary>
     private static void Shelter(WebView2 view)
     {
@@ -87,19 +87,19 @@ internal static class PageHost
         {
             if (CanFocus(view)) return;
             var host = HostOf(view);
-            if (host == 0) { Journal.Log(new Exception("Фокус в страницу отключённого или свёрнутого окна, а её окно движка неизвестно")); return; }
+            if (host == 0) { Journal.Log(new Exception("Focus into a page of a disabled or minimized window, and its engine window is unknown")); return; }
             var front = GetForegroundWindow();
             SetParent(host, Native.HiddenOwner());
             view.DispatcherQueue.TryEnqueue(() =>
             {
                 if (IsWindow(host) && WindowOf(view) is not 0 and var window) Reparent(host, window);
-                if (front != 0 && GetForegroundWindow() != front) SetForegroundWindow(front); // клавиатура — диалогу, а не служебному окну
+                if (front != 0 && GetForegroundWindow() != front) SetForegroundWindow(front); // keyboard goes to the dialog, not the service window
             });
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Окна движка, которые сейчас стоят в окне программы (снимок до создания страницы — для <see cref="Claim"/>).</summary>
+    /// <summary>Engine windows currently in the program window (a snapshot before creating a page, for <see cref="Claim"/>).</summary>
     public static HashSet<nint> HostsIn(nint window)
     {
         var found = new HashSet<nint>();
@@ -109,8 +109,8 @@ internal static class PageHost
     }
 
     /// <summary>
-    /// Страницу только что создали в окне <paramref name="window"/>: новое окно движка — её. Так надёжнее, чем по фокусу: когда подряд открываются
-    /// два окна, фокус прыгает между ними, и окно движка одной страницы записывалось на другую. Появилось не одно (одновременно создавалась другая страница) — чьё какое, неизвестно, остаётся <see cref="Learn"/>.
+    /// A page has just been created in <paramref name="window"/>: the new engine window is its. More reliable than by focus: when two windows open
+    /// in a row, focus jumps between them and one page's engine window was recorded for another. If more than one appeared (another page was being created), whose is unknown, left to <see cref="Learn"/>.
     /// </summary>
     public static void Claim(WebView2 view, nint window, HashSet<nint> before)
     {
@@ -126,7 +126,7 @@ internal static class PageHost
         if (BridgeOf(window) is not 0 and var bridge) SetParent(host, bridge);
     }
 
-    /// <summary>Окно внутри окна программы, где WinUI рисует содержимое: в нём WebView2 и создаёт страницы.</summary>
+    /// <summary>The window inside the program window where WinUI draws the content: WebView2 creates pages in it.</summary>
     private static nint BridgeOf(nint window) => FindWindowExW(window, 0, "Microsoft.UI.Content.DesktopChildSiteBridge", null);
 
     private static nint OnHook(int code, nint wParam, nint lParam)
@@ -136,7 +136,7 @@ internal static class PageHost
             try { Learn(wParam, view); }
             catch (Exception ex) { Journal.Log(ex); }
         }
-        // Только смотрим: отменить переход или переставить окно прямо здесь нельзя — движок зависает вместе с программой.
+        // Only look: cancelling the focus change or moving the window right here is not allowed, the engine hangs together with the program.
         return CallNextHookEx(_hook, code, wParam, lParam);
     }
 
@@ -147,12 +147,12 @@ internal static class PageHost
         foreach (var (h, o) in Owners.ToList())
         {
             if (!IsWindow(h) || !o.TryGetTarget(out var v)) Owners.Remove(h);
-            else if (h == host || v == view) return; // уже известно; или фокус как раз переходит к другой странице
+            else if (h == host || v == view) return; // already known, or focus is just moving to another page
         }
         Owners[host] = new(view);
         if (WindowOf(view) is var window && (window == 0 || GetAncestor(host, 2) == window)) return;
-        // Страницу перенесли раньше, чем она хоть раз получила фокус. Окна сейчас перетянут активность друг у друга (доли секунды) —
-        // переставить, когда успокоятся, и вернуть вперёд окно со страницей.
+        // The page was moved before it ever got focus. The windows are about to fight over activation (fractions of a second):
+        // move it once they settle, and bring the window with the page back to front.
         var timer = view.DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(300);
         timer.IsRepeating = false;
@@ -166,10 +166,10 @@ internal static class PageHost
         timer.Start();
     }
 
-    /// <summary>Окно программы, где сейчас страница (0 — ни в каком).</summary>
+    /// <summary>The program window the page is in now (0: none).</summary>
     public static nint WindowOf(WebView2 view)
     {
         try { return view.XamlRoot?.ContentIslandEnvironment is { } island ? Microsoft.UI.Win32Interop.GetWindowFromWindowId(island.AppWindowId) : 0; }
-        catch { return 0; } // окно закрывается
+        catch { return 0; } // the window is closing
     }
 }

@@ -12,8 +12,8 @@ public sealed partial class DialogHost
     private static readonly Color Muted = Color.FromArgb(255, 0x9A, 0x9A, 0x9A);
 
     /// <summary>
-    /// Карточка «i» расширения (как ExtensionInfoCard WPF-версии): описание, версия, тип, ссылка в Web Store, скачать, параметры,
-    /// включить, удалить. Возвращает, куда уйти: «store» (открыть в Web Store), «options» (параметры) или null.
+    /// Extension "i" card (like ExtensionInfoCard of the WPF version): description, version, type, Web Store link, download, options,
+    /// enable, remove. Returns where to go: "store" (open in Web Store), "options" or null.
     /// </summary>
     public Task<string?> ExtensionInfo(ExtensionEntry e)
     {
@@ -37,7 +37,7 @@ public sealed partial class DialogHost
         });
         Grid.SetColumn(names, 1);
         head.Children.Add(names);
-        // Крестик в правом верхнем углу вместо кнопки «Закрыть» (закрывает и щелчок на фон, и Esc).
+        // A cross in the top right corner instead of a "Close" button (a click on the backdrop and Esc close too).
         var x = Look.IconButton("\uE711", 32, 30, 14, "", () => Finish(null));
         x.VerticalAlignment = VerticalAlignment.Top;
         x.Margin = new Thickness(0, -6, -10, 0);
@@ -60,7 +60,7 @@ public sealed partial class DialogHost
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             if (copy)
             {
-                // «Копировать»: значок на миг меняется на галочку — видно, что скопировалось.
+                // "Copy": the icon turns into a checkmark for a moment, so it is visible that it was copied.
                 var glyph = new FontIcon { Glyph = "\uE8C8", FontFamily = Look.IconFont, FontSize = 12, Foreground = new SolidColorBrush(Look.Text) };
                 var button = Look.Button(glyph, 28, 22, "", () =>
                 {
@@ -127,7 +127,7 @@ public sealed partial class DialogHost
             .ContinueWith(t => t.Result as string, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
-    /// <summary>Импорт расширений из Яндекс Браузера или Google Chrome: выбрать, какие, и поставить (как ExtensionImportDialog WPF-версии).</summary>
+    /// <summary>Import of extensions from Yandex Browser or Google Chrome: choose which and install (like ExtensionImportDialog of the WPF version).</summary>
     public async Task ImportExtensions(ExtensionImport.Source source)
     {
         List<ExtensionImport.Item> items;
@@ -204,7 +204,7 @@ public sealed partial class DialogHost
                 }
                 catch (Exception ex)
                 {
-                    Journal.Log(new Exception("Импорт «" + item.Name + "»: " + ex.Message, ex));
+                    Journal.Log(new Exception("Import of \"" + item.Name + "\": " + ex.Message, ex));
                     status.Text = L.T("extensions.install_state.failed", ("error", ex.Message));
                     failed++;
                 }
@@ -218,9 +218,9 @@ public sealed partial class DialogHost
                 var profile = ExtensionsHub.ProfileId;
                 progress.Text = L.T("extensions.import.copying_data");
                 try { data = await Task.Run(() => ExtensionImport.StageData(source, ids, profile)); }
-                catch (Exception ex) { Journal.Log(new Exception("Настройки расширений не скопировались: " + ex.Message, ex)); }
+                catch (Exception ex) { Journal.Log(new Exception("Extension settings were not copied: " + ex.Message, ex)); }
             }
-            LabelOf(close).Text = L.T("common.done"); // как в WPF: после импорта «Закрыть» → «Готово»
+            LabelOf(close).Text = L.T("common.done"); // as in WPF: after import "Close" → "Done"
             progress.Text = (failed > 0 ? L.T("extensions.install_result_failed", ("ok", ok), ("failed", failed)) : L.T("extensions.install_result", ("ok", ok))) +
                 (data > 0 ? " " + L.T("extensions.import.data_after_restart", ("count", data)) : "");
         }
@@ -229,7 +229,7 @@ public sealed partial class DialogHost
         await Run<object?>(stack, _ => { }, () => null);
     }
 
-    /// <summary>Строка с расширением в окне установки: галочка с именем и состояние справа.</summary>
+    /// <summary>A row with an extension in the install dialog: a checkbox with the name and the state on the right.</summary>
     private static (Grid Row, CheckBox Box, TextBlock Status) ExtensionCheck(string name, string state, bool on, bool enabled)
     {
         var row = new Grid { Margin = new Thickness(0, 0, 0, 2) };
@@ -238,7 +238,7 @@ public sealed partial class DialogHost
         var status = new TextBlock
         {
             FontSize = 11, Foreground = new SolidColorBrush(Muted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), FontFamily = Look.UiFont,
-            MaxWidth = 240, TextWrapping = TextWrapping.Wrap, // длинная причина неудачи переносится, а не вылезает за окно
+            MaxWidth = 240, TextWrapping = TextWrapping.Wrap, // a long failure reason wraps instead of going out of the window
             Text = state,
         };
         Grid.SetColumn(status, 1);
@@ -256,8 +256,8 @@ public sealed partial class DialogHost
     }
 
     /// <summary>
-    /// Установка расширений из списка в файле: отмечены все, которых здесь нет или которые выключены, а в списке включены.
-    /// Уже скачанные (файлы у профилей общие) заново не скачиваются, а только включаются.
+    /// Install extensions from a list in a file: all that are absent here, or disabled while enabled in the list, are checked.
+    /// Already downloaded ones (files are shared by profiles) are not downloaded again, only enabled.
     /// </summary>
     public async Task InstallExtensionList(string fileName, ExtensionListFile.Content content)
     {
@@ -331,7 +331,7 @@ public sealed partial class DialogHost
                 try
                 {
                     var entry = ExtensionListFile.Installed(item) ?? await ExtensionListFile.InstallAsync(item);
-                    // Пока скачивалось, профиль могли сменить: в чужом профиле ничего не включаем.
+                    // While downloading, the profile could have been switched: we enable nothing in another profile.
                     if (ExtensionsHub.ProfileId != profile || ExtensionsHub.Runtime is not { } rt) return;
                     if (item.Enabled) await ExtensionsHub.InstalledAsync(entry);
                     else
@@ -345,7 +345,7 @@ public sealed partial class DialogHost
                 }
                 catch (Exception ex)
                 {
-                    Journal.Log(new Exception("Установка из списка «" + item.Name + "»: " + ex.Message, ex));
+                    Journal.Log(new Exception("Install from list of \"" + item.Name + "\": " + ex.Message, ex));
                     status.Text = ex is System.Net.Http.HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.NoContent } or InvalidDataException && item.Id != null
                         ? L.T("extensions.install_state.not_in_store") : L.T("extensions.install_state.failed", ("error", ex.Message));
                     failed++;

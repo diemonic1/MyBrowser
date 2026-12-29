@@ -9,11 +9,11 @@ using Microsoft.UI.Xaml.Media;
 
 namespace MyBrowser.Next;
 
-// Раздел «Стартовая вкладка»: как она открывается и все настройки табло. Строки табло описаны в Assets/tablo/panel.js — общем
-// с панелью под шестерёнкой; здесь руками сделано только то, что одной строкой не описать (custom): город, плитки, обои, сброс.
+// The "Start page" section: how it opens and all tablo settings. Tablo rows are described in Assets/tablo/panel.js, shared
+// with the gear panel; here only what one row cannot describe (custom) is done by hand: city, tiles, wallpaper, reset.
 public sealed partial class SettingsPage
 {
-    /// <summary>Часть «Открытие»; остальные — id вкладок панели табло (panel.js).</summary>
+    /// <summary>The "Opening" part; the others are ids of the tablo panel tabs (panel.js).</summary>
     private const string StartOpenPart = "opening";
     private string _startPart = StartOpenPart;
     private Action? _tabloChanged;
@@ -32,11 +32,11 @@ public sealed partial class SettingsPage
             if (Searching) Group(name);
             if (id == StartOpenPart) BuildStartOpen();
             else BuildTabloPart(name, tabs.First(t => t["id"]!.ToString() == id));
-            foreach (var item in _cur.Skip(first)) item.El.Tag = id; // из поиска раздел откроется на этой части
+            foreach (var item in _cur.Skip(first)) item.El.Tag = id; // from search the section opens at this part
         }
     }
 
-    /// <summary>Табло поменяли на нём самом (в другом окне) или пришло с другого устройства — перерисовать; спрятанную страницу — когда покажут.</summary>
+    /// <summary>The tablo was changed on it (in another window) or came from another device: redraw; a hidden page when it is shown.</summary>
     private void WatchTablo()
     {
         if (_tabloChanged != null) return;
@@ -65,7 +65,7 @@ public sealed partial class SettingsPage
         Unloaded += Off;
     }
 
-    /// <summary>Части раздела — те же вкладки, что в панели на табло.</summary>
+    /// <summary>Section parts are the same tabs as in the panel on the tablo.</summary>
     private FrameworkElement PartBar(IEnumerable<(string Id, string Name)> parts)
     {
         var bar = new WrapPanel { Margin = new Thickness(0, 4, 0, 10) };
@@ -99,7 +99,7 @@ public sealed partial class SettingsPage
         return bar;
     }
 
-    // ───────────────────────────── строки по описанию ─────────────────────────────
+    // ───────────────────────────── rows from the description ─────────────────────────────
 
     private static JsonNode? At(JsonObject root, string path)
     {
@@ -154,7 +154,7 @@ public sealed partial class SettingsPage
                     ColorRow(title, hint, new[] { usual.ToUpperInvariant(), "#FFFFFF", "#000000", "#FFD6F0", "#3E8BFF", "#30A46C", "#FF8A00", "#E5484D" }.Distinct().ToArray(),
                         () => color.ToUpperInvariant(), v =>
                         {
-                            if (v.Length != 7) return; // прозрачность у табло отдельной настройкой
+                            if (v.Length != 7) return; // the tablo has opacity as a separate setting
                             color = v;
                             SetTablo(path, v.ToLowerInvariant());
                         });
@@ -190,7 +190,7 @@ public sealed partial class SettingsPage
 
     private static (string, string)[] Options(JsonNode? list) => list!.AsArray().Select(o => (o![0]!.ToString(), o[1]!.ToString())).ToArray();
 
-    /// <summary>Шрифтов под сорок — не плашками, а меню.</summary>
+    /// <summary>About forty fonts: a menu, not chips.</summary>
     private void FontRow(string title, string hint, string path, string current)
     {
         var fonts = Options(TabloPage.FontsFor(path));
@@ -205,7 +205,7 @@ public sealed partial class SettingsPage
         Row(title, hint, button, current + " " + string.Join(" ", fonts.Select(f => f.Item1)));
     }
 
-    // ───────────────────────────── город, плитки, обои, сброс ─────────────────────────────
+    // ───────────────────────────── city, tiles, wallpaper, reset ─────────────────────────────
 
     private void BuildTabloCustom(string name, JsonObject all)
     {
@@ -260,7 +260,7 @@ public sealed partial class SettingsPage
         box.TextChanged += async (_, _) =>
         {
             var name = box.Text.Trim();
-            if (name.Length < 2) { found.Children.Clear(); found.Visibility = Visibility.Collapsed; return; } // одна буква ничего не находит
+            if (name.Length < 2) { found.Children.Clear(); found.Visibility = Visibility.Collapsed; return; } // one letter finds nothing
             await Task.Delay(400);
             if (box.Text.Trim() != name) return;
             var list = await OpenMeteo.CitiesAsync(name);
@@ -287,7 +287,7 @@ public sealed partial class SettingsPage
         _ = ShowNowAsync(now, city, all["weather"]?["unit"]?.ToString() == "f");
     }
 
-    /// <summary>Погода в выбранном городе — чтобы было видно, тот ли это город.</summary>
+    /// <summary>Weather in the chosen city, to see whether it is the right city.</summary>
     private static async Task ShowNowAsync(TextBlock line, JsonObject city, bool fahrenheit)
     {
         var w = await OpenMeteo.WeatherAsync(Number(city["lat"]), Number(city["lon"]));
@@ -331,7 +331,7 @@ public sealed partial class SettingsPage
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    // ───────────────────────────── плитки ─────────────────────────────
+    // ───────────────────────────── tiles ─────────────────────────────
 
     private void TilesList(JsonArray items)
     {
@@ -356,7 +356,7 @@ public sealed partial class SettingsPage
     private static JsonArray Links(JsonObject folder) => folder["items"] as JsonArray ?? [];
     private static string Id(JsonObject item) => item["id"]?.ToString() ?? "";
 
-    /// <summary>Плитка по id и список, где она лежит: настройки каждый раз читаются заново.</summary>
+    /// <summary>Tile by id and the list it is in: the settings are re-read every time.</summary>
     private static (JsonObject Item, JsonArray List)? FindTile(JsonObject settings, string id)
     {
         if (settings["items"] is not JsonArray items) return null;
@@ -461,7 +461,7 @@ public sealed partial class SettingsPage
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Спрашивает адрес, пока не введут годный; null — отменили.</summary>
+    /// <summary>Asks for a URL until a valid one is entered; null: cancelled.</summary>
     private async Task<string?> AskTileUrlAsync(string heading, string current)
     {
         var text = L.T("settings.tablo.address_prompt");

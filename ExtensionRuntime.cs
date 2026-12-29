@@ -7,16 +7,16 @@ using Microsoft.Web.WebView2.Core;
 
 namespace MyBrowser.Next;
 
-/// <summary>Вкладки и окна MyBrowser для расширений (см. shim.js): что движок считает вкладками и где они.</summary>
+/// <summary>MyBrowser tabs and windows for extensions (see shim.js): what the engine considers tabs and where they are.</summary>
 public sealed class ExtensionTabsState
 {
-    /// <summary>Окно движка вкладки → (окно MyBrowser, активна ли, позиция).</summary>
+    /// <summary>Engine window of a tab → (MyBrowser window, whether active, position).</summary>
     public Dictionary<int, (int Vw, bool Active, int Index)> Tabs { get; } = new();
     public List<(int Id, bool Focused, string Type, int Left, int Top, int Width, int Height)> Windows { get; } = new();
-    /// <summary>Окно движка попапа расширения → окно MyBrowser, из которого его открыли.</summary>
+    /// <summary>Engine window of an extension popup → the MyBrowser window it was opened from.</summary>
     public Dictionary<int, int> Popups { get; } = new();
     public int Focused { get; set; }
-    /// <summary>Состояние — для расширений инкогнито: вкладки и окна у них с пометкой incognito.</summary>
+    /// <summary>State for incognito extensions: their tabs and windows are marked incognito.</summary>
     public bool Incognito { get; set; }
 
     public JsonObject ToJson()
@@ -36,19 +36,19 @@ public sealed class ExtensionTabsState
     }
 }
 
-/// <summary>Значок расширения на панели: картинка, бейдж, подпись, попап — общие и для отдельных вкладок.</summary>
+/// <summary>Extension icon on the panel: picture, badge, title, popup, common and per tab.</summary>
 public sealed class ExtensionActionState
 {
     public sealed class Part
     {
-        /// <summary>Значок: data:-адрес или путь внутри расширения.</summary>
+        /// <summary>Icon: a data: address or a path inside the extension.</summary>
         public string? Icon;
         public string? IconBase;
         public string? BadgeText;
         public string? BadgeColor;
         public string? BadgeTextColor;
         public string? Title;
-        /// <summary>null — не задан; "" — попапа нет (тогда щелчок — action.onClicked).</summary>
+        /// <summary>null: not set; "": there is no popup (then a click is action.onClicked).</summary>
         public string? Popup;
         public bool? Enabled;
     }
@@ -56,7 +56,7 @@ public sealed class ExtensionActionState
     public Part Global { get; } = new();
     public Dictionary<int, Part> PerTab { get; } = new();
     public bool ListensClick;
-    /// <summary>Пункты chrome.contextMenus (как их хранит служебная страница расширения, см. bridge.js).</summary>
+    /// <summary>chrome.contextMenus items (as the extension's service page keeps them, see bridge.js).</summary>
     public JsonArray Menus = new();
     public bool SidePanelOnAction;
     public string? SidePanelPath;
@@ -69,7 +69,7 @@ public sealed class ExtensionActionState
         (w is { } k && PerTab.TryGetValue(k, out var p) ? p.Enabled : null) ?? Global.Enabled ?? true;
 }
 
-/// <summary>Что среда расширений просит у окон MyBrowser (реализует MainWindow).</summary>
+/// <summary>What the extension environment asks of MyBrowser windows (implemented by MainWindow).</summary>
 public interface IExtensionUi
 {
     ExtensionTabsState BuildState(int bridgeWindow);
@@ -83,25 +83,25 @@ public interface IExtensionUi
     void OpenOptions(string extId);
     void OpenSidePanel(string extId, string url);
     Task<string> CaptureAsync(string format, int? quality);
-    /// <summary>«Сохранить как…» (downloads.download с saveAs): путь, выбранный в окне сохранения, или null — отменено.</summary>
+    /// <summary>"Save as…" (downloads.download with saveAs): the path chosen in the save dialog, or null if cancelled.</summary>
     Task<string?> ChooseSavePathAsync(string suggestedName);
     void DownloadFinished(string extId, string path);
     void ShowNotification(string extId, string id, string title, string message, string? iconDataUrl, IReadOnlyList<string> buttons,
         Action click, Action<int> button, Action closed);
     void CloseNotification(string extId, string id);
     void ActionChanged(string extId);
-    /// <summary>Закладки открытого профиля (для chrome.bookmarks); расширениям инкогнито — только чтение.</summary>
+    /// <summary>Bookmarks of the open profile (for chrome.bookmarks); read-only for incognito extensions.</summary>
     BookmarkStore Bookmarks { get; }
-    /// <summary>Расширение добавило закладку: подставить ей иконку открытой страницы этого сайта.</summary>
+    /// <summary>An extension added a bookmark: give it the icon of an open page of that site.</summary>
     void BookmarkCreated(string url);
 }
 
 /// <summary>
-/// Расширения открытого профиля или сессии инкогнито (<see cref="SessionExtensions"/>): у каждой среды свой движок и свои страницы, чужих она
-/// не видит, а номера вкладок и окон у движков могут совпасть. Сверяет движок с библиотекой (поставить, перезагрузить, включить,
-/// выключить, убрать) и держит скрытую страницу https://mybrowser-bridge.internal с мостом каждого
-/// включённого расширения: через него приходят запросы из shim.js и уходят события (щелчок по значку,
-/// переключение вкладок, уведомления, загрузки).
+/// Extensions of the open profile or an incognito session (<see cref="SessionExtensions"/>): each environment has its own engine and pages, it does
+/// not see others', and tab and window numbers of different engines may coincide. Reconciles the engine with the library (install, reload, enable,
+/// disable, remove) and keeps a hidden page https://mybrowser-bridge.internal with the bridge of each
+/// enabled extension: requests from shim.js come through it and events go out (icon click,
+/// tab switching, notifications, downloads).
 /// </summary>
 public sealed class ExtensionRuntime
 {
@@ -119,11 +119,11 @@ public sealed class ExtensionRuntime
     public CoreWebView2Profile Profile => _bridge.Profile;
     public int BridgeWindow => _bridgeWindow;
 
-    /// <summary>Среда сессии инкогнито.</summary>
+    /// <summary>The environment of an incognito session.</summary>
     public bool IsIncognito { get; }
-    /// <summary>Сколько раз расширения ставились или перезагружались в этой среде.</summary>
+    /// <summary>How many times extensions were installed or reloaded in this environment.</summary>
     public int InstalledNow { get; private set; }
-    /// <summary>Расширения в движке ещё нет, сейчас встанет (его id): место подготовить данные.</summary>
+    /// <summary>The extension is not in the engine yet and is about to be (its id): a chance to prepare data.</summary>
     public Func<string, Task>? BeforeInstall { get; init; }
 
     public ExtensionRuntime(CoreWebView2 bridge, IExtensionUi ui, Dictionary<string, ExtensionProfileState> states, Action save, bool incognito = false)
@@ -138,19 +138,19 @@ public sealed class ExtensionRuntime
     public ExtensionProfileState StateOf(string id) =>
         _states.TryGetValue(id, out var s) ? s : _states[id] = new ExtensionProfileState();
 
-    /// <summary>Все расширения временно отключены: в движке выключены, но свои состояния (Enabled) не меняются.</summary>
+    /// <summary>All extensions are temporarily turned off: disabled in the engine, but their own states (Enabled) do not change.</summary>
     public bool Paused { get; set; }
 
-    /// <summary>Работает сейчас: включено пользователем и не отключено вместе со всеми.</summary>
+    /// <summary>Working now: enabled by the user and not turned off together with all.</summary>
     public bool IsEnabled(string id) => !Paused && IsOn(id);
-    /// <summary>Включено пользователем (переключатель самого расширения), даже если сейчас отключены все.</summary>
+    /// <summary>Enabled by the user (the extension's own switch), even if all are turned off now.</summary>
     public bool IsOn(string id) => _states.TryGetValue(id, out var s) && s.Enabled && !s.Hidden;
     public bool IsHidden(string id) => _states.TryGetValue(id, out var s) && s.Hidden;
 
     public ExtensionActionState Action(string id) =>
         _actions.TryGetValue(id, out var a) ? a : _actions[id] = new ExtensionActionState();
 
-    // ───────────────────────────── запуск ─────────────────────────────
+    // ───────────────────────────── start ─────────────────────────────
 
     public async Task StartAsync()
     {
@@ -164,7 +164,7 @@ public sealed class ExtensionRuntime
         _bridge.WebMessageReceived += OnBridgeMessage;
         _bridge.NewWindowRequested += (_, e) => e.Handled = true;
         _bridge.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
-        try { _bridgeWindow = await WindowIdAsync(_bridge) ?? 0; } catch { /* без него служебная вкладка видна расширениям */ }
+        try { _bridgeWindow = await WindowIdAsync(_bridge) ?? 0; } catch { /* without it extensions see the service tab */ }
         _bridge.Navigate(ExtensionPackage.BridgeOrigin + "/?token=" + _token);
         await SyncAsync();
     }
@@ -176,7 +176,7 @@ public sealed class ExtensionRuntime
         _bookmarksApi?.Flush();
     }
 
-    /// <summary>Вкладку закрыли: значки, бейджи и боковые панели, выставленные для неё расширениями, больше не нужны.</summary>
+    /// <summary>A tab was closed: icons, badges and side panels that extensions set for it are no longer needed.</summary>
     public void TabClosed(int window)
     {
         foreach (var a in _actions.Values)
@@ -186,7 +186,7 @@ public sealed class ExtensionRuntime
         }
     }
 
-    /// <summary>Окно движка, которому принадлежит страница (у вкладок расширений — свой windowId).</summary>
+    /// <summary>The engine window a page belongs to (extension tabs have their own windowId).</summary>
     public static async Task<int?> WindowIdAsync(CoreWebView2 cw)
     {
         var json = await cw.CallDevToolsProtocolMethodAsync("Browser.getWindowForTarget", "{}");
@@ -194,11 +194,11 @@ public sealed class ExtensionRuntime
         return doc.RootElement.TryGetProperty("windowId", out var w) ? w.GetInt32() : null;
     }
 
-    // ───────────────────────────── сверка с библиотекой ─────────────────────────────
+    // ───────────────────────────── reconciliation with the library ─────────────────────────────
 
     private readonly SemaphoreSlim _syncGate = new(1, 1);
 
-    /// <summary>Приводит движок профиля к библиотеке и состояниям профиля.</summary>
+    /// <summary>Brings the profile engine in line with the library and the profile states.</summary>
     public async Task SyncAsync()
     {
         await _syncGate.WaitAsync();
@@ -216,7 +216,7 @@ public sealed class ExtensionRuntime
                     if (st.Hidden)
                     {
                         if (ext != null) { await ext.RemoveAsync(); changed = true; }
-                        if (IsIncognito) _actions.Remove(e.Id); // вернётся — уже с данными другого профиля
+                        if (IsIncognito) _actions.Remove(e.Id); // when it returns, it will have another profile's data
                         st.Folder = null;
                         RemoveBridge(e.Id);
                         continue;
@@ -229,14 +229,14 @@ public sealed class ExtensionRuntime
                             {
                                 await BeforeInstall(e.Id);
                                 if (_disposed) return;
-                                if (!st.Enabled || st.Hidden || Paused) continue; // пока готовили, выключили: следующая сверка уже ждёт
+                                if (!st.Enabled || st.Hidden || Paused) continue; // disabled while preparing: the next reconciliation is already waiting
                             }
                             _installedAt[e.Id] = DateTime.UtcNow;
                             InstalledNow++;
                             ext = await Profile.AddBrowserExtensionAsync(ExtensionLibrary.PathOf(e));
                             st.Folder = e.Folder;
                             changed = true;
-                            RemoveBridge(e.Id); // старый мост перезагрузился вместе с расширением
+                            RemoveBridge(e.Id); // the old bridge was reloaded together with the extension
                         }
                         if (!ext.IsEnabled) await ext.EnableAsync(true);
                         AddBridge(e.Id);
@@ -249,10 +249,10 @@ public sealed class ExtensionRuntime
                 }
                 catch (Exception ex)
                 {
-                    Journal.Log(new Exception("Расширение «" + e.Name + "» не загрузилось: " + ex.Message, ex));
+                    Journal.Log(new Exception("Extension \"" + e.Name + "\" did not load: " + ex.Message, ex));
                 }
             }
-            // Удалённые из библиотеки (в другом профиле «везде») — убрать и отсюда.
+            // Removed from the library ("everywhere" in another profile): remove from here too.
             var known = ExtensionLibrary.Entries.Select(e => e.Id).ToHashSet();
             foreach (var id in _states.Keys.Where(id => !known.Contains(id)).ToList())
             {
@@ -276,18 +276,18 @@ public sealed class ExtensionRuntime
         RaiseAction(id);
     }
 
-    /// <summary>Удалить из этого профиля: данные расширения стираются, в списке профиля его больше нет.</summary>
+    /// <summary>Remove from this profile: extension data is erased, it is no longer in the profile's list.</summary>
     public async Task HideAsync(string id)
     {
         var st = StateOf(id);
         st.Enabled = false;
         st.Hidden = true;
-        st.Incognito = false; // поставят снова — разрешение нужно новое
+        st.Incognito = false; // if installed again, permission is needed anew
         _save();
         await SyncAsync();
     }
 
-    /// <summary>Расширение поставили в этом профиле: включить и показать (если было удалено отсюда).</summary>
+    /// <summary>The extension was installed in this profile: enable and show it (if it was removed from here).</summary>
     public async Task InstalledAsync(string id)
     {
         var st = StateOf(id);
@@ -297,7 +297,7 @@ public sealed class ExtensionRuntime
         await SyncAsync();
     }
 
-    // ───────────────────────────── мост ─────────────────────────────
+    // ───────────────────────────── bridge ─────────────────────────────
 
     private void AddBridge(string id)
     {
@@ -314,22 +314,22 @@ public sealed class ExtensionRuntime
     private void Post(JsonObject o)
     {
         if (_disposed) return;
-        try { _bridge.PostWebMessageAsJson(o.ToJsonString()); } catch { /* страница перезагружается */ }
+        try { _bridge.PostWebMessageAsJson(o.ToJsonString()); } catch { /* the page is reloading */ }
     }
 
     private void Send(string id, JsonObject m) => Post(new JsonObject { ["cmd"] = "to", ["id"] = id, ["m"] = m });
 
-    /// <summary>Событие расширению (щелчок по значку, уведомление, загрузка…).</summary>
+    /// <summary>An event to an extension (icon click, notification, download…).</summary>
     public void SendEvent(string id, string kind, JsonObject data) =>
         Send(id, new JsonObject { ["t"] = "event", ["kind"] = kind, ["data"] = data });
 
-    /// <summary>Событие всем расширениям (переключение вкладки или окна).</summary>
+    /// <summary>An event to all extensions (tab or window switch).</summary>
     public void Broadcast(string kind, JsonObject data) =>
         Post(new JsonObject { ["cmd"] = "all", ["m"] = new JsonObject { ["t"] = "event", ["kind"] = kind, ["data"] = data } });
 
     private bool _statePending;
 
-    /// <summary>Вкладки или окна изменились: новое состояние уходит в мосты (с небольшой задержкой — пачкой).</summary>
+    /// <summary>Tabs or windows changed: the new state goes to the bridges (with a small delay, as a batch).</summary>
     public void StateChanged()
     {
         if (_statePending || _disposed) return;
@@ -337,7 +337,7 @@ public sealed class ExtensionRuntime
         _ = Task.Delay(40).ContinueWith(_ => UiThread.Post(PushState));
     }
 
-    /// <summary>Во вкладке сменилась открытая страница: сначала новое состояние, затем событие tabs.onActivated.</summary>
+    /// <summary>The open page in a tab changed: first the new state, then the tabs.onActivated event.</summary>
     public void TabActivated(int window)
     {
         if (_disposed) return;
@@ -345,7 +345,7 @@ public sealed class ExtensionRuntime
         Broadcast("tabActivated", new JsonObject { ["w"] = window });
     }
 
-    /// <summary>Фокус перешёл в другое окно браузера (или ушёл из программы — WINDOW_ID_NONE = -1).</summary>
+    /// <summary>Focus moved to another browser window (or left the program: WINDOW_ID_NONE = -1).</summary>
     public void WindowFocused(int vw)
     {
         if (_disposed) return;
@@ -377,8 +377,8 @@ public sealed class ExtensionRuntime
             if (small != null) OnBridgeMessage(small);
             return;
         }
-        // Большое сообщение (кусок файла загрузки по 4 МБ) разбирается в фоне, чтобы интерфейс не замирал.
-        // Порядок не страшен: shim.js шлёт следующий кусок, только получив ответ на этот.
+        // A large message (a 4 MB chunk of a download file) is parsed in the background so the interface does not freeze.
+        // Order is not a concern: shim.js sends the next chunk only after getting the answer to this one.
         _ = Task.Run(() => { try { return JsonNode.Parse(json) as JsonObject; } catch { return null; } })
             .ContinueWith(t =>
             {
@@ -429,7 +429,7 @@ public sealed class ExtensionRuntime
             {
                 var w = d["w"]?.GetValueKind() == JsonValueKind.Number ? d["w"]!.GetValue<int>() : (int?)null;
                 var part = w is { } k ? (a.PerTab.TryGetValue(k, out var p) ? p : a.PerTab[k] = new()) : a.Global;
-                // Значение не изменилось (расширение выставляет тот же бейдж каждую секунду) — кнопку не перерисовывать.
+                // The value did not change (an extension sets the same badge every second): do not redraw the button.
                 var changed = false;
                 void Set<T>(ref T field, T value)
                 {
@@ -486,7 +486,7 @@ public sealed class ExtensionRuntime
 
     private readonly HashSet<string> _actionPending = new();
 
-    /// <summary>Значок или бейдж изменились: кнопка перерисовывается не чаще раза в ~100 мс (анимированные значки).</summary>
+    /// <summary>Icon or badge changed: the button is redrawn no more than once in ~100 ms (animated icons).</summary>
     private void RaiseActionSoon(string ext)
     {
         if (!_actionPending.Add(ext)) return;
@@ -521,16 +521,16 @@ public sealed class ExtensionRuntime
     private readonly Dictionary<string, DateTime> _installedAt = new();
 
     /// <summary>
-    /// Расширение само открывает вкладку после установки («Спасибо, что поставили»). В инкогнито оно ставится, когда нет готовой заготовки, —
-    /// такие вкладки не открываются. По щелчку человека или со страницы, которую он видит (<paramref name="cw"/>), — открываются. Минута — с
-    /// запасом: AdBlock ставится 9 секунд и открывает вкладку ещё через одну-две, Distill — через 6–9.
+    /// An extension opens a tab by itself after installation ("Thanks for installing"). In incognito it is installed when there is no ready template,
+    /// and such tabs do not open. On a person's click or from a page they see (<paramref name="cw"/>) they open. A minute is
+    /// with a margin: AdBlock installs in 9 seconds and opens a tab one or two later, Distill in 6–9.
     /// </summary>
     private bool IsWelcome(string ext, int? cw)
     {
         if (!IsIncognito || !_installedAt.TryGetValue(ext, out var at) || DateTime.UtcNow - at > TimeSpan.FromSeconds(60)) return false;
         if (cw is not { } window) return true;
         var state = _ui.BuildState(_bridgeWindow);
-        return !state.Tabs.ContainsKey(window) && !state.Popups.ContainsKey(window); // невидимая страница расширения
+        return !state.Tabs.ContainsKey(window) && !state.Popups.ContainsKey(window); // an invisible extension page
     }
 
     private async Task<JsonNode?> HandleAsync(string ext, string op, JsonObject a, int? cw)
@@ -582,7 +582,7 @@ public sealed class ExtensionRuntime
                            ?? act.SidePanelPath
                            ?? (ExtensionLibrary.Find(ext) is { } entry && ExtensionLibrary.Info(entry).SidePanelPath is { } dp
                                ? $"chrome-extension://{ext}/{dp.TrimStart('/')}" : null);
-                if (path == null) throw new InvalidOperationException("У расширения нет боковой панели.");
+                if (path == null) throw new InvalidOperationException("The extension has no side panel.");
                 _ui.OpenSidePanel(ext, path);
                 return null;
             }
@@ -614,10 +614,10 @@ public sealed class ExtensionRuntime
             case "bm":
             {
                 var store = _ui.Bookmarks;
-                // Закладка, созданная расширением без ведома человека, осталась бы в профиле следом инкогнито.
+                // A bookmark created by an extension without the person knowing would remain in the profile as a trace of incognito.
                 if (IsIncognito && a["m"]?.ToString() is "create" or "move" or "update" or "remove" or "removeTree")
                     throw new InvalidOperationException("Bookmarks are read-only in incognito.");
-                if (_bookmarksOf != store) (_bookmarksOf, _bookmarksApi) = (store, new ExtensionBookmarks(store, FireBookmarkEvent, _ui.BookmarkCreated)); // профиль сменили
+                if (_bookmarksOf != store) (_bookmarksOf, _bookmarksApi) = (store, new ExtensionBookmarks(store, FireBookmarkEvent, _ui.BookmarkCreated)); // the profile changed
                 return _bookmarksApi!.Handle(a["m"]?.ToString() ?? "", a["a"] as JsonArray ?? new JsonArray());
             }
             case "notify":
@@ -643,7 +643,7 @@ public sealed class ExtensionRuntime
     private ExtensionBookmarks? _bookmarksApi;
     private BookmarkStore? _bookmarksOf;
 
-    /// <summary>chrome.bookmarks.on* — расширениям с разрешением bookmarks (остальным незачем будить service worker).</summary>
+    /// <summary>chrome.bookmarks.on* to extensions with the bookmarks permission (no need to wake the service worker of the rest).</summary>
     private void FireBookmarkEvent(string kind, JsonArray args)
     {
         foreach (var id in _bridged.ToList())
@@ -653,7 +653,7 @@ public sealed class ExtensionRuntime
         }
     }
 
-    // ───────────────────────────── загрузки ─────────────────────────────
+    // ───────────────────────────── downloads ─────────────────────────────
 
     private sealed record Download(string Ext, string Url, string Path, long Size);
     private readonly Dictionary<int, Download> _downloads = new();
@@ -711,7 +711,7 @@ public sealed class ExtensionRuntime
 
     private async Task<JsonNode?> DownloadUrlAsync(string ext, JsonObject a)
     {
-        var url = a["url"]?.ToString() ?? throw new ArgumentException("Нет адреса");
+        var url = a["url"]?.ToString() ?? throw new ArgumentException("No address");
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         var cookies = await Profile.CookieManager.GetCookiesAsync(url);
         if (cookies.Count > 0) request.Headers.TryAddWithoutValidation("Cookie", string.Join("; ", cookies.Select(c => c.Name + "=" + c.Value)));
@@ -726,7 +726,7 @@ public sealed class ExtensionRuntime
                        ?? Uri.UnescapeDataString(Path.GetFileName(new Uri(url).LocalPath));
         if (string.IsNullOrWhiteSpace(fallback)) fallback = "download";
         var path = await TargetAsync(a["filename"]?.ToString(), fallback, a["saveAs"]?.GetValue<bool>() == true, a["conflictAction"]?.ToString() ?? "uniquify")
-                   ?? throw new OperationCanceledException("Загрузка отменена");
+                   ?? throw new OperationCanceledException("Download cancelled");
         await using (var fs = File.Create(path)) await response.Content.CopyToAsync(fs);
         return Finish(ext, url, path);
     }
@@ -735,9 +735,9 @@ public sealed class ExtensionRuntime
     {
         var key = ext + "\n" + (a["key"]?.ToString() ?? "");
         if (!_partial.TryGetValue(key, out var temp)) _partial[key] = temp = IsIncognito
-            ? Path.Combine(_bridge.Environment.UserDataFolder, Guid.NewGuid().ToString("N") + ".part") // недокачанное исчезнет вместе с сессией
+            ? Path.Combine(_bridge.Environment.UserDataFolder, Guid.NewGuid().ToString("N") + ".part") // a partial file disappears together with the session
             : Path.GetTempFileName();
-        // Кусок до 4 МБ: разбор base64 и дописывание в файл — в фоне (куски приходят по одному, порядок сохраняется).
+        // A chunk of up to 4 MB: base64 decoding and appending to the file in the background (chunks arrive one at a time, order is kept).
         var data = a["data"]?.ToString() ?? "";
         await Task.Run(async () =>
         {
@@ -750,10 +750,10 @@ public sealed class ExtensionRuntime
         var mime = a["mime"]?.ToString() ?? "";
         var fallback = "download" + (mime.Contains("zip") ? ".zip" : mime.Contains("json") ? ".json" : mime.Contains("text") ? ".txt" : mime.Contains("png") ? ".png" : "");
         var path = await TargetAsync(a["filename"]?.ToString(), fallback, a["saveAs"]?.GetValue<bool>() == true, a["conflictAction"]?.ToString() ?? "uniquify");
-        if (path == null) { File.Delete(temp); throw new OperationCanceledException("Загрузка отменена"); }
+        if (path == null) { File.Delete(temp); throw new OperationCanceledException("Download cancelled"); }
         if (IsIncognito)
         {
-            // Не переносом: файл остался бы зашифрованным, как вся папка сессии.
+            // Not by moving: the file would stay encrypted, like the whole session folder.
             await Task.Run(async () =>
             {
                 await using (var input = File.OpenRead(temp))
@@ -765,7 +765,7 @@ public sealed class ExtensionRuntime
         return Finish(ext, a["url"]?.ToString() ?? "", path);
     }
 
-    // ───────────────────────────── уведомления ─────────────────────────────
+    // ───────────────────────────── notifications ─────────────────────────────
 
     private readonly HashSet<string> _notifications = new();
 
@@ -795,7 +795,7 @@ public sealed class ExtensionRuntime
         return id;
     }
 
-    /// <summary>Картинка из расширения (chrome-extension://id/…) или data:-адрес — data:-адресом.</summary>
+    /// <summary>A picture from an extension (chrome-extension://id/…) or a data: address, as a data: address.</summary>
     public static string? IconAsDataUrl(string ext, string url)
     {
         if (url.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return url;
@@ -805,7 +805,7 @@ public sealed class ExtensionRuntime
         return "data:" + mime + ";base64," + Convert.ToBase64String(File.ReadAllBytes(file));
     }
 
-    /// <summary>Файл в копии расширения по его адресу chrome-extension://id/путь (или пути от корня).</summary>
+    /// <summary>A file in the extension copy by its chrome-extension://id/path address (or a path from the root).</summary>
     public static string? ExtensionFile(string ext, string url, string? baseUrl = null)
     {
         if (ExtensionLibrary.Find(ext) is not { } entry) return null;
@@ -815,7 +815,7 @@ public sealed class ExtensionRuntime
         if (url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) rel = url[prefix.Length..];
         else if (baseUrl != null && Uri.TryCreate(new Uri(baseUrl), url, out var u) && u.AbsoluteUri.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
         {
-            // Сначала от корня (как Chrome для action.setIcon), затем от страницы, откуда вызвали.
+            // First from the root (like Chrome for action.setIcon), then from the calling page.
             var fromRoot = Path.GetFullPath(Path.Combine(root, Uri.UnescapeDataString(url.TrimStart('/')).Replace('/', Path.DirectorySeparatorChar)));
             if (File.Exists(fromRoot) && fromRoot.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return fromRoot;
             rel = u.AbsoluteUri[prefix.Length..];
@@ -827,14 +827,14 @@ public sealed class ExtensionRuntime
         return path.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? path : null;
     }
 
-    // ───────────────────────────── значок ─────────────────────────────
+    // ───────────────────────────── icon ─────────────────────────────
 
-    /// <summary>Щелчок по значку расширения: попап, боковая панель или action.onClicked.</summary>
+    /// <summary>A click on the extension icon: popup, side panel or action.onClicked.</summary>
     public void ClickAction(string ext, int? tabWindow, int? callerWindow)
     {
         var entry = ExtensionLibrary.Find(ext);
         if (entry == null || !IsEnabled(ext)) return;
-        _installedAt.Remove(ext); // дальше вкладки — по щелчку
+        _installedAt.Remove(ext); // from now on tabs are by click
         var info = ExtensionLibrary.Info(entry);
         var a = Action(ext);
         if (!a.IsEnabled(tabWindow)) return;
@@ -849,8 +849,8 @@ public sealed class ExtensionRuntime
     }
 
     /// <summary>
-    /// Щелчок по пункту chrome.contextMenus: событие onClicked расширению. <paramref name="tabWindow"/> — окно движка
-    /// вкладки, для которой открыли меню (по нему shim.js находит вкладку для второго аргумента).
+    /// A click on a chrome.contextMenus item: an onClicked event to the extension. <paramref name="tabWindow"/> is the engine window
+    /// of the tab the menu was opened for (shim.js finds the tab for the second argument by it).
     /// </summary>
     public void MenuClicked(string ext, JsonObject item, int? tabWindow, JsonObject info)
     {
@@ -874,7 +874,7 @@ public sealed class ExtensionRuntime
         SendEvent(ext, "menuClick", new JsonObject { ["w"] = tabWindow, ["info"] = info });
     }
 
-    /// <summary>Адрес попапа расширения (для вкладки или общий), null — попапа нет.</summary>
+    /// <summary>Address of the extension popup (for a tab or common), null: no popup.</summary>
     public string? PopupUrl(string ext, int? tabWindow)
     {
         var a = Action(ext);

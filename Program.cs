@@ -4,9 +4,9 @@ using Microsoft.UI.Xaml;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Точка входа. Программа работает в одном экземпляре: повторный запуск показывает окно уже запущенной,
-/// а <c>MyBrowser.exe --exit</c> штатно закрывает её и ждёт, пока она закроется (так её закрывает release.ps1).
-/// Принудительно программу не закрывать: браузерный движок дописывает данные сайтов только при нормальном выходе.
+/// Entry point. The program runs as a single instance: a second launch shows the window of the running one,
+/// and <c>MyBrowser.exe --exit</c> closes it properly and waits until it has closed (release.ps1 closes it that way).
+/// Do not force-kill the program: the browser engine finishes writing site data only on a normal exit.
 /// </summary>
 public static class Program
 {
@@ -20,20 +20,20 @@ public static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        AppIdentity.ApplyToProcess(); // до первого окна
+        AppIdentity.ApplyToProcess(); // before the first window
         WinRT.ComWrappersSupport.InitializeComWrappers();
-        L.Start(); // язык интерфейса — до первого текста
+        L.Start(); // interface language, before the first text
         args = LaunchOptions.Clean(args);
         var exit = args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase));
         if (args.Length >= 3 && args[0] == "--guard")
         {
-            // Сторож: после падения программы запечатывает рабочую папку профиля с паролем.
+            // Watchdog: after a program crash it seals the work folder of a password-protected profile.
             if (int.TryParse(args[1], out var pid)) ProfileRecovery.RunGuard(pid, args[2]);
             return 0;
         }
         if (args.Length >= 2 && (args[0] is "--export" or "--import"))
         {
-            // Перенос данных — своим запуском с окном хода работы (App.RunTransferAsync), без мьютекса программы: его держит прежняя копия, пока закрывается.
+            // Data transfer is its own launch with a progress window (App.RunTransferAsync), without the program mutex: the previous copy holds it while closing.
             Transfer = (args[0], args[1]);
             Application.Start(_p =>
             {
@@ -50,10 +50,10 @@ public static class Program
         if (!first && args.Contains(RestartArgument)) first = WaitForPrevious(single);
         if (!first)
         {
-            // Запущенной копии можно вывести окно на передний план (Windows разрешает это только тому, кого запустил пользователь).
+            // The running copy may be allowed to bring its window to the foreground (Windows lets only the process the user started do this).
             Native.AllowSetForegroundWindow(-1 /* ASFW_ANY */);
-            // «--monitor N», «--window …», адреса, «--window-per-monitor», «--new-window» (пункт «Новое окно» у значка на панели задач) — запущенной
-            // копии по каналу; без них ей хватает «покажись». Канал не ответил — хотя бы новое окно или «покажись».
+            // "--monitor N", "--window …", URLs, "--window-per-monitor", "--new-window" (the "New window" item of the taskbar icon) go to the running
+            // copy over the pipe; without them "show yourself" is enough. The pipe did not answer: at least a new window or "show yourself".
             if (exit)
             {
                 Signal(ExitEventName);
@@ -71,8 +71,8 @@ public static class Program
         }
         if (!relaunched && Native.InsidePackage())
         {
-            // Ссылку открыли из программы в песочнице Windows (MSIX, например Claude): запущенный ею процесс видит не настоящий AppData,
-            // а копию. Программу запускает Проводник, а ссылка передаётся ей по каналу.
+            // A link opened from a program in a Windows sandbox (MSIX, e.g. Claude): the process it starts sees not the real AppData
+            // but a copy. Explorer starts the program, and the link is passed to it over the pipe.
             single.ReleaseMutex();
             single.Dispose();
             RelaunchOutside(args);
@@ -86,14 +86,14 @@ public static class Program
             _ = new App();
         });
 
-        try { single.ReleaseMutex(); } catch (ApplicationException) { /* не наш */ }
+        try { single.ReleaseMutex(); } catch (ApplicationException) { /* not ours */ }
         return 0;
     }
 
-    /// <summary>«--restart»: программа перезапускает сама себя (<see cref="Restart"/>) — новая копия ждёт, пока прежняя штатно закроется.</summary>
+    /// <summary>"--restart": the program restarts itself (<see cref="Restart"/>): the new copy waits until the previous one closes properly.</summary>
     private const string RestartArgument = "--restart";
 
-    /// <summary>Штатный перезапуск: новая копия уже ждёт, эта закрывается как обычно — вкладки и данные сайтов сохраняются.</summary>
+    /// <summary>Proper restart: the new copy already waits, this one closes as usual, keeping tabs and site data.</summary>
     public static void Restart()
     {
         if (Environment.ProcessPath is not { } exe) return;
@@ -101,11 +101,11 @@ public static class Program
         App.ExitApp();
     }
 
-    /// <summary>Прежняя копия закрылась, и её движок отпустил папки. false — не дождались: она ещё работает.</summary>
+    /// <summary>The previous copy has closed and its engine released the folders. false: timed out, it is still running.</summary>
     private static bool WaitForPrevious(Mutex single)
     {
         try { if (!single.WaitOne(TimeSpan.FromSeconds(60))) return false; }
-        catch (AbandonedMutexException) { /* закрылась, не отпустив: мьютекс теперь наш */ }
+        catch (AbandonedMutexException) { /* closed without releasing: the mutex is ours now */ }
         DataTransfer.WaitForBrowserExit(TimeSpan.FromSeconds(30));
         return true;
     }
@@ -113,7 +113,7 @@ public static class Program
     private static void RelaunchOutside(string[] args)
     {
         if (Environment.ProcessPath is not { } exe) return;
-        using var mark = new Mutex(false, RelaunchName); // новая копия по нему видит, что её уже перезапустили, — без круга
+        using var mark = new Mutex(false, RelaunchName); // by it the new copy sees that it was already relaunched, so no loop
         System.Diagnostics.Process.Start("explorer.exe", $"\"{exe}\"");
         if (LaunchOptions.Current.HasWindowRequest) { SendToRunning(args, 30000); return; }
         for (var i = 0; i < 100; i++)
@@ -125,16 +125,16 @@ public static class Program
         }
     }
 
-    /// <summary>Файл с итогом экспорта или импорта: новый запуск показывает его окном и удаляет.</summary>
+    /// <summary>File with the result of an export or import: the new launch shows it in a window and deletes it.</summary>
     public static string TransferResultFile => Path.Combine(Store.Dir, "transfer-result.txt");
 
-    /// <summary>Запуск «--export / --import архив»: что и куда (null — обычный запуск).</summary>
+    /// <summary>"--export / --import archive" launch: what and where (null: ordinary launch).</summary>
     public static (string Command, string Path)? Transfer { get; private set; }
 
     /// <summary>
-    /// «--export / --import архив»: ждём, пока прежняя копия закроется и её движок отпустит папки, сохраняем или
-    /// загружаем данные (пока ничего не открыто) и запускаем программу заново; итог она покажет окном.
-    /// Вызывается не в потоке интерфейса (мьютекс берётся и отпускается в одном потоке); <paramref name="progress"/> — байты: сделано, всего.
+    /// "--export / --import archive": wait until the previous copy closes and its engine releases the folders, save or
+    /// load the data (while nothing is open) and start the program again; it shows the result in a window.
+    /// Called off the UI thread (the mutex is taken and released on one thread); <paramref name="progress"/> is bytes: done, total.
     /// </summary>
     public static void RunTransfer(string command, string path, Action<string>? stage = null, Action<long, long>? progress = null)
     {
@@ -170,7 +170,7 @@ public static class Program
         }
         finally
         {
-            if (owned) try { single.ReleaseMutex(); } catch { /* не наш */ }
+            if (owned) try { single.ReleaseMutex(); } catch { /* not ours */ }
         }
         try
         {
@@ -181,7 +181,7 @@ public static class Program
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Канал, по которому повторный запуск передаёт аргументы окна (свой у пользователя и сеанса Windows).</summary>
+    /// <summary>The pipe by which a second launch passes window arguments (one per user and Windows session).</summary>
     private static string PipeName => $"MyBrowser.Launch.{Environment.UserName}.{System.Diagnostics.Process.GetCurrentProcess().SessionId}";
 
     private static bool SendToRunning(string[] args, int timeout = 3000)
@@ -199,8 +199,8 @@ public static class Program
     }
 
     /// <summary>
-    /// Слушает повторные запуски: «показаться», «закрыться», «новое окно» и аргументы окна по каналу
-    /// (<paramref name="launch"/>: --monitor, --window, --window-per-monitor, --new-window, адреса).
+    /// Listens for second launches: "show", "close", "new window" and window arguments over the pipe
+    /// (<paramref name="launch"/>: --monitor, --window, --window-per-monitor, --new-window, URLs).
     /// </summary>
     public static void Listen(DispatcherQueue ui, Action show, Action exit, Action newWindow, Action<LaunchOptions> launch)
     {
@@ -247,10 +247,10 @@ public static class Program
             using var e = EventWaitHandle.OpenExisting(name);
             e.Set();
         }
-        catch (WaitHandleCannotBeOpenedException) { /* запущенная копия ещё не готова слушать */ }
+        catch (WaitHandleCannotBeOpenedException) { /* the running copy is not ready to listen yet */ }
     }
 
-    /// <summary>«--exit»: ждём, пока запущенная копия закроется сама (до 2 минут).</summary>
+    /// <summary>"--exit": wait until the running copy closes itself (up to 2 minutes).</summary>
     private static void WaitForExit()
     {
         try

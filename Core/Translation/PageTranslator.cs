@@ -6,21 +6,21 @@ using System.Text.RegularExpressions;
 namespace MyBrowser;
 
 /// <summary>
-/// Кусок фразы — один текстовый узел страницы. <see cref="Bare"/> — текст лежит прямо в абзаце (не в ссылке и не в выделении),
-/// <see cref="Keep"/> — код и подобное: переводчик видит его для смысла, но на странице он не меняется.
+/// A piece of a phrase is one text node of the page. <see cref="Bare"/>: the text lies directly in the paragraph (not in a link or emphasis),
+/// <see cref="Keep"/>: code and the like: the translator sees it for meaning, but on the page it does not change.
 /// </summary>
 public sealed record TextPart(string Text, bool Bare, bool Keep);
 
-/// <summary>Переводчик фраз. Сейчас один — Google без ключа; другой (Azure, локальный) подключается здесь же.</summary>
+/// <summary>A phrase translator. There is one now, Google without a key; another (Azure, local) is plugged in here too.</summary>
 public interface IPageTranslator
 {
-    /// <summary>Переводит фразы; в ответе у каждой столько же кусков, сколько было. Ошибка сети или отказ — исключение.</summary>
+    /// <summary>Translates phrases; each in the answer has as many pieces as it had. A network error or refusal is an exception.</summary>
     Task<IReadOnlyList<string[]>> TranslateAsync(IReadOnlyList<TextPart[]> phrases, string from, string to, CancellationToken cancel);
 }
 
 /// <summary>
-/// Google Переводчик без ключа (тот же адрес, что у расширений-переводчиков). Неофициальный: Google может ограничить или
-/// закрыть его. Фраза уходит целиком с метками вокруг кусков («&lt;a i=0&gt;…&lt;/a&gt;») — так ссылки остаются на своих словах.
+/// Google Translate without a key (the same address as translator extensions use). Unofficial: Google may limit or
+/// close it. A phrase goes whole, with marks around the pieces ("&lt;a i=0&gt;…&lt;/a&gt;"), so links stay on their words.
 /// </summary>
 public sealed partial class GoogleTranslator : IPageTranslator
 {
@@ -50,7 +50,7 @@ public sealed partial class GoogleTranslator : IPageTranslator
                 using var answer = await Http.PostAsync(url, content, cancel).ConfigureAwait(false);
                 answer.EnsureSuccessStatusCode();
                 var html = Parse(await answer.Content.ReadAsStringAsync(cancel).ConfigureAwait(false));
-                if (html.Count != phrases.Count) throw new InvalidDataException("Переводчик вернул не столько фраз, сколько было");
+                if (html.Count != phrases.Count) throw new InvalidDataException("The translator returned a different number of phrases than there were");
                 return phrases.Select((p, i) => Decode(p, html[i])).ToList();
             }
             catch (Exception ex) when (attempt < 2 && !cancel.IsCancellationRequested && Temporary(ex))
@@ -60,13 +60,13 @@ public sealed partial class GoogleTranslator : IPageTranslator
         }
     }
 
-    /// <summary>Сбой связи или сервера — стоит повторить; отказ (429, 403) — нет.</summary>
+    /// <summary>A connection or server failure is worth retrying; a refusal (429, 403) is not.</summary>
     private static bool Temporary(Exception ex) =>
         ex is TaskCanceledException || ex is HttpRequestException { StatusCode: null or >= HttpStatusCode.InternalServerError };
 
     private static string Code(string lang) => lang switch { "" => "auto", "zh" => "zh-CN", "he" => "iw", _ => lang };
 
-    /// <summary>Ответ — массив строк, а при sl=auto — массив пар [перевод, язык].</summary>
+    /// <summary>The answer is an array of strings, and with sl=auto an array of pairs [translation, language].</summary>
     private static List<string> Parse(string json)
     {
         using var doc = JsonDocument.Parse(json);
@@ -74,7 +74,7 @@ public sealed partial class GoogleTranslator : IPageTranslator
             .Select(e => (e.ValueKind == JsonValueKind.Array ? e[0].GetString() : e.GetString()) ?? "").ToList();
     }
 
-    // ───────────────────────────── метки ─────────────────────────────
+    // ───────────────────────────── marks ─────────────────────────────
 
     [GeneratedRegex(@"<a i=""?(\d+)""?>|</a>|<br ?/?>|<[^>]*>")]
     private static partial Regex Tag();
@@ -87,13 +87,13 @@ public sealed partial class GoogleTranslator : IPageTranslator
         return sb.ToString();
     }
 
-    /// <summary>Перенос строки (он значим только там, где страница его показывает — скрипт остальные убирает) — тегом br.</summary>
+    /// <summary>A line break (it matters only where the page shows it, the script removes the others) as a br tag.</summary>
     private static string Escape(string s) =>
         s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\n", "<br>");
 
     /// <summary>
-    /// Раскладывает перевод по кускам. Переводчик меняет слова местами («John's &lt;a&gt;red car&lt;/a&gt;» → «&lt;a&gt;Красная машина&lt;/a&gt; Джона»),
-    /// а узлы страницы стоят на месте, поэтому обычный текст кладётся в тот узел, который стоит с нужной стороны от ссылки.
+    /// Lays the translation out over the pieces. The translator reorders words ("John's &lt;a&gt;red car&lt;/a&gt;" → in Russian "&lt;a&gt;red car&lt;/a&gt; of John"),
+    /// while the page nodes stay in place, so ordinary text is put into the node that is on the needed side of the link.
     /// </summary>
     internal static string[] Decode(TextPart[] parts, string html)
     {
@@ -110,7 +110,7 @@ public sealed partial class GoogleTranslator : IPageTranslator
         var fixedOrder = pieces.Where(p => p.Index >= 0 && p.Index < parts.Length && !parts[p.Index].Bare).Select(p => p.Index).ToList();
         var monotonic = fixedOrder.Zip(fixedOrder.Skip(1)).All(p => p.First <= p.Second);
         var placed = new List<(int Node, string Text, int Source)>();
-        var at = -1; // последний стоящий на месте кусок (ссылка, выделение)
+        var at = -1; // the last piece staying in place (a link, emphasis)
         for (var k = 0; k < pieces.Count; k++)
         {
             var (index, text) = pieces[k];
@@ -140,7 +140,7 @@ public sealed partial class GoogleTranslator : IPageTranslator
             if (k > 0 && Spaced(parts, placed[k - 1], placed[k]))
             {
                 var before = placed[k - 1].Node;
-                // Пробел — в обычный текст, а не в ссылку: подчёркивание не вылезает за слово.
+                // The space goes into ordinary text, not into the link: the underline does not stick out past the word.
                 var between = Enumerable.Range(before + 1, Math.Max(0, node - before - 1)).FirstOrDefault(n => parts[n].Bare, -1);
                 if (between >= 0 && result[between].Length == 0) result[between] = " ";
                 else if (node == before || parts[node].Bare && !parts[before].Bare || parts[before].Keep) result[node] += " ";
@@ -156,11 +156,11 @@ public sealed partial class GoogleTranslator : IPageTranslator
         return result;
     }
 
-    /// <summary>Нужен ли пробел между соседними кусками: переводчик ставит его у меток всегда, даже перед запятой.</summary>
+    /// <summary>Whether a space is needed between neighboring pieces: the translator always puts one at the marks, even before a comma.</summary>
     private static bool Spaced(TextPart[] parts, (int Node, string Text, int Source) a, (int Node, string Text, int Source) b)
     {
         if (a.Text[^1] is '\n' or '(' or '[' or '«' or '“' or '„' || b.Text[0] is '\n' or ',' or '.' or ';' or ':' or '!' or '?' or ')' or ']' or '»' or '”' or '…' or '%') return false;
-        // В оригинале куски были слитно («1<sup>st</sup>») — слитно и остаются.
+        // In the original the pieces were joined ("1<sup>st</sup>"), so they stay joined.
         if (a.Source >= 0 && b.Source == a.Source + 1 && b.Source < parts.Length)
             return Trail(parts[a.Source].Text).Length > 0 || Lead(parts[b.Source].Text).Length > 0;
         return true;

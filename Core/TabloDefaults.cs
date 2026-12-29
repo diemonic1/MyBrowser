@@ -4,21 +4,21 @@ using System.Text.Json.Nodes;
 namespace MyBrowser;
 
 /// <summary>
-/// С чего начинается табло (Assets/tablo/panel.js). <c>defaults</c> и <c>items</c> — русский набор, он же действует, пока у профиля нет своих настроек.
-/// У остальных языков набор другой (<c>sets</c>: по языку, «*» — всем, кого там нет), и он записывается в новый профиль сразу, файлом
-/// настроек (<see cref="Starter"/>). Поэтому у профиля, который уже есть, от смены языка ничего не меняется, а на других устройствах он
-/// выглядит так же: файл уходит в синхронизацию, как любые настройки табло.
+/// What the tablo starts with (Assets/tablo/panel.js). <c>defaults</c> and <c>items</c> are the Russian set, which also applies while a profile has no settings of its own.
+/// Other languages have a different set (<c>sets</c>: by language, "*" for all who are not there), and it is written into a new profile right away, as a settings
+/// file (<see cref="Starter"/>). So an existing profile does not change when the language changes, and on other devices it looks
+/// the same: the file goes into sync like any tablo settings.
 /// </summary>
 public static class TabloDefaults
 {
-    /// <summary>Чем набор языка отличается от русского; null — ничем.</summary>
+    /// <summary>How the language's set differs from the Russian one; null: it does not.</summary>
     private static JsonObject? SetOf(JsonObject panel, string language)
     {
         var sets = panel["sets"] as JsonObject;
         return (sets?[Languages.Base(language)] ?? sets?["*"]) is JsonObject { Count: > 0 } set ? set : null;
     }
 
-    /// <summary>Настройки для нового профиля; null — записывать нечего, подходит русский набор.</summary>
+    /// <summary>Settings for a new profile; null: nothing to write, the Russian set fits.</summary>
     public static JsonObject? Starter(JsonObject panel, string language)
     {
         if (SetOf(panel, language) is not { } set) return null;
@@ -27,7 +27,7 @@ public static class TabloDefaults
         return starter;
     }
 
-    /// <summary>Стандартные плитки языка, со своими id.</summary>
+    /// <summary>Standard tiles of a language, with their own ids.</summary>
     public static JsonArray Items(JsonObject panel, string language)
     {
         var items = (JsonArray)(SetOf(panel, language)?["items"] ?? panel["items"])!.DeepClone();
@@ -42,7 +42,7 @@ public static class TabloDefaults
     public static string NewId() => Guid.NewGuid().ToString("N")[..8];
 
     /// <summary>
-    /// Файл настроек — нетронутый <see cref="Starter"/>: человек ещё ничего не менял. После любой правки в файле лежат все настройки, часы — всегда.
+    /// The settings file is an untouched <see cref="Starter"/>: the person has not changed anything yet. After any change the file holds all settings, the clock always.
     /// </summary>
     public static bool IsStarter(byte[]? file)
     {

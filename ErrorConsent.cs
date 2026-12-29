@@ -1,6 +1,6 @@
 namespace MyBrowser.Next;
 
-/// <summary>Согласие на анонимные отчёты об ошибках (<see cref="ErrorReports"/>): вопрос при первом запуске и выключатель в настройках.</summary>
+/// <summary>Consent to anonymous error reports (<see cref="ErrorReports"/>): the question at first run and the switch in settings.</summary>
 internal static class ErrorConsent
 {
     public static readonly string What = L.T("error_reports.what");
@@ -9,7 +9,7 @@ internal static class ErrorConsent
 
     private static UiTimer? _wait;
 
-    /// <summary>Спрашивает, когда окно браузера на экране (при запуске в трей — когда его откроют). Закрыли без ответа — спросит при следующем запуске.</summary>
+    /// <summary>Asks when a browser window is on screen (on start to tray, when it is opened). Closed without an answer: asks at the next start.</summary>
     public static void AskWhenVisible()
     {
         _wait = new UiTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -25,7 +25,7 @@ internal static class ErrorConsent
 
     private static async Task AskAsync(DialogHost dialogs)
     {
-        while (Session.Config.ErrorReports == null) // пока вопрос ждал, могли ответить в настройках
+        while (Session.Config.ErrorReports == null) // while the question was waiting, it could have been answered in settings
         {
             var answer = await dialogs.Ask(L.T("error_reports.ask_title"),
                 L.T("error_reports.ask_text", ("what", What)),

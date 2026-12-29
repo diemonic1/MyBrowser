@@ -7,10 +7,10 @@ using Microsoft.UI.Xaml.Input;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Анимации интерфейса. Правила (docs/ARCHITECTURE.md, «Живой и быстрый интерфейс»):
-/// у каждого действия — видимый отклик; анимации быстрые (ничего дольше 250 мс); кривая «быстрый старт, мягкий конец»;
-/// всё — через композицию, в своём потоке, поэтому не дёргается, когда поток интерфейса занят;
-/// новая анимация продолжает с текущего места, а не с начала (навели и сразу увели — без рывка).
+/// Interface animations. Rules (docs/ARCHITECTURE.md, "A lively and fast interface"):
+/// every action has a visible response; animations are fast (nothing over 250 ms); "quick start, soft end" curve;
+/// everything goes through composition on its own thread, so it does not stutter when the UI thread is busy;
+/// a new animation continues from the current position, not from the start (hover and leave at once, no jerk).
 /// </summary>
 public static class Motion
 {
@@ -30,12 +30,12 @@ public static class Motion
 
     private static int _instant;
 
-    /// <summary>Сейчас анимаций нет: всё встаёт на место сразу (<see cref="Instantly"/>).</summary>
+    /// <summary>No animations right now: everything is put in place at once (<see cref="Instantly"/>).</summary>
     public static bool IsInstant => _instant > 0;
 
     /// <summary>
-    /// Пока не освобождено, анимации не идут, элементы сразу занимают конечный вид: профиль сменяется целиком, за один кадр, а не вкладка за
-    /// вкладкой. Только для кода без ожиданий (await) внутри.
+    /// Until disposed, animations do not run and elements take their final look at once: a profile changes as a whole, in one frame, not tab
+    /// by tab. Only for code without awaits inside.
     /// </summary>
     public static IDisposable Instantly()
     {
@@ -54,7 +54,7 @@ public static class Motion
         }
     }
 
-    /// <summary>Плавно меняет прозрачность (1 — видно).</summary>
+    /// <summary>Smoothly changes opacity (1 is visible).</summary>
     public static void Fade(UIElement e, float to, TimeSpan duration, Action? done = null)
     {
         if (IsInstant) { SetOpacity(e, to); done?.Invoke(); return; }
@@ -65,7 +65,7 @@ public static class Motion
         Run(v, "Opacity", a, done);
     }
 
-    /// <summary>Плавно меняет масштаб относительно центра элемента.</summary>
+    /// <summary>Smoothly changes scale relative to the element's center.</summary>
     public static void Scale(UIElement e, float to, TimeSpan duration, Action? done = null)
     {
         if (IsInstant) { SetScale(e, to); done?.Invoke(); return; }
@@ -77,7 +77,7 @@ public static class Motion
         Run(v, "Scale", a, done);
     }
 
-    /// <summary>Плавно сдвигает элемент (смещение от его места в разметке).</summary>
+    /// <summary>Smoothly moves the element (offset from its place in the layout).</summary>
     public static void Translate(UIElement e, Vector3 to, TimeSpan duration, Action? done = null)
     {
         if (IsInstant) { SetTranslation(e, to); done?.Invoke(); return; }
@@ -89,7 +89,7 @@ public static class Motion
         Run(v, "Translation", a, done);
     }
 
-    /// <summary>Сразу ставит смещение, без анимации.</summary>
+    /// <summary>Sets the offset at once, without animation.</summary>
     public static void SetTranslation(UIElement e, Vector3 value)
     {
         ElementCompositionPreview.SetIsTranslationEnabled(e, true);
@@ -114,8 +114,8 @@ public static class Motion
     }
 
     /// <summary>
-    /// Отклик на нажатие: элемент сразу чуть сжимается и мягко возвращается, когда отпустили или увели курсор.
-    /// Работает и на кнопках, которые сами обрабатывают нажатие.
+    /// Press feedback: the element shrinks slightly at once and softly returns on release or when the cursor leaves.
+    /// Works on buttons that handle the press themselves too.
     /// </summary>
     public static void AttachPress(UIElement e)
     {
@@ -127,7 +127,7 @@ public static class Motion
         e.AddHandler(UIElement.PointerCanceledEvent, release, true);
     }
 
-    /// <summary>Подсветка при наведении: слой <paramref name="glow"/> проявляется и гаснет.</summary>
+    /// <summary>Hover highlight: the <paramref name="glow"/> layer fades in and out.</summary>
     public static void AttachHover(UIElement target, UIElement glow)
     {
         SetOpacity(glow, 0f);
@@ -140,7 +140,7 @@ public static class Motion
 
     private static readonly HashSet<UIElement> Centered = new();
 
-    /// <summary>Масштаб — от центра элемента, и после смены его размера тоже.</summary>
+    /// <summary>Scale is from the element's center, also after its size changes.</summary>
     private static void KeepCentered(UIElement e)
     {
         if (e is not FrameworkElement fe) return;

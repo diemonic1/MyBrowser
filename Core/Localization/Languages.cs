@@ -2,22 +2,22 @@ using System.Text.RegularExpressions;
 
 namespace MyBrowser;
 
-/// <summary>Коды языков (BCP 47: ru, pt-BR, zh-Hans) и выбор языка интерфейса по языкам системы.</summary>
+/// <summary>Language codes (BCP 47: ru, pt-BR, zh-Hans) and the choice of interface language from the system languages.</summary>
 public static partial class Languages
 {
-    /// <summary>Язык по умолчанию: на нём то, чего нет в выбранном, и он же, если ни один язык системы не подошёл.</summary>
+    /// <summary>Default language: used for what the chosen one lacks, and also when no system language fits.</summary>
     public const string Default = "en";
 
-    /// <summary>Язык, на котором пишется программа: его файл всегда полный, поэтому он — последний в очереди.</summary>
+    /// <summary>The language the program is written in: its file is always complete, so it is last in line.</summary>
     public const string Source = "ru";
 
-    /// <summary>Имя файла похоже на код языка (notes.json — нет).</summary>
+    /// <summary>A file name looks like a language code (notes.json does not).</summary>
     public static bool IsCode(string name) => CodeShape().IsMatch(name);
 
     [GeneratedRegex("^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")]
     private static partial Regex CodeShape();
 
-    /// <summary>«pt-BR» → «pt»; старые коды — новыми: «iw» → «he», «in» → «id», «nb» и «nn» → «no».</summary>
+    /// <summary>"pt-BR" → "pt"; old codes to new ones: "iw" → "he", "in" → "id", "nb" and "nn" → "no".</summary>
     public static string Base(string code)
     {
         var cut = code.IndexOfAny(['-', '_']);
@@ -26,8 +26,8 @@ public static partial class Languages
     }
 
     /// <summary>
-    /// Первый из языков системы (по порядку предпочтения), для которого есть файл: точное совпадение, затем без уточнений
-    /// (pt-BR → pt; у китайского — по письменности: zh-TW → zh-Hant), затем любой файл с тем же языком. null — ни для одного.
+    /// The first of the system languages (in order of preference) that has a file: exact match, then without qualifiers
+    /// (pt-BR → pt; for Chinese by script: zh-TW → zh-Hant), then any file with the same language. null: none for any.
     /// </summary>
     public static string? Match(IEnumerable<string> preferred, IReadOnlyCollection<string> available)
     {
@@ -42,11 +42,11 @@ public static partial class Languages
         return null;
     }
 
-    /// <summary>Код, как его понимают Google и другие сервисы: без региона, только китайский — по письменности.</summary>
+    /// <summary>The code as Google and other services understand it: without region, only Chinese by script.</summary>
     public static string Web(string code) => Base(code) != "zh" ? Base(code)
         : Candidates(code).Any(c => c.StartsWith("zh-Hant", StringComparison.OrdinalIgnoreCase)) ? "zh-TW" : "zh-CN";
 
-    /// <summary>Файл с этим кодом, как он назван на диске; регистр букв не важен.</summary>
+    /// <summary>The file with this code, as it is named on disk; letter case does not matter.</summary>
     public static string? Find(IEnumerable<string> available, string code) =>
         available.FirstOrDefault(a => a.Equals(code, StringComparison.OrdinalIgnoreCase));
 

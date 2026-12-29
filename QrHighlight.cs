@@ -8,9 +8,9 @@ using Path = Microsoft.UI.Xaml.Shapes.Path;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Рамка вокруг QR-кода на странице, пока курсор на его пункте меню: страница вокруг притемняется, а код обводится
-/// рамкой цвета акцента со свечением — по его углам, поэтому наклонённый код обведён ровно. Рисует программа поверх
-/// страницы (не сайт), мышь проходит насквозь.
+/// Frame around a QR code on the page while the cursor is on its menu item: the page around is dimmed and the code is outlined
+/// with an accent-colored glowing frame along its corners, so a tilted code is outlined evenly. Drawn by the program over
+/// the page (not the site), the mouse passes through.
 /// </summary>
 public sealed class QrHighlight(FrameworkElement view)
 {
@@ -26,7 +26,7 @@ public sealed class QrHighlight(FrameworkElement view)
 
         double w = view.ActualWidth, h = view.ActualHeight;
         var corners = code.Corners.Select(c => new Point(c.X * w, c.Y * h)).ToArray();
-        // Рамка чуть шире кода — по его белому полю.
+        // The frame is slightly wider than the code, along its white margin.
         double cx = corners.Average(p => p.X), cy = corners.Average(p => p.Y);
         var quad = corners.Select(p => new Point(cx + (p.X - cx) * 1.16, cy + (p.Y - cy) * 1.16)).ToArray();
 
@@ -55,7 +55,7 @@ public sealed class QrHighlight(FrameworkElement view)
         Grid.SetColumn(layer, Grid.GetColumn(view));
         Grid.SetRowSpan(layer, Grid.GetRowSpan(view));
         Grid.SetColumnSpan(layer, Grid.GetColumnSpan(view));
-        Canvas.SetZIndex(layer, 999); // над страницей, под плашкой адреса ссылки
+        Canvas.SetZIndex(layer, 999); // above the page, below the link URL label
         _layer = layer;
         host.Children.Add(layer);
 
@@ -65,7 +65,7 @@ public sealed class QrHighlight(FrameworkElement view)
         Motion.Scale(frame, 1f, Motion.Show);
     }
 
-    /// <summary>Убирает рамку; с <paramref name="code"/> — только если показан именно он (курсор уже мог перейти на соседний).</summary>
+    /// <summary>Removes the frame; with <paramref name="code"/>, only if that one is shown (the cursor may have moved to a neighbor already).</summary>
     public void Clear(QrCode? code = null)
     {
         if (_layer is not { } layer || (code != null && code != _code)) return;
@@ -74,7 +74,7 @@ public sealed class QrHighlight(FrameworkElement view)
         Motion.Fade(layer, 0, Motion.HoverOut, () => (layer.Parent as Panel)?.Children.Remove(layer));
     }
 
-    /// <summary>Четырёхугольник со скруглёнными углами.</summary>
+    /// <summary>Quadrilateral with rounded corners.</summary>
     private static PathGeometry Rounded(Point[] quad)
     {
         static Point Toward(Point from, Point to)

@@ -9,8 +9,8 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Элементы в оформлении WPF-версии (App.xaml): кнопки-значки и меню. Стандартный вид WinUI не используем.
-/// Отклик — как договорились: наведение и нажатие видны сразу, но быстрыми анимациями.
+/// Elements styled as in the WPF version (App.xaml): icon buttons and menus. The standard WinUI look is not used.
+/// Feedback as agreed: hover and press are visible at once, but with fast animations.
 /// </summary>
 public static class Look
 {
@@ -19,13 +19,13 @@ public static class Look
     public static readonly Color Text = C(0xE8, 0xE8, 0xE8);
     public static readonly Color CardHover = C(0x2A, 0x2A, 0x2A);
     public static readonly Color ActiveCard = C(0x33, 0x33, 0x33);
-    /// <summary>Цвет акцента из настроек (кнопки, выбранное); подхватывается при построении элементов.</summary>
+    /// <summary>Accent color from the settings (buttons, selection); picked up when elements are built.</summary>
     public static Color Accent => ColorText.Parse(Session.Ui.AccentColor, C(0xFF, 0xD6, 0xF0));
     public static readonly Color Muted = C(0x88, 0x88, 0x88);
     public static readonly Color Line = C(0x2A, 0x2A, 0x2A);
-    /// <summary>Фон выделенного текста во всех полях: непрозрачный серый (полупрозрачный белый WinUI рисует белым — текст не виден).</summary>
+    /// <summary>Selected text background in all fields: opaque gray (WinUI draws translucent white as white, the text becomes invisible).</summary>
     public static readonly Color SelectionColor = C(0x5A, 0x5F, 0x6B);
-    /// <summary>Ставит выделению текста серый цвет, и когда поле не в фокусе.</summary>
+    /// <summary>Makes the text selection gray, also when the field is not focused.</summary>
     public static void SetSelection(TextBox box)
     {
         box.SelectionHighlightColor = Brush(SelectionColor);
@@ -43,8 +43,8 @@ public static class Look
     public static SolidColorBrush Brush(Color c) => new(c);
 
     /// <summary>
-    /// Кнопка-значок (стиль IconButton WPF-версии): прозрачная, под курсором — #2A2A2A, нажата — #333333, скругление 8.
-    /// Подложка проявляется и гаснет быстро, значок при нажатии чуть сжимается.
+    /// Icon button (IconButton style of the WPF version): transparent, #2A2A2A on hover, #333333 pressed, corner radius 8.
+    /// The backing fades in and out fast, the icon shrinks slightly on press.
     /// </summary>
     public static Grid IconButton(string glyph, double width, double height, double fontSize, string tip, Action click,
         Color? foreground = null, Color? hoverBackground = null, Color? hoverForeground = null)
@@ -69,8 +69,8 @@ public static class Look
     }
 
     /// <summary>
-    /// Расширяет область нажатия кнопки вверх и вправо, не меняя вида: подсветка и значок остаются прежнего размера.
-    /// Для крестика в углу окна — курсор, упёртый в угол экрана, попадает по нему. Отступ до края окна у родителя убрать.
+    /// Extends the button's hit area up and to the right without changing its look: highlight and icon keep their size.
+    /// For the close cross in a window corner: a cursor pushed into the screen corner hits it. Remove the parent's margin to the window edge.
     /// </summary>
     public static Grid ExtendToCorner(Grid button, double top, double right)
     {
@@ -80,16 +80,16 @@ public static class Look
         return button;
     }
 
-    /// <summary>Кнопка с любым содержимым (картинка, свой значок) в том же оформлении.</summary>
+    /// <summary>A button with any content (picture, custom icon) in the same style.</summary>
     public static Grid Button(UIElement content, double width, double height, string tip, Action click, Color? hoverBackground = null)
     {
         var hover = new Border { CornerRadius = new CornerRadius(8), Background = Brush(hoverBackground ?? CardHover) };
-        var press = new Border { CornerRadius = new CornerRadius(8), Background = Brush(ActiveCard) }; // прячет Motion.SetOpacity ниже
+        var press = new Border { CornerRadius = new CornerRadius(8), Background = Brush(ActiveCard) }; // hidden by Motion.SetOpacity below
         var b = new HandGrid { Width = width, Height = height, Background = Brush(Colors.Transparent) };
         b.Children.Add(hover);
         b.Children.Add(press);
         b.Children.Add(content);
-        b.Tag = tip; // подсказку вешает окно кнопки (Hint.Attach): ей нужно знать окно
+        b.Tag = tip; // the tooltip is attached by the button's window (Hint.Attach): it needs to know the window
         Motion.AttachHover(b, hover);
         Motion.SetOpacity(press, 0);
         b.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
@@ -98,7 +98,7 @@ public static class Look
             Motion.Fade(press, 1, Motion.PressIn);
             Motion.Scale(content, 0.86f, Motion.PressIn);
             b.CapturePointer(e.Pointer);
-            e.Handled = true; // нажатие кнопки не начинает перетаскивание вкладки или окна
+            e.Handled = true; // pressing the button does not start dragging the tab or window
         }), true);
         PointerEventHandler up = (_, e) =>
         {
@@ -117,15 +117,15 @@ public static class Look
         }), true);
         b.AddHandler(UIElement.PointerCaptureLostEvent, up, true);
         b.AddHandler(UIElement.PointerCanceledEvent, up, true);
-        // Щелчок по кнопке — только её: строка под ней (загрузка, уведомление) не срабатывает заодно
+        // A click on the button is for it alone: the row under it (download, notification) does not react as well
         b.Tapped += (_, e) => e.Handled = true;
         b.DoubleTapped += (_, e) => e.Handled = true;
         return b;
     }
 
     /// <summary>
-    /// Поле ввода без оформления WinUI: прозрачное, без рамки и подложки при наведении и фокусе, без крестика «очистить».
-    /// Для строки адреса и поиска по истории — они стоят в своей «пилюле».
+    /// An input field without WinUI styling: transparent, no border or backing on hover and focus, no "clear" cross.
+    /// For the address bar and history search, which sit in their own "pill".
     /// </summary>
     public static void BareTextBox(TextBox box)
     {
@@ -165,7 +165,7 @@ public static class Look
         return null;
     }
 
-    /// <summary>Кнопка недоступна (назад, когда некуда): бледная и не нажимается.</summary>
+    /// <summary>The button is disabled (Back with nowhere to go): pale and not clickable.</summary>
     public static void SetEnabled(FrameworkElement button, bool enabled)
     {
         button.IsHitTestVisible = enabled;
@@ -173,40 +173,40 @@ public static class Look
     }
 
     /// <summary>
-    /// Пункт меню: текст и признак «выбрано» (галочка цвета акцента справа). Со значком слева (<see cref="Glyph"/> или
-    /// <see cref="Icon"/>) меню — как меню вкладок и профилей WPF-версии (BookmarkMenu). Пустой текст — черта.
+    /// A menu item: text and a "checked" flag (accent color check mark on the right). With an icon on the left (<see cref="Glyph"/> or
+    /// <see cref="Icon"/>) the menu is like the tab and profile menus of the WPF version (BookmarkMenu). Empty text is a separator.
     /// </summary>
     public sealed record MenuItem(string Text, bool Checked, Action Click)
     {
         public static MenuItem Separator => new("", false, () => { });
         public string? Glyph { get; init; }
         public FrameworkElement? Icon { get; init; }
-        /// <summary>Сочетание клавиш справа.</summary>
+        /// <summary>Keyboard shortcut on the right.</summary>
         public string? Keys { get; init; }
-        /// <summary>Серый значок справа (замок у профиля с паролем).</summary>
+        /// <summary>Gray icon on the right (the lock of a password-protected profile).</summary>
         public string? Mark { get; init; }
         public bool Enabled { get; init; } = true;
-        /// <summary>Правая кнопка по пункту: меню закрывается; своё меню показывать, когда оно уже закрылось.</summary>
+        /// <summary>Right click on the item: the menu closes; show your own menu once it has closed.</summary>
         public Action? RightClick { get; init; }
-        /// <summary>Пояснение при наведении (подсказка у курсора).</summary>
+        /// <summary>Explanation on hover (tooltip at the cursor).</summary>
         public string? Tip { get; init; }
-        /// <summary>Вложенные пункты: справа стрелка, подменю открывается наведением или щелчком.</summary>
+        /// <summary>Nested items: an arrow on the right, the submenu opens on hover or click.</summary>
         public IReadOnlyList<MenuItem>? Sub { get; init; }
-        /// <summary>Вместо пункта — своя строка (смайлики вкладки); получает действие «закрыть меню».</summary>
+        /// <summary>A custom row instead of an item (tab emojis); receives the "close the menu" action.</summary>
         public Func<Action, FrameworkElement>? Row { get; init; }
     }
 
-    /// <summary>Пункт и все его вложенные: щелчок сначала закрывает меню выше (<paramref name="close"/>).</summary>
+    /// <summary>The item and all its nested ones: a click first closes the menu above (<paramref name="close"/>).</summary>
     private static MenuItem WithClose(MenuItem m, Action close) => m with
     {
         Click = () => { close(); m.Click(); },
         Sub = m.Sub?.Select(s => WithClose(s, close)).ToList(),
     };
 
-    /// <summary>Открытое подменю этого меню: при наведении на другой пункт оно закрывается.</summary>
+    /// <summary>The open submenu of this menu: it closes when another item is hovered.</summary>
     private sealed class SubState { public Flyout? Open; }
 
-    /// <summary>Подменю пункта: наведение и щелчок открывают его справа от строки, родительское меню остаётся.</summary>
+    /// <summary>Submenu of an item: hover and click open it to the right of the row, the parent menu stays.</summary>
     private static void WireSub(FrameworkElement cell, MenuItem item, Flyout flyout, SubState state)
     {
         void Open()
@@ -214,8 +214,8 @@ public static class Look
             if (item.Sub == null || state.Open is { IsOpen: true } o && o.Target == cell) return;
             state.Open?.Hide();
             var menu = Menu(item.Sub.Select(s => WithClose(s, flyout.Hide)));
-            // Подменю не забирает фокус и не перекрывает родительское меню слоем «щелчок мимо — закрыть»:
-            // иначе пункты родителя перестают подсвечиваться под курсором, пока не щёлкнешь.
+            // The submenu does not take focus and does not cover the parent menu with a "click outside to close" layer:
+            // otherwise the parent items stop highlighting under the cursor until you click.
             if (flyout.Content is UIElement parent) menu.OverlayInputPassThroughElement = parent;
             state.Open = menu;
             menu.ShowAt(cell, new FlyoutShowOptions { ShowMode = FlyoutShowMode.Transient, Placement = FlyoutPlacementMode.RightEdgeAlignedTop });
@@ -230,11 +230,11 @@ public static class Look
     }
 
     /// <summary>
-    /// Меню (стиль ContextMenu/MenuItem WPF-версии): фон #1E1E1E, рамка #333333, скругление 10, отступ 4;
-    /// пункты — скругление 6, отступы 14,8, ширина от 190, шрифт 13, галочка справа.
-    /// Появляется быстро (короткое проявление и сдвиг), а не стандартной анимацией WinUI.
-    /// <para><paramref name="inside"/> — меню внутри окна, а не отдельным окном: только так над пунктами виден курсор-рука
-    /// (docs/ARCHITECTURE.md, п. 38). Годится, когда меню заведомо помещается в окно.</para>
+    /// Menu (ContextMenu/MenuItem style of the WPF version): background #1E1E1E, border #333333, corner radius 10, padding 4;
+    /// items: corner radius 6, padding 14,8, width from 190, font 13, check mark on the right.
+    /// Appears quickly (short fade and slide), not with the standard WinUI animation.
+    /// <para><paramref name="inside"/>: the menu is inside the window, not a separate window: only then the hand cursor shows over items
+    /// (docs/ARCHITECTURE.md, item 38). Suitable when the menu surely fits in the window.</para>
     /// </summary>
     public static Flyout Menu(IEnumerable<MenuItem> items, Action? closed = null, bool inside = false)
     {
@@ -302,7 +302,7 @@ public static class Look
             WireSub(cell, item, flyout, subs);
             cell.Tapped += (_, e) =>
             {
-                if (item.Sub != null) return; // открывает подменю (WireSub)
+                if (item.Sub != null) return; // opens the submenu (WireSub)
                 flyout.Hide();
                 item.Click();
             };
@@ -317,12 +317,12 @@ public static class Look
             Motion.Fade(list, 1, Motion.Show);
             Motion.Translate(list, System.Numerics.Vector3.Zero, Motion.Show);
         };
-        flyout.Closed += (_, _) => Hint.HideNow(); // пояснение пункта не остаётся висеть после выбора
+        flyout.Closed += (_, _) => Hint.HideNow(); // the item's explanation does not stay hanging after selection
         if (closed != null) flyout.Closed += (_, _) => closed();
         return flyout;
     }
 
-    /// <summary>Пункт со значком слева (стиль BookmarkMenuItem WPF-версии).</summary>
+    /// <summary>Item with an icon on the left (BookmarkMenuItem style of the WPF version).</summary>
     private static FrameworkElement IconRow(MenuItem item, Flyout flyout, SubState subs)
     {
         var row = new Grid { MinWidth = 220, MaxWidth = 380, Padding = new Thickness(10, 6, 10, 6), Opacity = item.Enabled ? 1 : 0.5 };
@@ -371,7 +371,7 @@ public static class Look
         WireSub(cell, item, flyout, subs);
         cell.Tapped += (_, _) =>
         {
-            if (item.Sub != null) return; // открывает подменю (WireSub)
+            if (item.Sub != null) return; // opens the submenu (WireSub)
             flyout.Hide();
             item.Click();
         };
@@ -391,7 +391,7 @@ public static class Look
     }
 }
 
-/// <summary>Область с заданным курсором (ручки изменения размера и т. п.).</summary>
+/// <summary>An area with a given cursor (resize handles and the like).</summary>
 public partial class CursorGrid : Grid
 {
     public CursorGrid(Microsoft.UI.Input.InputSystemCursorShape shape)
@@ -401,8 +401,8 @@ public partial class CursorGrid : Grid
     }
 
     /// <summary>
-    /// Перетаскивание за эту область: <paramref name="start"/> при нажатии, <paramref name="move"/> — сдвиг от точки нажатия
-    /// (в координатах окна, поэтому не зависит от того, что элемент сам двигается), <paramref name="end"/> — когда отпустили.
+    /// Dragging by this area: <paramref name="start"/> on press, <paramref name="move"/> is the offset from the press point
+    /// (in window coordinates, so it does not depend on the element itself moving), <paramref name="end"/> on release.
     /// </summary>
     public void OnDrag(Action start, Action<double, double> move, Action end)
     {
@@ -432,7 +432,7 @@ public partial class CursorGrid : Grid
     }
 }
 
-/// <summary>Область, по которой можно нажать: курсор над ней — «рука», как над ссылкой.</summary>
+/// <summary>A clickable area: the cursor over it is a "hand", as over a link.</summary>
 public partial class HandGrid : Grid
 {
     public HandGrid() => ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand);

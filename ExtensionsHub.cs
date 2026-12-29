@@ -6,39 +6,39 @@ using Microsoft.UI.Xaml.Media.Imaging;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Расширения открытого профиля для интерфейса: список, вкл/выкл, закреплённые, удаление, установка и обновление.
-/// Им пользуются кнопки у строки адреса, менеджер расширений и раздел настроек «Расширения».
-/// Окна браузера подключают себя через делегаты (<see cref="OpenUrl"/>, <see cref="OpenOptions"/>…).
+/// Extensions of the open profile for the interface: list, on/off, pinned, removal, installation and update.
+/// Used by the buttons at the address bar, the extension manager and the "Extensions" settings section.
+/// Browser windows connect themselves via delegates (<see cref="OpenUrl"/>, <see cref="OpenOptions"/>…).
 /// </summary>
 public static class ExtensionsHub
 {
     public const int MaxPinned = 10;
 
     public static ExtensionRuntime? Runtime { get; set; }
-    /// <summary>Id открытого профиля MyBrowser.</summary>
+    /// <summary>Id of the open MyBrowser profile.</summary>
     public static string ProfileId { get; set; } = "";
-    /// <summary>Закреплённые расширения профиля (ссылка на список в данных профиля).</summary>
+    /// <summary>Pinned extensions of the profile (a reference to the list in profile data).</summary>
     public static List<string> Pinned { get; set; } = new();
     public static Action Save { get; set; } = () => { };
     public static Func<UiSettings> Ui { get; set; } = () => Session.Ui;
-    /// <summary>Общие настройки поменялись здесь (размер попапа менеджера) — сохранить.</summary>
+    /// <summary>Common settings changed here (manager popup size): save.</summary>
     public static Action SaveUi { get; set; } = () => { };
     public static Action<string> OpenUrl { get; set; } = _ => { };
     public static Action<string> OpenOptions { get; set; } = _ => { };
-    /// <summary>Окно вопросов программы (DialogHost главного окна).</summary>
+    /// <summary>The program's question dialogs (DialogHost of the main window).</summary>
     public static Func<DialogHost?> Dialogs { get; set; } = () => null;
-    /// <summary>Окно, над которым показываются системные окна выбора файла.</summary>
+    /// <summary>The window over which system file pickers are shown.</summary>
     public static Func<nint> Hwnd { get; set; } = () => 0;
 
-    /// <summary>Список, состояние или закреплённые изменились: перерисовать.</summary>
+    /// <summary>The list, state or pinned ones changed: redraw.</summary>
     public static event Action? Changed;
-    /// <summary>Значок, бейдж или подпись расширения изменились.</summary>
+    /// <summary>An extension's icon, badge or title changed.</summary>
     public static event Action<string>? ActionChanged;
 
     private static int _changedPending;
 
-    /// <summary>Сообщить, что список изменился. Несколько изменений подряд (установка, сверка, закрепление) —
-    /// одна перерисовка: подписчики зовутся один раз, в потоке интерфейса, когда он освободится.</summary>
+    /// <summary>Report that the list changed. Several changes in a row (install, reconcile, pin)
+    /// make one redraw: subscribers are called once, on the UI thread, when it is free.</summary>
     public static void RaiseChanged()
     {
         if (Interlocked.Exchange(ref _changedPending, 1) == 1) return;
@@ -56,38 +56,38 @@ public static class ExtensionsHub
 
     static ExtensionsHub()
     {
-        // Библиотека меняется и из фоновых задач (установка, импорт) — интерфейс обновляется в своём потоке.
+        // The library changes from background tasks too (install, import): the interface updates on its own thread.
         ExtensionLibrary.Changed += () => UiThread.Post(() => { _icons.Clear(); _actionIcons.Clear(); RaiseChanged(); });
     }
 
-    // ───────────────────────────── список ─────────────────────────────
+    // ───────────────────────────── list ─────────────────────────────
 
-    /// <summary>Расширения этого профиля (удалённые отсюда не видны; сам менеджер в библиотеку не попадает).</summary>
+    /// <summary>Extensions of this profile (those removed from here are not visible; the manager itself is not in the library).</summary>
     public static IReadOnlyList<ExtensionEntry> Visible =>
         ExtensionLibrary.Entries.Where(e => !IsHidden(e.Id) && e.Id != ExtensionLibrary.ManagerExtensionId).ToList();
 
-    /// <summary>Работает сейчас.</summary>
+    /// <summary>Working now.</summary>
     public static bool IsEnabled(string id) => Runtime?.IsEnabled(id) ?? (!Paused && IsOn(id));
-    /// <summary>Включено пользователем, даже если сейчас отключены все (<see cref="Paused"/>).</summary>
+    /// <summary>Enabled by the user, even if all are turned off now (<see cref="Paused"/>).</summary>
     public static bool IsOn(string id) => Runtime?.IsOn(id) ?? (State(id) is { Enabled: true, Hidden: false });
-    /// <summary>Удалено из этого профиля (файлы общие для всех профилей и остались).</summary>
+    /// <summary>Removed from this profile (files are shared by all profiles and stay).</summary>
     public static bool IsHidden(string id) => Runtime?.IsHidden(id) ?? (State(id)?.Hidden == true);
-    /// <summary>Пока движок расширений запускается, их состояние — из данных открытого профиля: значки видны сразу, а не через секунды.</summary>
+    /// <summary>While the extension engine is starting, their state comes from the open profile's data: icons show at once, not after seconds.</summary>
     private static ExtensionProfileState? State(string id) => Session.Profile != null ? Session.Data.Extensions.GetValueOrDefault(id) : null;
-    /// <summary>Все расширения временно отключены.</summary>
+    /// <summary>All extensions are temporarily turned off.</summary>
     public static bool Paused => Runtime?.Paused ?? (Session.Profile != null && Session.Data.ExtensionsPaused);
 
-    /// <summary>Работает со страницами этого владельца: у профиля — включено, у инкогнито — ещё и разрешено.</summary>
+    /// <summary>Works with pages of this owner: for a profile, enabled; for incognito, also allowed.</summary>
     internal static bool WorksIn(string id, TabContext context) => context.IsIncognito ? context.HasExtensions && WorksInIncognito(id) : context.Other == null && IsEnabled(id);
 
     private static bool WorksInIncognito(string id) => !Paused && IncognitoExtensions.IsAllowed(State(id), IncognitoSession.Forbids(id) != false);
 
-    // ───────────────────────────── инкогнито ─────────────────────────────
+    // ───────────────────────────── incognito ─────────────────────────────
 
-    /// <summary>Галочка «Разрешить в режиме инкогнито» стоит.</summary>
+    /// <summary>The "Allow in incognito" checkbox is set.</summary>
     public static bool IsIncognitoAllowed(string id) => State(id)?.Incognito == true;
 
-    /// <summary>Поставить или снять галочку. Снятая действует сразу; поставленная — см. <see cref="IncognitoNote"/>.</summary>
+    /// <summary>Set or clear the checkbox. Cleared takes effect at once; for set see <see cref="IncognitoNote"/>.</summary>
     public static async Task SetIncognitoAsync(string id, bool on)
     {
         if (Session.Profile == null || IsHidden(id)) return;
@@ -100,10 +100,10 @@ public static class ExtensionsHub
         RaiseChanged();
     }
 
-    /// <summary>Что значит галочка: показывается рядом с ней.</summary>
+    /// <summary>What the checkbox means: shown next to it.</summary>
     public static readonly string IncognitoAbout = L.T("extensions.incognito.about");
 
-    /// <summary>Что с галочкой прямо сейчас; null — добавить нечего.</summary>
+    /// <summary>What is going on with the checkbox right now; null: nothing to add.</summary>
     public static string? IncognitoNote(string id)
     {
         if (IncognitoSession.Forbids(id) == true) return L.T("extensions.incognito.forbidden_by_author");
@@ -115,13 +115,13 @@ public static class ExtensionsHub
             : L.T("extensions.incognito.works_after_restart");
     }
 
-    /// <summary>Порядок как в D!EMONIC Extension Manager: включённые, затем dev, затем по алфавиту.</summary>
+    /// <summary>Order as in D!EMONIC Extension Manager: enabled first, then dev, then alphabetically.</summary>
     public static IEnumerable<ExtensionEntry> Sorted(IEnumerable<ExtensionEntry> list) =>
         list.OrderByDescending(e => IsOn(e.Id)).ThenByDescending(e => e.IsDev)
             .ThenBy(e => DisplayName(e), StringComparer.CurrentCultureIgnoreCase);
 
-    /// <summary>Разделы списка: сначала группы по ключевым словам (по порядку), затем все остальные.
-    /// Название раздела — ключевые слова группы («Остальные» — для остальных; null — групп нет).</summary>
+    /// <summary>List sections: first groups by keywords (in order), then all the rest.
+    /// A section title is the group's keywords ("Other" for the rest; null if there are no groups).</summary>
     public static List<(string? Title, List<ExtensionEntry> Items)> Sections(string? filter = null)
     {
         var list = Visible.Where(e => string.IsNullOrWhiteSpace(filter)
@@ -156,14 +156,14 @@ public static class ExtensionsHub
         _ => L.T("extensions.type_imported"),
     };
 
-    // ───────────────────────────── значки ─────────────────────────────
+    // ───────────────────────────── icons ─────────────────────────────
 
     private static readonly Dictionary<string, ImageSource?> _icons = new();
-    /// <summary>Значки, выставленные расширением (action.setIcon): одна запись на расширение и вкладку (или общий),
-    /// с тем, из чего она сделана. Анимированный значок заменяет свою запись, а не копит новые.</summary>
+    /// <summary>Icons set by an extension (action.setIcon): one entry per extension and tab (or common),
+    /// with what it was made from. An animated icon replaces its entry rather than piling up new ones.</summary>
     private static readonly Dictionary<string, (string Set, string? Base, ImageSource? Img)> _actionIcons = new();
 
-    /// <summary>Значок расширения из манифеста.</summary>
+    /// <summary>Extension icon from the manifest.</summary>
     public static ImageSource? Icon(ExtensionEntry e, int size = 32)
     {
         var key = e.Id + "|" + e.Folder + "|" + size;
@@ -178,7 +178,7 @@ public static class ExtensionsHub
         return _icons[key] = img;
     }
 
-    /// <summary>Значок на кнопке: выставленный расширением (action.setIcon) или из манифеста.</summary>
+    /// <summary>Icon on the button: set by the extension (action.setIcon) or from the manifest.</summary>
     public static ImageSource? ActionIcon(ExtensionEntry e, ExtensionRuntime? rt, int? tabWindow)
     {
         var a = rt?.Action(e.Id);
@@ -203,8 +203,8 @@ public static class ExtensionsHub
                     else if (ExtensionRuntime.ExtensionFile(e.Id, set, iconBase) is { } file)
                         img = LoadImage(file);
                 }
-                catch { /* значок не прочитался — из манифеста */ }
-                // Запоминается и неудача: нечитаемый значок не декодируется заново при каждой перерисовке.
+                catch { /* the icon was not read: use the manifest one */ }
+                // Failure is remembered too: an unreadable icon is not decoded again on every redraw.
                 _actionIcons[key] = (set, iconBase, img);
             }
             if (img != null) return img;
@@ -218,13 +218,13 @@ public static class ExtensionsHub
                 return _icons[key] = LoadImage(Path.Combine(ExtensionLibrary.PathOf(e), rel.TrimStart('/').Replace('/', Path.DirectorySeparatorChar)));
             }
         }
-        catch { /* ниже */ }
+        catch { /* below */ }
         return Icon(e);
     }
 
     private static ImageSource? LoadImage(string file) => File.Exists(file) ? LoadImage(File.ReadAllBytes(file)) : null;
 
-    /// <summary>Картинка из байтов: читается сама, когда успеет (SVG и прочее, что WinUI не читает, остаётся пустым).</summary>
+    /// <summary>A picture from bytes: reads itself when it can (SVG and others WinUI cannot read stay empty).</summary>
     private static ImageSource? LoadImage(byte[] bytes)
     {
         try
@@ -247,8 +247,8 @@ public static class ExtensionsHub
     private static readonly Dictionary<string, ImageSource> _managerIcons = new();
 
     /// <summary>
-    /// Значок кнопки менеджера: контур пазла, вариант v1–v11 или «custom» — своя картинка пользователя
-    /// (<paramref name="custom"/>, data-адрес из настроек). Один готовый на вариант — перерисовка его не перечитывает.
+    /// Manager button icon: a puzzle outline, variant v1–v11 or "custom", the user's own picture
+    /// (<paramref name="custom"/>, a data address from settings). One ready-made per variant: a redraw does not reread it.
     /// </summary>
     public static ImageSource ManagerIcon(string? variant, string? custom = null)
     {
@@ -260,10 +260,10 @@ public static class ExtensionsHub
         return _managerIcons[v] = new BitmapImage(new Uri(file));
     }
 
-    /// <summary>Номера вкладок у движков профиля и инкогнито могут совпасть — значки у них раздельные.</summary>
+    /// <summary>Tab numbers of the profile and incognito engines may coincide: their icons are separate.</summary>
     private static string IconKey(ExtensionRuntime rt, int? window, string id = "") => id + (rt.IsIncognito ? "|i" : "|") + window;
 
-    /// <summary>Вкладку закрыли: её значки и настройки action больше не нужны.</summary>
+    /// <summary>A tab was closed: its icons and action settings are no longer needed.</summary>
     public static void TabClosed(ExtensionRuntime? rt, int window)
     {
         if (rt == null) return;
@@ -274,11 +274,11 @@ public static class ExtensionsHub
 
     public static IReadOnlyList<string> ManagerIconVariants { get; } = new[] { "outline" }.Concat(Enumerable.Range(1, 11).Select(i => "v" + i)).ToList();
 
-    // ───────────────────────────── действия ─────────────────────────────
+    // ───────────────────────────── actions ─────────────────────────────
 
     /// <summary>
-    /// Приводит к библиотеке и состояниям профиля движок профиля и идущую сессию инкогнито. Дальше прежние папки расширений можно удалять:
-    /// ими больше никто не пользуется.
+    /// Brings the profile engine and the running incognito session in line with the library and profile states. After that old extension folders can be deleted:
+    /// nobody uses them anymore.
     /// </summary>
     public static Task SyncAsync() => Task.WhenAll(Runtime?.SyncAsync() ?? Task.CompletedTask, IncognitoSession.RefreshExtensionsAsync());
 
@@ -289,7 +289,7 @@ public static class ExtensionsHub
         RaiseChanged();
     }
 
-    /// <summary>Отключить все расширения или вернуть как было: включатся только те, что были включены.</summary>
+    /// <summary>Turn off all extensions or restore as before: only those that were enabled get enabled.</summary>
     public static async Task SetPausedAsync(bool paused)
     {
         if (Runtime is not { } rt || rt.Paused == paused) return;
@@ -303,7 +303,7 @@ public static class ExtensionsHub
 
     public static bool IsPinned(string id) => Pinned.Contains(id);
 
-    /// <summary>Закрепить или открепить. false — закреплено уже 10 (сказать пользователю).</summary>
+    /// <summary>Pin or unpin. false: 10 are already pinned (tell the user).</summary>
     public static bool TogglePin(string id)
     {
         if (Pinned.Remove(id)) { Save(); RaiseChanged(); return true; }
@@ -334,7 +334,7 @@ public static class ExtensionsHub
 
     public static bool HasPopup(ExtensionEntry e) => Runtime?.PopupUrl(e.Id, null) != null;
 
-    /// <summary>Удаление с вопросом: из этого профиля или из всех.</summary>
+    /// <summary>Removal with a question: from this profile or from all.</summary>
     public static async Task AskRemoveAsync(ExtensionEntry e)
     {
         if (Dialogs() is not { } d) return;
@@ -350,24 +350,24 @@ public static class ExtensionsHub
         if (Pinned.Remove(id)) Save();
         if (everywhere)
         {
-            await Task.Run(() => ExtensionLibrary.Remove(id)); // удаление папок — не в потоке интерфейса
+            await Task.Run(() => ExtensionLibrary.Remove(id)); // folder deletion is not on the UI thread
             await SyncAsync();
         }
         else if (Runtime != null) await Task.WhenAll(Runtime.HideAsync(id), IncognitoSession.RefreshExtensionsAsync());
         RaiseChanged();
     }
 
-    /// <summary>Поставили (или обновили) расширение — включить его в этом профиле.</summary>
+    /// <summary>An extension was installed (or updated): enable it in this profile.</summary>
     public static async Task InstalledAsync(ExtensionEntry e)
     {
         if (Runtime != null) await Task.WhenAll(Runtime.InstalledAsync(e.Id), IncognitoSession.RefreshExtensionsAsync());
         RaiseChanged();
     }
 
-    /// <summary>Открыто окно выбора файла или папки: окно браузера неактивно, но менеджер расширений закрывать не нужно.</summary>
+    /// <summary>A file or folder picker is open: the browser window is inactive, but the extension manager need not close.</summary>
     public static bool Picking { get; private set; }
 
-    /// <summary>«Загрузить распакованное»: папки с manifest.json (dev-расширения).</summary>
+    /// <summary>"Load unpacked": folders with manifest.json (dev extensions).</summary>
     public static async Task LoadUnpackedAsync()
     {
         var picker = new Windows.Storage.Pickers.FolderPicker();
@@ -380,7 +380,7 @@ public static class ExtensionsHub
         if (folder != null) await LoadUnpackedFoldersAsync([folder.Path]);
     }
 
-    /// <summary>В папке (или в её подпапке) есть manifest.json — это распакованное расширение.</summary>
+    /// <summary>The folder (or its subfolder) has manifest.json: it is an unpacked extension.</summary>
     public static bool LooksLikeExtension(string folder)
     {
         try
@@ -391,7 +391,7 @@ public static class ExtensionsHub
         catch { return false; }
     }
 
-    /// <summary>Ставит распакованные расширения из папок (выбранных в окне или перенесённых мышью).</summary>
+    /// <summary>Installs unpacked extensions from folders (chosen in the dialog or dragged with the mouse).</summary>
     public static async Task LoadUnpackedFoldersAsync(IEnumerable<string> folders)
     {
         var errors = new List<string>();
@@ -402,7 +402,7 @@ public static class ExtensionsHub
                 var dir = File.Exists(Path.Combine(folder, "manifest.json")) ? folder
                     : Directory.EnumerateDirectories(folder).FirstOrDefault(d => File.Exists(Path.Combine(d, "manifest.json")));
                 if (dir == null) { errors.Add(L.T("extensions.folder_without_manifest", ("folder", Path.GetFileName(folder)))); continue; }
-                // Копия папки и новый ключ — в фоне: окно не замирает на больших расширениях.
+                // Copying the folder and a new key in the background: the window does not freeze on large extensions.
                 var entry = await Task.Run(() => ExtensionLibrary.InstallFolder(dir, ExtensionSource.Unpacked, dir));
                 await InstalledAsync(entry);
             }
@@ -430,7 +430,7 @@ public static class ExtensionsHub
 
     private static bool _updating;
 
-    /// <summary>Проверка обновлений в Chrome Web Store; возвращает обновлённые.</summary>
+    /// <summary>Check for updates in the Chrome Web Store; returns the updated ones.</summary>
     public static async Task<List<ExtensionEntry>> CheckUpdatesAsync()
     {
         if (_updating) return new();
@@ -438,7 +438,7 @@ public static class ExtensionsHub
         try
         {
             var updated = await ExtensionLibrary.UpdateFromStoreAsync();
-            if (updated.Count == 0) return updated; // ничего не обновилось — перерисовывать и чистить нечего
+            if (updated.Count == 0) return updated; // nothing updated: nothing to redraw or clean
             await SyncAsync();
             await Task.Run(() => ExtensionLibrary.CleanupFolders());
             RaiseChanged();
@@ -448,7 +448,7 @@ public static class ExtensionsHub
         finally { _updating = false; }
     }
 
-    /// <summary>Скачать расширение файлом: CRX (для установки в Chrome) или ZIP.</summary>
+    /// <summary>Download an extension as a file: CRX (for installing in Chrome) or ZIP.</summary>
     public static async Task DownloadPackageAsync(ExtensionEntry e, bool crx)
     {
         var name = string.Concat(DisplayName(e).Split(Path.GetInvalidFileNameChars())).Trim();
@@ -468,9 +468,9 @@ public static class ExtensionsHub
         }
     }
 
-    // ───────────────────────────── список в файле ─────────────────────────────
+    // ───────────────────────────── list in a file ─────────────────────────────
 
-    /// <summary>Сохранить список расширений профиля в текстовый файл (<see cref="ExtensionListFile"/>): сразу в папку загрузок, без окна выбора места.</summary>
+    /// <summary>Save the profile's extension list to a text file (<see cref="ExtensionListFile"/>): straight into the download folder, without a location dialog.</summary>
     public static async Task ExportListAsync()
     {
         try
@@ -493,7 +493,7 @@ public static class ExtensionsHub
         }
     }
 
-    /// <summary>Поставить расширения из текстового файла. <paramref name="picked"/> — файл выбран, сейчас откроется окно установки.</summary>
+    /// <summary>Install extensions from a text file. <paramref name="picked"/>: the file is chosen, the install dialog is about to open.</summary>
     public static async Task ImportListAsync(Action? picked = null)
     {
         try
@@ -518,13 +518,13 @@ public static class ExtensionsHub
         }
     }
 
-    // ───────────────────────────── dev-расширения ─────────────────────────────
+    // ───────────────────────────── dev extensions ─────────────────────────────
 
     private static readonly Dictionary<string, FileSystemWatcher> _watchers = new();
-    /// <summary>Таймер «правки улеглись» у каждой папки: события файлов только переводят его, в интерфейс — одно обращение на пачку.</summary>
+    /// <summary>A "the edits have settled" timer per folder: file events only reset it, one call to the interface per batch.</summary>
     private static readonly Dictionary<string, System.Threading.Timer> _devTimers = new();
 
-    /// <summary>Следить за папками распакованных расширений: правка файла — копия обновляется, расширение перезагружается.</summary>
+    /// <summary>Watch unpacked extension folders: a file edit updates the copy and reloads the extension.</summary>
     public static void WatchUnpacked()
     {
         var dev = ExtensionLibrary.Entries.Where(e => e.IsDev && e.SourcePath is { Length: > 0 } && Directory.Exists(e.SourcePath)).ToList();
@@ -546,11 +546,11 @@ public static class ExtensionsHub
                     {
                         try { await RefreshDevAsync(id); } catch (Exception ex) { Journal.Log(ex); }
                     }));
-                // События приходят в фоновом потоке и пачками: каждое лишь откладывает таймер (900 мс тишины — обновить).
+                // Events arrive on a background thread and in batches: each only postpones the timer (900 ms of quiet, then update).
                 FileSystemEventHandler h = (_, a) =>
                 {
                     if (ExtensionPackage.InSkippedDir(a.FullPath)) return;
-                    try { timer.Change(900, System.Threading.Timeout.Infinite); } catch (ObjectDisposedException) { /* папку уже не смотрим */ }
+                    try { timer.Change(900, System.Threading.Timeout.Infinite); } catch (ObjectDisposedException) { /* the folder is no longer watched */ }
                 };
                 w.Changed += h; w.Created += h; w.Deleted += h;
                 w.Renamed += (s, a) => h(s, a);
@@ -561,17 +561,17 @@ public static class ExtensionsHub
         }
     }
 
-    /// <summary>Сверить dev-расширения с их папками (при запуске и по правке файла).</summary>
+    /// <summary>Reconcile dev extensions with their folders (at startup and on a file edit).</summary>
     public static async Task RefreshDevAsync(string? onlyId = null)
     {
-        // Отпечатки папок и копирование — в фоне; сверка с движком — в потоке, откуда позвали (интерфейса).
+        // Folder fingerprints and copying in the background; engine reconciliation on the calling thread (UI).
         var changed = await Task.Run(() =>
         {
             var any = false;
             foreach (var e in ExtensionLibrary.Entries.Where(e => e.IsDev && (onlyId == null || e.Id == onlyId)).ToList())
             {
                 try { any |= ExtensionLibrary.RefreshUnpacked(e); }
-                catch (Exception ex) { Journal.Log(new Exception("Распакованное расширение «" + e.Name + "» не обновилось: " + ex.Message, ex)); }
+                catch (Exception ex) { Journal.Log(new Exception("Unpacked extension \"" + e.Name + "\" was not updated: " + ex.Message, ex)); }
             }
             return any;
         });

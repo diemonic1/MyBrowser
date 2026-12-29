@@ -1,25 +1,25 @@
 namespace MyBrowser;
 
 /// <summary>
-/// Какие расширения работают в инкогнито: включённые в открытом профиле, с галочкой «Разрешить в режиме инкогнито». У сессии свой движок и
-/// свой список состояний — в состояния профиля она ничего не пишет.
+/// Which extensions work in incognito: those enabled in the open profile with the "Allow in incognito" checkbox. A session has its own engine and
+/// its own list of states: it writes nothing into the profile's states.
 /// </summary>
 public static class IncognitoExtensions
 {
-    /// <param name="forbids">Расширение само запрещает инкогнито (<see cref="ManifestInfo.ForbidsIncognito"/>).</param>
+    /// <param name="forbids">The extension itself forbids incognito (<see cref="ManifestInfo.ForbidsIncognito"/>).</param>
     public static bool IsAllowed(ExtensionProfileState? state, bool forbids) => state is { Enabled: true, Hidden: false, Incognito: true } && !forbids;
 
     /// <summary>
-    /// Есть ли чему работать: от этого зависит, как сессия хранит страницы (<see cref="IncognitoFolders.Choose"/>). Все расширения отключены
-    /// переключателем менеджера — нечему.
+    /// Whether there is anything to run: how the session stores pages depends on it (<see cref="IncognitoFolders.Choose"/>). All extensions turned off
+    /// with the manager's switch: nothing to run.
     /// </summary>
-    /// <param name="profile">Открытый профиль; null — профиля сейчас нет.</param>
-    /// <param name="forbids">По id расширения библиотеки; null — расширения в библиотеке нет.</param>
+    /// <param name="profile">Open profile; null: there is no profile now.</param>
+    /// <param name="forbids">By library extension id; null: the extension is not in the library.</param>
     public static bool AnyAllowed(ProfileData? profile, Func<string, bool?> forbids) =>
         profile is { ExtensionsPaused: false } && profile.Extensions.Any(x => forbids(x.Key) is { } f && IsAllowed(x.Value, f));
 
-    /// <summary>Что должно быть в заготовке инкогнито профиля: разрешённые расширения и их нынешние копии.</summary>
-    /// <param name="folderOf">Копия расширения в библиотеке (<see cref="ExtensionEntry.Folder"/>); null — расширения в библиотеке нет.</param>
+    /// <summary>What must be in the profile's incognito template: the allowed extensions and their current copies.</summary>
+    /// <param name="folderOf">Copy of the extension in the library (<see cref="ExtensionEntry.Folder"/>); null: the extension is not in the library.</param>
     public static Dictionary<string, string> Wanted(ProfileData profile, Func<string, bool?> forbids, Func<string, string?> folderOf)
     {
         var wanted = new Dictionary<string, string>();
@@ -29,11 +29,11 @@ public static class IncognitoExtensions
     }
 
     /// <summary>
-    /// Приводит состояния сессии к профилю: разрешённые включены, остальные из движка убираются вместе с данными. Какая копия расширения
-    /// загружена (<see cref="ExtensionProfileState.Folder"/>), сессия помнит сама.
+    /// Brings the session states in line with the profile: allowed ones are enabled, the others are removed from the engine together with data. The session
+    /// itself remembers which copy of an extension is loaded (<see cref="ExtensionProfileState.Folder"/>).
     /// </summary>
-    /// <param name="profile">Открытый профиль; null — профиля сейчас нет, не разрешено ничего.</param>
-    /// <returns>Что-то поменялось.</returns>
+    /// <param name="profile">Open profile; null: there is no profile now, nothing is allowed.</param>
+    /// <returns>Something changed.</returns>
     public static bool Apply(Dictionary<string, ExtensionProfileState> session, ProfileData? profile, Func<string, bool?> forbids)
     {
         var changed = false;

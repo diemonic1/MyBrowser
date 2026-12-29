@@ -5,23 +5,23 @@ using System.Runtime.InteropServices;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Звук страниц играет не MyBrowser.exe, а служебный процесс движка WebView2 (msedgewebview2.exe, «AudioService») —
-/// внук нашей программы: MyBrowser → движок → звук. Отсюда две беды, которые здесь исправляются:
+/// Page sound is played not by MyBrowser.exe but by a helper process of the WebView2 engine (msedgewebview2.exe, "AudioService"),
+/// a grandchild of our program: MyBrowser → engine → sound. Hence two problems fixed here:
 /// <list type="bullet">
-/// <item>В микшере громкости Windows этот звук виден безымянным процессом движка. Его сеансам ставятся имя и значок MyBrowser.</item>
-/// <item>Программы, которые ищут звук по окну на панели задач (например, мод Windhawk «Taskbar Volume Control Per-App»:
-/// громкость колесом по кнопке на панели задач), ищут сеанс у процесса окна или у его прямого дочернего процесса
-/// и наш не находят. Поэтому у самой программы есть свой беззвучный сеанс-«пульт»: его громкость и выключение звука
-/// переносятся на звук движка, а изменения звука движка (в микшере) — обратно на «пульт».</item>
+/// <item>In the Windows volume mixer this sound shows as a nameless engine process. Its sessions get the MyBrowser name and icon.</item>
+/// <item>Programs that look for sound by the taskbar window (for example the Windhawk mod "Taskbar Volume Control Per-App":
+/// wheel volume over a taskbar button) look for a session of the window's process or its direct child
+/// and do not find ours. So the program itself has its own silent "remote" session: its volume and mute
+/// are applied to the engine sound, and changes of the engine sound (in the mixer) back to the "remote".</item>
 /// </list>
-/// Сеанс движка появляется, когда страница впервые заиграет звук, и может пересоздаваться — поэтому проверяем раз в несколько секунд.
+/// The engine session appears when a page first plays sound and may be recreated, so we check every few seconds.
 /// </summary>
 public static class AudioSessions
 {
-    /// <summary>Сеанс «пульта» — постоянный, чтобы Windows помнила его громкость между запусками.</summary>
+    /// <summary>The "remote" session is permanent so that Windows remembers its volume between runs.</summary>
     private static readonly Guid ProxySession = new("6D0C4B7E-3F1A-4E8B-9C55-2A7B1E4D9F01");
 
-    /// <summary>Метка своих изменений громкости: на них не отвечаем, иначе синхронизация зациклится.</summary>
+    /// <summary>Mark of our own volume changes: we do not respond to them, or synchronization would loop.</summary>
     private static Guid _syncContext = new("B3E2A9C4-71D5-4F0E-8A16-5C9D3E7F2B48");
 
     private static readonly object Gate = new();
@@ -29,14 +29,14 @@ public static class AudioSessions
     private static int _busy;
     private static string? _icon;
 
-    // «Пульт» на устройстве вывода по умолчанию.
+    // The "remote" on the default output device.
     private static string? _proxyDevice;
     private static IAudioClient? _proxyClient;
     private static IAudioSessionControl2? _proxyControl;
     private static ISimpleAudioVolume? _proxyVolume;
     private static SessionEvents? _proxyEvents;
 
-    /// <summary>Сеансы движка, за громкостью которых следим (ключ — идентификатор экземпляра сеанса).</summary>
+    /// <summary>Engine sessions whose volume we watch (the key is the session instance identifier).</summary>
     private static readonly Dictionary<string, Tracked> EngineSessions = new();
 
     private sealed record Tracked(IAudioSessionControl2 Control, ISimpleAudioVolume Volume, SessionEvents Events);
@@ -48,7 +48,7 @@ public static class AudioSessions
 
     private static void Tick()
     {
-        // Таймер — в пуле потоков (COM MTA), окна программы не ждут.
+        // The timer is on the thread pool (COM MTA), the program's windows do not wait.
         if (Interlocked.Exchange(ref _busy, 1) == 1) return;
         try
         {
@@ -64,11 +64,11 @@ public static class AudioSessions
                 finally { Marshal.ReleaseComObject(enumerator); }
             }
         }
-        catch (Exception ex) { LogOnce("Звуковые сеансы: " + ex.Message); }
+        catch (Exception ex) { LogOnce("Audio sessions: " + ex.Message); }
         finally { _busy = 0; }
     }
 
-    // ───────────────────────────── «пульт» ─────────────────────────────
+    // ───────────────────────────── the "remote" ─────────────────────────────
 
     private static void EnsureProxy(IMMDeviceEnumerator enumerator)
     {
@@ -85,18 +85,18 @@ public static class AudioSessions
             if (client.GetMixFormat(out var format) != 0) { Marshal.ReleaseComObject(client); return; }
             try
             {
-                // Поток только создаётся и никогда не запускается: звука нет, а сеанс с громкостью — есть.
+                // The stream is only created and never started: there is no sound, but there is a session with a volume.
                 var session = ProxySession;
                 var hr = client.Initialize(0 /* SHARED */, 0, 10_000_000, 0, format, ref session);
-                if (hr != 0) { LogOnce($"Сеанс-пульт звука не создан: 0x{hr:X8}"); Marshal.ReleaseComObject(client); return; }
+                if (hr != 0) { LogOnce($"Audio remote session not created: 0x{hr:X8}"); Marshal.ReleaseComObject(client); return; }
             }
             finally { Marshal.FreeCoTaskMem(format); }
 
-            var controlIid = new Guid("F4B1A599-7266-4319-A8CA-E70ACB11E8CD"); // IAudioSessionControl; «2» получаем приведением
+            var controlIid = new Guid("F4B1A599-7266-4319-A8CA-E70ACB11E8CD"); // IAudioSessionControl; "2" is obtained by casting
             var volumeIid = typeof(ISimpleAudioVolume).GUID;
             if (client.GetService(ref controlIid, out var c) != 0 || client.GetService(ref volumeIid, out var v) != 0)
             {
-                LogOnce("Сеанс-пульт звука: нет доступа к громкости");
+                LogOnce("Audio remote session: no access to volume");
                 Marshal.ReleaseComObject(client);
                 return;
             }
@@ -113,7 +113,7 @@ public static class AudioSessions
             _proxyEvents = new SessionEvents(fromProxy: true);
             _proxyControl.RegisterAudioSessionNotification(_proxyEvents);
 
-            // Новое устройство — звук движка подстраивается под громкость «пульта» на нём.
+            // A new device: the engine sound adjusts to the volume of the "remote" on it.
             foreach (var t in EngineSessions.Values) CopyFromProxy(t.Volume);
         }
         finally { Marshal.ReleaseComObject(device); }
@@ -121,7 +121,7 @@ public static class AudioSessions
 
     private static readonly HashSet<string> Logged = new();
 
-    /// <summary>Сбой — в errors.log, но каждый только раз: проверка идёт каждые несколько секунд.</summary>
+    /// <summary>A failure goes to errors.log, but each only once: the check runs every few seconds.</summary>
     private static void LogOnce(string message)
     {
         if (Logged.Add(message)) Journal.Log(new Exception(message));
@@ -129,9 +129,9 @@ public static class AudioSessions
 
     private static void ReleaseProxy()
     {
-        try { if (_proxyControl != null && _proxyEvents != null) _proxyControl.UnregisterAudioSessionNotification(_proxyEvents); } catch { /* устройство пропало */ }
+        try { if (_proxyControl != null && _proxyEvents != null) _proxyControl.UnregisterAudioSessionNotification(_proxyEvents); } catch { /* the device is gone */ }
         foreach (var o in new object?[] { _proxyVolume, _proxyControl, _proxyClient })
-            if (o != null) try { Marshal.ReleaseComObject(o); } catch { /* уже отпущен */ }
+            if (o != null) try { Marshal.ReleaseComObject(o); } catch { /* already released */ }
         _proxyVolume = null;
         _proxyControl = null;
         _proxyClient = null;
@@ -149,10 +149,10 @@ public static class AudioSessions
             target.SetMasterVolume(level, ref _syncContext);
             target.SetMute(mute, ref _syncContext);
         }
-        catch { /* сеанс закрылся */ }
+        catch { /* the session closed */ }
     }
 
-    // ───────────────────────────── сеансы движка ─────────────────────────────
+    // ───────────────────────────── engine sessions ─────────────────────────────
 
     private static void TrackEngineSessions(IMMDeviceEnumerator enumerator)
     {
@@ -177,9 +177,9 @@ public static class AudioSessions
         {
             var t = EngineSessions[key];
             EngineSessions.Remove(key);
-            try { t.Control.UnregisterAudioSessionNotification(t.Events); } catch { /* сеанс закрылся */ }
-            try { Marshal.ReleaseComObject(t.Volume); } catch { /* уже отпущен */ }
-            try { Marshal.ReleaseComObject(t.Control); } catch { /* уже отпущен */ }
+            try { t.Control.UnregisterAudioSessionNotification(t.Events); } catch { /* the session closed */ }
+            try { Marshal.ReleaseComObject(t.Volume); } catch { /* already released */ }
+            try { Marshal.ReleaseComObject(t.Control); } catch { /* already released */ }
         }
     }
 
@@ -205,7 +205,7 @@ public static class AudioSessions
                         if (s.GetDisplayName(out var name) == 0 && name != AppIdentity.Name) s.SetDisplayName(AppIdentity.Name, ref empty);
                         if (_icon != null && s.GetIconPath(out var icon) == 0 && !string.Equals(icon, _icon, StringComparison.OrdinalIgnoreCase))
                             s.SetIconPath(_icon, ref empty);
-                        // Одна группа с «пультом»: классический микшер показывает их одной строкой.
+                        // One group with the "remote": the classic mixer shows them as one row.
                         var group = ProxySession;
                         if (s.GetGroupingParam(out var current) == 0 && current != group) s.SetGroupingParam(ref group, ref empty);
 
@@ -227,10 +227,10 @@ public static class AudioSessions
         finally { Marshal.ReleaseComObject(manager); }
     }
 
-    /// <summary>Громкость поменяли снаружи (колесом, в микшере) — переносим на остальные наши сеансы.</summary>
+    /// <summary>The volume was changed from outside (wheel, mixer): apply it to our other sessions.</summary>
     private static void OnVolumeChanged(bool fromProxy, float level, bool mute)
     {
-        // Уведомления приходят в потоке звуковой службы — отвечаем из пула, не задерживая её.
+        // Notifications arrive on the audio service thread: answer from the pool without delaying it.
         ThreadPool.QueueUserWorkItem(_ =>
         {
             lock (Gate)
@@ -249,10 +249,10 @@ public static class AudioSessions
                             t.Volume.SetMasterVolume(level, ref _syncContext);
                             t.Volume.SetMute(mute, ref _syncContext);
                         }
-                        catch { /* сеанс закрылся */ }
+                        catch { /* the session closed */ }
                     }
                 }
-                catch (Exception ex) { Debug.WriteLine("Синхронизация громкости: " + ex.Message); }
+                catch (Exception ex) { Debug.WriteLine("Volume synchronization: " + ex.Message); }
             }
         });
     }
@@ -275,7 +275,7 @@ public static class AudioSessions
         public int OnSessionDisconnected(int reason) => 0;
     }
 
-    /// <summary>Процессы движка, запущенные нашей программой (дети и их дети).</summary>
+    /// <summary>Engine processes started by our program (children and their children).</summary>
     private static HashSet<uint> OurDescendants()
     {
         var parents = new Dictionary<uint, uint>();
@@ -294,7 +294,7 @@ public static class AudioSessions
         var result = new HashSet<uint>();
         foreach (var (pid, parent) in parents)
         {
-            // Цепочка родителей до нашей программы (звуковой процесс — внук: программа → движок → звук).
+            // Chain of parents up to our program (the audio process is a grandchild: program → engine → sound).
             var p = parent;
             for (var depth = 0; depth < 4; depth++)
             {

@@ -9,40 +9,40 @@ public class BookmarkTests
         return store;
     }
 
-    /// <summary>Дерево одной строкой: «a, Папка[b, c]».</summary>
+    /// <summary>The tree as one line: "a, Folder[b, c]".</summary>
     private static string Show(IEnumerable<BookmarkNode> nodes) =>
         string.Join(", ", nodes.Select(n => n.IsFolder ? $"{n.Title}[{Show(n.Children!)}]" : n.Title));
 
     private static BookmarkNode Link(string title) => BookmarkNode.Link(title, "https://" + title + ".ru/");
 
     [Fact]
-    public void Сохраняются_и_читаются_снова()
+    public void Saved_and_read_again()
     {
         var folder = TestData.NewFolder();
         var store = Open(folder);
-        store.Replace([Link("a"), BookmarkNode.Folder("Папка", [Link("b")])]);
+        store.Replace([Link("a"), BookmarkNode.Folder("Folder", [Link("b")])]);
         var again = Open(folder);
-        Assert.Equal("a, Папка[b]", Show(again.Bar));
+        Assert.Equal("a, Folder[b]", Show(again.Bar));
         Assert.Equal(store.Bar[0].Id, again.Bar[0].Id);
     }
 
     [Fact]
-    public void Испорченный_файл_закладок_читается_из_резервной_копии()
+    public void Broken_bookmarks_file_is_read_from_the_backup()
     {
         var folder = TestData.NewFolder();
         var store = Open(folder);
-        store.Replace([Link("старая")]);
-        store.Replace([Link("новая")]);
-        File.WriteAllText(Path.Combine(folder, "bookmarks.json"), "[{обрыв");
-        Assert.Equal("старая", Show(Open(folder).Bar));
+        store.Replace([Link("old")]);
+        store.Replace([Link("new")]);
+        File.WriteAllText(Path.Combine(folder, "bookmarks.json"), "[{cut off");
+        Assert.Equal("old", Show(Open(folder).Bar));
     }
 
     [Fact]
-    public void Поиск_по_адресу_не_смотрит_на_якорь_и_косую_черту()
+    public void Search_by_address_ignores_the_anchor_and_the_slash()
     {
         var store = Open();
-        store.Replace([BookmarkNode.Folder("П", [BookmarkNode.Link("a", "https://a.ru/x/")])]);
-        Assert.Equal("a", store.FindByUrl("https://A.ru/x#низ")?.Title);
+        store.Replace([BookmarkNode.Folder("F", [BookmarkNode.Link("a", "https://a.ru/x/")])]);
+        Assert.Equal("a", store.FindByUrl("https://A.ru/x#bottom")?.Title);
         Assert.Null(store.FindByUrl("https://a.ru/y"));
         Assert.Null(store.FindByUrl(null));
         store.Bar[0].Children![0].Url = "https://b.ru/";
@@ -52,67 +52,67 @@ public class BookmarkTests
     }
 
     [Fact]
-    public void Перенос_внутри_панели_и_в_папку()
+    public void Move_within_the_bar_and_into_a_folder()
     {
         var store = Open();
-        var (a, b, c, folder) = (Link("a"), Link("b"), Link("c"), BookmarkNode.Folder("П"));
+        var (a, b, c, folder) = (Link("a"), Link("b"), Link("c"), BookmarkNode.Folder("F"));
         store.Replace([a, b, c, folder]);
         store.Move(a, store.Bar, 3);
-        Assert.Equal("b, c, a, П[]", Show(store.Bar));
+        Assert.Equal("b, c, a, F[]", Show(store.Bar));
         store.Move(c, folder.Children!, 99);
-        Assert.Equal("b, a, П[c]", Show(store.Bar));
+        Assert.Equal("b, a, F[c]", Show(store.Bar));
         store.Remove(c);
-        Assert.Equal("b, a, П[]", Show(store.Bar));
+        Assert.Equal("b, a, F[]", Show(store.Bar));
     }
 
     [Fact]
-    public void Папку_нельзя_положить_в_саму_себя()
+    public void Folder_cannot_be_put_into_itself()
     {
         var store = Open();
-        var inner = BookmarkNode.Folder("Внутри");
-        var outer = BookmarkNode.Folder("Снаружи", [inner]);
+        var inner = BookmarkNode.Folder("Inner");
+        var outer = BookmarkNode.Folder("Outer", [inner]);
         store.Replace([outer]);
         store.Move(outer, outer.Children!, 0);
         store.Move(outer, inner.Children!, 0);
-        Assert.Equal("Снаружи[Внутри[]]", Show(store.Bar));
+        Assert.Equal("Outer[Inner[]]", Show(store.Bar));
     }
 
     [Fact]
-    public void Повторный_импорт_заменяет_прежний_и_сохраняет_Id()
+    public void Repeated_import_replaces_the_previous_one_and_keeps_Id()
     {
         var store = Open();
-        store.Replace([Link("моя")]);
+        store.Replace([Link("mine")]);
         store.ImportFrom("Chrome", [Link("a"), Link("b")]);
         var id = store.Bar[0].Id;
         Assert.Equal(2, store.ImportFrom("Chrome", [Link("a"), Link("c")]));
-        Assert.Equal("a, c, моя", Show(store.Bar));
+        Assert.Equal("a, c, mine", Show(store.Bar));
         Assert.Equal(id, store.Bar[0].Id);
         store.ImportFrom("Edge", [Link("d")]);
-        Assert.Equal("d, a, c, моя", Show(store.Bar));
+        Assert.Equal("d, a, c, mine", Show(store.Bar));
     }
 
     [Fact]
-    public void Свои_закладки_в_импортированной_папке_не_пропадают()
+    public void Own_bookmarks_in_an_imported_folder_are_not_lost()
     {
         var store = Open();
-        store.ImportFrom("Chrome", [BookmarkNode.Folder("П", [Link("a")])]);
-        store.Bar[0].Children!.Add(Link("моя"));
+        store.ImportFrom("Chrome", [BookmarkNode.Folder("F", [Link("a")])]);
+        store.Bar[0].Children!.Add(Link("mine"));
         store.ImportFrom("Chrome", [Link("b")]);
-        Assert.Equal("b, П[моя]", Show(store.Bar));
+        Assert.Equal("b, F[mine]", Show(store.Bar));
     }
 
     [Fact]
-    public void Экспорт_в_HTML_читается_обратно()
+    public void HTML_export_is_read_back()
     {
         var file = Path.Combine(TestData.NewFolder(), "b.html");
-        BookmarkTransfer.ExportHtml([BookmarkNode.Link("A & <B> \"в\"", "https://a.ru/?x=1&y=2"), BookmarkNode.Folder("П", [Link("b"), BookmarkNode.Folder("Пусто")]), Link("c")], file);
+        BookmarkTransfer.ExportHtml([BookmarkNode.Link("A & <B> \"é\"", "https://a.ru/?x=1&y=2"), BookmarkNode.Folder("F", [Link("b"), BookmarkNode.Folder("Empty")]), Link("c")], file);
         var back = BookmarkTransfer.ImportHtml(file);
-        Assert.Equal("A & <B> \"в\", П[b, Пусто[]], c", Show(back));
+        Assert.Equal("A & <B> \"é\", F[b, Empty[]], c", Show(back));
         Assert.Equal("https://a.ru/?x=1&y=2", back[0].Url);
     }
 
     [Fact]
-    public void HTML_закладок_из_других_браузеров()
+    public void Bookmarks_HTML_from_other_browsers()
     {
         var file = TestData.NewFile("b.html", """
             <!DOCTYPE NETSCAPE-Bookmark-file-1>
@@ -120,7 +120,7 @@ public class BookmarkTests
                 <DT><H3 ADD_DATE="1" PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
                 <DL><p>
                     <DT><A HREF="https://a.ru/" ADD_DATE="1" ICON="data:image/png;base64,AA==">a</A>
-                    <DT><H3>П</H3>
+                    <DT><H3>F</H3>
                     <DL><p>
                         <DT><A HREF="https://b.ru/">b</A>
                     </DL><p>
@@ -128,18 +128,18 @@ public class BookmarkTests
                 <DT><A HREF="https://c.ru/">c</A>
             </DL><p>
             """);
-        Assert.Equal("a, П[b], Другие закладки[c]", Show(BookmarkTransfer.ImportHtml(file)));
-        Assert.Empty(BookmarkTransfer.ImportHtml(TestData.NewFile("page.html", "<html><body><a href=\"https://a.ru/\">не закладки</a></body></html>")));
+        Assert.Equal("a, F[b], Другие закладки[c]", Show(BookmarkTransfer.ImportHtml(file)));
+        Assert.Empty(BookmarkTransfer.ImportHtml(TestData.NewFile("page.html", "<html><body><a href=\"https://a.ru/\">not bookmarks</a></body></html>")));
     }
 
     [Fact]
-    public void Закладки_Chrome_вместе_с_другими()
+    public void Chrome_bookmarks_together_with_the_other_ones()
     {
         var file = TestData.NewFile("Bookmarks", """
-            {"roots":{"bookmark_bar":{"children":[{"type":"url","name":"a","url":"https://a.ru/"},{"type":"folder","name":"П","children":[{"type":"url","name":"b","url":"https://b.ru/"}]},{"type":"url","name":"без адреса"}]},
+            {"roots":{"bookmark_bar":{"children":[{"type":"url","name":"a","url":"https://a.ru/"},{"type":"folder","name":"F","children":[{"type":"url","name":"b","url":"https://b.ru/"}]},{"type":"url","name":"no address"}]},
             "other":{"children":[{"type":"url","name":"c","url":"https://c.ru/"}]}}}
             """);
-        Assert.Equal("a, П[b], Другие закладки[c]", Show(BookmarkTransfer.ReadChromium(file)));
+        Assert.Equal("a, F[b], Другие закладки[c]", Show(BookmarkTransfer.ReadChromium(file)));
         Assert.ThrowsAny<Exception>(() => BookmarkTransfer.ReadChromium(TestData.NewFile("Bookmarks", "{}")));
     }
 }
@@ -154,27 +154,27 @@ public class HistoryTests
     }
 
     [Fact]
-    public void Та_же_страница_подряд_не_дублируется()
+    public void Same_page_in_a_row_is_not_duplicated()
     {
         var h = Open();
-        h.Record("https://a.ru/", "А", null);
-        h.Record("https://b.ru/", "Б", "site");
+        h.Record("https://a.ru/", "A", null);
+        h.Record("https://b.ru/", "B", "site");
         h.Record("https://a.ru/", "", null);
         Assert.Equal(["https://a.ru/", "https://b.ru/"], h.Items.Select(x => x.Url));
-        Assert.Equal("А", h.Items[0].Title); // пустой заголовок прежний не затирает
+        Assert.Equal("A", h.Items[0].Title); // an empty title does not overwrite the previous one
         Assert.Equal("site", h.Items[1].SiteId);
     }
 
     [Fact]
-    public void Служебные_страницы_в_историю_не_попадают()
+    public void Internal_pages_do_not_get_into_history()
     {
         var h = Open();
-        foreach (var url in new[] { "about:blank", "mybrowser://settings", "file:///C:/a.html", "data:text/html,x", "ерунда" }) h.Record(url, "x", null);
+        foreach (var url in new[] { "about:blank", "mybrowser://settings", "file:///C:/a.html", "data:text/html,x", "nonsense" }) h.Record(url, "x", null);
         Assert.Empty(h.Items);
     }
 
     [Fact]
-    public void Хранится_не_больше_пяти_тысяч()
+    public void No_more_than_five_thousand_are_kept()
     {
         var h = Open();
         for (var i = 0; i < 5003; i++) h.Record("https://a.ru/" + i, "", null);
@@ -183,22 +183,22 @@ public class HistoryTests
     }
 
     [Fact]
-    public void Записывается_читается_и_очищается()
+    public void Recorded_read_and_cleared()
     {
         var folder = TestData.NewFolder();
         var h = Open(folder);
         h.Record("https://a.ru/", "", null);
-        h.UpdateTitle("https://a.ru/", "Заголовок");
+        h.UpdateTitle("https://a.ru/", "Title");
         h.Flush();
         var again = Open(folder);
-        Assert.Equal("Заголовок", again.Items.Single().Title);
+        Assert.Equal("Title", again.Items.Single().Title);
         Assert.Equal(h.Items[0].Id, again.Items[0].Id);
         again.Clear();
         Assert.Empty(Open(folder).Items);
     }
 
     [Fact]
-    public void Старые_записи_получают_постоянные_Id()
+    public void Old_entries_get_permanent_Ids()
     {
         var folder = TestData.NewFolder();
         TestData.WriteText(folder, "history.json", """[{"Url":"https://example.com/","TimeUtc":"2026-01-02T03:04:05Z"},{"Url":"https://example.com/","TimeUtc":"2026-01-02T03:04:05Z"}]""");
@@ -208,7 +208,7 @@ public class HistoryTests
     }
 
     [Fact]
-    public void Заголовок_дня()
+    public void Day_heading()
     {
         Assert.Equal("Сегодня", BrowsingHistory.DayText(DateTime.UtcNow));
         Assert.Equal("Вчера", BrowsingHistory.DayText(DateTime.Today.AddDays(-1).AddHours(12).ToUniversalTime()));

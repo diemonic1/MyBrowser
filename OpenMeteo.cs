@@ -5,25 +5,25 @@ using System.Text.Json.Nodes;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Погода для табло с Open-Meteo.com: без ключа, только для некоммерческого использования, данные — CC BY 4.0
-/// (ссылки на источник — на вкладке «Погода» в настройках табло). Уходят только координаты выбранного города и название при поиске.
-/// Вызывать в потоке интерфейса; ошибок не бросает: null — не ответили.
+/// Weather for the tablo from Open-Meteo.com: no key, non-commercial use only, data is CC BY 4.0
+/// (links to the source are on the "Weather" tab of the tablo settings). Only the chosen city's coordinates and the name being searched are sent.
+/// Call on the UI thread; throws no errors: null means no answer.
 /// </summary>
 public static class OpenMeteo
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8), MaxResponseContentBufferSize = 200_000, DefaultRequestHeaders = { { "User-Agent", "MyBrowser" } } };
 
-    /// <summary>Столько погода считается свежей — как FRESH в tablo.js.</summary>
+    /// <summary>Weather counts as fresh this long, same as FRESH in tablo.js.</summary>
     private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(30);
 
-    /// <summary>Последние ответы и запросы в пути: табло в нескольких вкладках и окнах спрашивает один раз.</summary>
+    /// <summary>Latest answers and requests in flight: tablos in several tabs and windows ask once.</summary>
     private static readonly Dictionary<string, (DateTimeOffset At, Task<JsonObject?> Answer)> Asked = new();
 
-    /// <summary>{ celsius, code (WMO), isDay, at (мс) }.</summary>
+    /// <summary>{ celsius, code (WMO), isDay, at (ms) }.</summary>
     public static async Task<JsonObject?> WeatherAsync(double latitude, double longitude)
     {
         if (!(Math.Abs(latitude) <= 90 && Math.Abs(longitude) <= 180)) return null;
-        // Точности около километра достаточно.
+        // About a kilometer of precision is enough.
         var place = string.Create(CultureInfo.InvariantCulture, $"latitude={latitude:0.00}&longitude={longitude:0.00}");
         var now = DateTimeOffset.UtcNow;
         if (!Asked.TryGetValue(place, out var known) || known.At > now || now - known.At >= Fresh)
@@ -39,10 +39,10 @@ public static class OpenMeteo
     private static async Task<JsonObject?> AskAsync(string place, DateTimeOffset now)
     {
         try { return await FetchWeatherAsync(place, now); }
-        catch { return null; /* нет сети или ответили не тем */ }
+        catch { return null; /* no network or a wrong reply */ }
     }
 
-    /// <summary>Сам запрос погоды: сбой — исключение (по нему Tests называют причину).</summary>
+    /// <summary>The weather request itself: failure is an exception (Tests use it to name the cause).</summary>
     internal static async Task<JsonObject> FetchWeatherAsync(string place, DateTimeOffset now)
     {
         var o = JsonNode.Parse(await Http.GetStringAsync("https://api.open-meteo.com/v1/forecast?" + place + "&current=temperature_2m,weather_code,is_day"))!["current"]!;
@@ -55,14 +55,14 @@ public static class OpenMeteo
         };
     }
 
-    /// <summary>Города по названию: [{ name, region, lat, lon }]. Одна буква не ищется; ничего не нашлось — пустой список.</summary>
+    /// <summary>Cities by name: [{ name, region, lat, lon }]. One letter is not searched; nothing found means an empty list.</summary>
     public static async Task<JsonArray?> CitiesAsync(string name)
     {
         try { return await FetchCitiesAsync(name); }
         catch { return null; }
     }
 
-    /// <summary>Сам поиск города: сбой — исключение.</summary>
+    /// <summary>The city search itself: failure is an exception.</summary>
     internal static async Task<JsonArray> FetchCitiesAsync(string name)
     {
         var o = JsonNode.Parse(await Http.GetStringAsync("https://geocoding-api.open-meteo.com/v1/search?count=8&language=" + L.Web + "&name=" + Uri.EscapeDataString(name)));

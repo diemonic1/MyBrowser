@@ -1,7 +1,7 @@
 "use strict";
 
 /* =========================================================
-   УТИЛИТЫ
+   UTILITIES
 ========================================================= */
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -11,11 +11,11 @@ const el = (tag, cls, text) => {
   if (text != null) e.textContent = text;
   return e;
 };
-// Тексты — ключи tablo.* из Locales/<язык>.json, их вписывает в страницу TabloPage.cs. Подстановка: T("ключ", { имя: значение }).
+// Texts are tablo.* keys from Locales/<language>.json, TabloPage.cs writes them into the page. Substitution: T("key", { name: value }).
 let TEXTS = {};
 try { TEXTS = JSON.parse($("#mb-texts").textContent); } catch {}
 const LANG = document.documentElement.lang;
-const CLOCK = $("#mb-texts")?.dataset.clock || "h23"; // h23 или h12, как у остальной программы
+const CLOCK = $("#mb-texts")?.dataset.clock || "h23"; // h23 or h12, like the rest of the program
 function parts(key, values) {
   let text = TEXTS[key] ?? key;
   if (typeof text === "object") text = text[new Intl.PluralRules(text["@"]).select(Number(values.count))] ?? text.other;
@@ -64,7 +64,7 @@ function deepMerge(base, over) {
 }
 
 /* =========================================================
-   ХРАНИЛИЩЕ ФАЙЛОВ (IndexedDB) — для обоев
+   FILE STORE (IndexedDB), for wallpapers
 ========================================================= */
 
 const idb = {
@@ -93,9 +93,9 @@ const idb = {
 };
 
 /* =========================================================
-   СВЯЗЬ С БРАУЗЕРОМ
-   Настройки и обои хранит MyBrowser в файлах профиля (TabloPage.cs): так они попадают в его экспорт и синхронизацию.
-   При открытии они уже вписаны в страницу (#mb-data), дальше — сообщения «mb:tablo|{json}».
+   CONNECTION WITH THE BROWSER
+   MyBrowser keeps settings and wallpaper in profile files (TabloPage.cs): this way they get into its export and sync.
+   On opening they are already written into the page (#mb-data), after that "mb:tablo|{json}" messages.
 ========================================================= */
 
 const host = window.chrome && window.chrome.webview;
@@ -122,15 +122,15 @@ const toBase64 = blob => new Promise((res, rej) => {
   fr.readAsDataURL(blob);
 });
 
-// настройки изменились в другом окне или на другом устройстве
+// settings changed in another window or on another device
 let waiting = null;
 function takeData(m) {
-  // поисковик и кнопки здесь не правят — ждать нечего
+  // the search engine and buttons are not edited here, nothing to wait for
   if (JSON.stringify(m.search) !== JSON.stringify(stored.search)) { stored.search = m.search; renderSearchButtons(); }
-  // открыта правка плитки или только что что-то поменяли здесь — подождёт: своя правка новее
+  // tile editing is open or something was just changed here: it waits, one's own edit is newer
   if (saveTimer || dlg.classList.contains("open")) { waiting = m; return; }
   waiting = null;
-  // нетронутый набор нового профиля уступил тому, что у профиля на других устройствах (Core/TabloDefaults.cs)
+  // the untouched set of a new profile gave way to the one the profile has on other devices (Core/TabloDefaults.cs)
   const dropped = !m.settings && stored.settings && !stored.settings.clock;
   stored = { settings: m.settings, wallpaper: m.wallpaper, search: m.search };
   if (dropped || m.settings && JSON.stringify(m.settings) !== JSON.stringify(S)) {
@@ -140,8 +140,8 @@ function takeData(m) {
   loadWallpaper();
 }
 
-// Раньше настройки лежали в самой странице (localStorage и IndexedDB). Один раз отдаём их браузеру;
-// сами старые записи не трогаем — это запасная копия.
+// Settings used to live in the page itself (localStorage and IndexedDB). Hand them to the browser once;
+// the old records themselves are not touched, they are a backup copy.
 async function moveOldSettings() {
   if (!host || stored.settings || !localStorage.getItem(LS_KEY)) return;
   if (S.wallpaper.custom) {
@@ -155,11 +155,11 @@ async function moveOldSettings() {
 }
 
 /* =========================================================
-   БРЕНДЫ: цвет плитки и логотип подставляются по адресу
+   BRANDS: tile color and logo are substituted by address
 ========================================================= */
 
-// re — проверяется по домену, rp — по «домен/путь» (для сервисов Яндекса на одном домене).
-// bg может быть градиентом, тогда bgc — его основной цвет для редактора.
+// re is checked against the domain, rp against "domain/path" (for Yandex services on one domain).
+// bg may be a gradient, then bgc is its main color for the editor.
 const YA = "(?:yandex\\.(?:ru|com|by|kz)|ya\\.ru)";
 const BRANDS = [
   { re: /(^|\.)(vk\.com|vk\.ru|vkontakte\.ru)$/, bg: "#1263BF", fg: "#ffffff", logo: "logo-vk.png", logoH: 38 },
@@ -178,7 +178,7 @@ const BRANDS = [
     word: [["lamoda"]], wf: "'Segoe UI',Arial,sans-serif", ww: 500, ws: 25 },
   { re: /(^|\.)dns-shop\.ru$/, bg: "#FC8507", fg: "#ffffff", label: false,
     word: [["DNS"]], wf: "'Arial Black',Arial,sans-serif", ww: 900, ws: 26, ls: "0.12em" },
-  // сервисы Яндекса
+  // Yandex services
   { rp: new RegExp(`^(market\\.${YA}|${YA}/market)`), bg: "#FF5226", fg: "#ffffff", logo: "icons/market.png", logoH: 42 },
   { rp: new RegExp(`^(images\\.${YA}|${YA}/images)`), bg: "linear-gradient(160deg,#FF8A73,#FFD3C9)", bgc: "#FFB3A3", fg: "#3A1A14",
     logo: "icons/images.png", logoH: 46 },
@@ -204,14 +204,14 @@ function brandFor(url) {
 }
 
 /* =========================================================
-   НАСТРОЙКИ ПО УМОЛЧАНИЮ
+   DEFAULT SETTINGS
 ========================================================= */
 
-// сами значения и стандартные плитки — в panel.js
+// the values and standard tiles themselves are in panel.js
 const DEFAULTS = PANEL.defaults;
 const withId = it => ({ ...it, id: uid(), ...(it.items && { items: it.items.map(withId) }) });
-const defaultItems = () => PANEL.items.map(withId); // у профиля нет своих настроек
-// «Вернуть стандартные» — набор языка, на котором программа сейчас (как TabloDefaults.Items)
+const defaultItems = () => PANEL.items.map(withId); // the profile has no settings of its own
+// "Restore defaults" is the set of the language the program is in now (like TabloDefaults.Items)
 const languageItems = () => ((PANEL.sets[LANG.split("-")[0]] || PANEL.sets["*"]).items || PANEL.items).map(withId);
 
 const LS_KEY = "tablo.settings.v2";
@@ -221,14 +221,14 @@ function loadSettings() {
   if (!saved) try { saved = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch {}
   S = deepMerge(clone(DEFAULTS), saved || {});
   if (!Array.isArray(S.items)) S.items = defaultItems();
-  // раньше поисковик и кнопки у табло были свои
+  // the tablo used to have its own search engine and buttons
   delete S.search.engine;
   delete S.search.buttons;
-  // старые сохранённые названия шрифтов переводим на встроенные Tablo Sans
+  // old saved font names are mapped to the built-in Tablo Sans
   for (const key of ["clock.font", "date.font", "search.font"]) {
     const v = getPath(S, key);
     if (typeof v === "string" && v.startsWith("Yandex Sans ")) setPath(S, key, v.replace(/^Yandex Sans /, "Tablo Sans "));
-    // Special Sans заменён на Special Sans Digits, а тот годится только для часов (то же — TabloPage.FixFonts)
+    // Special Sans was replaced by Special Sans Digits, which fits only the clock (same as TabloPage.FixFonts)
     const only = PANEL.fonts.find(f => f[0] === v)?.[2];
     if (v === "Special Sans" || only && only !== key) setPath(S, key, getPath(DEFAULTS, key));
   }
@@ -251,7 +251,7 @@ function flushSave() {
 window.addEventListener("pagehide", flushSave);
 
 /* =========================================================
-   ШРИФТЫ
+   FONTS
 ========================================================= */
 
 const FONTS = [
@@ -267,18 +267,18 @@ const FONTS = [
   { name: "Unbounded", g: "wght@200..900" }, { name: "Playfair Display", g: "wght@400..900" },
   { name: "JetBrains Mono", g: "wght@100..800" }, { name: "Orbitron", g: "wght@400..900" },
   { name: "Lobster", g: "" }, { name: "Russo One", g: "" }, { name: "Press Start 2P", g: "" },
-  // Tablo Sans — встроенные шрифты из папки fonts, все начертания Text и Display
+  // Tablo Sans: built-in fonts from the fonts folder, all Text and Display weights
   ...[["Text", "Thin", 100], ["Text", "Light", 300], ["Text", "Regular", 400], ["Text", "Regular Italic", 400],
     ["Text", "Medium", 500], ["Text", "Bold", 700], ["Display", "Thin", 100], ["Display", "Light", 300],
     ["Display", "Regular", 400], ["Display", "Regular Italic", 400], ["Display", "Bold", 700],
   ].map(([kind, style, w]) => ({
     name: `Tablo Sans ${kind} ${style}`, w, bundled: true,
   })),
-  // Special Sans Digits — встроенный шрифт часов: только цифры и двоеточие, начертание одно
+  // Special Sans Digits: built-in clock font, only digits and colon, a single weight
   { name: "Special Sans Digits", w: 400, bundled: true },
 ];
 const loadedFonts = new Set();
-const missingFonts = new Set(); // выбраны, но в системе не установлены
+const missingFonts = new Set(); // selected but not installed in the system
 function updateFontHints() {
   document.querySelectorAll(".font-hint").forEach(h => {
     h.style.display = missingFonts.has(getPath(S, h.dataset.path)) ? "" : "none";
@@ -288,12 +288,12 @@ function ensureFont(name) {
   const f = FONTS.find(x => x.name === name);
   if (f && f.bundled && !loadedFonts.has(name)) {
     loadedFonts.add(name);
-    // @font-face объявлен в fonts/fonts.css — просим браузер загрузить начертание
+    // @font-face is declared in fonts/fonts.css, ask the browser to load the face
     document.fonts.load(`20px "${f.family || f.name}"`, "0").catch(() => {});
   }
   if (f && f.local && !loadedFonts.has(name)) {
     loadedFonts.add(name);
-    // отдельное семейство на каждое начертание: так работает и курсив
+    // a separate family for each face: this way italic works too
     const face = new FontFace(name, `local("${name}"), local("${f.local}")` + (f.file ? `, url("${f.file}")` : ""), { weight: "100 900" });
     document.fonts.add(face);
     face.load().catch(() => { missingFonts.add(name); updateFontHints(); });
@@ -310,18 +310,18 @@ function ensureFont(name) {
 }
 const fontInfo = n => FONTS.find(f => f.name === n) || { name: n };
 const fontStack = n => `"${fontInfo(n).family || n}","Segoe UI",Arial,sans-serif`;
-// у начертаний вроде «Roboto Thin» толщина задана самим шрифтом
+// for faces like "Roboto Thin" the weight is set by the font itself
 const fontWeight = (n, w) => fontInfo(n).w || w;
 
 /* =========================================================
-   ПРИМЕНЕНИЕ НАСТРОЕК
+   APPLYING SETTINGS
 ========================================================= */
 
 const shadowCss = o => o.shadowOpacity > 0
   ? `${o.shadowX}px ${o.shadowY}px ${o.shadowBlur}px ${hexToRgba(o.shadowColor, o.shadowOpacity)}`
   : "none";
 
-// Пропорции цифр шрифта в долях кегля: высота, толщина горизонтального штриха, базовая линия
+// Font digit proportions as fractions of the size: height, horizontal stroke thickness, baseline
 const digitCache = new Map();
 function digitMetrics(font, weight) {
   const key = weight + "|" + font;
@@ -332,7 +332,7 @@ function digitMetrics(font, weight) {
   const g = cv.getContext("2d", { willReadFrequently: true });
   g.font = `${weight} ${px}px ${font}`;
   const m = g.measureText("0");
-  // середина нуля по горизонтали попадает ровно на просматриваемый столбец
+  // the horizontal middle of the zero lands exactly on the column being examined
   g.fillText("0", W / 2 - (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, base);
   const col = g.getImageData(W / 2, 0, 1, H).data;
   let y = 0, stroke = 0;
@@ -347,8 +347,8 @@ function digitMetrics(font, weight) {
   return res;
 }
 
-// Сжатие часов по вертикали. Простой scaleY утоньшает горизонтальные штрихи,
-// поэтому их толщина возвращается копиями текста, сдвинутыми вверх и вниз.
+// Vertical squeeze of the clock. A plain scaleY thins the horizontal strokes,
+// so their thickness is restored with copies of the text shifted up and down.
 function applyClockHeight() {
   const c = S.clock, time = $("#time"), text = $("#timeText");
   const h = Math.min(1, Math.max(0.5, c.height / 100));
@@ -358,43 +358,43 @@ function applyClockHeight() {
     return;
   }
   const m = digitMetrics(fontStack(c.font), fontWeight(c.font, c.weight));
-  // у жирных начертаний штрих ограничен долей высоты, иначе просветы в 8 и 5 слипнутся
+  // for bold faces the stroke is limited to a share of the height, or the gaps in 8 and 5 merge
   const stroke = Math.min(m.stroke, Math.max(m.stroke * h, h * m.height * 0.22));
-  // масштаб с поправкой на добавленную толщину, чтобы итоговая высота была ровно h
+  // scale corrected for the added thickness so that the final height is exactly h
   const k = (h * m.height - stroke) / (m.height - m.stroke);
   const d = Math.max(0, (stroke - m.stroke * k) * c.size / 2 / k);
   const base = 0.55 * c.size + m.shift * c.size;
-  // копии идут с шагом не больше полпикселя, чтобы края штрихов не были ступенчатыми
+  // copies go at no more than half a pixel apart so that stroke edges are not stepped
   const n = Math.max(1, Math.ceil(d * k * 2)), copies = [];
   for (let i = 1; i <= n; i++) copies.push(`0 ${d * i / n}px 0 ${c.color}`, `0 ${-d * i / n}px 0 ${c.color}`);
   Object.assign(text.style, {
     transformOrigin: `0 ${base}px`,
     transform: `translateY(${-d * k}px) scaleY(${k})`,
-    // убирается только высота самих цифр, отступы над и под ними не меняются
+    // only the height of the digits is removed, margins above and below do not change
     margin: `${-m.height * c.size * (1 - h)}px 0 0`,
     textShadow: copies.join(","),
   });
-  // настоящая тень — фильтром снаружи, чтобы она не сжималась вместе с текстом
+  // a real shadow by a filter outside, so that it is not squeezed together with the text
   time.style.textShadow = "none";
   time.style.filter = c.shadowOpacity > 0
     ? `drop-shadow(${c.shadowX}px ${c.shadowY}px ${c.shadowBlur / 2}px ${hexToRgba(c.shadowColor, c.shadowOpacity)})`
     : "";
 }
-// веб-шрифт догрузился — пропорции нужно измерить заново
+// the web font finished loading: proportions must be measured again
 document.fonts.addEventListener("loadingdone", () => { digitCache.clear(); applyClockHeight(); });
 
 function applySettings() {
   const root = document.documentElement.style;
   const { clock: c, date: d, layout: lay, backing: bk, search: s, tiles: t, wallpaper: w } = S;
 
-  // обои
+  // wallpaper
   const dim = w.dim;
   $("#dim").style.background = dim >= 0 ? `rgba(0,0,0,${dim / 100})` : `rgba(255,255,255,${-dim / 100})`;
   const bg = $("#bg");
   bg.style.filter = w.blur ? `blur(${w.blur}px)` : "none";
   bg.style.inset = w.blur ? `-${w.blur * 2}px` : "0";
 
-  // часы
+  // clock
   ensureFont(c.font); ensureFont(d.font); ensureFont(s.font);
   const time = $("#time"), date = $("#date"), cw = $("#clockwrap");
   Object.assign(time.style, {
@@ -417,7 +417,7 @@ function applySettings() {
   renderWeather();
   keepWeather();
 
-  // подложка
+  // backing
   Object.assign(cw.style, bk.enabled ? {
     background: hexToRgba(bk.color, bk.opacity),
     backdropFilter: bk.blur ? `blur(${bk.blur}px)` : "none",
@@ -453,7 +453,7 @@ function applySettings() {
     cw.style.transform = tr.join(" ");
   }
 
-  // поиск
+  // search
   const sc = $("#searchContainer"), sb = $("#search");
   sc.style.display = s.show ? "" : "none";
   sc.style.width = s.width + "px";
@@ -470,7 +470,7 @@ function applySettings() {
   placeholderStyle.textContent = `.search-box::placeholder{color:${hexToRgba(s.color, .5)}}`;
   renderSearchButtons();
 
-  // плитки
+  // tiles
   root.setProperty("--tile-w", t.width + "px");
   root.setProperty("--tile-h", t.height + "px");
   root.setProperty("--tile-gap", t.gap + "px");
@@ -479,7 +479,7 @@ function applySettings() {
   root.setProperty("--fo-cols", t.folderCols);
   const links = $("#links");
   links.style.marginTop = t.marginTop + "px";
-  // ширина ряда считается только из плиток, поиск на неё не влияет
+  // the row width is computed from tiles only, search does not affect it
   links.style.width = `min(${t.perRow * t.width + (t.perRow - 1) * t.gap}px, calc(100vw - 32px))`;
   links.style.alignSelf = alignMap[t.align];
   links.style.justifyContent = alignMap[t.align];
@@ -487,14 +487,14 @@ function applySettings() {
 const placeholderStyle = document.head.appendChild(document.createElement("style"));
 
 /* =========================================================
-   ОБОИ
+   WALLPAPER
 ========================================================= */
 
 let wallpaperUrl = null;
 async function loadWallpaper() {
   let url = "back1.jpg";
   if (S.wallpaper.custom && stored.wallpaper) url = stored.wallpaper;
-  else if (S.wallpaper.custom && !stored.settings) { // ещё не переехали в браузер
+  else if (S.wallpaper.custom && !stored.settings) { // not moved to the browser yet
     try {
       const blob = await idb.get("wallpaper");
       if (blob) {
@@ -507,19 +507,19 @@ async function loadWallpaper() {
   $("#bg").style.backgroundImage = `url("${url}")`;
   const pv = $(".wp-preview");
   if (pv) pv.style.backgroundImage = `url("${url}")`;
-  // Браузер красит свою рамку по снимку страницы: сказать ему, когда обои готовы, иначе после медленной загрузки он снимет пустой фон.
+  // The browser colors its frame from a page snapshot: tell it when the wallpaper is ready, or after a slow load it snapshots an empty background.
   const img = new Image();
   img.src = url;
   img.decode().then(() => tell({ op: "shown" }), () => {});
 }
 
 /* =========================================================
-   ЧАСЫ
+   CLOCK
 ========================================================= */
 
 function updateClock() {
   const now = new Date();
-  // Без «AM» и «PM», как на экране телефона: в шрифтах часов есть только цифры.
+  // Without "AM" and "PM", as on a phone screen: clock fonts have digits only.
   $("#timeText").textContent = new Intl.DateTimeFormat(LANG, {
     hour: CLOCK === "h23" ? "2-digit" : "numeric", minute: "2-digit", second: S.clock.seconds ? "2-digit" : undefined, hourCycle: CLOCK,
   }).formatToParts(now).filter(p => p.type !== "dayPeriod").map(p => p.value).join("").trim();
@@ -533,13 +533,13 @@ function updateClock() {
 }
 
 /* =========================================================
-   ПОГОДА (Open-Meteo.com)
-   Спрашивает браузер (OpenMeteo.cs), раз в полчаса и только пока погоду видно. То же есть на телефоне: MyBrowserAndroid, docs/agents/WEATHER.md.
+   WEATHER (Open-Meteo.com)
+   The browser asks (OpenMeteo.cs), once per half hour and only while the weather is visible. The phone has the same: MyBrowserAndroid, docs/agents/WEATHER.md.
 ========================================================= */
 
 const WEATHER_KEY = "tablo.weather";
 const FRESH = 30 * 60000, RETRY = 60000, TOO_OLD = 3 * 3600000;
-let weather = null;          // последний ответ: { key, celsius, code, isDay, at }; лежит в localStorage, чтобы новая вкладка показала его сразу
+let weather = null;          // last answer: { key, celsius, code, isDay, at }; kept in localStorage so a new tab shows it at once
 let weatherAsked = { key: "", at: 0 };
 let weatherFailed = false;
 const cityKey = c => c ? c.lat + "," + c.lon : "";
@@ -554,7 +554,7 @@ function skyOf(code) {
   if (code >= 95) return "thunder";
   return "cloudy";
 }
-// Название погоды: само по себе и внутри строки «Город: ясно».
+// Weather name: on its own and inside the line "City: clear".
 // l10n-keys: tablo.weather.sky.*, tablo.weather.sky_inline.*
 const SKY_NAMES = {
   0: "clear", 1: "mostly_clear", 2: "partly_cloudy", 3: "overcast", 45: "fog", 48: "rime_fog", 51: "drizzle", 53: "drizzle",
@@ -572,7 +572,7 @@ function degrees(celsius, unit) {
 
 const CLOUD = "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z";
 const MOON = "M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401";
-// линии Lucide, рисуются цветом даты
+// Lucide lines, drawn in the date color
 const RAINY = "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242";
 const SKY_LINES = {
   clear: ["M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41", MOON],
@@ -617,7 +617,7 @@ function weatherIcon(sky, isDay, colored) {
   return open + "><defs>" + gradient("a", "#e6edf5", "#a9bacd") + gradient("b", "#b4c1d0", "#7d8da1") + "</defs>" + draw[sky]() + "</svg>";
 }
 
-/** Погода выбранного города; null — неизвестна или слишком старая. */
+/** Weather of the chosen city; null if unknown or too old. */
 function knownWeather() {
   const age = weather ? Date.now() - weather.at : -1;
   return S.weather.city && weather && weather.key === cityKey(S.weather.city) && age >= 0 && age <= TOO_OLD ? weather : null;
@@ -627,7 +627,7 @@ function fillWeather(box, w) {
   box.prepend(el("span", null, degrees(w.celsius, S.weather.unit)));
 }
 
-/** Что открывается по нажатию на погоду. */
+/** What opens on clicking the weather. */
 function weatherPage() {
   const { site, siteUrl, city } = S.weather;
   if (site === "other") try {
@@ -636,7 +636,7 @@ function weatherPage() {
   } catch {}
   if (site === "gismeteo") return "https://www.gismeteo.ru/weather-sankt-peterburg-4079/";
   if (site === "weathercom") return "https://weather.com/" + (city ? `weather/today/l/${city.lat.toFixed(2)},${city.lon.toFixed(2)}` : "");
-  // и когда своего адреса ещё нет
+  // and when there is no own address yet
   return "https://yandex.ru/pogoda/" + (city ? `?lat=${city.lat.toFixed(2)}&lon=${city.lon.toFixed(2)}` : "");
 }
 
@@ -650,7 +650,7 @@ function renderWeather() {
     box.href = weatherPage();
     box.title = T("tablo.weather.tip", { city: o.city.name, sky: skyInline(w.code) });
     const size = d.size * 1.26 * o.scale / 100, top = Math.round(d.size * .5), height = Math.round(size * 1.35);
-    // Свободное место между датой и тем, что ниже: пока погода в него помещается, поиск и плитки не сдвигаются.
+    // Free space between the date and what is below: while the weather fits into it, search and tiles do not move.
     const free = (S.search.show ? S.search.marginTop : S.tiles.marginTop) - lay.offsetY - 16;
     const inFree = lay.anchor === "flow" && d.position === "below" && !S.backing.enabled ? Math.min(top + height, Math.max(0, free)) : 0;
     Object.assign(box.style, {
@@ -663,7 +663,7 @@ function renderWeather() {
   renderWeatherCard();
 }
 
-/** Город, погода в нём и описание — в настройках, чтобы было видно, тот ли это город. */
+/** City, its weather and description go to settings, so that one can see whether it is the right city. */
 function renderWeatherCard() {
   const card = $(".wt-card", settingsEl);
   if (!card) return;
@@ -685,12 +685,12 @@ function renderWeatherCard() {
   } else card.append(el("div", "wt-note", T("tablo.weather.loading")));
 }
 
-/** Спросить погоду, если пора. */
+/** Ask for the weather if it is time. */
 function keepWeather() {
   const city = S.weather.city, key = cityKey(city), now = Date.now();
   if (!city || document.hidden || !(S.weather.show || curTab === "weather" && settingsEl.classList.contains("open"))) return;
   const before = weather;
-  try { // её могла получить другая вкладка
+  try { // another tab may have got it
     const w = JSON.parse(localStorage.getItem(WEATHER_KEY));
     if (w && w.key === key && !(weather && weather.key === key && weather.at >= w.at)) weather = w;
   } catch {}
@@ -701,7 +701,7 @@ function keepWeather() {
   tell({ op: "weather", key, lat: city.lat, lon: city.lon });
 }
 function takeWeather(m) {
-  if (m.key !== cityKey(S.weather.city)) return; // город уже сменили
+  if (m.key !== cityKey(S.weather.city)) return; // the city has already been changed
   weatherFailed = !m.weather;
   if (m.weather) {
     weather = { key: m.key, ...m.weather };
@@ -717,7 +717,7 @@ function searchCity(name) {
   citySearched = name.trim();
   clearTimeout(cityTimer);
   const box = $(".wt-found", settingsEl);
-  if (citySearched.length < 2) { box.innerHTML = ""; return; } // одна буква ничего не находит
+  if (citySearched.length < 2) { box.innerHTML = ""; return; } // one letter finds nothing
   cityTimer = setTimeout(() => tell({ op: "cities", q: citySearched }), 400);
 }
 function showCities(m) {
@@ -741,7 +741,7 @@ function showCities(m) {
 }
 
 /* =========================================================
-   ПЛИТКИ
+   TILES
 ========================================================= */
 
 function linkView(item) {
@@ -753,7 +753,7 @@ function linkView(item) {
   return { b, bg, bgc, fg, label };
 }
 
-// масштаб логотипа в %, 100 — стандартный; старое logoH своей картинки (база 50) пересчитывается
+// logo scale in %, 100 is standard; the old logoH of a custom picture (base 50) is converted
 function logoScale(item) {
   if (item.logoScale) return item.logoScale;
   if (item.logoMode === "custom" && item.logoH) return Math.round(item.logoH * 2);
@@ -896,7 +896,7 @@ function renderMain() {
 function rerender() { renderMain(); if (openFolderId) renderFolderGrid(); save(); }
 
 /* =========================================================
-   МОДЕЛЬ ЗАКЛАДОК
+   BOOKMARK MODEL
 ========================================================= */
 
 function locate(id) {
@@ -1004,7 +1004,7 @@ function moveItem(id, destList, target) {
 }
 
 /* =========================================================
-   ПАПКА (оверлей с анимацией)
+   FOLDER (animated overlay)
 ========================================================= */
 
 const fo = $("#folderOverlay");
@@ -1013,9 +1013,9 @@ const foGrid = $(".fo-grid", fo);
 const foTitle = $(".fo-title", fo);
 let openFolderId = null;
 let foAnimating = false;
-let foFinish = null; // папка закрывается: довести до конца сразу
+let foFinish = null; // the folder is closing: bring it to the end at once
 
-// onfinish не приходит в фоновой вкладке — подстраховываемся таймером
+// onfinish does not arrive in a background tab, a timer covers it
 function onDone(anim, ms, fn) {
   let done = false;
   const run = () => { if (!done) { done = true; fn(); } };
@@ -1032,13 +1032,13 @@ function renderFolderGrid() {
   foGrid.style.setProperty("--fo-cols", cols);
 }
 
-/* ---------- анимация папки ---------- */
+/* ---------- folder animation ---------- */
 
 function tileTransform(tr, pr) {
   return `translate(${tr.left - pr.left}px,${tr.top - pr.top}px) scale(${tr.width / pr.width},${tr.height / pr.height})`;
 }
 
-// кадры «спрятано → видно»; при закрытии проигрываются в обратную сторону
+// frames "hidden → visible"; played backwards on closing
 function panelFrames(type, tr, pr) {
   const r0 = S.tiles.radius + "px";
   switch (type) {
@@ -1139,10 +1139,10 @@ function closeFolder(instant = false) {
   const tr = tile ? tile.getBoundingClientRect() : null;
   const frames = panelFrames(A.type, tr, pr).slice().reverse()
     .map(k => ("offset" in k ? { ...k, offset: 1 - k.offset } : k));
-  // содержимое остаётся видимым и уменьшается вместе с папкой
+  // contents stay visible and shrink together with the folder
   $(".fo-backdrop", fo).animate([{ opacity: 1 }, { opacity: 0 }], { duration: dur, easing: "ease-in", fill: "forwards" });
   const a = foPanel.animate(frames, { duration: dur, easing: "cubic-bezier(.4,0,.25,1)", fill: "forwards" });
-  // плитка папки проявляется, пока панель в неё «садится»
+  // the folder tile fades in while the panel "sits" into it
   if (tile) {
     tile.style.opacity = "";
     tile.animate([{ opacity: 0 }, { opacity: 0, offset: A.type === "zoom" ? 0.55 : 0.3 }, { opacity: 1 }],
@@ -1160,18 +1160,18 @@ foTitle.addEventListener("input", () => {
 });
 foTitle.addEventListener("keydown", e => { if (e.key === "Enter") foTitle.blur(); });
 
-// Открыли сайт из папки (левой кнопкой или Enter) — она сворачивается; сам переход не ждёт. С Ctrl и другими клавишами,
-// как и средней кнопкой (она приходит не сюда), открывают несколько сайтов подряд — папка остаётся.
+// A site was opened from the folder (left button or Enter): it collapses; the navigation does not wait. With Ctrl and other keys,
+// as with the middle button (it does not get here), several sites are opened in a row, and the folder stays.
 foGrid.addEventListener("click", e => {
   if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !e.target.closest(".tile.link")) return;
-  if (foAnimating && !foFinish) { foAnimating = false; closeFolder(true); } // папка ещё раскрывается
+  if (foAnimating && !foFinish) { foAnimating = false; closeFolder(true); } // the folder is still opening
   else closeFolder();
 });
-// Страницу спрятали или с неё ушли: анимация в ней замирает и доигрывалась бы при возврате.
+// The page was hidden or left: its animation freezes and would finish playing on return.
 window.addEventListener("pagehide", () => foFinish?.());
 document.addEventListener("visibilitychange", () => { if (document.hidden) foFinish?.(); });
 
-// перетаскивание внутри папки и наружу
+// dragging inside the folder and out of it
 bindDropZone(foGrid, () => locate(openFolderId).item.items);
 fo.addEventListener("dragover", e => {
   if (!drag || foPanel.contains(e.target)) return;
@@ -1213,7 +1213,7 @@ function deleteFolder(id) {
 }
 
 /* =========================================================
-   ПОПОВЕР
+   POPOVER
 ========================================================= */
 
 const pop = $("#popover");
@@ -1238,7 +1238,7 @@ function hidePopover() { pop.classList.remove("open"); }
 document.addEventListener("mousedown", e => { if (!pop.contains(e.target)) hidePopover(); });
 
 /* =========================================================
-   ДИАЛОГИ: сайт / папка
+   DIALOGS: site / folder
 ========================================================= */
 
 const dlg = $("#dialog");
@@ -1252,7 +1252,7 @@ function openDialog(build) {
 }
 function closeDialog() {
   dlg.classList.remove("open"); dlgBox.innerHTML = "";
-  setTimeout(() => { if (waiting) takeData(waiting); }); // после save(), если правку сохранили
+  setTimeout(() => { if (waiting) takeData(waiting); }); // after save(), if the edit was saved
 }
 $(".dlg-backdrop", dlg).addEventListener("click", closeDialog);
 
@@ -1445,7 +1445,7 @@ function openFolderDialog(id) {
 }
 
 /* =========================================================
-   ПАНЕЛЬ НАСТРОЕК
+   SETTINGS PANEL
 ========================================================= */
 
 const settingsEl = $("#settings");
@@ -1460,7 +1460,7 @@ document.addEventListener("mousedown", e => {
   closeSettings();
 });
 
-// привязанные к настройкам контролы
+// controls bound to settings
 function bind(input, path, parse = v => v) {
   input.addEventListener("input", () => {
     setPath(S, path, parse(input.type === "checkbox" ? input.checked : input.value));
@@ -1495,7 +1495,7 @@ function cFont(label, path) {
   return wrap;
 }
 const section = t => el("div", "st-section", t);
-// Вкладки описаны в panel.js, здесь — только то, что одной строкой настройки не описать.
+// Tabs are described in panel.js; here is only what cannot be described by a one-line setting.
 const CUSTOM = {
   city: () => {
     const find = textInput("", T("tablo.panel.find_city"));
@@ -1548,7 +1548,7 @@ const CUSTOM = {
         if (f.size > 40 * 1024 * 1024) throw new Error(T("tablo.panel.wallpaper_too_big", { size: 40 }));
         const image = await toBase64(f);
         S.wallpaper.custom = true; save(); flushSave();
-        tell({ op: "wallpaper", image }); // в ответ придёт её адрес (takeData)
+        tell({ op: "wallpaper", image }); // its address comes back (takeData)
       } catch (e) { alert(T("tablo.panel.wallpaper_failed", { error: e.message })); }
     };
     const rs = el("button", "btn", T("tablo.panel.standard_wallpaper"));
@@ -1582,7 +1582,7 @@ function noteEl(text) {
   return d;
 }
 
-// в настройках браузера нажали «Вид плитки» или «Посмотреть анимацию»
+// "Tile look" or "Preview animation" was clicked in the browser settings
 function showAsked(m) {
   if (m.what === "folder") tryFolder();
   else if (m.what === "tile" && locate(m.id)) {
@@ -1681,19 +1681,19 @@ function renderBookmarkList() {
 }
 
 /* =========================================================
-   ПОИСК
+   SEARCH
 ========================================================= */
 
-// Поисковик и кнопки справа — из настроек браузера: { url: "https://…?q=", buttons: [{ builtin, name, hint, url, icon }] }
+// Search engine and buttons on the right come from the browser settings: { url: "https://…?q=", buttons: [{ builtin, name, hint, url, icon }] }
 const searchUrl = q => ((stored.search && stored.search.url) || "https://www.google.com/search?q=") + encodeURIComponent(q);
 const input = $("#search");
 const suggestions = $("#suggestions");
 let sugActive = -1;
-// закладки и подсказки поисковика, строки списка и то, что набрано руками
+// bookmarks and search engine suggestions, the list rows and what was typed by hand
 let sugBookmarks = [], sugServices = [], sugWeb = [], sugRows = [], sugTyped = "", sugDrawn = "";
 let sugOpen = false, sugAnim = null;
 
-// показ/скрытие подсказок: окно выезжает по высоте из строки поиска
+// showing and hiding suggestions: the window slides down in height from the search box
 function setSuggestions(show, instant = false, fromH = null) {
   const shown = suggestions.style.display === "block";
   if (!show && !shown) { sugOpen = false; return; }
@@ -1717,15 +1717,15 @@ function setSuggestions(show, instant = false, fromH = null) {
   sugAnim.onfinish = () => { sugAnim = null; };
 }
 
-// список подсказок не выходит за нижний край окна: что не вошло, листается внутри него
+// the suggestion list does not go past the bottom edge of the window: what does not fit scrolls inside it
 function fitSuggestions() {
   const sc = $("#searchContainer"), box = sc.getBoundingClientRect();
-  // строка в фокусе плавно увеличивается относительно своей середины (tablo.css) — считаем сразу для конечного размера
+  // the focused line grows smoothly about its middle (tablo.css): compute for the final size at once
   const zoom = 1.015, edge = 12, gap = 6;
   const room = (innerHeight - edge - (box.top + box.height / 2)) / zoom - sc.offsetHeight / 2 - gap;
   const max = Math.max(80, Math.floor(room));
   suggestions.style.maxHeight = max + "px";
-  // по высоте содержимого, а не окошка: оно в этот момент может ещё выезжать
+  // by content height, not the box: the box may still be sliding out at this moment
   const last = suggestions.lastElementChild;
   suggestions.classList.toggle("long", !!last && last.offsetTop + last.offsetHeight > max);
 }
@@ -1733,7 +1733,7 @@ const refitSuggestions = () => { if (sugOpen) fitSuggestions(); };
 window.addEventListener("resize", refitSuggestions);
 window.addEventListener("scroll", refitSuggestions, { passive: true });
 
-// после перехода строка поиска должна быть пустой
+// after navigation the search box must be empty
 function clearSearch() {
   input.value = "";
   sugActive = -1;
@@ -1741,10 +1741,10 @@ function clearSearch() {
   suggestions.innerHTML = "";
   sugBookmarks = []; sugServices = []; sugWeb = []; sugRows = [];
 }
-// при возврате кнопкой «Назад» браузер может восстановить старый текст
+// on return by the "Back" button the browser may restore the old text
 window.addEventListener("pageshow", clearSearch);
 
-// путь к файлу на диске (C:\…, S:/…, в кавычках, file:///C:/…) открывает программа: странице https это нельзя
+// a path to a file on disk (C:\…, S:/…, in quotes, file:///C:/…) is opened by the program: an https page is not allowed to
 function openFile(q, newTab) {
   if (!host || !/^["\u202A\s]*[a-z]:[\\/]|^file:\/+[a-z]:/i.test(q)) return false;
   clearSearch();
@@ -1762,7 +1762,7 @@ function go(q) {
   location.href = url;
 }
 
-/* ---------- кнопки в строке поиска ---------- */
+/* ---------- buttons in the search box ---------- */
 
 const SEARCH_SVG = '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.41 1.41-5.4-5.39A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>';
 
@@ -1775,7 +1775,7 @@ function buttonIcon(b) {
   if (b.icon) {
     const img = el("img"); img.src = b.icon; img.alt = ""; return img;
   }
-  // своя кнопка без картинки — буква, как в строке адреса
+  // a custom button without a picture is a letter, as in the address bar
   return el("div", "letter", (b.name || hostOf(b.url) || "?")[0].toUpperCase());
 }
 
@@ -1850,21 +1850,21 @@ input.addEventListener("input", () => {
   if (q.length < 2) { sugServices = []; sugWeb = []; drawSuggestions(); return; }
 });
 
-// подсказки поисковика, выбранного в браузере
+// suggestions of the search engine chosen in the browser
 function showWeb(m) {
   if (m.q !== input.value.trim()) return;
   sugWeb = m.list;
   drawSuggestions();
 }
 
-// закладки браузера, подходящие к набранному (ответ на find)
+// browser bookmarks matching the typed text (answer to find)
 function showBookmarks(m) {
-  if (m.q !== input.value.trim()) return; // уже набрали дальше
+  if (m.q !== input.value.trim()) return; // typing has moved on
   sugBookmarks = m.list;
   drawSuggestions();
 }
 
-// популярные сервисы: их ссылки присылают поисковики
+// popular services: their links are sent by search engines
 function showServices(m) {
   if (m.q !== input.value.trim()) return;
   if (!m.list.length && !sugServices.length) return;
@@ -1879,13 +1879,13 @@ function openBookmark(url, newTab) {
 
 const GLOBE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></svg>';
 
-// сверху закладки и популярные сервисы, под чертой — подсказки поисковика
+// bookmarks and popular services on top, search engine suggestions under the line
 function drawSuggestions() {
-  // список перерисовали, пока ходили по нему стрелками, — выбор остаётся на той же строке
+  // the list was redrawn while arrowing through it: the selection stays on the same row
   const chosen = sugActive >= 0 && sugRows[sugActive] ? sugRows[sugActive].fill : null;
-  // высота до замены списка — чтобы окно плавно меняло размер под новые подсказки
+  // height before replacing the list, so the window resizes smoothly to the new suggestions
   const prevH = suggestions.style.display === "block" ? suggestions.getBoundingClientRect().height : 0;
-  // подсказки к тому же запросу приходят частями — пролистанное место не сбрасываем
+  // suggestions for the same query arrive in parts: the scroll position is not reset
   const scrolled = sugDrawn === sugTyped ? suggestions.scrollTop : 0;
   sugDrawn = sugTyped;
   suggestions.innerHTML = "";
@@ -1922,7 +1922,7 @@ document.addEventListener("click", e => {
 });
 
 /* =========================================================
-   ВСТАВКА (CTRL+V): текст — в строку поиска, картинки — игнорируются
+   PASTE (CTRL+V): text goes into the search box, pictures are ignored
 ========================================================= */
 
 const isEditable = n => n && (n.isContentEditable ||
@@ -1940,7 +1940,7 @@ document.addEventListener("paste", e => {
 });
 
 /* =========================================================
-   КЛАВИШИ
+   KEYS
 ========================================================= */
 
 document.addEventListener("keydown", e => {
@@ -1952,7 +1952,7 @@ document.addEventListener("keydown", e => {
 });
 
 /* =========================================================
-   СТАРТ
+   START
 ========================================================= */
 
 loadSettings();

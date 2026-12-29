@@ -7,18 +7,18 @@ using Windows.Storage.Streams;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Медиапанель Windows (громкость, «пауза», «дальше» над часами и на экране блокировки). Свою панель движка мы
-/// выключаем (у него программа выглядит «неизвестным приложением»), а здесь показываем то, что играет на странице,
-/// под именем и значком программы (AppIdentity). Кнопки управляют страницей: её обработчиками navigator.mediaSession,
-/// а если их нет — самими &lt;video&gt;/&lt;audio&gt;. (Порт MediaControls WPF-версии.)
+/// Windows media panel (volume, "pause", "next" above the clock and on the lock screen). We turn off the engine's own
+/// panel (there the program looks like an "unknown app") and show here what plays on the page,
+/// under the program's name and icon (AppIdentity). The buttons control the page: its navigator.mediaSession handlers,
+/// or, if there are none, the &lt;video&gt;/&lt;audio&gt; elements themselves. (Port of MediaControls of the WPF version.)
 /// </summary>
 public static class MediaControls
 {
-    /// <summary>Что известно о странице, которая может играть: сам движок страницы и подписи для панели.</summary>
-    /// <param name="Hidden">Страница инкогнито: панель Windows видна всем, поэтому на ней ни названия, ни сайта, ни обложки.</param>
+    /// <summary>What is known about a page that may be playing: its engine and the captions for the panel.</summary>
+    /// <param name="Hidden">Incognito page: the Windows panel is visible to everyone, so it gets no title, site or cover.</param>
     public sealed record Source(CoreWebView2 Page, Func<string> Url, Func<string> Title, Func<string> Name, bool Hidden = false);
 
-    /// <summary>Скрипт страницы: запоминает обработчики mediaSession и отдаёт, что играет.</summary>
+    /// <summary>Page script: remembers the mediaSession handlers and reports what is playing.</summary>
     public const string PageScript = """
         (() => {
           if (window.__mbMedia) return;
@@ -29,7 +29,7 @@ public static class MediaControls
             const orig = ms.setActionHandler.bind(ms);
             ms.setActionHandler = (a, f) => { h[a] = f; try { orig(a, f); } catch (e) { } };
           } catch (e) { }
-          // Обработчики расширений (их мир отдельный) — через события страницы: Core/Extensions/Bridge/media.js.
+          // Extension handlers (their world is separate) go through page events: Core/Extensions/Bridge/media.js.
           document.addEventListener('mb-media-set', (e) => {
             const [id, a, on] = String(e.detail).split('|');
             h[a] = on === '1' ? () => document.dispatchEvent(new CustomEvent('mb-media-run', { detail: id + '|' + a })) : null;
@@ -59,10 +59,10 @@ public static class MediaControls
     private static string _lastInfo = "";
     private static DispatcherQueueTimer? _poll;
 
-    /// <summary>Идёт обновление: следующий тик или событие не запускают второе параллельно, а просят повторить после.</summary>
+    /// <summary>An update is in progress: the next tick or event does not start a second one in parallel, it asks to repeat afterwards.</summary>
     private static bool _busy, _again;
 
-    /// <summary>Привязывает медиапанель к скрытому окну (один раз, в потоке интерфейса).</summary>
+    /// <summary>Binds the media panel to a hidden window (once, on the UI thread).</summary>
     public static void Init()
     {
         if (_smtc != null) return;
@@ -86,11 +86,11 @@ public static class MediaControls
         catch (Exception ex)
         {
             _smtc = null;
-            Journal.Log(new Exception($"Медиапанель Windows недоступна (окно 0x{SystemWindow.Handle:X}): " + ex.Message, ex));
+            Journal.Log(new Exception($"Windows media panel is unavailable (window 0x{SystemWindow.Handle:X}): " + ex.Message, ex));
         }
     }
 
-    /// <summary>Подключает страницу. Скрипт ставится на каждую новую загрузку страницы.</summary>
+    /// <summary>Attaches a page. The script is installed on every new page load.</summary>
     public static async Task AttachAsync(Source source)
     {
         if (_smtc == null) return;
@@ -105,10 +105,10 @@ public static class MediaControls
             catch (Exception ex) { Journal.Log(ex); }
         };
         try { await cw.AddScriptToExecuteOnDocumentCreatedAsync(PageScript); }
-        catch { /* страницу закрыли */ }
+        catch { /* the page was closed */ }
     }
 
-    /// <summary>Страницу закрыли или выгрузили.</summary>
+    /// <summary>The page was closed or unloaded.</summary>
     public static void Detach(CoreWebView2? page)
     {
         if (_page == null || page == null || _page.Page != page) return;
@@ -168,8 +168,8 @@ public static class MediaControls
         _smtc.PlaybackStatus = playing ? MediaPlaybackStatus.Playing : MediaPlaybackStatus.Paused;
         _smtc.IsNextEnabled = info.next;
         _smtc.IsPreviousEnabled = info.prev;
-        // Опрашиваем, только пока играет: на паузе панель стоит как есть, а возобновление звука
-        // приходит событием IsDocumentPlayingAudioChanged (или нажатием «play» на самой панели).
+        // Polled only while playing: on pause the panel stays as is, and resumed sound
+        // arrives with the IsDocumentPlayingAudioChanged event (or a press of "play" on the panel itself).
         if (playing) _poll?.Start();
         else _poll?.Stop();
 
@@ -190,12 +190,12 @@ public static class MediaControls
         d.MusicProperties.AlbumTitle = info.album;
         RandomAccessStreamReference? thumb;
         try { thumb = await ThumbnailAsync(info.art, cw); } catch { thumb = null; }
-        if (_page != page || _lastInfo != key) return; // пока готовилась обложка, сменилась страница или трек
+        if (_page != page || _lastInfo != key) return; // the page or track changed while the cover was being prepared
         d.Thumbnail = thumb;
         d.Update();
     }
 
-    /// <summary>Обложка: картинка из mediaSession (https) или значок сайта.</summary>
+    /// <summary>Cover: the picture from mediaSession (https) or the site icon.</summary>
     private static async Task<RandomAccessStreamReference?> ThumbnailAsync(string art, CoreWebView2 cw)
     {
         if (Uri.TryCreate(art, UriKind.Absolute, out var u) && u.Scheme == "https") return RandomAccessStreamReference.CreateFromUri(u);
@@ -217,7 +217,7 @@ public static class MediaControls
         };
         if (action == null) return;
         try { await cw.ExecuteScriptAsync($"window.__mbMediaAction && window.__mbMediaAction('{action}')"); }
-        catch { /* страница закрыта */ }
+        catch { /* the page is closed */ }
         await Task.Delay(300);
         try { await RefreshAsync(); }
         catch (Exception ex) { Journal.Log(ex); }

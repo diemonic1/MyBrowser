@@ -11,16 +11,16 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Копия вкладки, которую вытащили из полосы: едет за курсором и над окном, и за его пределами (как TabGhost WPF-версии).
-/// Подпись под ней говорит, что будет, если отпустить: «Открыть в новом окне» или «Перенести в это окно».
-/// Окно пропускает мышь насквозь и не забирает фокус; одно на программу, между перетаскиваниями прячется.
+/// A copy of a tab pulled out of the strip: follows the cursor both over the window and outside it (like TabGhost of the WPF version).
+/// The caption under it says what happens on release: "Open in new window" or "Move to this window".
+/// The window lets the mouse through and takes no focus; one per program, hidden between drags.
 /// </summary>
 public static class TabGhost
 {
     private static GhostWindow? _window;
     private static bool _shown;
 
-    /// <param name="grab">Где за вкладку взялись, от её левого края (в пикселях разметки).</param>
+    /// <param name="grab">Where the tab was grabbed, from its left edge (in layout pixels).</param>
     public static void Show(BrowserTab tab, double width, double grab, string? hint, double textSize, TabOwner? owner, SpecialTabStyle style)
     {
         var w = _window ??= new GhostWindow();
@@ -29,7 +29,7 @@ public static class TabGhost
         var m = Native.Monitors().FirstOrDefault(x => x.Bounds.Contains(p));
         var scale = m?.Scale ?? 1;
         var (pw, ph) = w.PixelSize(scale);
-        // Копия стоит так же относительно курсора, как вкладка, за которую взялись (рамка окна — 8 пикселей вокруг).
+        // The copy sits relative to the cursor as the grabbed tab did (the window frame is 8 pixels around).
         w.MoveTo(p.X - (int)((grab + 8) * scale), p.Y - (int)(27 * scale), pw, ph);
         if (!_shown)
         {
@@ -38,7 +38,7 @@ public static class TabGhost
         }
     }
 
-    /// <summary>Создаёт окно копии заранее (в простое): создавать окно посреди перетаскивания — заметная заминка.</summary>
+    /// <summary>Creates the copy window in advance (when idle): creating a window in mid-drag is a noticeable hitch.</summary>
     public static void Prepare() => _window ??= new GhostWindow();
 
     public static void Hide()
@@ -50,7 +50,7 @@ public static class TabGhost
 
     public static void Close()
     {
-        try { _window?.Close(); } catch { /* выход */ }
+        try { _window?.Close(); } catch { /* exit */ }
         _window = null;
         _shown = false;
     }
@@ -127,7 +127,7 @@ public static class TabGhost
             _title.Text = tab.TitleText.Text;
             _title.FontSize = textSize;
             _pill.Width = Math.Max(120, width - 6);
-            // У особой вкладки вместо серой рамки — вид владельца, как в полосе.
+            // A special tab has the owner's look instead of the gray border, as in the strip.
             _pill.BorderThickness = new Thickness(owner == null ? 1 : 0);
             if (owner == null) _frame.Hide();
             var left = owner == null ? 10 : _frame.Show(owner, style, _pill.Width, PillHeight, PillRadius, 16, tab.Icon.Source != null).IconLeft;

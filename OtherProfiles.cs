@@ -4,9 +4,9 @@ using Microsoft.Web.WebView2.Core;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Профили, чьи вкладки или собственные окна открыты рядом с окнами основного (docs/ARCHITECTURE.md, п. 72 и 77). Профиль здесь — пока есть хоть одно
-/// его окно или вкладка.
-/// Все вызовы — из потока интерфейса.
+/// Profiles whose tabs or own windows are open next to the main profile's windows (docs/ARCHITECTURE.md, items 72 and 77). A profile is here while there is at least
+/// one window or tab of it.
+/// All calls come from the UI thread.
 /// </summary>
 internal static class OtherProfiles
 {
@@ -16,10 +16,10 @@ internal static class OtherProfiles
     public static OtherProfile? Find(string id) => Live.GetValueOrDefault(id);
 
     /// <summary>
-    /// Владелец вкладок этого профиля; каждый <paramref name="user"/> потом уходит (<see cref="OtherProfile.Leave"/>). null — открыть нельзя: профиль
-    /// удалён, он и есть открытый или его пароль ещё не ввели (<see cref="UnlockAsync"/>).
+    /// Owner of this profile's tabs; every <paramref name="user"/> leaves later (<see cref="OtherProfile.Leave"/>). null: cannot open, the profile
+    /// is deleted, is the open one, or its password has not been entered yet (<see cref="UnlockAsync"/>).
     /// </summary>
-    /// <param name="restoring">Возвращаются вкладки открываемого профиля. В остальное время, пока профиль меняют, вкладок не открывать.</param>
+    /// <param name="restoring">Tabs of the profile being opened are restored. Otherwise, while the profile is being changed, do not open tabs.</param>
     public static TabContext? Enter(ProfileInfo profile, object user, bool restoring = false)
     {
         if (App.IsExiting || App.IsSwitching && !restoring || Session.Profile is not { } opened) return null;
@@ -29,17 +29,17 @@ internal static class OtherProfiles
         return other.Context;
     }
 
-    /// <summary>Профиль с паролем расшифрован: открыта хоть одна его вкладка, пароль больше не нужен.</summary>
+    /// <summary>The password-protected profile is decrypted: at least one of its tabs is open, the password is no longer needed.</summary>
     public static bool IsUnlocked(string id) => Find(id)?.Vault != null;
 
-    /// <summary>Копия ключа профиля, открытого вкладками (затереть после использования); null — не открыт.</summary>
+    /// <summary>A copy of the key of a profile opened by tabs (wipe after use); null: not open.</summary>
     public static byte[]? CopyKey(string id) => Find(id)?.Vault?.CopyKey();
 
     /// <summary>
-    /// Профиль с паролем: спрашивает пароль, расшифровывает данные и начинает распаковку движка. <paramref name="seat"/> держит профиль открытым,
-    /// пока у него нет вкладок. null — не открыт (отмена, выход или ошибка — о ней уже сказано).
+    /// Password-protected profile: asks for the password, decrypts the data and starts unpacking the engine. <paramref name="seat"/> keeps the profile open
+    /// while it has no tabs. null: not opened (cancel, exit or an error, already reported).
     /// </summary>
-    /// <param name="forWindow">Открывают окно, а не вкладку: так и сказать.</param>
+    /// <param name="forWindow">A window is being opened, not a tab: say so.</param>
     public static async Task<TabContext?> UnlockAsync(ProfileInfo profile, object seat, bool forWindow = false)
     {
         if (Enter(profile, seat) is { } already) return already;
@@ -54,10 +54,10 @@ internal static class OtherProfiles
         {
             TabContext? context = null;
             var failed = false;
-            // Пока данные расшифровываются, профиль никто другой не откроет, не удалит и не сменит ему пароль, а выход дождётся.
+            // While the data is being decrypted nobody else opens or deletes the profile or changes its password, and exit waits.
             var ran = await App.RunAloneAsync(async () =>
             {
-                if (profile == Session.Profile || !profile.HasPassword || !Session.Config.Profiles.Contains(profile)) return; // изменилось, пока вводили пароль
+                if (profile == Session.Profile || !profile.HasPassword || !Session.Config.Profiles.Contains(profile)) return; // changed while the password was typed
                 if (Find(profile.Id) == null)
                 {
                     var files = await ProfileSealing.OpenFilesAsync(profile, key);
@@ -71,7 +71,7 @@ internal static class OtherProfiles
                     catch (Exception ex)
                     {
                         failed = ex is not OperationCanceledException;
-                        if (failed) PrivateJournal.LogGeneral("Профиль с паролем не открылся вкладкой", ex);
+                        if (failed) PrivateJournal.LogGeneral("Password-protected profile did not open as a tab", ex);
                         await Task.Run(files.Close);
                         return;
                     }
@@ -79,7 +79,7 @@ internal static class OtherProfiles
                     try { Live[profile.Id] = new OtherProfile(profile, vault); }
                     catch
                     {
-                        ProfileSealing.Start(vault, EngineHosts.ExitedAsync(vault.Work.Path, 30)); // без владельца расшифрованным не остаётся
+                        ProfileSealing.Start(vault, EngineHosts.ExitedAsync(vault.Work.Path, 30)); // without an owner nothing stays decrypted
                         failed = true;
                         throw;
                     }
@@ -88,7 +88,7 @@ internal static class OtherProfiles
                 other.Enter(seat);
                 context = other.Context;
             });
-            BackgroundProfiles.Refresh(); // пока расшифровывали, их запуск мог быть пропущен
+            BackgroundProfiles.Refresh(); // their start may have been skipped while decrypting
             if (!ran && !App.IsExiting)
                 await (forWindow ? Notice.Info(L.T("profiles.window_failed_title"), L.T("profiles.window_failed_busy"))
                     : Notice.Info(L.T("tabs.open_failed_title"), L.T("tabs.open_failed_busy")));
@@ -99,8 +99,8 @@ internal static class OtherProfiles
     }
 
     /// <summary>
-    /// Профиль сейчас сделают основным: как <see cref="Release"/>, но расшифрованный профиль с паролем отдаётся целиком — рабочая папка и ключ
-    /// остаются те же. Дальше за него отвечает вызвавший; null — его вкладок нет.
+    /// The profile is about to become the main one: like <see cref="Release"/>, but a decrypted password-protected profile is handed over whole, work folder and key
+    /// stay the same. The caller is responsible for it from here; null: it has no tabs.
     /// </summary>
     public static (OpenedVault? Vault, TabContext? Tabs) Take(string id)
     {
@@ -116,8 +116,8 @@ internal static class OtherProfiles
     }
 
     /// <summary>
-    /// Профиль сейчас сделают основным: всё, что его вкладки держали в памяти, — на диске, и больше они туда не пишут. Сами вкладки остаются
-    /// на экране и закроются вместе с прежним профилем — в нём они и запомнятся.
+    /// The profile is about to become the main one: everything its tabs held in memory is on disk and they write there no more. The tabs stay
+    /// on screen and close together with the previous profile, which remembers them.
     /// </summary>
     public static void Release(string id)
     {
@@ -126,8 +126,8 @@ internal static class OtherProfiles
     }
 
     /// <summary>
-    /// Профиль удаляют, задают или снимают ему пароль: его вкладки закрываются во всех окнах, движок завершается и отпускает папку, а рабочая папка
-    /// профиля с паролем запечатана (не вышло — это скажет <see cref="ProfileSealing.EnsureAsync"/>).
+    /// The profile is being deleted or its password is set or removed: its tabs close in all windows, the engine exits and releases the folder, and the work folder
+    /// of a password-protected profile is sealed (if that fails, <see cref="ProfileSealing.EnsureAsync"/> says so).
     /// </summary>
     public static async Task CloseAsync(ProfileInfo profile, bool forEdit = false)
     {
@@ -140,54 +140,54 @@ internal static class OtherProfiles
         await ProfileSealing.WaitAsync(profile.Id);
     }
 
-    /// <summary>Выход из программы: история и загрузки — на диск. Страницы закрывают окна.</summary>
+    /// <summary>Program exit: history and downloads go to disk. Pages are closed by the windows.</summary>
     public static void CloseAll()
     {
         foreach (var other in Live.Values.ToList())
             try { other.CloseData(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Перед записью состояния синхронизации: история живых профилей — на диск.</summary>
+    /// <summary>Before the sync state is written: history of live profiles goes to disk.</summary>
     public static void FlushHistory()
     {
         foreach (var other in Live.Values) other.LiveHistory?.Flush();
     }
 
     /// <summary>
-    /// Движок упал: мертвы только вкладки этого профиля — они открываются заново, входы на диске целы. Падает раз за разом — остаётся как есть.
+    /// The engine crashed: only this profile's tabs are dead; they reopen, logins on disk are intact. Crashing again and again, it stays as is.
     /// </summary>
     internal static void OnDied(OtherProfile dead)
     {
-        if (App.IsExiting || Find(dead.Profile.Id) != dead) return; // профиль как раз меняют: вкладки и так закроются
+        if (App.IsExiting || Find(dead.Profile.Id) != dead) return; // the profile is being changed: tabs will close anyway
         var id = dead.Profile.Id;
         if (!Deaths.TryGetValue(id, out var deaths)) Deaths[id] = deaths = new();
         deaths.RemoveAll(t => DateTime.UtcNow - t > TimeSpan.FromMinutes(5));
         deaths.Add(DateTime.UtcNow);
-        dead.CloseData(); // дописать историю раньше, чем её прочитает следующий
-        if (dead.Profile.HasPassword && dead.Vault == null) return; // вкладок не было, только загрузка: он уже запечатывается
+        dead.CloseData(); // finish writing history before the next one reads it
+        if (dead.Profile.HasPassword && dead.Vault == null) return; // no tabs, only a download: it is already being sealed
         if (deaths.Count > 3)
         {
             var locked = dead.Vault != null;
-            // Профиль с паролем расшифрованным не остаётся: вкладки мертвы, а новую открыть он бы не дал. Без пароля — закрываются только его окна.
+            // A password-protected profile does not stay decrypted: the tabs are dead and it would not let a new one open. Without a password, only its windows close.
             if (locked) MainWindow.CloseTabsOf(dead.Context);
             else MainWindow.CloseBrokenWindows(dead.Context);
-            MainWindow.SayOtherBroken(dead.Context, locked); // после: вопрос в закрытом окне пропал бы
+            MainWindow.SayOtherBroken(dead.Context, locked); // afterwards: a question in a closed window would be lost
         }
         else
         {
-            var next = Live[id] = new OtherProfile(dead.Profile, dead.TakeVault()); // та же рабочая папка
+            var next = Live[id] = new OtherProfile(dead.Profile, dead.TakeVault()); // same work folder
             MainWindow.MoveOther(dead.Context, next.Context);
-            next.EndIfUnused(); // все вкладки были пустыми
+            next.EndIfUnused(); // all tabs were empty
         }
-        BackgroundProfiles.Restart(id); // его приложения жили в том же движке
+        BackgroundProfiles.Restart(id); // its apps lived in the same engine
     }
 }
 
 /// <summary>
-/// Один такой профиль: движок, история и загрузки, общие для всех его окон и вкладок. Движок запускается с первой показанной вкладкой; тогда же
-/// читаются история и загрузки — и с этой минуты до <see cref="CloseData"/> их файлы пишет только он (синхронизация — через <see cref="LiveHistory"/>).
-/// Остальное (profile.json, закладки) он в памяти не держит: там каждый, кто пишет, читает и записывает разом.
-/// Профиль с паролем живёт в своём <see cref="OpenedVault"/>: ушла последняя вкладка — он запечатывается.
+/// One such profile: engine, history and downloads shared by all its windows and tabs. The engine starts with the first shown tab; history
+/// and downloads are read then, and from that moment until <see cref="CloseData"/> only it writes their files (sync goes through <see cref="LiveHistory"/>).
+/// The rest (profile.json, bookmarks) is not held in memory: everyone who writes there reads and writes at once.
+/// A password-protected profile lives in its own <see cref="OpenedVault"/>: once the last tab leaves, it is sealed.
 /// </summary>
 internal sealed class OtherProfile
 {
@@ -198,36 +198,36 @@ internal sealed class OtherProfile
     private EngineHost? _engine;
     private Task? _ready;
     private bool _loaded, _closed, _ended, _keeping;
-    /// <summary>Невидимая страница: пока файл качается, движок не завершается, хотя вкладок уже нет.</summary>
+    /// <summary>Invisible page: while a file is downloading the engine does not exit, although there are no tabs.</summary>
     private CoreWebView2Controller? _keeper;
 
     public ProfileInfo Profile { get; }
     public TabContext Context { get; }
-    /// <summary>Профиль с паролем, пока за него отвечает этот объект; null — без пароля или уже отдан (<see cref="TakeVault"/>).</summary>
+    /// <summary>Password-protected profile while this object is responsible for it; null: no password or already handed over (<see cref="TakeVault"/>).</summary>
     public OpenedVault? Vault { get; private set; }
-    /// <summary>Файлы профиля с паролем: всё, что его касается, пишется только сюда.</summary>
+    /// <summary>Files of a password-protected profile: everything about it is written only here.</summary>
     public VaultFiles? PrivateFiles => _files as VaultFiles;
-    /// <summary>Данные профиля с паролем распаковываются: ход — на месте его первой страницы; null — показывать нечего.</summary>
+    /// <summary>The data of a password-protected profile is being unpacked: progress is shown in place of its first page; null: nothing to show.</summary>
     public OpenProgress? Opening { get; set; }
 
     public OtherProfile(ProfileInfo profile, OpenedVault? vault = null)
     {
-        if (profile.HasPassword != (vault != null)) throw new InvalidOperationException("Профиль с паролем открывают только расшифрованным.");
+        if (profile.HasPassword != (vault != null)) throw new InvalidOperationException("A password-protected profile is opened only decrypted.");
         Profile = profile;
         Vault = vault;
         _files = vault != null ? vault.Files : new FolderFiles(ProfileStore.ProfileDir(profile.Id));
         _downloads.Owner = Context = new TabContext(
             new ProfilePageStore(PageOwnerKind.OtherProfile, profile, _files, _history, null, () => Session.Ui.MutedSites, Session.SaveSoon),
             EngineHost.None, _downloads, profile) { Other = this };
-        if (vault == null) _history.Changed += () => SyncHub.OtherChanged(profile.Id); // с паролем — уйдёт в облако, когда его сделают основным
+        if (vault == null) _history.Changed += () => SyncHub.OtherChanged(profile.Id); // with a password it goes to the cloud when it becomes the main one
         _downloads.Changed += OnDownloads;
         if (vault == null) return;
         if (!vault.Work.Unpacked.IsCompleted) Opening = new OpenProgress(unpack: vault.Work.Progress);
-        _ = Engine; // ждёт распаковки
+        _ = Engine; // waits for unpacking
         _ = WatchUnpackAsync(vault);
     }
 
-    /// <summary>Отдаёт расшифрованный профиль: запечатает его уже получивший. Движок и вкладки этого объекта закрываются как обычно.</summary>
+    /// <summary>Hands over the decrypted profile: the recipient seals it. This object's engine and tabs close as usual.</summary>
     public OpenedVault? TakeVault()
     {
         var vault = Vault;
@@ -239,15 +239,15 @@ internal sealed class OtherProfile
     {
         try
         {
-            await Task.Yield(); // не внутри конструктора: профиля ещё нет в списке открытых
+            await Task.Yield(); // not inside the constructor: the profile is not in the list of open ones yet
             try { await vault.Work.Unpacked; }
-            catch (OperationCanceledException) { return; } // уже закрыт
+            catch (OperationCanceledException) { return; } // already closed
             catch (Exception ex)
             {
-                PrivateJournal.LogGeneral("Данные сайтов профиля с паролем не распаковались", ex);
-                if (Vault != vault || App.IsExiting) return; // отдан основному — там своя проверка
+                PrivateJournal.LogGeneral("Site data of a password-protected profile was not unpacked", ex);
+                if (Vault != vault || App.IsExiting) return; // handed to the main one, which has its own check
                 CloseData();
-                MainWindow.CloseTabsOf(Context); // закрылась последняя — рабочая папка удаляется, архив прежний
+                MainWindow.CloseTabsOf(Context); // the last one closed: the work folder is deleted, the archive is the old one
                 await App.SayNotOpened(Profile);
                 return;
             }
@@ -258,16 +258,16 @@ internal sealed class OtherProfile
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>История, пока файл ведёт этот объект; null — читать и писать файл можно самим.</summary>
+    /// <summary>History while this object owns the file; null: the file may be read and written directly.</summary>
     public BrowsingHistory? LiveHistory => _loaded && !_closed ? _history : null;
 
-    /// <summary>История для панели в окне этого профиля; до чтения и после закрытия она пустая.</summary>
+    /// <summary>History for the panel in this profile's window; empty before reading and after closing.</summary>
     public BrowsingHistory History => _history;
 
-    /// <summary>Файлы как раз читаются: до конца чтения менять их нельзя.</summary>
+    /// <summary>Files are being read: they must not be changed until reading ends.</summary>
     public bool IsLoading => _ready != null && !_loaded && !_closed;
 
-    /// <summary>Движок; первое обращение его запускает, поэтому спрашивать — только когда страница нужна сейчас.</summary>
+    /// <summary>The engine; first access starts it, so ask only when a page is needed now.</summary>
     public EngineHost Engine
     {
         get
@@ -278,12 +278,12 @@ internal sealed class OtherProfile
             else if (PrivateFiles != null) return EngineHost.None;
             else _engine = EngineHosts.Open(ProfileStore.PlainWebDir(Profile), isPrivate: false);
             _engine.Died += OnDied;
-            _ = ReadyAsync(); // читается, пока движок запускается
+            _ = ReadyAsync(); // read while the engine starts
             return _engine;
         }
     }
 
-    /// <summary>История и загрузки прочитаны: раньше первой страницы, иначе её посещение некуда записать.</summary>
+    /// <summary>History and downloads are read: before the first page, or its visit has nowhere to be written.</summary>
     public Task ReadyAsync() => _ready ??= LoadAsync();
 
     private async Task LoadAsync()
@@ -292,7 +292,7 @@ internal sealed class OtherProfile
         {
             var (history, downloads) = await Task.Run(() =>
             {
-                SaveQueue.Flush(); // из профиля могли только что уйти
+                SaveQueue.Flush(); // the profile may have just been left
                 return (BrowsingHistory.Load(_files), DownloadList.Load(_files));
             });
             if (_closed) return;
@@ -303,21 +303,21 @@ internal sealed class OtherProfile
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    // ───────────────────────────── вкладки ─────────────────────────────
+    // ───────────────────────────── tabs ─────────────────────────────
 
-    /// <param name="tab">Вкладка, окно этого профиля или временное место, пока их ещё нет.</param>
+    /// <param name="tab">A tab, a window of this profile, or a temporary seat while there are none yet.</param>
     public void Enter(object tab)
     {
         if (!_ended) _tabs.Enter(tab);
     }
 
-    /// <summary>Вкладку закрыли (её страницы уже нет). Последнюю — профиль отпускается, а если качается файл — когда он скачается.</summary>
+    /// <summary>A tab was closed (its page is already gone). After the last one the profile is released, or, if a file is downloading, once it is done.</summary>
     public void Leave(object tab)
     {
         if (!_tabs.Leave(tab)) return;
         try { PageWindow.CloseAll(Context); }
         catch (Exception ex) { Journal.Log(ex); }
-        // Приостановленное докачивается: вкладок больше нет, продолжить его было бы негде, а отменять молча нельзя.
+        // Paused downloads are resumed: there are no tabs left to continue them from, and cancelling silently is not allowed.
         if (!_closed && _tabs.IsEmpty)
             foreach (var d in _downloads.Items.Where(d => d.State == DownloadState.Paused && d.Operation is { CanResume: true }).ToList())
                 Steps.Each(() => Downloads.Resume(d));
@@ -332,18 +332,18 @@ internal sealed class OtherProfile
         if (_engine is { } engine)
         {
             engine.Died -= OnDied;
-            Steps.Each(engine.Release); // работают его фоновые приложения — движок остаётся. Ошибка здесь не оставит профиль расшифрованным
+            Steps.Each(engine.Release); // its background apps are running, the engine stays. An error here will not leave the profile decrypted
         }
         if (TakeVault() is { } vault)
         {
-            OpenTrace.Step("закрыта последняя вкладка профиля с паролем: запечатываю в фоне");
+            OpenTrace.Step("last tab of a password-protected profile closed: sealing in the background");
             ProfileSealing.Start(vault, EngineHosts.ExitedAsync(vault.Work.Path, 30));
         }
         ImageDrag.Forget(Context);
     }
 
-    /// <summary>Файлы профиля больше не этого объекта: всё дописано, загрузки прерваны, страницы никуда не пишут.</summary>
-    /// <param name="forEdit">Задают пароль: и запоздавшие значки в папку не пишутся.</param>
+    /// <summary>The profile's files no longer belong to this object: everything is written, downloads are interrupted, pages write nowhere.</summary>
+    /// <param name="forEdit">A password is being set: late icons are not written to the folder either.</param>
     public void CloseData(bool forEdit = false)
     {
         if (_closed) return;
@@ -362,13 +362,13 @@ internal sealed class OtherProfile
 
     private void OnDied() => OtherProfiles.OnDied(this);
 
-    // ───────────────────────────── загрузки ─────────────────────────────
+    // ───────────────────────────── downloads ─────────────────────────────
 
     private void OnDownloads()
     {
         if (_closed) return;
         if (_downloads.HasUnfinished) _ = KeepAsync();
-        else UiThread.Post(() => // не изнутри события загрузки: список сейчас закроется
+        else UiThread.Post(() => // not from inside a download event: the list is about to close
         {
             if (_closed || _downloads.HasUnfinished) return;
             CloseKeeper();
@@ -401,8 +401,8 @@ internal sealed class OtherProfile
 }
 
 /// <summary>
-/// Уведомления профилей, которые сейчас не открыты, — в их историю. Пишут сюда и вкладки профиля, и его фоновые приложения: у profile.json
-/// один писатель. На диск — пачкой, через секунду после первого.
+/// Notifications of profiles that are not open now, into their history. Both a profile's tabs and its background apps write here: profile.json
+/// has a single writer. Written to disk in a batch, a second after the first.
 /// </summary>
 internal static class ClosedNotifications
 {
@@ -424,13 +424,13 @@ internal static class ClosedNotifications
         if (!_timer.IsRunning) _timer.Start();
     }
 
-    /// <summary>Записать сейчас: профиль откроют, удалят или зашифруют.</summary>
+    /// <summary>Write now: the profile is about to be opened, deleted or encrypted.</summary>
     public static void Flush(string profileId)
     {
         if (!Pending.Remove(profileId, out var list)) return;
         try
         {
-            // С паролем — только в его зашифрованные файлы; уже запечатан — уведомление не запоминается вовсе.
+            // With a password, only into its encrypted files; once sealed, the notification is not remembered at all.
             ProfileFiles? files = OtherProfiles.Find(profileId)?.PrivateFiles;
             if (files == null)
             {

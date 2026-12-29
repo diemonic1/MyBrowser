@@ -2,28 +2,28 @@ using System.Text.Json.Nodes;
 
 namespace MyBrowser.UnitTests;
 
-/// <summary>Настройка движка «не работать в фоне» дописывается в его файл, а остальное в нём — и ключ от cookie — остаётся.</summary>
+/// <summary>The engine setting "do not run in background" is added to its file, and the rest in it — the cookie key too — stays.</summary>
 public class EngineSettingsTests
 {
     private static string StateOf(string folder) => Path.Combine(folder, "EBWebView", "Local State");
 
     [Fact]
-    public void Настройка_дописывается_а_остальное_остаётся_как_было()
+    public void Setting_is_added_and_the_rest_stays_as_it_was()
     {
         var folder = TestData.NewFolder();
-        TestData.WriteText(folder, @"EBWebView\Local State", """{"os_crypt":{"encrypted_key":"RFBBUEk+/=="},"background_mode":{"enabled":true,"x":1},"n":13379999999999999,"d":1.50,"s":"профиль"}""");
+        TestData.WriteText(folder, @"EBWebView\Local State", """{"os_crypt":{"encrypted_key":"RFBBUEk+/=="},"background_mode":{"enabled":true,"x":1},"n":13379999999999999,"d":1.50,"s":"prófíl"}""");
         Assert.True(EngineSettings.StayOutOfBackground(folder));
         var state = JsonNode.Parse(File.ReadAllText(StateOf(folder)))!;
         Assert.Equal("RFBBUEk+/==", (string?)state["os_crypt"]!["encrypted_key"]);
         Assert.False((bool)state["background_mode"]!["enabled"]!);
         Assert.Equal(1, (int)state["background_mode"]!["x"]!);
         Assert.Equal(13379999999999999, (long)state["n"]!);
-        Assert.Equal("профиль", (string?)state["s"]);
-        Assert.Single(Directory.GetFiles(Path.Combine(folder, "EBWebView"))); // временного файла не осталось
+        Assert.Equal("prófíl", (string?)state["s"]);
+        Assert.Single(Directory.GetFiles(Path.Combine(folder, "EBWebView"))); // no temporary file is left
     }
 
     [Fact]
-    public void В_новой_папке_файл_создаётся_а_готовый_не_переписывается()
+    public void In_a_new_folder_the_file_is_created_and_a_ready_one_is_not_rewritten()
     {
         var folder = TestData.NewFolder();
         Assert.True(EngineSettings.StayOutOfBackground(folder));
@@ -34,7 +34,7 @@ public class EngineSettingsTests
     }
 
     [Fact]
-    public void Файл_работающего_движка_и_испорченный_файл_не_трогаются()
+    public void File_of_a_running_engine_and_a_broken_file_are_not_touched()
     {
         var folder = TestData.NewFolder();
         TestData.WriteText(folder, @"EBWebView\Local State", """{"a":1}""");

@@ -2,19 +2,19 @@ using System.Text.Json;
 
 namespace MyBrowser;
 
-/// <summary>Строка журнала синхронизации: сколько чего отправлено и получено за один проход. Без названий и адресов.</summary>
+/// <summary>A sync journal line: how much of what was sent and received in one pass. Without names and addresses.</summary>
 public sealed class SyncReport
 {
     public DateTime Utc { get; set; } = DateTime.UtcNow;
     public Dictionary<string, int> Sent { get; set; } = new();
     public Dictionary<string, int> Received { get; set; } = new();
-    /// <summary>Устройства, чьи вкладки обновились.</summary>
+    /// <summary>Devices whose tabs were updated.</summary>
     public List<string> TabsFrom { get; set; } = new();
     public string? Error { get; set; }
 
     public bool IsEmpty => Sent.Count == 0 && Received.Count == 0 && TabsFrom.Count == 0 && Error == null;
 
-    /// <summary>К какому виду относится запись общих данных (docs/SYNC.md, раздел 5).</summary>
+    /// <summary>Which kind a record of the shared data belongs to (docs/SYNC.md, section 5).</summary>
     public static string KindOf(string key) => key[..Math.Max(0, key.IndexOf('/'))] switch
     {
         "bm" => "bookmarks",
@@ -29,7 +29,7 @@ public sealed class SyncReport
 
     public static void Count(Dictionary<string, int> to, string kind, int n = 1) => to[kind] = to.GetValueOrDefault(kind) + n;
 
-    /// <summary>До появления переводов вместо обозначения вида в журнал писалось его русское название — такие записи читаются и сейчас.</summary>
+    /// <summary>Before translations existed, the journal stored the Russian name of a kind instead of its code; such entries are still read.</summary>
     private static readonly Dictionary<string, string> OldKinds = new()
     {
         ["закладки"] = "bookmarks",
@@ -52,7 +52,7 @@ public sealed class SyncReport
     private static string Text(Dictionary<string, int> counts) => string.Join(", ", counts.GroupBy(c => KindName(c.Key), c => c.Value)
         .OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Key + " — " + g.Sum()));
 
-    /// <summary>Строки для показа.</summary>
+    /// <summary>Lines for display.</summary>
     public List<string> Lines()
     {
         var lines = new List<string>();
@@ -64,7 +64,7 @@ public sealed class SyncReport
     }
 }
 
-/// <summary>Последние записи журнала — в папке синхронизации этого устройства, сами не синхронизируются. Новые первыми.</summary>
+/// <summary>The latest journal entries, in this device's sync folder, not synced themselves. Newest first.</summary>
 public sealed class SyncJournal(string dir)
 {
     private const int Max = 50;

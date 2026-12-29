@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace MyBrowser;
 
-/// <summary>Готовый JSON-текст, который пишется и читается как есть.</summary>
+/// <summary>Ready JSON text that is written and read as is.</summary>
 public sealed class RawJsonConverter : JsonConverter<string>
 {
     public override string? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
@@ -16,33 +16,33 @@ public sealed class RawJsonConverter : JsonConverter<string>
 }
 
 /// <summary>
-/// Одна запись общих данных: закладка, приложение, настройка… Побеждает более позднее изменение (S, при равенстве — D).
-/// L, HasL и P — только для этого устройства, в облако не уходят.
+/// One record of the shared data: a bookmark, app, setting… The later change wins (S, on equality D).
+/// L, HasL and P are only for this device, they do not go to the cloud.
 /// </summary>
 public sealed class SyncItem
 {
-    /// <summary>Значение (JSON); null — удалено.</summary>
+    /// <summary>Value (JSON); null: deleted.</summary>
     [JsonPropertyName("v"), JsonConverter(typeof(RawJsonConverter)), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? V { get; set; }
-    /// <summary>Когда изменили (мс UTC; 0 — было на устройстве до первой синхронизации).</summary>
+    /// <summary>When changed (ms UTC; 0: was on the device before the first sync).</summary>
     [JsonPropertyName("s")] public long S { get; set; }
-    /// <summary>Какое устройство изменило.</summary>
+    /// <summary>Which device changed it.</summary>
     [JsonPropertyName("d")] public string D { get; set; } = "";
-    /// <summary>Удалено.</summary>
+    /// <summary>Deleted.</summary>
     [JsonPropertyName("x"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool X { get; set; }
 
-    /// <summary>Как эта запись выглядит здесь, если не так, как в общих данных (ещё не применена или здесь выражается иначе).</summary>
+    /// <summary>How this record looks here, if not as in the shared data (not applied yet or expressed differently here).</summary>
     [JsonPropertyName("l"), JsonConverter(typeof(RawJsonConverter)), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? L { get; set; }
     [JsonPropertyName("hl"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool HasL { get; set; }
-    /// <summary>Пришла с другого устройства и здесь ещё не применена.</summary>
+    /// <summary>Came from another device and is not applied here yet.</summary>
     [JsonPropertyName("p"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool P { get; set; }
 
-    /// <summary>Что должно быть на устройстве, если его ничего не меняло; null — записи быть не должно.</summary>
+    /// <summary>What must be on the device if nothing changed it; null: there must be no record.</summary>
     [JsonIgnore] public string? Expected => HasL ? L : X ? null : V;
     [JsonIgnore] public string? Shared => X ? null : V;
 
-    /// <summary>Настоящие L, HasL и P, пока запись лежит на диске под видом неизвестной (<see cref="SyncState.ForDisk"/>).</summary>
+    /// <summary>The real L, HasL and P while the record lies on disk disguised as unknown (<see cref="SyncState.ForDisk"/>).</summary>
     [JsonPropertyName("own"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SyncItem? Own { get; set; }
 
     public void SetLocal(string? value)
@@ -54,42 +54,42 @@ public sealed class SyncItem
     public SyncItem Public() => new() { V = V, S = S, D = D, X = X };
 }
 
-/// <summary>Общие данные одного раздела (настройки, профиль, история) и что из чужих файлов уже прочитано.</summary>
+/// <summary>Shared data of one section (settings, profile, history) and what of others' files has already been read.</summary>
 public sealed class SyncState
 {
     [JsonPropertyName("items")] public Dictionary<string, SyncItem> Items { get; set; } = new();
-    /// <summary>Устройство → версия его файла, уже объединённая сюда.</summary>
+    /// <summary>Device → version of its file already merged here.</summary>
     [JsonPropertyName("seen")] public Dictionary<string, string> Seen { get; set; } = new();
 
     [JsonIgnore] public bool IsNew { get; set; }
 
-    /// <summary>Записи об удалённом хранятся полгода: устройство, молчавшее дольше, может вернуть удалённое.</summary>
+    /// <summary>Records of deletions are kept for half a year: a device that was silent longer may bring the deleted back.</summary>
     public static readonly TimeSpan KeepDeleted = TimeSpan.FromDays(180);
 
-    /// <summary>Записи, пропажа которых здесь не значит «удалить везде» (значки чистит сама программа).</summary>
+    /// <summary>Records whose disappearance here does not mean "delete everywhere" (the program cleans icons itself).</summary>
     private static bool KeepsWhenGone(string key) => key.StartsWith("f/tab-icons/", StringComparison.Ordinal);
 
     /// <summary>
-    /// Настройка, у которой «не выбрана» — это null: записи тогда нет. Пропала здесь — её потеряла прежняя версия программы, запущенная на тех же
-    /// данных: на других устройствах не удалять, а здесь применить заново. Появилась — это всегда выбор пользователя.
+    /// A setting where "not chosen" is null: there is then no record. If it disappeared here, an earlier version of the program run on the same
+    /// data lost it: do not delete on other devices, apply anew here. If it appeared, it is always the user's choice.
     /// </summary>
     public const string LateSetting = "ui/" + nameof(UiSettings.SpecialTabs);
 
-    /// <summary>Папка профиля с настройками встроенной стартовой страницы (табло).</summary>
+    /// <summary>Profile folder with the settings of the built-in start page (tablo).</summary>
     public const string TabloDir = "tablo/";
     private static bool IsTablo(string key) => key.StartsWith("f/" + TabloDir, StringComparison.Ordinal);
 
     /// <summary>
-    /// Табло с другого устройства здесь ещё не применено: записи не удаляли, а файла нет. Так бывает и без P —
-    /// запись приняла версия программы, которая этих файлов не знала.
+    /// The tablo from another device is not applied here yet: the records were not deleted, but there is no file. This happens without P too,
+    /// the record was accepted by a version of the program that did not know these files.
     /// </summary>
     private static bool TabloWaits(string key, SyncItem it) => it is { HasL: true, L: null, X: false } && IsTablo(key);
 
     /// <summary>
-    /// Состояние для записи на диск. Прежнюю версию программы могут запустить на тех же данных: записи, которой она не знает, у неё нет,
-    /// и она удалила бы её на всех устройствах. Поэтому такие записи лежат как неизвестные (раздел 6.6 протокола), а настоящие отметки — рядом,
-    /// в поле, которое прежняя версия отбросит. Тогда здесь запись применится заново. У pname (<see cref="MainName"/>) отметок рядом нет: это поле
-    /// версии 2.0.151–2.0.181 уже понимают, а саму запись — нет, и удалили бы её. После запуска она просто применяется ещё раз.
+    /// State for writing to disk. An earlier version of the program may be run on the same data: it has no record it does not know,
+    /// and it would delete it on all devices. So such records lie as unknown ones (protocol section 6.6), with the real marks alongside,
+    /// in a field that the earlier version drops. Then the record is applied here anew. pname (<see cref="MainName"/>) has no marks alongside: versions
+    /// 2.0.151–2.0.181 already understand this field but not the record itself, and would delete it. After start it is simply applied once more.
     /// </summary>
     public SyncState ForDisk()
     {
@@ -108,7 +108,7 @@ public sealed class SyncState
     private static bool Hides(KeyValuePair<string, SyncItem> i) =>
         (i.Key == LateSetting || i.Key.StartsWith(ProfileColor.Key, StringComparison.Ordinal) || i.Key == MainName.Record) && i.Value is { X: false, Expected: not null };
 
-    /// <summary>Обратно после <see cref="ForDisk"/>.</summary>
+    /// <summary>Back after <see cref="ForDisk"/>.</summary>
     public SyncState FromDisk()
     {
         foreach (var it in Items.Values)
@@ -117,13 +117,13 @@ public sealed class SyncState
     }
 
     /// <summary>
-    /// Находит, что изменилось на устройстве с прошлого раза. <paramref name="join"/> — первая синхронизация с уже
-    /// заполненным облаком: здешнее считается самым старым, облачное главнее.
+    /// Finds what changed on the device since last time. <paramref name="join"/>: first sync with an already
+    /// non-empty cloud: the local data is considered the oldest, the cloud prevails.
     /// </summary>
     public void Diff(IReadOnlyDictionary<string, string> local, long now, string device, bool join)
     {
-        // Настройки табло каждое устройство один раз переносит из страницы (TabloPage): впервые появившиеся — самые старые (S = 0),
-        // иначе устройство, которое обновили последним, затёрло бы ими настройки остальных. Нетронутое имя основного профиля (MainName) уступает набранному.
+        // Each device transfers the tablo settings from the page once (TabloPage): those appearing for the first time are the oldest (S = 0),
+        // otherwise the device updated last would overwrite the others' settings with them. An untouched main profile name (MainName) yields to a typed one.
         foreach (var (key, value) in local)
         {
             if (!Items.TryGetValue(key, out var it))
@@ -133,7 +133,7 @@ public sealed class SyncState
             }
             if (value == it.Expected) continue;
             if (!it.X && value == it.V) { Settle(it); continue; }
-            // Настройка появилась после обновления программы, а её значение уже ждало с другого устройства — это не правка.
+            // A setting appeared after a program update while its value from another device was already waiting: this is not a change.
             if (it is { P: true, HasL: true, L: null } && key != LateSetting && key.StartsWith("ui/", StringComparison.Ordinal)) { it.L = value; continue; }
             if (TabloWaits(key, it)) { it.L = value; it.P = true; continue; }
             Change(it, value, now, device);
@@ -150,7 +150,7 @@ public sealed class SyncState
         }
     }
 
-    /// <summary>Записи, которые Diff посчитал бы удалёнными.</summary>
+    /// <summary>Records that Diff would consider deleted.</summary>
     public IEnumerable<string> Missing(IReadOnlyDictionary<string, string> local) =>
         Items.Where(i => !i.Value.X && i.Value.Expected != null && !local.ContainsKey(i.Key)).Select(i => i.Key);
 
@@ -167,7 +167,7 @@ public sealed class SyncState
         Settle(it);
     }
 
-    /// <summary>Добавляет записи другого устройства: где они новее — берутся они и ждут применения (P).</summary>
+    /// <summary>Adds records of another device: where they are newer, they are taken and wait to be applied (P).</summary>
     public void Merge(IReadOnlyDictionary<string, SyncItem> other, long now)
     {
         var old = now - (long)KeepDeleted.TotalMilliseconds;
@@ -190,33 +190,33 @@ public sealed class SyncState
     }
 }
 
-/// <summary>Файл раздела в облаке.</summary>
+/// <summary>A section file in the cloud.</summary>
 public sealed class SyncDocument
 {
     [JsonPropertyName("items")] public Dictionary<string, SyncItem> Items { get; set; } = new();
 }
 
-/// <summary>Главный файл устройства: пишется последним и говорит, какие версии остальных его файлов действуют.</summary>
+/// <summary>The main file of a device: written last and says which versions of its other files are in force.</summary>
 public sealed class SyncManifest
 {
     public int Format { get; set; } = 1;
     public string Name { get; set; } = "";
     public DateTime Utc { get; set; }
-    /// <summary>Файл → версия (отпечаток содержимого).</summary>
+    /// <summary>File → version (content fingerprint).</summary>
     public Dictionary<string, string> Files { get; set; } = new();
-    /// <summary>Сколько запросов это устройство сделало за месяц; null — старая версия.</summary>
+    /// <summary>How many requests this device made in a month; null: an old version.</summary>
     public RequestCounts? Requests { get; set; }
-    /// <summary>Последний призыв синхронизироваться: у каждого нового — своё значение (время). Сравнивается только на равенство.</summary>
+    /// <summary>The last call to sync: each new one has its own value (time). Compared for equality only.</summary>
     public string? Call { get; set; }
 }
 
-/// <summary>Где в пачке лежит картинка или другой файл.</summary>
+/// <summary>Where in a pack an image or another file lies.</summary>
 public sealed record BlobPlace(string Pack, int Offset, int Length);
 
-/// <summary>Вкладки, открытые на другом устройстве.</summary>
+/// <summary>Tabs open on another device.</summary>
 public sealed class DeviceTabs
 {
-    /// <summary>Папка устройства в облаке.</summary>
+    /// <summary>A device's folder in the cloud.</summary>
     public string DeviceId { get; set; } = "";
     public string Device { get; set; } = "";
     public DateTime Utc { get; set; }

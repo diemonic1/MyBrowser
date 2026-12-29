@@ -10,18 +10,18 @@ using Windows.Graphics;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Видео, вынесенное со страницы в отдельное окно: поверх всех, без шапки, соотношение сторон — как у видео. Кнопку над видео, заглушку
-/// на его месте, картинку и элементы управления рисует скрипт страницы (Assets/video-window.js); здесь — место и размер окна, его
-/// перетаскивание и «вернуться на вкладку». Окно одно: вынесли другое видео — прежнее возвращается на свою страницу.
+/// Video taken out of a page into a separate window: always on top, no header, aspect ratio of the video. The button over the video, the placeholder
+/// in its place, the picture and the controls are drawn by the page script (Assets/video-window.js); here are the window position and size, its
+/// dragging and "back to tab". There is one window: taking out another video returns the previous one to its page.
 /// </summary>
 public sealed class VideoWindow : Window
 {
-    /// <summary>Метка этого запуска: по ней окно, которое открыл наш скрипт, отличается от окон сайта.</summary>
+    /// <summary>Mark of this launch: it tells the window opened by our script from site windows.</summary>
     private static readonly string Prefix = "mbvideo-" + Guid.NewGuid().ToString("N");
     private static readonly string Script = Load();
     private static readonly string Texts = L.Page("video_window.");
     private static VideoWindow? _open;
-    /// <summary>Где и какого размера окно оставили в прошлый раз (пока работает программа).</summary>
+    /// <summary>Where and at what size the window was left last time (while the program runs).</summary>
     private static Native.RECT? _last;
 
     private const double MinWidth = 240, MinHeight = 120;
@@ -46,16 +46,16 @@ public sealed class VideoWindow : Window
     private double _ratio;
     private bool _fullScreen, _closed, _ready;
 
-    // ───────────────────────────── страница ─────────────────────────────
+    // ───────────────────────────── page ─────────────────────────────
 
-    /// <summary>Подключает кнопку над видео к странице (и ко всем её кадрам). Вызывать до первого перехода.</summary>
+    /// <summary>Attaches the button over video to a page (and all its frames). Call before the first navigation.</summary>
     public static void Attach(CoreWebView2 cw)
     {
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(Script + $"('{Prefix["mbvideo-".Length..]}', {Texts});");
         cw.WebMessageReceived += (_, e) =>
         {
             string? m = null;
-            try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+            try { m = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
             if (m != null && m.StartsWith("mbvideo-log|", StringComparison.Ordinal)) Journal.Log(new Exception(m["mbvideo-log|".Length..]));
         };
     }
@@ -67,10 +67,10 @@ public sealed class VideoWindow : Window
         return reader.ReadToEnd().TrimEnd();
     }
 
-    /// <summary>Это окно открывает наш скрипт — забрать его себе. false — обычное окно сайта.</summary>
-    /// <param name="near">Окно, на мониторе которого показать видео.</param>
-    /// <param name="back">Показать страницу с видео (окно, вкладка); null — некуда.</param>
-    /// <param name="failed">Окно не открылось: сказать об этом.</param>
+    /// <summary>This window is opened by our script: take it. false: an ordinary site window.</summary>
+    /// <param name="near">Window on whose monitor to show the video.</param>
+    /// <param name="back">Show the page with the video (window, tab); null: nowhere.</param>
+    /// <param name="failed">The window did not open: report it.</param>
     public static bool TryOpen(CoreWebView2NewWindowRequestedEventArgs e, TabContext context, WebView2? opener, nint near, Action? back, Action<Exception> failed)
     {
         if (opener == null || e.Name?.StartsWith(Prefix, StringComparison.Ordinal) != true) return false;
@@ -99,12 +99,12 @@ public sealed class VideoWindow : Window
         }
         finally { deferral.Complete(); }
         if (window == null || window._closed) return;
-        // Сайт запретил своим окнам связь со страницей — скрипт в окно не попал, оно осталось бы чёрным.
+        // The site forbade its windows to talk to the page: the script did not get into the window, it would stay black.
         await Task.Delay(6000);
         if (!window._ready) window.Close();
     }
 
-    // ───────────────────────────── окно ─────────────────────────────
+    // ───────────────────────────── window ─────────────────────────────
 
     private VideoWindow(TabContext context, WebView2 opener, Action? back, nint near, double width, double height)
     {
@@ -134,8 +134,8 @@ public sealed class VideoWindow : Window
 
     private async Task<bool> StartAsync()
     {
-        AppWindow.Show(false); // клавиатуру у того, с чем работают, не отбирает
-        // Пока содержимое окна не загружено, WebView2 в него не добавляется (0x800F1000).
+        AppWindow.Show(false); // does not take the keyboard from what is being worked with
+        // Until the window content is loaded, WebView2 cannot be added to it (0x800F1000).
         if (!await _loaded.Task) return false;
         _root.Children.Add(_view);
         PageHost.MoveTo(_view, _hwnd);
@@ -144,12 +144,12 @@ public sealed class VideoWindow : Window
         _page = cw;
         cw.Settings.IsStatusBarEnabled = false;
         cw.Settings.AreDefaultContextMenusEnabled = false;
-        cw.Settings.AreBrowserAcceleratorKeysEnabled = false; // F5 стёр бы содержимое окна
+        cw.Settings.AreBrowserAcceleratorKeysEnabled = false; // F5 would erase the window content
         cw.Settings.IsZoomControlEnabled = false;
         cw.WebMessageReceived += (_, e) =>
         {
             string? m = null;
-            try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+            try { m = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
             if (m != null && m.StartsWith("mbvid|", StringComparison.Ordinal)) OnMessage(m[6..]);
         };
         cw.WindowCloseRequested += (_, _) => DispatcherQueue.TryEnqueue(CloseOnce);
@@ -165,7 +165,7 @@ public sealed class VideoWindow : Window
 
     private CoreWebView2? Opener
     {
-        get { try { return _opener.CoreWebView2; } catch { return null; } } // страницу закрыли
+        get { try { return _opener.CoreWebView2; } catch { return null; } } // the page was closed
     }
 
     private void OnClosed()
@@ -182,7 +182,7 @@ public sealed class VideoWindow : Window
                 page.SourceChanged -= OnOpenerChanged;
             }
         }
-        catch { /* страница уже закрыта */ }
+        catch { /* the page is already closed */ }
         try { _view.Close(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
@@ -191,20 +191,20 @@ public sealed class VideoWindow : Window
         if (!_closed) Close();
     }
 
-    /// <summary>Страница с видео закрывается или уходит на другую — показывать больше нечего.</summary>
+    /// <summary>The page with the video is closing or navigating away: nothing left to show.</summary>
     public static void CloseOf(WebView2 opener)
     {
         if (_open?._opener == opener) _open.CloseOnce();
     }
 
-    /// <summary>Профиль закрывается или программа завершается.</summary>
-    /// <param name="of">Только видео со страницы этого владельца; null — любое.</param>
+    /// <summary>The profile is closing or the program is exiting.</summary>
+    /// <param name="of">Only video from this owner's page; null: any.</param>
     public static void CloseAll(TabContext? of = null)
     {
         try { if (of == null || _open?._view.Context == of) _open?.CloseOnce(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
-    // ───────────────────────────── сообщения скрипта ─────────────────────────────
+    // ───────────────────────────── script messages ─────────────────────────────
 
     private void OnMessage(string m)
     {
@@ -227,12 +227,12 @@ public sealed class VideoWindow : Window
         }
     }
 
-    /// <summary>Видео со страницы инкогнито: название страницы — не в заголовок окна.</summary>
+    /// <summary>Video from an incognito page: the page title does not go into the window title.</summary>
     private bool Hidden => _view.Context.Kind == PageOwnerKind.Incognito;
 
     private void OnOpenerChanged(CoreWebView2 sender, object e) => ShowState();
 
-    /// <summary>Название страницы — в окно с видео.</summary>
+    /// <summary>Page title into the video window.</summary>
     private void ShowState()
     {
         if (_closed || !_ready) return;
@@ -246,12 +246,12 @@ public sealed class VideoWindow : Window
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    // ───────────────────────────── место и размер ─────────────────────────────
+    // ───────────────────────────── position and size ─────────────────────────────
 
-    /// <summary>Невидимые поля окна (за них тянут размер): размер видео — это размер содержимого, без них.</summary>
+    /// <summary>Invisible window margins (used for resizing): the video size is the content size without them.</summary>
     private (int X, int Y) Margins() => (Math.Max(0, AppWindow.Size.Width - AppWindow.ClientSize.Width), Math.Max(0, AppWindow.Size.Height - AppWindow.ClientSize.Height));
 
-    /// <summary>Правый нижний угол монитора или прежнее место. Площадь окна прежняя, форма — по видео.</summary>
+    /// <summary>Bottom right corner of the monitor or the former place. The window area stays, the shape follows the video.</summary>
     private void Place(nint near, double width, double height)
     {
         if (Native.MonitorOf(near) is not { } m) return;
@@ -263,7 +263,7 @@ public sealed class VideoWindow : Window
             w = Math.Sqrt((double)last.Width * last.Height * _ratio);
             (x, y) = (last.Left, last.Top);
         }
-        // Сначала — на нужный монитор: поля окна зависят от масштаба.
+        // First to the right monitor: window margins depend on the scale.
         _placing = new Native.RECT { Left = m.Work.Left, Top = m.Work.Top, Right = m.Work.Left + 480, Bottom = m.Work.Top + 270 };
         Put(_placing.Value);
         var (fx, fy) = Margins();
@@ -276,7 +276,7 @@ public sealed class VideoWindow : Window
         _placing = null;
     }
 
-    /// <summary>Размер содержимого по ширине: не мельче наименьшего и не больше рабочей области, соотношение сторон сохраняется.</summary>
+    /// <summary>Content size by width: not below the minimum and not above the work area, aspect ratio kept.</summary>
     private (int W, int H) Limit(double width, Native.Monitor m)
     {
         var most = Math.Min(m.Work.Width, m.Work.Height * _ratio);
@@ -292,7 +292,7 @@ public sealed class VideoWindow : Window
         if (!_fullScreen && Native.GetWindowRect(_hwnd, out var r)) _last = r;
     }
 
-    /// <summary>У видео другая форма (следующий ролик, реклама): площадь та же, ближний к краю экрана угол остаётся на месте.</summary>
+    /// <summary>The video has another shape (next clip, ad): same area, the corner nearest the screen edge stays in place.</summary>
     private void SetRatio(double ratio)
     {
         if (Math.Abs(ratio / _ratio - 1) < 0.01) return;
@@ -320,7 +320,7 @@ public sealed class VideoWindow : Window
         return r;
     }
 
-    /// <summary>Размер, который задают мышью, — в пропорциях видео. Противоположный край остаётся на месте.</summary>
+    /// <summary>A size set with the mouse is in the video's proportions. The opposite edge stays in place.</summary>
     private Native.RECT Fit(Native.RECT r, int edge)
     {
         if (Native.MonitorOf(_hwnd) is not { } m) return r;
@@ -337,8 +337,8 @@ public sealed class VideoWindow : Window
     };
 
     /// <summary>
-    /// Окно едет (<paramref name="edge"/> = 0) или тянется за мышью, пока зажата кнопка. Не средствами Windows (SC_MOVE): те забирают мышь,
-    /// и страница не узнаёт, что кнопку отпустили.
+    /// The window moves (<paramref name="edge"/> = 0) or stretches after the mouse while the button is held. Not by Windows means (SC_MOVE): they take the mouse,
+    /// and the page does not learn the button was released.
     /// </summary>
     private void Drag(int edge)
     {
@@ -369,7 +369,7 @@ public sealed class VideoWindow : Window
                 r = Fit(r, edge);
             }
             if (_placing is { } was && was.Left == r.Left && was.Top == r.Top && was.Right == r.Right && was.Bottom == r.Bottom) return;
-            _placing = r; // переехали на монитор с другим масштабом — размер остаётся тем, что задан здесь
+            _placing = r; // moved to a monitor with another scale: the size stays as set here
             Put(r);
         };
         timer.Start();
@@ -387,10 +387,10 @@ public sealed class VideoWindow : Window
         }
         _fullScreenGuard.Leave();
         _fullScreen = false;
-        Reshape(); // пока видео было на весь экран, мог начаться ролик другой формы
+        Reshape(); // while the video was full screen a clip of another shape may have started
     }
 
-    /// <summary>Тянут за рамку самой Windows (она чуть шире окна) — пропорции те же.</summary>
+    /// <summary>The Windows border itself is dragged (slightly wider than the window): same proportions.</summary>
     private nint Proc(nint hwnd, uint msg, nint wParam, nint lParam, nuint id, nuint data)
     {
         const uint WM_NCDESTROY = 0x0082, WM_SIZING = 0x0214, WM_EXITSIZEMOVE = 0x0232;

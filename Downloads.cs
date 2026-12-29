@@ -10,7 +10,7 @@ namespace MyBrowser.Next;
 
 public enum DownloadState { InProgress, Paused, Completed, Failed, Cancelled }
 
-/// <summary>Скачанный (или скачиваемый) файл в менеджере загрузок профиля. Формат downloads.json — тот же, что у WPF-версии.</summary>
+/// <summary>A downloaded (or downloading) file in the profile's download manager. The downloads.json format is the same as in the WPF version.</summary>
 public sealed class DownloadRecord : Notify
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -30,7 +30,7 @@ public sealed class DownloadRecord : Notify
         set
         {
             if (!Set(ref _state, value)) return;
-            if (value == DownloadState.Completed) _exists = true; // только что скачан — файл на месте
+            if (value == DownloadState.Completed) _exists = true; // just downloaded, the file is there
             Changed();
         }
     }
@@ -38,26 +38,26 @@ public sealed class DownloadRecord : Notify
     private string? _error;
     public string? Error { get => _error; set { if (Set(ref _error, value)) Changed(); } }
 
-    /// <summary>Скачан, а по нему ещё не щёлкали в менеджере (пока есть такие — кнопка менеджера видна).</summary>
+    /// <summary>Downloaded but not yet clicked in the manager (while there are such, the manager button is visible).</summary>
     private bool _isNew;
     public bool IsNew { get => _isNew; set => Set(ref _isNew, value); }
 
     private double _speed;
-    /// <summary>Скорость, байт в секунду (пока качается).</summary>
+    /// <summary>Speed, bytes per second (while downloading).</summary>
     [JsonIgnore] public double Speed { get => _speed; set { if (Set(ref _speed, value)) Changed(); } }
 
     [JsonIgnore] public CoreWebView2DownloadOperation? Operation { get; set; }
-    /// <summary>Список, где эта загрузка; null — убрана из него.</summary>
+    /// <summary>The list containing this download; null means removed from it.</summary>
     [JsonIgnore] internal DownloadList? List { get; set; }
     [JsonIgnore] public long LastBytes { get; set; }
     [JsonIgnore] public DateTime LastTick { get; set; }
     /// <summary>
-    /// Сколько скачано на самом деле: движок сообщает об этом очень часто, а в ReceivedBytes (и на экран) число
-    /// попадает раз в секунду (Downloads.UpdateSpeed) — иначе строка и полоска перерисовывались на каждый пакет.
+    /// How much is actually downloaded: the engine reports it very often, while ReceivedBytes (and the screen) get the number
+    /// once a second (Downloads.UpdateSpeed), otherwise the row and bar were redrawn on every packet.
     /// </summary>
     [JsonIgnore] public long PendingBytes { get; set; }
 
-    /// <summary>Есть ли файл на диске — запомненное; проверяется в фоне при открытии списка (Downloads.CheckFiles).</summary>
+    /// <summary>Whether the file is on disk, remembered; checked in the background when the list opens (Downloads.CheckFiles).</summary>
     private bool? _exists;
 
     public void SetExists(bool exists)
@@ -73,7 +73,7 @@ public sealed class DownloadRecord : Notify
     [JsonIgnore] public double Progress => TotalBytes > 0 ? Math.Clamp((double)ReceivedBytes / TotalBytes, 0, 1) : 0;
     [JsonIgnore] public bool HasTotal => TotalBytes > 0;
 
-    /// <summary>Строка состояния под именем файла.</summary>
+    /// <summary>Status line under the file name.</summary>
     [JsonIgnore]
     public string StatusText => State switch
     {
@@ -87,7 +87,7 @@ public sealed class DownloadRecord : Notify
     };
 
     // l10n-keys: downloads.errors.*
-    /// <summary>Причина ошибки: в <see cref="Error"/> лежит ключ текста; в списках, сохранённых до появления переводов, — сам русский текст.</summary>
+    /// <summary>Error reason: <see cref="Error"/> holds a text key; in lists saved before translations appeared, the Russian text itself.</summary>
     private string ErrorText => Error == null ? L.T("downloads.errors.other") : Error.StartsWith("downloads.errors.", StringComparison.Ordinal) ? L.T(Error) : Error;
 
     private string Remaining()
@@ -106,7 +106,7 @@ public sealed class DownloadRecord : Notify
         _ => L.T("units.gigabytes", ("size", (bytes / 1024.0 / 1024 / 1024).ToString("0.##"))),
     };
 
-    /// <summary>Пересчитать производные свойства (строку состояния, прогресс).</summary>
+    /// <summary>Recompute derived properties (status line, progress).</summary>
     public void Changed()
     {
         Raise(nameof(StatusText));
@@ -117,7 +117,7 @@ public sealed class DownloadRecord : Notify
     }
 }
 
-/// <summary>Загрузки одного владельца страниц (<see cref="TabContext"/>): хранятся в его файлах (downloads.json); файлов нет — только в памяти.</summary>
+/// <summary>Downloads of one page owner (<see cref="TabContext"/>): stored in its files (downloads.json); without files, only in memory.</summary>
 public sealed class DownloadList
 {
     private const string FileName = "downloads.json";
@@ -133,47 +133,47 @@ public sealed class DownloadList
     private ProfileFiles? _files;
     private readonly UiTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(2) };
 
-    /// <summary>Загрузки, новые — первыми.</summary>
+    /// <summary>Downloads, newest first.</summary>
     public ObservableCollection<DownloadRecord> Items { get; } = new();
 
-    /// <summary>Чьи это загрузки: «Скачать снова» открывает страницу этого владельца.</summary>
+    /// <summary>Whose downloads these are: "Download again" opens a page of this owner.</summary>
     internal TabContext? Owner { get; set; }
 
-    /// <summary>Что-то поменялось: число идущих загрузок, новые файлы, список.</summary>
+    /// <summary>Something changed: number of active downloads, new files, the list.</summary>
     public event Action? Changed;
 
     public DownloadList() => _saveTimer.Tick += (_, _) => Flush();
 
-    /// <summary>Качается или стоит на паузе: движок ещё нужен.</summary>
+    /// <summary>Downloading or paused: the engine is still needed.</summary>
     public bool HasUnfinished => Items.Any(d => d.IsActive);
     public int ActiveCount => Items.Count(d => d.State == DownloadState.InProgress);
     public bool AnyNew => Items.Any(d => d.IsNew);
 
-    /// <summary>Читает список из файлов профиля, ничего не меняя в открытом (можно в фоне); null — его нет или он не прочитался.</summary>
+    /// <summary>Reads the list from profile files without changing the open one (can be in the background); null if absent or unreadable.</summary>
     internal static List<DownloadRecord>? Load(ProfileFiles files)
     {
         try { return files.ReadJson<List<DownloadRecord>>(FileName, Json); }
         catch (Exception ex) { Journal.Log(ex); return null; }
     }
 
-    /// <summary>Открывает список из этих файлов; прежние загрузки отменяются. null — закрыть.</summary>
+    /// <summary>Opens the list from these files; previous downloads are cancelled. null closes.</summary>
     public void Reload(ProfileFiles? files) => Reload(files, files != null ? Load(files) : null);
 
-    /// <param name="ready">Уже прочитанное из <paramref name="files"/> (<see cref="Load"/>).</param>
+    /// <param name="ready">Already read from <paramref name="files"/> (<see cref="Load"/>).</param>
     internal void Reload(ProfileFiles? files, List<DownloadRecord>? ready)
     {
         Flush();
         foreach (var d in Items.ToList())
         {
-            try { d.Operation?.Cancel(); } catch { /* уже */ }
+            try { d.Operation?.Cancel(); } catch { /* already */ }
             Downloads.Forget(d);
-            d.List = null; // последние события отменённой загрузки следующему профилю не нужны
+            d.List = null; // the last events of a cancelled download are of no use to the next profile
         }
         _files = files;
         Items.Clear();
         foreach (var d in ready ?? [])
         {
-            // Прерванные закрытием программы — ошибка (докачать можно кнопкой «Скачать снова»).
+            // Interrupted by closing the program: an error (can be fetched again with "Download again").
             if (d.IsActive) { d.State = DownloadState.Failed; d.Error = "downloads.errors.browser_closed"; }
             d.List = this;
             Items.Add(d);
@@ -183,7 +183,7 @@ public sealed class DownloadList
 
     private void Touch()
     {
-        if (_files != null) _saveTimer.Start(); // заново: пишем через 2 секунды после последнего изменения
+        if (_files != null) _saveTimer.Start(); // restart: we write 2 seconds after the last change
     }
 
     public void Flush()
@@ -214,7 +214,7 @@ public sealed class DownloadList
         RaiseChanged();
     }
 
-    /// <summary>Проверяет в фоне, на месте ли скачанные файлы (при открытии списка загрузок).</summary>
+    /// <summary>Checks in the background whether downloaded files are still there (when the download list opens).</summary>
     public void CheckFiles()
     {
         var done = Items.Where(d => d.State == DownloadState.Completed).Select(d => (Record: d, d.Path)).ToList();
@@ -226,7 +226,7 @@ public sealed class DownloadList
         });
     }
 
-    /// <summary>Очистить список: уходят законченные, идущие остаются; новых файлов больше нет.</summary>
+    /// <summary>Clear the list: finished ones go, active ones stay; there are no new files anymore.</summary>
     public void Clear()
     {
         var active = Items.Where(d => d.IsActive).ToList();
@@ -238,35 +238,35 @@ public sealed class DownloadList
 }
 
 /// <summary>
-/// Менеджер загрузок: все скачивания со страниц (вкладки, приложения). Встроенное окно загрузок движка не показывается — файлы
-/// сохраняются в папку из настроек. Кнопка и панель показывают список открытого профиля (<see cref="Open"/>).
+/// Download manager: all downloads from pages (tabs, apps). The engine's built-in download window is not shown; files
+/// are saved to the folder from settings. The button and panel show the list of the open profile (<see cref="Open"/>).
 /// </summary>
 public static class Downloads
 {
     private static DispatcherQueue _ui = null!;
     private static DispatcherQueueTimer _speedTimer = null!;
 
-    /// <summary>Загрузки, которые сейчас качаются, — всех владельцев.</summary>
+    /// <summary>Downloads in progress now, of all owners.</summary>
     private static readonly HashSet<DownloadRecord> Running = new();
 
-    /// <summary>Загрузки открытого профиля.</summary>
+    /// <summary>Downloads of the open profile.</summary>
     public static DownloadList Open { get; } = new();
 
     /// <inheritdoc cref="DownloadList.Items"/>
     public static ObservableCollection<DownloadRecord> Items => Open.Items;
 
-    /// <summary>В загрузках открытого профиля что-то поменялось.</summary>
+    /// <summary>Something changed in the downloads of the open profile.</summary>
     public static event Action? Changed { add => Open.Changed += value; remove => Open.Changed -= value; }
 
-    /// <summary>Загрузка началась (false) или закончилась — успешно или нет (true): для короткого сообщения в окне.</summary>
+    /// <summary>A download started (false) or ended, successfully or not (true): for a short message in the window.</summary>
     public static event Action<DownloadRecord, bool>? Notice;
 
     public static Func<UiSettings> Ui { get; set; } = () => new UiSettings();
-    /// <summary>Скачать снова: открыть адрес в фоновой вкладке (она закроется сама, когда начнётся загрузка) того же владельца.</summary>
+    /// <summary>Download again: open the address in a background tab (it closes itself when the download starts) of the same owner.</summary>
     internal static Action<string, TabContext> Retry { get; set; } = (_, _) => { };
-    /// <summary>Окно, от которого открываются окна выбора файла (задаёт главное окно).</summary>
+    /// <summary>The window that file pickers open from (set by the main window).</summary>
     public static nint Hwnd { get; set; }
-    /// <summary>Открытый попап приложения (0 — закрыт): он поверх всех, поэтому окно сохранения открывается от него, иначе оказалось бы под ним.</summary>
+    /// <summary>The open app popup (0: closed): it is above everything, so the save window opens from it, or it would end up underneath.</summary>
     public static Func<nint> OpenPopup { get; set; } = () => 0;
 
     public static void Init(DispatcherQueue ui)
@@ -281,30 +281,30 @@ public static class Downloads
     public static int ActiveCount => Open.ActiveCount;
     public static bool AnyNew => Open.AnyNew;
 
-    /// <summary>Папка для загрузок: из настроек или «Загрузки» Windows.</summary>
+    /// <summary>Download folder: from settings or the Windows "Downloads".</summary>
     public static string Folder()
     {
         var custom = Ui().DownloadFolder;
         if (!string.IsNullOrWhiteSpace(custom))
         {
             try { Directory.CreateDirectory(custom); return custom; }
-            catch { /* недоступна — в стандартную */ }
+            catch { /* unavailable: use the standard one */ }
         }
         return DefaultFolder();
     }
 
-    /// <summary>Папка «Загрузки» Windows.</summary>
+    /// <summary>The Windows "Downloads" folder.</summary>
     public static string DefaultFolder()
     {
         try
         {
             if (Windows.Storage.UserDataPaths.GetDefault().Downloads is { Length: > 0 } p) return p;
         }
-        catch { /* ниже */ }
+        catch { /* below */ }
         return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
     }
 
-    /// <summary>Свободное имя в папке: «файл.zip», «файл (1).zip»…</summary>
+    /// <summary>A free name in the folder: "file.zip", "file (1).zip"…</summary>
     public static string UniquePath(string folder, string name)
     {
         foreach (var c in System.IO.Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
@@ -317,18 +317,18 @@ public static class Downloads
         return path;
     }
 
-    // ───────────────────────────── загрузки со страниц ─────────────────────────────
+    // ───────────────────────────── downloads from pages ─────────────────────────────
 
     /// <summary>
-    /// Подключает страницу: её загрузки идут в список её владельца. <paramref name="retryTab"/> — страница открыта только ради
-    /// повторной загрузки; <paramref name="closePage"/> закрывает её, когда загрузка началась.
-    /// <paramref name="window"/> — окно, где сейчас страница (0 — не на экране): от него открывается «Сохранить как».
+    /// Attaches a page: its downloads go to its owner's list. <paramref name="retryTab"/>: the page is open only for
+    /// downloading again; <paramref name="closePage"/> closes it when the download has started.
+    /// <paramref name="window"/> is the window where the page is now (0: not on screen): "Save as" opens from it.
     /// </summary>
     internal static void Attach(CoreWebView2 cw, TabContext context, Func<bool> retryTab, Action closePage, Func<nint>? window = null)
     {
         cw.DownloadStarting += async (_, e) =>
         {
-            e.Handled = true; // своё окно загрузок у движка не показываем
+            e.Handled = true; // the engine's own download window is not shown
             var deferral = e.GetDeferral();
             try
             {
@@ -337,7 +337,7 @@ public static class Downloads
                 if (Ui().DownloadAsk)
                 {
                     var picked = await PickPathAsync(suggested, window?.Invoke() ?? 0);
-                    // Пока выбирали, куда сохранить, профиль закрыли: записывать загрузку некуда.
+                    // While the destination was being chosen, the profile was closed: there is nowhere to record the download.
                     if (context.IsClosed) { e.Cancel = true; return; }
                     if (picked == null) { e.Cancel = true; if (retryTab()) closePage(); return; }
                     e.ResultFilePath = picked;
@@ -360,8 +360,8 @@ public static class Downloads
     }
 
     /// <summary>
-    /// «Спрашивать, куда сохранить»: окно открывается в папке загрузок из настроек, есть «Все файлы» (как в WPF-версии).
-    /// Выбор пути — новым окном Windows App SDK; если оно само создало пустой файл, файл убирается, иначе движок сохранил бы «файл (1)».
+    /// "Ask where to save": the dialog opens in the download folder from settings, with "All files" (as in the WPF version).
+    /// The path is chosen with the new Windows App SDK dialog; if it created an empty file itself, the file is removed, or the engine would save "file (1)".
     /// </summary>
     internal static async Task<string?> PickPathAsync(string suggested, nint owner = 0)
     {
@@ -377,14 +377,14 @@ public static class Downloads
                 {
                     SuggestedFileName = System.IO.Path.GetFileNameWithoutExtension(suggested),
                 };
-                try { if (Directory.Exists(Folder())) picker.SuggestedFolder = Folder(); } catch { /* старая сборка без SuggestedFolder */ }
+                try { if (Directory.Exists(Folder())) picker.SuggestedFolder = Folder(); } catch { /* old build without SuggestedFolder */ }
                 if (ext.Length > 1) picker.FileTypeChoices.Add(L.T("downloads.file_type", ("extension", ext.TrimStart('.').ToUpperInvariant())), new List<string> { ext });
                 if (allFiles || ext.Length <= 1) picker.FileTypeChoices.Add(L.T("downloads.all_files"), new List<string> { "*" });
                 return picker;
             }
             Microsoft.Windows.Storage.Pickers.PickFileResult? result;
             try { result = await Make(allFiles: true).PickSaveFileAsync(); }
-            catch (ArgumentException) when (ext.Length > 1) { result = await Make(allFiles: false).PickSaveFileAsync(); } // «*» не принят
+            catch (ArgumentException) when (ext.Length > 1) { result = await Make(allFiles: false).PickSaveFileAsync(); } // "*" not accepted
             var path = result?.Path;
             if (string.IsNullOrEmpty(path)) return null;
             try
@@ -402,12 +402,12 @@ public static class Downloads
         }
     }
 
-    /// <summary>Файл из инкогнито остаётся на диске: адреса файла и страницы из его метки «из интернета» убираются (в приватном режиме их и нет).</summary>
+    /// <summary>A file from incognito stays on disk: the file and page addresses are removed from its "from the internet" mark (private mode has none anyway).</summary>
     private static async Task CleanMarkAsync(string path)
     {
         try
         {
-            if (!await Task.Run(() => ZoneMark.RemoveAddresses(path))) Journal.Log(new IOException("Из метки скачанного файла не убрались адреса."));
+            if (!await Task.Run(() => ZoneMark.RemoveAddresses(path))) Journal.Log(new IOException("Addresses were not removed from the mark of the downloaded file."));
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
@@ -422,7 +422,7 @@ public static class Downloads
         };
         op.StateChanged += (_, _) =>
         {
-            try { record.ReceivedBytes = record.PendingBytes = (long)op.BytesReceived; } catch { /* операция уже недоступна */ }
+            try { record.ReceivedBytes = record.PendingBytes = (long)op.BytesReceived; } catch { /* the operation is no longer available */ }
             switch (op.State)
             {
                 case CoreWebView2DownloadState.Completed:
@@ -460,7 +460,7 @@ public static class Downloads
         _speedTimer.Start();
     }
 
-    /// <summary>Профиль закрыли: событий от этой загрузки можно и не дождаться.</summary>
+    /// <summary>The profile was closed: events from this download may never come.</summary>
     internal static void Forget(DownloadRecord d) => Running.Remove(d);
 
     private static void UpdateSpeed()
@@ -475,7 +475,7 @@ public static class Downloads
             var dt = (now - d.LastTick).TotalSeconds;
             if (dt <= 0) continue;
             var instant = Math.Max(0, (d.ReceivedBytes - d.LastBytes) / dt);
-            d.Speed = d.Speed <= 0 ? instant : d.Speed * 0.6 + instant * 0.4; // сглаживание, чтобы цифры не прыгали
+            d.Speed = d.Speed <= 0 ? instant : d.Speed * 0.6 + instant * 0.4; // smoothing, so the numbers do not jump
             d.LastBytes = d.ReceivedBytes;
             d.LastTick = now;
         }
@@ -500,11 +500,11 @@ public static class Downloads
         _ => "downloads.errors.other",
     };
 
-    /// <summary>Файл скачан не со страницы (расширением) — тоже в список.</summary>
+    /// <summary>A file downloaded not from a page (by an extension) goes into the list too.</summary>
     public static void AddFinished(DownloadList list, string url, string path)
     {
         long size = 0;
-        try { size = new System.IO.FileInfo(path).Length; } catch { /* нет */ }
+        try { size = new System.IO.FileInfo(path).Length; } catch { /* none */ }
         list.Add(new DownloadRecord
         {
             Url = url, Path = path, TotalBytes = size, ReceivedBytes = size, State = DownloadState.Completed,
@@ -512,9 +512,9 @@ public static class Downloads
         });
     }
 
-    // ───────────────────────────── действия ─────────────────────────────
+    // ───────────────────────────── actions ─────────────────────────────
 
-    /// <summary>Открыть скачанный файл (и он больше не новый).</summary>
+    /// <summary>Open the downloaded file (and it is no longer new).</summary>
     public static void OpenFile(DownloadRecord d)
     {
         MarkSeen(d);
@@ -550,7 +550,7 @@ public static class Downloads
     public static void Pause(DownloadRecord d)
     {
         if (d.Operation == null) return;
-        try { d.Operation.Pause(); d.State = DownloadState.Paused; d.Speed = 0; d.List?.RaiseChanged(); } catch { /* уже */ }
+        try { d.Operation.Pause(); d.State = DownloadState.Paused; d.Speed = 0; d.List?.RaiseChanged(); } catch { /* already */ }
     }
 
     public static void Resume(DownloadRecord d)
@@ -568,14 +568,14 @@ public static class Downloads
                 d.List?.RaiseChanged();
                 return;
             }
-            catch { /* ниже */ }
+            catch { /* below */ }
         }
         Again(d);
     }
 
-    public static void Cancel(DownloadRecord d) { try { d.Operation?.Cancel(); } catch { /* уже */ } }
+    public static void Cancel(DownloadRecord d) { try { d.Operation?.Cancel(); } catch { /* already */ } }
 
-    /// <summary>Скачать заново (строка уходит из списка — придёт новая).</summary>
+    /// <summary>Download again (the row leaves the list, a new one will come).</summary>
     public static void Again(DownloadRecord d)
     {
         var owner = d.List?.Owner;

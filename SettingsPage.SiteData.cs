@@ -8,9 +8,9 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Страница «Данные сайтов» (chrome://settings/siteData): поиск по сайтам, сколько и чего сохранено, cookie и хранилища
-/// каждого сайта, удаление поштучно и выбранных галочками. Данные — текущего профиля (SiteDataService).
-/// Порт SettingsView.SiteData WPF-версии. В общий поиск настроек не входит (строится долго и ищет сам).
+/// The "Site data" page (chrome://settings/siteData): search by site, what and how much is stored, cookies and storage
+/// of each site, deletion one by one and of checked ones. Data of the current profile (SiteDataService).
+/// Port of SettingsView.SiteData of the WPF version. Not part of the general settings search (slow to build and searches itself).
 /// </summary>
 public sealed partial class SettingsPage
 {
@@ -31,7 +31,7 @@ public sealed partial class SettingsPage
     private Tick? _siteAll;
     private FrameworkElement? _siteDeleteSelected;
 
-    /// <summary>Квадратик с галочкой (выбрано, не выбрано, часть выбрана).</summary>
+    /// <summary>Check box square (selected, not selected, partly selected).</summary>
     private sealed class Tick : HandGrid
     {
         private readonly Border _box = new() { Width = 18, Height = 18, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1) };
@@ -64,7 +64,7 @@ public sealed partial class SettingsPage
 
     private void BuildSiteData()
     {
-        // Поиск, сортировка, обновить.
+        // Search, sorting, refresh.
         var bar = new Grid { Margin = new Thickness(0, 0, 0, 10) };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -113,7 +113,7 @@ public sealed partial class SettingsPage
         bar.Children.Add(refresh);
         Add(bar, "");
 
-        // Выбрать все, итог, удалить выбранные.
+        // Select all, total, delete selected.
         var actions = new Grid { Margin = new Thickness(4, 0, 0, 10) };
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -149,7 +149,7 @@ public sealed partial class SettingsPage
         _ = LoadSitesAsync();
     }
 
-    /// <summary>Двойное подтверждение на месте: первый щелчок меняет надпись на вопрос, второй (в течение 4 секунд) — выполняет.</summary>
+    /// <summary>In-place double confirmation: the first click turns the label into a question, the second (within 4 seconds) executes.</summary>
     private FrameworkElement ConfirmButton(string text, Func<string> question, Func<Task> action, double fontSize = 13)
     {
         FrameworkElement button = null!;
@@ -340,7 +340,7 @@ public sealed partial class SettingsPage
         SetColumn(delete, 5);
         head.Children.Add(delete);
 
-        // Щелчок по строке (не по галочке и не по кнопке) раскрывает подробности.
+        // A click on the row (not on the check box or a button) expands the details.
         head.Tapped += (_, e) =>
         {
             if (e.OriginalSource is DependencyObject d && (IsInside(d, check) || IsInside(d, delete))) return;

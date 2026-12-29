@@ -3,34 +3,34 @@
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Окна, которые показывает сама страница (alert, confirm, prompt, «Покинуть сайт?»), — в оформлении программы,
-/// а не системные окна WebView2. Показываются в окне-вопросе главного окна (<see cref="DialogHost"/>).
+/// Windows shown by the page itself (alert, confirm, prompt, "Leave site?") are drawn in the program's style,
+/// not as WebView2 system windows. Shown in the question window of the main window (<see cref="DialogHost"/>).
 /// </summary>
 public static class ScriptDialogs
 {
-    /// <summary>Окно вопросов главного окна (null — профиль закрывается).</summary>
+    /// <summary>Question window of the main window (null: the profile is closing).</summary>
     public static Func<DialogHost?> Host { get; set; } = () => null;
 
-    /// <summary>Главное окно спрятано (трей, свёрнуто) — вывести его, чтобы вопрос был виден.</summary>
+    /// <summary>The main window is hidden (tray, minimized): bring it up so the question is visible.</summary>
     public static Action Reveal { get; set; } = () => { };
 
-    /// <param name="host">Окно вопросов для этой страницы (вкладка — окна, где она открыта); null — главного окна.</param>
+    /// <param name="host">Question window for this page (for a tab, of the window it is open in); null: the main window's.</param>
     public static void Attach(CoreWebView2 cw, Func<DialogHost?>? host = null, Action? reveal = null)
     {
         cw.Settings.AreDefaultScriptDialogsEnabled = false;
         cw.ScriptDialogOpening += async (_, e) =>
         {
-            // Страница ждёт ответа, пока не завершена отсрочка.
+            // The page waits for the reply until the deferral is completed.
             var deferral = e.GetDeferral();
             try { await AnswerAsync(e, (host ?? Host)(), reveal ?? Reveal); }
-            catch (Exception ex) { Journal.Log(ex); /* окно не показалось — страница получит «отмену» */ }
+            catch (Exception ex) { Journal.Log(ex); /* the window did not show: the page gets "cancel" */ }
             finally { deferral.Complete(); }
         };
     }
 
     /// <summary>
-    /// Страница приложения: окно-вопрос — в попапе или отдельном окне, где она сейчас (как в WPF-версии, над ними), и браузер
-    /// из трея не достаётся. Страница в спрятанном попапе (держится в памяти) — в главном окне, оно выводится.
+    /// App page: the question window is in the popup or separate window it is in now (above them, as in the WPF version), and the browser
+    /// is not pulled out of the tray. A page in a hidden popup (kept in memory) uses the main window, which is brought up.
     /// </summary>
     public static void AttachApp(CoreWebView2 cw, Func<Microsoft.UI.Xaml.Controls.WebView2?> view)
     {
@@ -48,7 +48,7 @@ public static class ScriptDialogs
         };
     }
 
-    /// <summary>Окно-вопрос попапа или отдельного окна, где сейчас страница, если оно на экране; иначе null.</summary>
+    /// <summary>Question window of the popup or separate window the page is in now, if it is on screen; otherwise null.</summary>
     internal static DialogHost? HostFor(Microsoft.UI.Xaml.Controls.WebView2 view)
     {
         if (view.Visibility != Microsoft.UI.Xaml.Visibility.Visible) return null;

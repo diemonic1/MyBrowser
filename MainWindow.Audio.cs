@@ -7,18 +7,18 @@ using Microsoft.Web.WebView2.Core;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Звук вкладок. Пока со вкладки идёт звук (и ещё 2 секунды после), слева от крестика виден динамик.
-/// Щелчок — выключить/включить звук вкладки (значок перечёркнут, пока выключен). Правой кнопкой — меню
-/// «Отключить звук насовсем» для сайта: запоминается домен (vk.com — вместе с m.vk.com, vk.com/mail…),
-/// и на всех вкладках этого сайта звук выключен сразу при открытии. Щелчок по перечёркнутому динамику такого
-/// сайта включает звук и снимает «насовсем». (Порт MainWindow.Audio WPF-версии.)
+/// Tab sound. While a tab plays sound (and 2 more seconds after), a speaker shows left of the close cross.
+/// Click — mute/unmute the tab (the icon is crossed out while muted). Right click — the menu item
+/// "Always mute" for the site: the domain is remembered (vk.com — together with m.vk.com, vk.com/mail…),
+/// and all tabs of that site are muted right when they open. A click on the crossed-out speaker of such
+/// a site unmutes and removes the permanent mute. (Port of MainWindow.Audio of the WPF version.)
 /// </summary>
 public sealed partial class MainWindow
 {
     private static readonly TimeSpan AudioLinger = TimeSpan.FromSeconds(2);
     private DispatcherQueueTimer? _audioTimer;
 
-    /// <summary>Подключает звук вкладки (после подключения страницы к движку).</summary>
+    /// <summary>Hooks up tab sound (after the page is connected to the engine).</summary>
     private void WireTabAudio(BrowserTab tab, CoreWebView2 cw)
     {
         cw.IsDocumentPlayingAudioChanged += (_, _) =>
@@ -35,7 +35,7 @@ public sealed partial class MainWindow
         ApplySiteMute(tab);
     }
 
-    /// <summary>Домен сайта для «отключить звук насовсем»: последние две части имени (три — для co.uk, com.ru и т. п.).</summary>
+    /// <summary>Site domain for "Always mute": the last two parts of the name (three for co.uk, com.ru, etc.).</summary>
     public static string? SiteKey(string? url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https")) return null;
@@ -48,7 +48,7 @@ public sealed partial class MainWindow
 
     private bool IsSiteMuted(BrowserTab tab, string? url) => SiteKey(url) is { } key && tab.Context.Store.IsMuted(key);
 
-    /// <summary>Правило «насовсем» для открытого во вкладке сайта: выключить звук или снять выключение, сделанное правилом.</summary>
+    /// <summary>The permanent rule for the site open in the tab: mute, or lift a mute the rule made.</summary>
     private void ApplySiteMute(BrowserTab tab)
     {
         if (tab.View.CoreWebView2 is not { } cw) return;
@@ -66,14 +66,14 @@ public sealed partial class MainWindow
         _strip.Refresh(tab);
     }
 
-    /// <summary>Виден ли динамик: звук идёт, недавно шёл или выключен.</summary>
+    /// <summary>Whether the speaker shows: sound is playing, played recently, or is muted.</summary>
     private void UpdateAudio(BrowserTab tab)
     {
         var playing = SafePlaying(tab);
         tab.AudioVisible = tab.IsMuted || playing || DateTime.UtcNow - tab.AudioStoppedUtc < AudioLinger;
         _strip.Refresh(tab);
         if (!tab.AudioVisible || playing || tab.IsMuted) return;
-        // Через 2 секунды после конца звука значок уйдёт.
+        // The icon goes away 2 seconds after the sound ends.
         _audioTimer ??= CreateAudioTimer();
         if (!_audioTimer.IsRunning) _audioTimer.Start();
     }
@@ -106,7 +106,7 @@ public sealed partial class MainWindow
         return timer;
     }
 
-    /// <summary>Щелчок по динамику (и Ctrl+M): выключить или включить звук вкладки. Включение снимает «насовсем».</summary>
+    /// <summary>Speaker click (and Ctrl+M): mute or unmute the tab. Unmuting removes the permanent mute.</summary>
     private void ToggleTabMute(BrowserTab tab)
     {
         if (tab.View.CoreWebView2 is not { } cw) return;
@@ -128,7 +128,7 @@ public sealed partial class MainWindow
         UpdateAudio(tab);
     }
 
-    /// <summary>Галочка «Отключить звук насовсем» в меню динамика.</summary>
+    /// <summary>The "Always mute" check item in the speaker menu.</summary>
     private void SetSiteMuted(BrowserTab tab, bool muted)
     {
         if (SiteKey(tab.View.CoreWebView2?.Source ?? tab.Url) is not { } key) return;
@@ -143,7 +143,7 @@ public sealed partial class MainWindow
         });
     }
 
-    /// <summary>Вкладки этого сайта, для которых правило то же, что у <paramref name="like"/> (у профилей оно общее, у инкогнито своё).</summary>
+    /// <summary>Tabs of this site that share the rule with <paramref name="like"/> (profiles share it, incognito has its own).</summary>
     private void ForEachSiteTab(string key, BrowserTab like, Action<BrowserTab> act)
     {
         var muted = like.Context.Store.IsMuted(key);
@@ -151,7 +151,7 @@ public sealed partial class MainWindow
             if (SiteKey(t.View.CoreWebView2?.Source ?? t.Url) == key && t.Context.Store.IsMuted(key) == muted) act(t);
     }
 
-    /// <summary>Правая кнопка по динамику: выключить звук вкладки и «Отключить звук насовсем (сайт)».</summary>
+    /// <summary>Right click on the speaker: mute the tab and "Always mute (site)".</summary>
     private void ShowAudioMenu(BrowserTab tab, FrameworkElement button)
     {
         var key = SiteKey(tab.View.CoreWebView2?.Source ?? tab.Url);
@@ -167,13 +167,13 @@ public sealed partial class MainWindow
         Look.Menu(items).ShowAt(button, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
     }
 
-    /// <summary>Звук и медиапанель: окно, события полосы вкладок, звуковые сеансы Windows. Зовётся один раз из BuildPageExtras.</summary>
+    /// <summary>Sound and media panel: window, tab strip events, Windows audio sessions. Called once from BuildPageExtras.</summary>
     private void InitAudio()
     {
         _strip.AudioClicked += ToggleTabMute;
         _strip.AudioMenuRequested += ShowAudioMenu;
         Closed += (_, _) => _audioTimer?.Stop();
-        if (!_isPrimary) return; // медиапанель Windows и звуковые сеансы — одни на программу
+        if (!_isPrimary) return; // the Windows media panel and audio sessions are one per program
         AppIdentity.Register();
         MediaControls.Init();
         AudioSessions.Start();
@@ -188,6 +188,6 @@ public sealed partial class MainWindow
     private static void OnSitePageClosing(Site site, CoreWebView2 cw)
     {
         MediaControls.Detach(cw);
-        UnregisterExtApp(site); // расширения больше не видят страницу приложения как вкладку
+        UnregisterExtApp(site); // extensions no longer see the app page as a tab
     }
 }

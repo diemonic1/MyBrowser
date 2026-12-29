@@ -4,28 +4,28 @@ using System.Runtime.InteropServices;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Показывается ли сейчас экран (трансляция, демонстрация в звонке, запись) — тогда уведомления не показываем и не звучим.
+/// Whether the screen is being shown now (casting, screen sharing in a call, recording): then we show no notifications and make no sound.
 ///
-/// Как узнаём: Windows отмечает в реестре каждую программу, которая снимает экран системным способом
-/// (Windows.Graphics.Capture — так делают OBS, Discord, Zoom, Telegram, Chrome/Edge/Яндекс и другие):
+/// How we know: Windows marks in the registry every program that captures the screen by the system method
+/// (Windows.Graphics.Capture, used by OBS, Discord, Zoom, Telegram, Chrome/Edge/Yandex and others):
 /// HKCU\...\CapabilityAccessManager\ConsentStore\graphicsCapture*\…\LastUsedTimeStart / LastUsedTimeStop.
-/// Пока съёмка идёт, LastUsedTimeStop = 0. Плюс режим презентации Windows (SHQueryUserNotificationState).
+/// While capture goes on, LastUsedTimeStop = 0. Plus Windows presentation mode (SHQueryUserNotificationState).
 ///
-/// Telegram Desktop (и его сборки) снимает экран через DXGI Desktop Duplication — этот способ Windows нигде не отмечает,
-/// и узнать, что Telegram показывает экран, нельзя. Поэтому звонок в Telegram (он держит микрофон — это Windows
-/// отмечает так же, в ConsentStore\microphone) считаем возможной демонстрацией экрана.
+/// Telegram Desktop (and its builds) captures the screen via DXGI Desktop Duplication, which Windows marks nowhere,
+/// so there is no way to know that Telegram is showing the screen. Therefore a Telegram call (it holds the microphone, which Windows
+/// marks the same way, in ConsentStore\microphone) is treated as possible screen sharing.
 /// </summary>
 public static class ScreenShare
 {
     private const string Root = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
     private static readonly string[] Capabilities = ["graphicsCaptureProgrammatic", "graphicsCaptureWithoutBorder"];
-    /// <summary>Программы звонков, чья демонстрация экрана не видна в реестре: их звонок (занятый микрофон) считаем трансляцией.</summary>
+    /// <summary>Call programs whose screen sharing is not visible in the registry: their call (microphone in use) counts as casting.</summary>
     private static readonly string[] CallApps = ["Telegram.exe", "AyuGram.exe", "Kotatogram.exe", "64Gram.exe", "Unigram"];
 
     private static DateTime _checkedAt = DateTime.MinValue;
     private static bool _active;
 
-    /// <summary>Экран сейчас кто-то снимает (результат кэшируется на 2 секунды).</summary>
+    /// <summary>Someone is capturing the screen now (result cached for 2 seconds).</summary>
     public static bool IsActive()
     {
         if (DateTime.UtcNow - _checkedAt < TimeSpan.FromSeconds(2)) return _active;
@@ -74,7 +74,7 @@ public static class ScreenShare
         return false;
     }
 
-    // ── режим презентации Windows ──
+    // ── Windows presentation mode ──
     [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
     private const int QunsPresentationMode = 4;
 

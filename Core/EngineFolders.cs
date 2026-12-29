@@ -3,15 +3,15 @@ using System.IO;
 namespace MyBrowser;
 
 /// <summary>
-/// Папки движков, которые WebView2 открывает прямо сейчас. Страница подключается, а процесса движка и его <c>lockfile</c> ещё нет: по диску папка
-/// выглядит свободной, и её запечатали бы или удалили за миг до того, как движок начнёт в неё писать. Поэтому «свободна ли папка» спрашивают
-/// здесь, а не только у lockfile. Можно звать из любого потока.
+/// Engine folders that WebView2 is opening right now. A page is connecting, but there is no engine process or its <c>lockfile</c> yet: judging by the disk the folder
+/// looks free, and it would be sealed or deleted a moment before the engine starts writing into it. So "is the folder free" is asked
+/// here, not only of the lockfile. May be called from any thread.
 /// </summary>
 public static class EngineFolders
 {
     private static readonly Dictionary<string, int> Opening = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>WebView2 начал открывать папку; закончил (чем бы это ни кончилось) — освободить полученное.</summary>
+    /// <summary>WebView2 started opening the folder; when done (however it ended), release what was returned.</summary>
     public static IDisposable Open(string folder)
     {
         folder = Normal(folder);
@@ -26,8 +26,8 @@ public static class EngineFolders
     }
 
     /// <summary>
-    /// Ждёт, пока папку перестанут открывать и движок её отпустит, не дольше <paramref name="timeout"/>. false — занята или неизвестно:
-    /// запечатывать, шифровать и удалять её нельзя.
+    /// Waits until the folder is no longer being opened and the engine releases it, no longer than <paramref name="timeout"/>. false: busy or unknown,
+    /// it must not be sealed, encrypted or deleted.
     /// </summary>
     public static bool WaitReleased(string folder, TimeSpan timeout)
     {
@@ -40,7 +40,7 @@ public static class EngineFolders
         return DataTransfer.WaitForBrowserExit(Path.Combine(folder, "EBWebView", "lockfile"), until - DateTime.UtcNow) && !IsOpening(folder);
     }
 
-    /// <summary>Папку больше никто не открывает. Без предела: только для того, что доделывается в фоне.</summary>
+    /// <summary>Nobody is opening the folder any more. No limit: only for work that is finished in the background.</summary>
     public static async Task OpenedAsync(string folder)
     {
         while (IsOpening(folder)) await Task.Delay(200).ConfigureAwait(false);
@@ -61,10 +61,10 @@ public static class EngineFolders
     }
 }
 
-/// <summary>Уборка, которую нельзя бросить на середине.</summary>
+/// <summary>Cleanup that must not be abandoned halfway.</summary>
 public static class Steps
 {
-    /// <summary>Все шаги по порядку: ошибка одного — в журнал, остальные выполняются.</summary>
+    /// <summary>All steps in order: an error in one goes to the log, the rest are run.</summary>
     public static void Each(params Action[] steps)
     {
         foreach (var step in steps)
@@ -72,6 +72,6 @@ public static class Steps
             catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Ждёт не дольше <paramref name="limit"/>; false — не дождались. Ошибка самой работы сюда не выходит: её пишет в журнал тот, кто работу начал.</summary>
+    /// <summary>Waits no longer than <paramref name="limit"/>; false: gave up waiting. An error of the work itself does not come out here: whoever started the work logs it.</summary>
     public static async Task<bool> WithinAsync(Task work, TimeSpan limit) => await Task.WhenAny(work, Task.Delay(limit)) == work;
 }

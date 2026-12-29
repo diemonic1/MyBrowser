@@ -1,29 +1,29 @@
 namespace MyBrowser.UnitTests;
 
-/// <summary>Несколько устройств синхронизируются настоящим SyncEngine через «облако» в памяти.</summary>
+/// <summary>Several devices sync with the real SyncEngine through an in-memory "cloud".</summary>
 public class SyncDevicesTests
 {
-    private static readonly byte[] Key = SyncCrypto.DeriveKey("пароль синхронизации", "b", "f");
+    private static readonly byte[] Key = SyncCrypto.DeriveKey("sync password", "b", "f");
 
-    /// <summary>Устройство: данные в памяти и во временной папке.</summary>
+    /// <summary>A device: data in memory and in a temporary folder.</summary>
     private sealed class Device : ISyncHost
     {
-        public readonly ProfileInfo Profile = new() { Id = "p1", Name = "Основной" };
+        public readonly ProfileInfo Profile = new() { Id = "p1", Name = "Main" };
         public readonly SyncProfile Data = new() { Files = new FolderFiles(TestData.NewFolder()) };
         public readonly Dictionary<string, string> Common = new();
         public List<TabState>? Open = [];
         public byte[]? Private;
-        /// <summary>Ответ на вопрос о массовом удалении.</summary>
+        /// <summary>The answer to the question about a mass deletion.</summary>
         public bool? DeleteEverywhere;
         public int Asked;
         public readonly SyncEngine Engine;
 
         public Device(IObjectStore cloud, string id, byte[]? key = null, bool dry = false) =>
-            Engine = new SyncEngine(this, cloud, key ?? Key, "f", id, "Устройство " + id, dry);
+            Engine = new SyncEngine(this, cloud, key ?? Key, "f", id, "Device " + id, dry);
 
         public async Task Sync()
         {
-            await Task.Delay(3); // у следующей правки — более позднее время
+            await Task.Delay(3); // the next edit gets a later time
             await Engine.RunAsync(force: true);
         }
 
@@ -53,7 +53,7 @@ public class SyncDevicesTests
     private Device New(string id) => new(_cloud, id);
     private static BookmarkNode Link(string title) => BookmarkNode.Link(title, "https://" + title + ".ru/");
 
-    /// <summary>Два устройства с одинаковыми закладками.</summary>
+    /// <summary>Two devices with identical bookmarks.</summary>
     private async Task<(Device A, Device B)> Pair(params string[] titles)
     {
         var (a, b) = (New("a"), New("b"));
@@ -64,26 +64,26 @@ public class SyncDevicesTests
     }
 
     [Fact]
-    public async Task Закладки_приложения_история_и_настройки_доезжают()
+    public async Task Bookmarks_apps_history_and_settings_arrive()
     {
         var (a, b) = (New("a"), New("b"));
-        a.Data.Bar = [Link("x"), BookmarkNode.Folder("Папка", [Link("y")])];
-        a.Data.Sites = [new SiteConfig { Id = "s", Url = "https://s.ru/", Name = "С", Preload = true }];
-        a.Data.History = [new HistoryEntry { Id = "h1", Url = "https://h.ru/", Title = "И", TimeUtc = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc) }];
+        a.Data.Bar = [Link("x"), BookmarkNode.Folder("Folder", [Link("y")])];
+        a.Data.Sites = [new SiteConfig { Id = "s", Url = "https://s.ru/", Name = "S", Preload = true }];
+        a.Data.History = [new HistoryEntry { Id = "h1", Url = "https://h.ru/", Title = "H", TimeUtc = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc) }];
         a.Data.Pinned = ["e1"];
         a.Common["ui/Theme"] = "\"dark\"";
         await a.Sync();
         await b.Sync();
-        Assert.Equal("x,Папка,y", b.Titles);
+        Assert.Equal("x,Folder,y", b.Titles);
         Assert.Equal("y", b.Data.Bar[1].Children!.Single().Title);
-        Assert.True(b.Data.Sites.Single() is { Name: "С", Preload: true });
+        Assert.True(b.Data.Sites.Single() is { Name: "S", Preload: true });
         Assert.Equal(a.Data.History[0].TimeUtc, b.Data.History.Single().TimeUtc);
         Assert.Equal(["e1"], b.Data.Pinned);
         Assert.Equal("\"dark\"", b.Common["ui/Theme"]);
     }
 
     [Fact]
-    public async Task Удаление_и_порядок_доезжают()
+    public async Task Deletion_and_order_arrive()
     {
         var (a, b) = await Pair("x", "y", "z");
         b.Data.Bar.RemoveAt(1);
@@ -94,36 +94,36 @@ public class SyncDevicesTests
     }
 
     [Fact]
-    public async Task Правили_на_обоих_побеждает_более_поздняя_и_чужое_не_теряется()
+    public async Task Edited_on_both_the_later_one_wins_and_the_other_is_not_lost()
     {
         var (a, b) = await Pair("x", "y");
-        b.Data.Bar[0].Title = "раньше";
-        b.Data.Bar[1].Title = "у b";
+        b.Data.Bar[0].Title = "earlier";
+        b.Data.Bar[1].Title = "from b";
         await b.Engine.RunAsync();
         await Task.Delay(5);
-        a.Data.Bar[0].Title = "позже";
+        a.Data.Bar[0].Title = "later";
         await a.Sync();
         await b.Sync();
-        Assert.Equal("позже,у b", a.Titles);
-        Assert.Equal("позже,у b", b.Titles);
+        Assert.Equal("later,from b", a.Titles);
+        Assert.Equal("later,from b", b.Titles);
     }
 
     [Fact]
-    public async Task Такие_же_закладки_на_новом_устройстве_не_удваиваются()
+    public async Task Same_bookmarks_on_a_new_device_are_not_doubled()
     {
         var a = New("a");
         a.Data.Bar = [Link("x"), Link("y")];
         await a.Sync();
         var b = New("b");
-        b.Data.Bar = [Link("x"), Link("своя")];
+        b.Data.Bar = [Link("x"), Link("z-own")];
         await b.Sync();
         await a.Sync();
-        Assert.Equal(["x", "y", "своя"], b.Data.Bar.Select(n => n.Title).Order(StringComparer.Ordinal));
+        Assert.Equal(["x", "y", "z-own"], b.Data.Bar.Select(n => n.Title).Order(StringComparer.Ordinal));
         Assert.Equal(b.Titles, a.Titles);
     }
 
     [Fact]
-    public async Task Очищенное_облако_ничего_не_удаляет_и_наполняется_снова()
+    public async Task Cleared_cloud_deletes_nothing_and_is_filled_again()
     {
         var (a, b) = await Pair("x", "y");
         _cloud.Files.Clear();
@@ -134,15 +134,15 @@ public class SyncDevicesTests
     }
 
     [Fact]
-    public async Task Пропала_половина_закладок_сначала_вопрос()
+    public async Task Half_of_the_bookmarks_is_gone_so_ask_first()
     {
         var (a, b) = await Pair(Enumerable.Range(0, 30).Select(i => "n" + i).ToArray());
-        a.Data.Bar.Clear(); // так выглядит и испорченный файл
+        a.Data.Bar.Clear(); // a corrupted file looks like this too
         await a.Sync();
         await b.Sync();
         Assert.Equal((30, 30), (a.Asked, b.Data.Bar.Count));
 
-        a.DeleteEverywhere = false; // «вернуть из облака»
+        a.DeleteEverywhere = false; // "restore from the cloud"
         await a.Sync();
         Assert.Equal(30, a.Data.Bar.Count);
 
@@ -154,15 +154,15 @@ public class SyncDevicesTests
     }
 
     [Fact]
-    public async Task Значки_доезжают()
+    public async Task Icons_arrive()
     {
         var (a, b) = (New("a"), New("b"));
         a.Data.Files.Write("icons/s.png", [1, 2, 3]);
-        a.Data.Files.Write("прочее/x", [4]);
+        a.Data.Files.Write("other/x", [4]);
         await a.Sync();
         await b.Sync();
         Assert.Equal([1, 2, 3], b.Data.Files.Read("icons/s.png")!);
-        Assert.Null(b.Data.Files.Read("прочее/x"));
+        Assert.Null(b.Data.Files.Read("other/x"));
         a.Data.Files.Delete("icons/s.png");
         await a.Sync();
         await b.Sync();
@@ -170,21 +170,21 @@ public class SyncDevicesTests
     }
 
     [Fact]
-    public async Task Неверный_пароль_не_портит_ни_данные_ни_облако()
+    public async Task Wrong_password_spoils_neither_the_data_nor_the_cloud()
     {
         var (a, _) = await Pair("x");
         var before = _cloud.Files.Keys.Order().ToList();
         var c = new Device(_cloud, "c", new byte[32]);
-        c.Data.Bar.Add(Link("моя"));
+        c.Data.Bar.Add(Link("mine"));
         await Assert.ThrowsAsync<SyncPasswordException>(() => c.Sync());
-        Assert.Equal("моя", c.Titles);
+        Assert.Equal("mine", c.Titles);
         Assert.Equal(before, _cloud.Files.Keys.Order());
         await a.Sync();
         Assert.Equal("x", a.Titles);
     }
 
     [Fact]
-    public async Task В_облаке_нет_открытого_текста()
+    public async Task No_plain_text_in_the_cloud()
     {
         var a = New("a");
         a.Data.Bar.Add(Link("secretname"));
@@ -194,19 +194,19 @@ public class SyncDevicesTests
         Assert.All(_cloud.Files, f => Assert.False(TestData.Contains(f.Value, "secretname") || !TestData.Contains(f.Value[..4], "MBS1"), f.Key));
     }
 
-    /// <summary>Облако, в котором запись одного файла обрывается.</summary>
+    /// <summary>A cloud in which writing one file breaks off.</summary>
     private sealed class Failing(MemoryStore inner) : IObjectStore
     {
         public string? FailOn;
         public Task<ObjectResult> GetAsync(string key, string? etag = null, CancellationToken ct = default) => inner.GetAsync(key, etag, ct);
         public Task PutAsync(string key, byte[] data, CancellationToken ct = default) =>
-            FailOn != null && key.EndsWith(FailOn) ? throw new S3Exception("обрыв") : inner.PutAsync(key, data, ct);
+            FailOn != null && key.EndsWith(FailOn) ? throw new S3Exception("cut off") : inner.PutAsync(key, data, ct);
         public Task DeleteAsync(string key, CancellationToken ct = default) => inner.DeleteAsync(key, ct);
         public Task<List<string>> ListAsync(string prefix, CancellationToken ct = default) => inner.ListAsync(prefix, ct);
     }
 
     [Fact]
-    public async Task Оборванная_отправка_продолжается_в_следующий_раз()
+    public async Task Broken_off_sending_continues_next_time()
     {
         var link = new Failing(_cloud);
         var (a, b) = (new Device(link, "a"), New("b"));
@@ -217,7 +217,7 @@ public class SyncDevicesTests
         link.FailOn = "/manifest";
         await Assert.ThrowsAsync<S3Exception>(() => a.Sync());
         await b.Sync();
-        Assert.Equal("x", b.Titles); // половина отправки другим не видна
+        Assert.Equal("x", b.Titles); // half of the sending is not visible to others
         link.FailOn = null;
         await a.Sync();
         await b.Sync();
@@ -225,11 +225,11 @@ public class SyncDevicesTests
     }
 
     [Fact]
-    public async Task После_перезапуска_ничего_лишнего_не_отправляется()
+    public async Task After_a_restart_nothing_extra_is_sent()
     {
         var (a, _) = await Pair("x");
-        // Те же папки состояния и профиля, новый движок.
-        var engine = new SyncEngine(a, _cloud, Key, "f", "a", "Устройство a");
+        // The same state and profile folders, a new engine.
+        var engine = new SyncEngine(a, _cloud, Key, "f", "a", "Device a");
         await engine.RunAsync(force: true);
         var before = _cloud.Files.ToDictionary(f => f.Key, f => f.Value);
         await engine.RunAsync(force: true);
@@ -238,18 +238,18 @@ public class SyncDevicesTests
     }
 
     [Fact]
-    public async Task Вкладки_видны_и_закрываются_с_другого_устройства()
+    public async Task Tabs_are_seen_and_closed_from_another_device()
     {
         var (a, b) = await Pair();
-        a.Open = [new TabState { Id = "t1", Url = "https://a.ru/", Title = "А" }, new TabState { Id = "t2", Url = "https://b.ru/", Title = "Б" }, new TabState { Id = "t3", Url = "mybrowser://settings" }];
+        a.Open = [new TabState { Id = "t1", Url = "https://a.ru/", Title = "A" }, new TabState { Id = "t2", Url = "https://b.ru/", Title = "B" }, new TabState { Id = "t3", Url = "mybrowser://settings" }];
         await a.Sync();
         await b.Sync();
         var seen = b.Engine.OtherTabs("p1").Single();
-        Assert.Equal(("a", "Устройство a"), (seen.DeviceId, seen.Device));
-        Assert.Equal(["t1", "t2"], seen.Tabs.Select(t => t.Id!)); // настройки — не страница
+        Assert.Equal(("a", "Device a"), (seen.DeviceId, seen.Device));
+        Assert.Equal(["t1", "t2"], seen.Tabs.Select(t => t.Id!)); // settings are not a page
 
         foreach (var t in seen.Tabs) TabRequests.Add(b.Data.Files, "a", t);
-        a.Open[1].Url = "https://b.ru/другая"; // этой вкладкой уже пользуются
+        a.Open[1].Url = "https://b.ru/other"; // this tab is already being used
         await b.Sync();
         await a.Sync();
         Assert.Equal(["t2", "t3"], a.Open.Select(t => t.Id!));
@@ -258,9 +258,9 @@ public class SyncDevicesTests
     }
 
     [Fact]
-    public async Task Профиль_с_паролем_в_облаке_закрыт_ещё_и_его_ключом()
+    public async Task Password_protected_profile_in_the_cloud_is_also_closed_with_its_key()
     {
-        var (crypto, key) = ProfileVault.Create("профиль");
+        var (crypto, key) = ProfileVault.Create("profile");
         var text = SyncProfile.Text(crypto);
         var (a, b, c) = (New("a"), New("b"), New("c"));
         a.Data.Bar.Add(Link("x"));
@@ -271,13 +271,13 @@ public class SyncDevicesTests
         Assert.False(TestData.Contains(file, "https://x.ru/"));
         await b.Sync();
         Assert.Equal("x", b.Titles);
-        await c.Sync(); // здесь профиль без пароля
+        await c.Sync(); // here the profile has no password
         Assert.Contains("Задайте этот же пароль", c.Engine.Skipped["p1"]);
         Assert.Empty(c.Titles);
     }
 
     [Fact]
-    public async Task Прикидка_размера_ничего_не_записывает_на_устройстве()
+    public async Task Size_estimate_writes_nothing_on_the_device()
     {
         var a = new Device(_cloud, "a", dry: true);
         a.Data.Bar.Add(Link("x"));
@@ -288,22 +288,22 @@ public class SyncDevicesTests
     }
 
     [Fact]
-    public async Task Более_новая_версия_протокола_останавливает_синхронизацию()
+    public async Task Newer_protocol_version_stops_the_sync()
     {
         var (a, _) = await Pair("x");
         const string name = "f/devices/z/manifest";
-        _cloud.Files[name] = SyncCrypto.Seal(Key, name, TestData.Bytes("""{"Format":2,"Name":"Новое"}"""));
+        _cloud.Files[name] = SyncCrypto.Seal(Key, name, TestData.Bytes("""{"Format":2,"Name":"New"}"""));
         Assert.Contains("Обновите MyBrowser", (await Assert.ThrowsAsync<InvalidDataException>(() => a.Sync())).Message);
         Assert.Equal("x", a.Titles);
     }
 
-    // ───────────────────────────── с чего начинается табло (TabloDefaults) ─────────────────────────────
+    // ───────────────────────────── what the tablo starts with (TabloDefaults) ─────────────────────────────
 
     private const string Tablo = "tablo/settings.json";
     private static byte[] Starter() => Encoding.UTF8.GetBytes(TabloDefaults.Starter(TabloDefaultsTests.Panel, "en")!.ToJsonString());
 
     [Fact]
-    public async Task Английское_устройство_не_меняет_русское_табло_которое_не_трогали()
+    public async Task English_device_does_not_change_an_untouched_Russian_tablo()
     {
         var a = New("a");
         a.Data.Bar = [Link("x")];
@@ -313,11 +313,11 @@ public class SyncDevicesTests
         await b.Sync();
         await a.Sync();
         Assert.Null(a.Data.Files.Read(Tablo));
-        Assert.Null(b.Data.Files.Read(Tablo)); // у профиля табло русское — и здесь такое же
+        Assert.Null(b.Data.Files.Read(Tablo)); // the profile's tablo is Russian — the same here
     }
 
     [Theory, InlineData("a", "b"), InlineData("b", "a")]
-    public async Task Английское_устройство_не_меняет_табло_которое_настроено(string first, string second)
+    public async Task English_device_does_not_change_a_configured_tablo(string first, string second)
     {
         var a = New(first);
         a.Data.Files.Write(Tablo, TestData.Bytes("""{"clock":{},"items":[]}"""));
@@ -331,14 +331,14 @@ public class SyncDevicesTests
     }
 
     [Theory, InlineData("a", "b"), InlineData("b", "a")]
-    public async Task Табло_начатое_по_английски_одинаково_на_всех_устройствах(string first, string second)
+    public async Task Tablo_started_in_English_is_the_same_on_all_devices(string first, string second)
     {
         var a = New(first);
         var starter = Starter();
         a.Data.Files.Write(Tablo, starter);
         await a.Sync();
         var b = New(second);
-        b.Data.Files.Write(Tablo, Starter()); // те же плитки, но свои id
+        b.Data.Files.Write(Tablo, Starter()); // the same tiles but own ids
         await b.Sync();
         await a.Sync();
         Assert.Equal(starter, a.Data.Files.Read(Tablo));

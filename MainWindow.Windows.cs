@@ -4,55 +4,55 @@ using Windows.Graphics;
 
 namespace MyBrowser.Next;
 
-// Этап 9 плана: несколько окон браузера (как MainWindow.Windows.cs WPF-версии). Основное окно создаёт App: оно держит
-// приложения, трей, уведомления, загрузки, движок расширений и синхронизацию закладок; крестиком только прячется, если
-// открыты другие окна. Дополнительные (Ctrl+N, chrome.windows.create) — со своими вкладками, стартовой, строкой адреса,
-// закладками, закреплёнными расширениями и боковой панелью; крестик их закрывает вместе с вкладками.
-// После перезапуска возвращаются все окна: где стояли и со своими вкладками (CollectWindows, RestoreWindows).
+// Plan stage 9: several browser windows (like MainWindow.Windows.cs of the WPF version). The primary window is created by App: it holds
+// apps, tray, notifications, downloads, extension engine and bookmark sync; the cross only hides it if
+// other windows are open. Extra ones (Ctrl+N, chrome.windows.create) have their own tabs, start page, address bar,
+// bookmarks, pinned extensions and sidebar; the cross closes them with their tabs.
+// After a restart all windows return: where they were and with their tabs (CollectWindows, RestoreWindows).
 public sealed partial class MainWindow
 {
-    /// <summary>Все открытые окна браузера; основное — первое.</summary>
+    /// <summary>All open browser windows; the primary is first.</summary>
     internal static readonly List<MainWindow> All = new();
 
-    /// <summary>Ни одного окна браузера не видно (все в трее): для всплывающей панели «когда браузер в трее».</summary>
+    /// <summary>No browser window is visible (all in tray): for the edge panel's "when the browser is in tray".</summary>
     internal static bool AllHidden => All.All(w => w._closed || !w.AppWindow.IsVisible);
     internal static MainWindow? Primary => All.FirstOrDefault(w => w._isPrimary);
 
-    /// <summary>Окно Windows этого окна браузера (в основном живут невидимые страницы фоновых профилей).</summary>
+    /// <summary>The Windows window of this browser window (the primary one hosts invisible pages of background profiles).</summary>
     internal nint WindowHandle => _hwnd;
 
     private readonly bool _isPrimary;
     private bool _closed;
-    /// <summary>Основное окно спрятали крестиком только потому, что были открыты другие окна (а не «закрывать в трей»).</summary>
+    /// <summary>The primary window was hidden by the cross only because other windows were open (not "close to tray").</summary>
     private bool _closedAway;
-    /// <summary>Дополнительное окно свернули в трей: «Открыть» из трея (и с панели) возвращает его вместе с основным.</summary>
+    /// <summary>An extra window was minimized to tray: "Open" from the tray (and the panel) returns it with the primary one.</summary>
     private bool _inTray;
 
-    /// <summary>Последнее активное окно — любое и обычное (не инкогнито и не другого профиля).</summary>
+    /// <summary>Last active window — any one and a regular one (not incognito, not another profile's).</summary>
     private static MainWindow? _lastActive, _lastRegular;
-    /// <summary>Окно, с боковой панели которого открыли попап приложения (или список «⋯»).</summary>
+    /// <summary>Window from whose sidebar an app popup (or the "⋯" list) was opened.</summary>
     private static MainWindow? _sidebarWindow;
 
-    /// <summary>Номер окна для расширений (chrome.windows): у основного — <see cref="ExtVw"/>, у дополнительных — следующие.</summary>
+    /// <summary>Window id for extensions (chrome.windows): the primary has <see cref="ExtVw"/>, extra ones the following.</summary>
     private readonly int _vw;
     private static int _vwSeq = ExtVw;
 
     private bool Shown => !_closed && AppWindow.IsVisible && _presenter.State != OverlappedPresenterState.Minimized;
 
     /// <summary>
-    /// Обычное окно, с которым сейчас работают: последнее активное из видимых, иначе основное. Окон инкогнито и других профилей здесь не бывает: ссылки из других
-    /// программ, приложения, расширения и всё, что программа открывает сама, туда не попадает. Нужны и они — <see cref="FocusedAny"/>.
+    /// The regular window in use: the last active of the visible ones, otherwise the primary. Incognito and other profile windows never appear here: links from other
+    /// programs, apps, extensions and everything the program opens itself do not go there. If they are needed too — <see cref="FocusedAny"/>.
     /// </summary>
     internal static MainWindow? Focused =>
         _lastRegular is { _closed: false } w && w.AppWindow.IsVisible ? w : Primary;
 
-    /// <summary>Окно на экране: не спрятано в трей, не свёрнуто, не закрыто.</summary>
+    /// <summary>The window is on screen: not hidden in tray, not minimized, not closed.</summary>
     internal bool IsOnScreen => !_closed && AppWindow.IsVisible && _presenter.State != Microsoft.UI.Windowing.OverlappedPresenterState.Minimized;
 
     private static MainWindow? SidebarWindow =>
         _sidebarWindow is { _closed: false } w && w.Shown ? w : Primary;
 
-    /// <summary>Кнопка «⋯» боковой панели: того окна, над чьей кнопкой курсор, иначе окна, где панелью пользовались последним.</summary>
+    /// <summary>The sidebar "⋯" button: of the window whose button the cursor is over, otherwise the window whose panel was used last.</summary>
     private static MoreAnchor? AnySidebarMore()
     {
         var p = Native.Cursor();
@@ -65,20 +65,20 @@ public sealed partial class MainWindow
         return SidebarWindow?.SidebarMoreAnchor();
     }
 
-    // ───────────────────────────── новое окно ─────────────────────────────
+    // ───────────────────────────── new window ─────────────────────────────
 
     /// <summary>
-    /// Открывает ещё одно окно браузера рядом с окном <paramref name="from"/> (оконное — со сдвигом, развёрнутое — развёрнутым на
-    /// том же мониторе) или на мониторе под курсором. <paramref name="urls"/> — вкладки нового окна; без них — стартовая страница
-    /// с курсором в строке адреса.
+    /// Opens one more browser window next to window <paramref name="from"/> (restored — offset, maximized — maximized on
+    /// the same monitor) or on the monitor under the cursor. <paramref name="urls"/> — the new window's tabs; without them — the start page
+    /// with the cursor in the address bar.
     /// </summary>
-    /// <param name="monitor">Монитор нового окна («Новое окно на другом мониторе», перенос вкладки на монитор); null — рядом с <paramref name="from"/>.</param>
-    /// <param name="adopt">Вкладка, которая переезжает в новое окно (уже убрана из прежнего).</param>
-    /// <param name="at">Точка экрана, где отпустили вынесенную вкладку: окно встаёт так, чтобы вкладка оказалась под курсором.</param>
-    /// <param name="maximized">Развёрнутым или оконным; null — по настройке «Как открываются новые окна».</param>
-    /// <param name="incognito">Окно инкогнито: открытая сессия или новая (<see cref="IncognitoSession"/>).</param>
-    /// <param name="profile">Окно этого, не открытого сейчас профиля (MainWindow.ProfileWindow.cs); с паролем — уже расшифрованного, иначе окна не будет.</param>
-    /// <param name="showLast">На экране — последняя из <paramref name="urls"/>, а не первая (<see cref="OpenUrls"/>).</param>
+    /// <param name="monitor">Monitor of the new window ("New window on another monitor", moving a tab to a monitor); null — next to <paramref name="from"/>.</param>
+    /// <param name="adopt">A tab moving into the new window (already removed from the previous one).</param>
+    /// <param name="at">Screen point where the dragged-out tab was released: the window is placed so the tab is under the cursor.</param>
+    /// <param name="maximized">Maximized or restored; null — by the "How new windows open" setting.</param>
+    /// <param name="incognito">Incognito window: an open session or a new one (<see cref="IncognitoSession"/>).</param>
+    /// <param name="profile">A window of this profile, not open now (MainWindow.ProfileWindow.cs); with a password — already decrypted, otherwise there is no window.</param>
+    /// <param name="showLast">The last of <paramref name="urls"/> is on screen, not the first (<see cref="OpenUrls"/>).</param>
     public static MainWindow? OpenWindow(MainWindow? from = null, IReadOnlyList<string>? urls = null, bool focused = true, Native.Monitor? monitor = null,
         BrowserTab? adopt = null, Native.POINT? at = null, bool? maximized = null, bool showLast = false, bool incognito = false,
         ProfileInfo? profile = null)
@@ -94,7 +94,7 @@ public sealed partial class MainWindow
             else if (profile != null)
             {
                 owner = OtherProfiles.Enter(profile, seat!);
-                // Открыть его сейчас нельзя, или у вкладки прежний владелец (движок не удержался) — в этом окне она была бы чужой.
+                // It cannot be opened now, or the tab still has the old owner (the engine did not survive) — in this window it would be foreign.
                 if (owner == null || adopt != null && adopt.Context != owner)
                 {
                     owner?.Other?.Leave(seat!);
@@ -118,9 +118,9 @@ public sealed partial class MainWindow
         {
             w.CloakUntilDrawn();
             var max = w.PlaceNew(from, monitor, at, maximized ?? Session.Ui.NewWindowsMaximized);
-            if (max) w._presenter.Maximize(); // разворачивание само показывает окно
+            if (max) w._presenter.Maximize(); // maximizing shows the window by itself
             w.Activate();
-            if (focused) Native.SetForegroundWindow(w._hwnd); // открыли из панели задач — окно должно выйти поверх
+            if (focused) Native.SetForegroundWindow(w._hwnd); // opened from the taskbar — the window must come on top
             else if (from != null) from.BringToFront();
             w.StartSecondary(urls, adopt, showLast);
         }
@@ -130,9 +130,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Ставит новое окно; возвращает, разворачивать ли его (как PlaceNew WPF-версии). <paramref name="max"/> — по настройке
-    /// «Как открываются новые окна»: развёрнутое — на мониторе окна <paramref name="from"/> (или под курсором), оконное из оконного —
-    /// того же размера со сдвигом, вынесенная вкладка — окно под курсором.
+    /// Places a new window; returns whether to maximize it (like PlaceNew of the WPF version). <paramref name="max"/> — by the
+    /// "How new windows open" setting: maximized — on the monitor of window <paramref name="from"/> (or under the cursor), restored from restored —
+    /// same size with an offset, a dragged-out tab — the window under the cursor.
     /// </summary>
     private bool PlaceNew(MainWindow? from, Native.Monitor? target, Native.POINT? at, bool max)
     {
@@ -146,11 +146,11 @@ public sealed partial class MainWindow
                 var m = monitors.FirstOrDefault(x => x.Work.Contains(p)) ?? monitors.FirstOrDefault(x => x.IsPrimary);
                 if (max)
                 {
-                    // Развёрнутым — на весь экран того монитора, где вкладку отпустили.
+                    // Maximized — the whole screen of the monitor where the tab was released.
                     if (m != null) CenterOn(m);
                     return true;
                 }
-                // Оконным — окно обычного размера (как у прежнего, если оно оконное), вкладка — под курсором.
+                // Restored — a window of normal size (as the previous one if it is restored), the tab under the cursor.
                 var k = m?.Scale ?? 1;
                 var size = source != null && source._presenter.State != OverlappedPresenterState.Maximized ? source.AppWindow.Size : default;
                 var w = size.Width > 300 ? size.Width : (int)(1100 * k);
@@ -168,7 +168,7 @@ public sealed partial class MainWindow
             {
                 if (!max && source._presenter.State != OverlappedPresenterState.Maximized)
                 {
-                    // Оконное из оконного — того же размера, чуть правее и ниже (как в WPF-версии).
+                    // Restored from restored — same size, a bit right and down (as in the WPF version).
                     var (pos, size) = (source.AppWindow.Position, source.AppWindow.Size);
                     AppWindow.MoveAndResize(new RectInt32(pos.X + 32, pos.Y + 32, size.Width, size.Height));
                     return false;
@@ -183,7 +183,7 @@ public sealed partial class MainWindow
         finally { _placing = false; }
     }
 
-    /// <summary>Рамка окна — по центру монитора: развёрнутое окно разворачивается там, где стоит рамка.</summary>
+    /// <summary>Window frame — at the monitor center: a maximized window expands where the frame is.</summary>
     private void CenterOn(Native.Monitor monitor)
     {
         var work = monitor.Work;
@@ -191,30 +191,30 @@ public sealed partial class MainWindow
         AppWindow.MoveAndResize(new RectInt32(work.Left + (work.Width - w) / 2, work.Top + (work.Height - h) / 2, w, h));
     }
 
-    /// <summary>Следующий по номеру монитор после того, где стоит окно (по кругу; номера — как в настройках); null — монитор один.</summary>
+    /// <summary>The next monitor by number after the one with the window (cyclic; numbers as in settings); null — one monitor.</summary>
     private Native.Monitor? NextMonitor()
     {
         var list = NumberedMonitors();
         if (list.Count < 2) return null;
         var current = Native.MonitorOf(_hwnd)?.Handle;
         var i = list.FindIndex(m => m.Handle == current);
-        return list[(i + 1) % list.Count]; // окно не нашлось ни на одном (i = -1) — первый
+        return list[(i + 1) % list.Count]; // the window was not found on any (i = -1) — the first
     }
 
-    /// <summary>Пункт «Новое окно» у значка на панели задач, когда аргументы по каналу не дошли (запасной сигнал).</summary>
+    /// <summary>The "New window" item of the taskbar icon when the arguments did not arrive over the pipe (backup signal).</summary>
     public static void NewWindowFromLaunch() => HandleLaunch(new LaunchOptions(null, false, true));
 
     /// <summary>
-    /// Программу запустили ещё раз с аргументами окна (описание — LaunchOptions.cs; как HandleLaunch WPF-версии).
-    /// --new-window: ни одного окна на экране — достаточно показать браузер, иначе ещё одно окно (с --monitor — на том мониторе).
-    /// --monitor без --new-window: браузер показывается и переезжает на тот монитор. --window-per-monitor: окна туда, где их нет.
-    /// --window и --on-monitor: по окну на каждое описание (<see cref="OpenLayout"/>). Адреса без --window — вкладками в том окне, которое показали.
+    /// The program was launched again with window arguments (described in LaunchOptions.cs; like HandleLaunch of the WPF version).
+    /// --new-window: no window on screen — showing the browser is enough, otherwise one more window (with --monitor — on that monitor).
+    /// --monitor without --new-window: the browser is shown and moves to that monitor. --window-per-monitor: windows where there are none.
+    /// --window and --on-monitor: a window per description (<see cref="OpenLayout"/>). Addresses without --window — tabs in the window shown.
     /// </summary>
     public static void HandleLaunch(LaunchOptions o)
     {
         if (!_launchReady)
         {
-            // Ссылку прислали, пока программа ещё запускается, — откроется, когда профиль будет готов.
+            // A link was sent while the program is still starting — it opens when the profile is ready.
             _earlyLaunches.Add(o);
             return;
         }
@@ -246,7 +246,7 @@ public sealed partial class MainWindow
         }
         if (monitor == null && o.Urls.Count > 0)
         {
-            // Просто адреса — в окно, с которым работают.
+            // Just addresses — into the window in use.
             var window = Focused ?? primary;
             window.BringToFront();
             window.OpenUrls(o.Urls);
@@ -257,10 +257,10 @@ public sealed partial class MainWindow
         primary.OpenUrls(o.Urls);
     }
 
-    /// <summary>Основное окно запущено и профиль открыт: раскладка «--window», адреса, «--window-per-monitor» — окна на остальных мониторах.</summary>
+    /// <summary>The primary window is up and the profile open: the "--window" layout, addresses, "--window-per-monitor" — windows on the other monitors.</summary>
     public static void ApplyLaunchArgsAfterStart()
     {
-        // Основное окно было закрыто крестиком, а другие вернуть не удалось — браузер не должен остаться без окон.
+        // The primary window was closed by the cross and the others could not be restored — the browser must not be left without windows.
         if (StartsHidden && !StartsInTray && RegularHidden) Primary?.BringToFront();
         ApplyOwnLaunchArgs();
         _launchReady = true;
@@ -284,17 +284,17 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Своя раскладка окон («--window N адрес…», описание — docs/LAUNCH.md). Окна браузера на экране уже есть — их не трогаем, все окна
-    /// раскладки новые. Запуск программы или всё в трее — одно из окон раскладки (<see cref="LaunchOptions.MainWindow"/>) занимает основное.
-    /// «--on-monitor N» — вкладки в окно, которое уже есть на мониторе N (<see cref="WindowOn"/>), новое — только если его там нет.
+    /// A custom window layout ("--window N address…", described in docs/LAUNCH.md). Browser windows already on screen are left alone, all
+    /// layout windows are new. On program launch or with everything in tray one layout window (<see cref="LaunchOptions.MainWindow"/>) takes the primary one.
+    /// "--on-monitor N" — tabs into a window already on monitor N (<see cref="WindowOn"/>), a new one only if there is none.
     /// </summary>
-    /// <param name="starting">Программа только запустилась: основное окно уже стоит на своём мониторе, прошлых вкладок в нём нет.</param>
+    /// <param name="starting">The program has just started: the primary window is already on its monitor, with no past tabs.</param>
     private static void OpenLayout(LaunchOptions o, bool starting)
     {
         if (Primary is not { } primary || Session.Profile == null) return;
         var useMain = starting || !Regular.Any(w => w.Shown);
         var mine = useMain ? o.MainWindow : null;
-        // «--on-monitor»: свёрнутые окна тоже считаются — основное не переезжает с другого монитора, пока не всё в трее.
+        // "--on-monitor": minimized windows count too — the primary does not move from another monitor unless everything is in tray.
         if (!starting && mine is { Existing: true } && !RegularHidden) mine = null;
         MainWindow? first = null;
         if (mine != null)
@@ -317,7 +317,7 @@ public sealed partial class MainWindow
             {
                 host.BringToFront();
                 host.OpenUrls(item.Urls, reuse: starting, showLast: true);
-                if (first != null && first != host) first.BringToFront(); // работать дальше — в первом окне раскладки
+                if (first != null && first != host) first.BringToFront(); // continue working in the first layout window
                 first ??= host;
                 continue;
             }
@@ -329,20 +329,20 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Окно браузера на мониторе для «--on-monitor» (null — монитор не указан, любое): то, с которым работают, иначе видимое, иначе свёрнутое.
-    /// Спрятанные в трей не считаются. У свёрнутого Windows называет монитор, где оно было до сворачивания.
+    /// Browser window on a monitor for "--on-monitor" (null — monitor not given, any): the one in use, otherwise a visible one, otherwise minimized.
+    /// Those hidden in tray do not count. For a minimized one Windows reports the monitor it was on before minimizing.
     /// </summary>
     private static MainWindow? WindowOn(Native.Monitor? monitor) =>
         Regular.Where(w => !w._closed && w.AppWindow.IsVisible && (monitor == null || Native.MonitorOf(w._hwnd)?.Handle == monitor.Handle))
             .OrderByDescending(w => w.Shown).ThenByDescending(w => w == Focused).FirstOrDefault();
 
-    /// <summary>Монитор окна раскладки; указанного нет (отключён) — основной; не указан — null.</summary>
+    /// <summary>Monitor of a layout window; the given one is absent (disconnected) — primary; not given — null.</summary>
     private static Native.Monitor? LayoutMonitor(LaunchWindow w) =>
         w.Monitor is { } n ? MonitorByNumber(n) ?? MonitorByNumber(0) : null;
 
-    /// <summary>Открывает адреса вкладками: первый — на экране, остальные — за ним по порядку в фоне.</summary>
-    /// <param name="reuse">Вкладка с первым адресом уже есть (вернулась с прошлого раза) — открыть её, а не вторую такую же; остальные так же.</param>
-    /// <param name="showLast">На экране — последний адрес, а не первый («--on-monitor»); порядок вкладок тот же.</param>
+    /// <summary>Opens addresses as tabs: the first on screen, the rest after it in order in the background.</summary>
+    /// <param name="reuse">A tab with the first address already exists (restored from last time) — open it, not a second one; same for the rest.</param>
+    /// <param name="showLast">The last address is on screen, not the first ("--on-monitor"); tab order is the same.</param>
     private void OpenUrls(IReadOnlyList<string> urls, bool reuse = false, bool showLast = false)
     {
         BrowserTab? last = null;
@@ -360,7 +360,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Стартовая страница на экране; в режиме «сколько угодно» — уже открытая стартовая вкладка, если она есть.</summary>
+    /// <summary>The start page on screen; in "any number" mode — an already open start tab, if there is one.</summary>
     private void ShowStart()
     {
         if (_ui.StartMode == StartTabMode.Multiple && _active is { IsSettings: false } a && a.Context == WindowContext && UrlUtil.IsStartPage(a.Url, _ui.StartUrl)) return;
@@ -372,8 +372,8 @@ public sealed partial class MainWindow
         _strip.Tabs.FirstOrDefault(t => t != _active && !t.IsSettings && t.Context == WindowContext && UrlUtil.IsStartPage(t.Url, _ui.StartUrl));
 
     /// <summary>
-    /// Адреса из аргументов запуска — в основном окне. Прошлые вкладки не вернулись, а стартовых может быть сколько угодно — окно открылось
-    /// с одной стартовой вкладкой: рядом с тем, что просили, она лишняя.
+    /// Addresses from launch arguments go to the primary window. Past tabs were not restored and there may be any number of start ones — the window opened
+    /// with one start tab: next to what was asked for, it is superfluous.
     /// </summary>
     private void OpenLaunchUrls(IReadOnlyList<string> urls, bool showLast = false)
     {
@@ -388,7 +388,7 @@ public sealed partial class MainWindow
         Uri.TryCreate(a, UriKind.Absolute, out var x) && Uri.TryCreate(b, UriKind.Absolute, out var y)
         && x.AbsoluteUri.TrimEnd('/') == y.AbsoluteUri.TrimEnd('/');
 
-    /// <summary>«--window-per-monitor»: развёрнутое окно на каждый монитор, где окна браузера ещё нет.</summary>
+    /// <summary>"--window-per-monitor": a maximized window on every monitor without a browser window yet.</summary>
     private static void OpenWindowsOnFreeMonitors()
     {
         foreach (var m in NumberedMonitors())
@@ -398,13 +398,13 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Переносит окно на монитор, по центру; развёрнутое остаётся развёрнутым (как MoveToMonitor WPF-версии).</summary>
+    /// <summary>Moves a window to a monitor, centred; a maximized one stays maximized (like MoveToMonitor of the WPF version).</summary>
     private void MoveToMonitor(Native.Monitor m)
     {
         if (_pageFullScreen) return;
         if (_maximizeOnShow)
         {
-            CenterOn(m); // окно ещё ни разу не показывали — развернётся там при показе
+            CenterOn(m); // the window has never been shown — it maximizes there on show
             return;
         }
         var maximized = _presenter.State == OverlappedPresenterState.Maximized;
@@ -422,7 +422,7 @@ public sealed partial class MainWindow
         RememberPlace();
     }
 
-    /// <summary>Основное окно показали из трея (или с панели): свёрнутые в трей дополнительные окна возвращаются тоже.</summary>
+    /// <summary>The primary window was shown from the tray (or panel): extra windows minimized to tray return too.</summary>
     private static void ShowTrayWindows()
     {
         foreach (var w in All.Where(w => !w._isPrimary && w._inTray && !w._closed).ToList())
@@ -435,7 +435,7 @@ public sealed partial class MainWindow
                 {
                     w._maximizeOnShow = false;
                     w.CloakUntilDrawn();
-                    w._presenter.Maximize(); // вернулось после перезапуска сразу в трей: показывается впервые
+                    w._presenter.Maximize(); // returned after a restart straight into tray: shown for the first time
                 }
                 else w.AppWindow.Show(false);
             }
@@ -444,7 +444,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Запуск дополнительного окна: движок, приложения и расширения уже работают у основного.</summary>
+    /// <summary>Start of an extra window: engine, apps and extensions already run in the primary one.</summary>
     private void StartSecondary(IReadOnlyList<string>? urls, BrowserTab? adopt = null, bool showLast = false, WindowState? restore = null)
     {
         if (Session.Profile is { } profile) ShowProfileBadge(profile);
@@ -454,19 +454,19 @@ public sealed partial class MainWindow
         var home = CreateHome();
         if (adopt == null && (!IsRegular || restore != null)) StartOpening();
         OpenFrame();
-        RenderBookmarks(); // закладки прочитаны до появления окна: события «изменились» для него не будет
+        RenderBookmarks(); // bookmarks were read before the window appeared: it gets no "changed" event
         RenderExtensionsBar();
         UpdateSyncButton();
         UpdateDownloadsButton();
         OpenFirst();
-        _ = StartHomeAsync(home); // последней: если открыта вкладка, стартовая уступает ей очередь
+        _ = StartHomeAsync(home); // last: if a tab is open, the start page yields its turn to it
         return;
 
         void OpenFirst()
         {
             if (adopt != null)
             {
-                FirstPageReady(); // её страница уже загружена
+                FirstPageReady(); // its page is already loaded
                 AdoptTab(adopt);
                 return;
             }
@@ -485,9 +485,9 @@ public sealed partial class MainWindow
         }
     }
 
-    // ───────────────────────────── закрытие ─────────────────────────────
+    // ───────────────────────────── closing ─────────────────────────────
 
-    /// <summary>Дополнительное окно закрыли: его страницы закрываются; было последним, а основное спрятано крестиком — выход.</summary>
+    /// <summary>An extra window was closed: its pages close; if it was the last and the primary is hidden by the cross — exit.</summary>
     private void OnSecondaryClosed()
     {
         if (_closed) return;
@@ -501,7 +501,7 @@ public sealed partial class MainWindow
             _sidebarWindow = null;
         }
         IncognitoSession.CancelDownloadsWithout(SessionSeats);
-        // Уйти от владельца окно обязано при любой ошибке: иначе профиль с паролем остался бы расшифрованным, а сессия инкогнито — открытой.
+        // The window must leave the owner on any error: otherwise a password-protected profile would stay decrypted and the incognito session open.
         Steps.Each(ReleasePages, () =>
         {
             if (_seat is not { } seat) return;
@@ -509,18 +509,18 @@ public sealed partial class MainWindow
             else IncognitoSession.Leave(seat);
         });
         if (App.IsExiting) return;
-        Session.SaveSoon(); // вкладки закрытого окна больше не сохраняются
+        Session.SaveSoon(); // tabs of a closed window are no longer saved
         ExtStateChanged();
-        // Дополнительные окна в трее тоже считаются открытыми: программа остаётся, их вернёт «Открыть» из трея.
+        // Extra windows in the tray count as open too: the program stays, "Open" from the tray returns them.
         if (!App.IsSwitching && Primary is { _closedAway: true } p && !p.AppWindow.IsVisible && !_ui.CloseToTray
             && !All.Any(w => !w._isPrimary && (w.AppWindow.IsVisible || w._inTray)))
             App.ExitApp();
     }
 
-    /// <summary>Закрывает страницы окна (вкладки и стартовую) и всё, что висит над ними.</summary>
+    /// <summary>Closes the window pages (tabs and start page) and everything hanging over them.</summary>
     private void ReleasePages()
     {
-        // Ошибка в панелях не мешает закрыть страницы: каждая держит своего владельца.
+        // An error in panels does not prevent closing the pages: each holds its owner.
         Steps.Each(
             () => _history?.Hide(),
             HideSuggestions,
@@ -532,7 +532,7 @@ public sealed partial class MainWindow
             () => _extSide?.Close(),
             CloseSiteDataView,
             () => _audioTimer?.Stop(),
-            ForgetFrame); // замеры стартовой для окрашивания рамки останавливаются
+            ForgetFrame); // start page measurements for frame tinting stop
         foreach (var tab in _strip.Tabs.ToList())
         {
             try { RemoveTab(tab); }
@@ -546,8 +546,8 @@ public sealed partial class MainWindow
         try { home.Close(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Закрывает все дополнительные окна профиля (смена профиля). Вкладки к этому моменту уже сохранены. Окна инкогнито и других профилей остаются.</summary>
-    /// <param name="monitor">Монитор окна, из которого меняют профиль: основное окно (оно остаётся одно) переходит туда; null — не двигать.</param>
+    /// <summary>Closes all extra profile windows (profile change). Tabs are already saved by now. Incognito and other profile windows stay.</summary>
+    /// <param name="monitor">Monitor of the window the profile is changed from: the primary window (the only one left) moves there; null — do not move.</param>
     public static void CloseSecondaries(Native.Monitor? monitor = null)
     {
         var wasShown = Regular.Any(w => !w._isPrimary && w.Shown);
@@ -556,18 +556,18 @@ public sealed partial class MainWindow
             try { w.Close(); }
             catch (Exception ex) { Journal.Log(ex); }
         }
-        // Работали в дополнительном окне, а основное спрятано: после смены профиля браузер не должен пропасть с экрана.
+        // Worked in an extra window while the primary is hidden: after the profile change the browser must not vanish from the screen.
         if (App.IsExiting || Primary is not { } p) return;
         if (monitor == null || Native.MonitorOf(p._hwnd)?.Handle == monitor.Handle)
         {
             if (wasShown && !p.Shown) p.BringToFront();
             return;
         }
-        p.CloakUntilDrawn(); // ни спрятанное окно на прежнем мониторе, ни старый вид на новом не мелькнут
+        p.CloakUntilDrawn(); // neither the hidden window on the old monitor nor the old view on the new one flashes
         try
         {
             p.LeavePageFullScreen();
-            if (p._maximizeOnShow) p.MoveToMonitor(monitor); // ещё не показывали — развернётся сразу там
+            if (p._maximizeOnShow) p.MoveToMonitor(monitor); // not shown yet — maximizes right there
             if (!p.Shown) p.BringToFront();
             if (Native.MonitorOf(p._hwnd)?.Handle != monitor.Handle) p.MoveToMonitor(monitor);
         }
@@ -576,15 +576,15 @@ public sealed partial class MainWindow
         p.RevealWhenDrawn(front: true);
     }
 
-    /// <summary>Монитор окна, из которого сейчас меняют профиль; null — профиль открывают не из окна (запуск, падение движка, трей).</summary>
+    /// <summary>Monitor of the window the profile is being changed from; null — the profile is opened not from a window (start, engine crash, tray).</summary>
     internal static Native.Monitor? SwitchMonitor { get; set; }
 
-    /// <summary>Монитор окна, с которым работают; null — ни одного на экране.</summary>
+    /// <summary>Monitor of the window in use; null — none on screen.</summary>
     internal static Native.Monitor? FocusedMonitor() => FocusedAny is { Shown: true } w ? Native.MonitorOf(w._hwnd) : null;
 
     /// <summary>
-    /// Вернулись в профиль, где было несколько окон: основное — туда, где стояло в нём, иначе оно встало бы на одном мониторе с дополнительным.
-    /// Если на мониторе, с которого меняли профиль, ни одно из окон не появится, — основное остаётся на нём.
+    /// Returned to a profile that had several windows: the primary goes where it was in it, otherwise it would land on the same monitor as an extra one.
+    /// If no window will appear on the monitor the profile was changed from, the primary stays there.
     /// </summary>
     private void ReturnToPlace(List<WindowState> windows)
     {
@@ -594,7 +594,7 @@ public sealed partial class MainWindow
         if (!windows.Any(w => w is { Minimized: false, InTray: false, Place: { } p } && Of(p)?.Handle == from.Handle)) return;
         if (Of(place) is not { } monitor || monitor.Handle == Native.MonitorOf(_hwnd)?.Handle) return;
         var front = Native.GetForegroundWindow() == _hwnd;
-        CloakUntilDrawn(); // на другом мониторе окно появится уже с новым профилем
+        CloakUntilDrawn(); // on another monitor the window appears already with the new profile
         try
         {
             if (place.Maximized)
@@ -618,20 +618,20 @@ public sealed partial class MainWindow
         finally { RevealWhenDrawn(front); }
     }
 
-    /// <summary>Выход: страницы всех окон закрываются штатно (движок дописывает данные), окна закрываются.</summary>
+    /// <summary>Exit: pages of all windows close the regular way (the engine writes its data), windows close.</summary>
     public static void ShutdownAll()
     {
         TabGhost.Close();
         PageWindow.CloseAll();
         foreach (var w in All.Where(w => !w._isPrimary).ToList())
         {
-            try { w.Close(); } // страницы закрывает OnSecondaryClosed
+            try { w.Close(); } // pages are closed by OnSecondaryClosed
             catch (Exception ex) { Journal.Log(ex); }
         }
         Primary?.Shutdown();
     }
 
-    /// <summary>Прячет все окна браузера (выход с профилем с паролем: окна уходят сразу, профиль запечатывается после).</summary>
+    /// <summary>Hides all browser windows (exit with a password-protected profile: windows go at once, the profile is sealed after).</summary>
     public static void HideAll()
     {
         PageWindow.HideAll();
@@ -639,7 +639,7 @@ public sealed partial class MainWindow
             try { w.AppWindow.Hide(); } catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Программа закрывается, но ещё синхронизируется: спрятанные страницы не должны звучать.</summary>
+    /// <summary>The program is closing but still syncing: hidden pages must not make sound.</summary>
     public static void MuteAll()
     {
         foreach (var w in All.ToList())
@@ -647,7 +647,7 @@ public sealed partial class MainWindow
                 try { if (t.View.CoreWebView2 is { } core) core.IsMuted = true; } catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Закрывает вкладки, о которых попросило другое устройство; вернуть их можно как обычно — Ctrl+Shift+T.</summary>
+    /// <summary>Closes tabs another device asked to close; they can be restored as usual — Ctrl+Shift+T.</summary>
     public static void CloseAsked(IReadOnlyList<TabRequest> asked)
     {
         foreach (var w in Regular.Where(w => !w._closed).ToList())
@@ -655,9 +655,9 @@ public sealed partial class MainWindow
                 w.CloseTab(t);
     }
 
-    // ───────────────────────────── вкладки всех окон ─────────────────────────────
+    // ───────────────────────────── tabs of all windows ─────────────────────────────
 
-    /// <summary>Вкладки для сохранения: сначала основного окна, потом остальных (как в WPF-версии); номер открытой — у основного.</summary>
+    /// <summary>Tabs to save: the primary window's first, then the others' (as in the WPF version); the open tab number is the primary's.</summary>
     private static (List<TabState> Tabs, int Active) CollectAllTabs()
     {
         var states = new List<TabState>();
@@ -665,7 +665,7 @@ public sealed partial class MainWindow
         foreach (var w in Regular.OrderBy(w => w._isPrimary ? 0 : 1))
         {
             if (w._closed) continue;
-            // Вкладка «Настройки» тоже возвращается после перезапуска (как в WPF-версии) — одна, из основного окна.
+            // The "Settings" tab also returns after restart (as in the WPF version) — one, from the primary window.
             foreach (var t in w._strip.Tabs.Where(t => IsSaved(t) || (t.IsSettings && w._isPrimary)))
             {
                 if (w._isPrimary && t == w._active) active = states.Count;
@@ -675,7 +675,7 @@ public sealed partial class MainWindow
         return (states, active);
     }
 
-    /// <summary>Окна для сохранения: где стоят и свои вкладки по порядку; первое — основное.</summary>
+    /// <summary>Windows to save: where they are and their own tabs in order; the first is the primary.</summary>
     private static List<WindowState> CollectWindows()
     {
         var states = new List<WindowState>();
@@ -687,13 +687,13 @@ public sealed partial class MainWindow
                 w.RememberPlace();
                 state.Minimized = w._presenter.State == OverlappedPresenterState.Minimized;
             }
-            catch (Exception ex) { Journal.Log(ex); } // окно уже закрывается — остаётся последнее известное место
+            catch (Exception ex) { Journal.Log(ex); } // the window is already closing — the last known place stays
             state.Place = w._isPrimary ? Session.Config.MainWindow : w._place;
             foreach (var t in w._strip.Tabs.Where(t => IsSaved(t) || t.IsSettings || t.Context.Other is { } o && OtherProfileTabs.CanRemember(o.Profile) && IsSaved(t.Url)))
             {
                 if (t == w._active) state.Active = state.Tabs.Count;
                 state.Tabs.Add(t is { IsSettings: false, Context.Other: { } other }
-                    ? OtherProfileTabs.Save(other.Profile.Id, t.Id, t.Url, t.Title, t.Reaction) // и когда его данные уже отпущены: профиль меняют на него
+                    ? OtherProfileTabs.Save(other.Profile.Id, t.Id, t.Url, t.Title, t.Reaction) // even when its data is released: the profile is being switched to it
                     : new TabState { Id = t.Id, Url = t.Url, Title = t.Title, Reaction = t.Reaction });
             }
             states.Add(state);
@@ -704,12 +704,12 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Возвращает дополнительные окна открытого профиля — туда, где стояли, со своими вкладками (после перезапуска, смены профиля, падения движка).
-    /// При запуске в трей они тоже ждут в трее и появятся вместе с основным.
+    /// Restores extra windows of the open profile — where they were, with their tabs (after restart, profile change, engine crash).
+    /// On start in tray they wait in the tray too and appear together with the primary one.
     /// </summary>
     public static void RestoreWindows()
     {
-        // Последними — окна этого профиля, что были открыты рядом с прежним: с одним из них только что работали.
+        // Last — windows of this profile that were open next to the previous one: one of them was just in use.
         var saved = _windowsToRestore.Concat(Handover.Take(Session.Profile?.Id)).ToList();
         _windowsToRestore = new();
         DropHandover();
@@ -726,7 +726,7 @@ public sealed partial class MainWindow
             catch (Exception ex) { Journal.Log(ex); }
         }
         if (saved.Count == 0) return;
-        // Поверх остальных — окно, с которым работали последним.
+        // On top of the others — the window used last.
         front ??= Primary is { Shown: true } p ? p : null;
         if (front == null) return;
         front.Activate();
@@ -748,7 +748,7 @@ public sealed partial class MainWindow
                 {
                     var center = new Native.POINT { X = place.MonitorX, Y = place.MonitorY };
                     var monitors = Native.Monitors();
-                    // Того монитора больше нет — на основном.
+                    // That monitor is gone — the primary one.
                     if ((monitors.FirstOrDefault(m => m.Bounds.Contains(center)) ?? monitors.FirstOrDefault(m => m.IsPrimary)) is { } monitor) CenterOn(monitor);
                     max = place.Maximized;
                 }
@@ -763,7 +763,7 @@ public sealed partial class MainWindow
         }
         else if (state.Minimized)
         {
-            Native.Cloak(_hwnd, true); // не мелькнуть на экране по пути на панель задач
+            Native.Cloak(_hwnd, true); // do not flash on screen on the way to the taskbar
             Activate();
             if (max) _presenter.Maximize();
             _presenter.Minimize();
@@ -779,27 +779,27 @@ public sealed partial class MainWindow
         RevealWhenDrawn();
     }
 
-    // ───────────────────────────── перенос вкладок между окнами (этап 10) ─────────────────────────────
+    // ───────────────────────────── moving tabs between windows (stage 10) ─────────────────────────────
 
-    /// <summary>Окно, где вкладка сейчас (её могли перенести из этого окна); null-вкладка (стартовая) — это окно.</summary>
+    /// <summary>Window where the tab is now (it may have been moved from this one); a null tab (start page) — this window.</summary>
     private MainWindow Host(BrowserTab? tab) => tab?.Owner is { _closed: false } o ? o : this;
 
-    /// <summary>«Настройки» — не страница движка, их не переносят.</summary>
+    /// <summary>"Settings" is not an engine page, it is not moved.</summary>
     private static bool CanMove(BrowserTab tab) => !tab.IsSettings && !tab.Removed;
 
     /// <summary>
-    /// Единственную вкладку дополнительного окна некуда выносить «в новое окно»: окно и так одно с ней. Вкладку инкогнито из обычного окна —
-    /// есть куда: новое окно будет окном инкогнито.
+    /// The only tab of an extra window has nowhere to go "into a new window": the window is already alone with it. An incognito tab from a regular window
+    /// does: the new window is an incognito window.
     /// </summary>
     private bool IsLoneTab(BrowserTab tab) => !_isPrimary && _strip.Tabs.Count == 1 && _strip.Tabs[0] == tab && tab.Context.IsIncognito == IsIncognito;
 
-    /// <summary>Из дополнительного окна унесли последнюю вкладку — оно закрывается.</summary>
+    /// <summary>The last tab was taken from an extra window — it closes.</summary>
     private void CloseIfEmpty()
     {
         if (!_isPrimary && _strip.Tabs.Count == 0) DispatcherQueue.TryEnqueue(() => { if (!_closed && _strip.Tabs.Count == 0) Close(); });
     }
 
-    /// <summary>Вкладка уходит из этого окна в другое: страница не закрывается, обработчики переходят к новому окну (<see cref="Host"/>).</summary>
+    /// <summary>A tab leaves this window for another: the page is not closed, handlers move to the new window (<see cref="Host"/>).</summary>
     private void DetachTab(BrowserTab tab)
     {
         if (tab == _active) LeavePageFullScreen();
@@ -814,18 +814,18 @@ public sealed partial class MainWindow
         UpdateAutoReloadLabel();
     }
 
-    /// <summary>Вкладка переезжает в это окно (из другого) и открывается; <paramref name="index"/> &lt; 0 — в конец полосы.</summary>
+    /// <summary>A tab moves into this window (from another) and opens; <paramref name="index"/> &lt; 0 — to the end of the strip.</summary>
     private void AdoptTab(BrowserTab tab, int index = -1)
     {
         tab.Owner = this;
-        // В обычном окне вкладка инкогнито держит сессию сама, в окне инкогнито — окно; прежнее окно ещё держит свою.
+        // In a regular window an incognito tab holds the session itself, in an incognito window the window does; the old window still holds its own.
         if (tab.Context.IsIncognito && !IsIncognito) IncognitoSession.Enter(tab);
         else IncognitoSession.Leave(tab);
         tab.IsActive = false;
         tab.NewCell();
         tab.View.Visibility = Visibility.Collapsed;
         _pages.Children.Add(tab.View);
-        PageHost.MoveTo(tab.View, _hwnd); // до фокуса: иначе щелчок по странице поднимал бы прежнее окно
+        PageHost.MoveTo(tab.View, _hwnd); // before focus: otherwise a click on the page would raise the old window
         _strip.Add(tab, index < 0 ? _strip.Tabs.Count : Math.Min(index, _strip.Tabs.Count));
         if (tab.AutoReloadSeconds > 0)
         {
@@ -841,9 +841,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Показывает перенесённую страницу не сразу, а когда движок успел её спрятать. WebView2 из WinUI передаёт движку «спрячь» с задержкой
-    /// 200 мс; страница, показанная в новом окне раньше, для движка не пряталась вовсе — он не рисовал её в новое место, и окно
-    /// оставалось чёрным до переключения вкладок (docs/ARCHITECTURE.md, п. 49).
+    /// Shows a moved page not at once but once the engine has had time to hide it. WinUI's WebView2 passes "hide" to the engine with a 200 ms
+    /// delay; a page shown in the new window earlier was never hidden for the engine — it did not render it in the new place, and the window
+    /// stayed black until tabs were switched (docs/ARCHITECTURE.md, item 49).
     /// </summary>
     private async Task SettleAsync(BrowserTab tab)
     {
@@ -851,8 +851,8 @@ public sealed partial class MainWindow
         try
         {
             await Task.Delay(260);
-            for (var i = 0; i < 40 && !tab.View.IsLoaded; i++) await Task.Delay(50); // новое окно ещё открывается
-            if (version != tab.SettleVersion || tab.Removed) return; // за это время перенесли ещё раз
+            for (var i = 0; i < 40 && !tab.View.IsLoaded; i++) await Task.Delay(50); // the new window is still opening
+            if (version != tab.SettleVersion || tab.Removed) return; // moved again meanwhile
             tab.Settling = false;
             var w = Host(tab);
             if (w._closed || w._active != tab) return;
@@ -863,7 +863,7 @@ public sealed partial class MainWindow
         finally { if (version == tab.SettleVersion) tab.Settling = false; }
     }
 
-    /// <summary>Переносит вкладку в окно <paramref name="to"/> и показывает его.</summary>
+    /// <summary>Moves a tab to window <paramref name="to"/> and shows it.</summary>
     private void MoveTabTo(BrowserTab tab, MainWindow to, int index = -1)
     {
         DetachTab(tab);
@@ -871,13 +871,13 @@ public sealed partial class MainWindow
         to.BringToFront();
     }
 
-    /// <summary>Можно ли этой вкладке в это окно (<see cref="TabMoves"/>).</summary>
+    /// <summary>Whether this tab may go into this window (<see cref="TabMoves"/>).</summary>
     private bool Accepts(BrowserTab tab) => IsRegular
         || TabMoves.CanJoin(tab.Context.Kind, tab.Context.Profile?.Id, WindowContext.Kind, WindowContext.Profile?.Id) && tab.Context == WindowContext;
 
     /// <summary>
-    /// Над полосой вкладок какого окна точка экрана (вкладку тащат туда); null — ни одного. Окна могут стоять друг над другом — берётся верхнее:
-    /// оно может вкладку и не принять (<see cref="Accepts"/>).
+    /// Over whose tab strip the screen point is (a tab is dragged there); null — none. Windows may overlap — the top one is taken:
+    /// it may not accept the tab (<see cref="Accepts"/>).
     /// </summary>
     private MainWindow? DropTarget(Native.POINT p)
     {
@@ -893,7 +893,7 @@ public sealed partial class MainWindow
         return under.FirstOrDefault(w => w._hwnd == top) ?? under[0];
     }
 
-    /// <summary>Вкладку тащат за пределами полосы: за курсором — её копия с подписью, что будет, если отпустить.</summary>
+    /// <summary>A tab is dragged outside the strip: its copy follows the cursor with a caption of what release will do.</summary>
     private void OnTabDraggedOutside(BrowserTab tab)
     {
         if (!CanMove(tab)) return;
@@ -906,10 +906,10 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Вкладку отпустили за пределами полосы (как DropTabOutside WPF-версии): над полосой другого окна — переезжает туда
-    /// (дополнительное окно, оставшееся без вкладок, закрывается), иначе — открывается новым окном там, где её отпустили. Окно инкогнито и окно
-    /// другого профиля чужую вкладку не принимают — она остаётся на месте. Вынесенная вкладка инкогнито — всегда окно инкогнито, а из окна другого
-    /// профиля — ещё одно его окно.
+    /// A tab was released outside the strip (like DropTabOutside of the WPF version): over another window's strip — it moves there
+    /// (an extra window left without tabs closes), otherwise it opens as a new window where released. Incognito windows and another
+    /// profile's windows do not accept a foreign tab — it stays in place. A dragged-out incognito tab is always an incognito window, and from another
+    /// profile's window — one more window of it.
     /// </summary>
     private void OnTabDroppedOutside(BrowserTab tab)
     {
@@ -925,18 +925,18 @@ public sealed partial class MainWindow
         }
         if (IsLoneTab(tab)) return;
         DetachTab(tab);
-        if (OpenWindow(this, adopt: tab, at: p, incognito: tab.Context.IsIncognito, profile: SameOwner) == null) AdoptTab(tab); // окно не открылось — вкладка остаётся здесь
+        if (OpenWindow(this, adopt: tab, at: p, incognito: tab.Context.IsIncognito, profile: SameOwner) == null) AdoptTab(tab); // the window did not open — the tab stays here
         else CloseIfEmpty();
     }
 
     /// <summary>
-    /// «Перенести на другой монитор» в меню вкладки: в окно браузера, которое там уже открыто, или в новое развёрнутое.
-    /// Была единственной — здесь остаётся стартовая, окно не закрывается (как в WPF-версии).
+    /// "Move to another monitor" in the tab menu: into a browser window already open there or a new maximized one.
+    /// Was the only one — the start page stays here, the window is not closed (as in the WPF version).
     /// </summary>
     private void MoveTabToOtherMonitor(BrowserTab tab)
     {
         if (!CanMove(tab) || !_strip.Tabs.Contains(tab) || NextMonitor() is not { } m) return;
-        // Вкладке инкогнито или другого профиля лучше её собственное окно, но подойдёт и обычное.
+        // An incognito or other profile tab is better in its own window, but a regular one will do.
         var there = All.Where(w => w != this && w.Accepts(tab) && w.Shown && !w._inTray && Native.MonitorOf(w._hwnd)?.Handle == m.Handle)
             .OrderByDescending(w => w.WindowContext == tab.Context).FirstOrDefault();
         if (there != null)

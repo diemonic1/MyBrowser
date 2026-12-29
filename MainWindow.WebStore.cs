@@ -3,21 +3,21 @@ using Microsoft.Web.WebView2.Core;
 
 namespace MyBrowser.Next;
 
-// Chrome Web Store: родная кнопка «Установить» ставит расширение в MyBrowser. Страница магазина зовёт chrome.webstorePrivate,
-// его методы заменяет Core/Extensions/Bridge/webstore.js и присылает запросы сюда (docs/ARCHITECTURE.md, п. 26).
+// Chrome Web Store: the native "Install" button installs the extension into MyBrowser. The store page calls chrome.webstorePrivate,
+// its methods are replaced by Core/Extensions/Bridge/webstore.js, which sends requests here (docs/ARCHITECTURE.md, item 26).
 public sealed partial class MainWindow
 {
     private const string StoreOrigin = "https://chromewebstore.google.com/";
     private const string StorePrefix = "extstore|";
     private static readonly string StoreScript = ExtensionPackage.Asset("webstore.js");
 
-    /// <summary>Расширения, на установку которых пользователь согласился: completeInstall без вопроса ничего не ставит.</summary>
+    /// <summary>Extensions the user agreed to install: completeInstall installs nothing without the question.</summary>
     private static readonly HashSet<string> StoreApproved = new();
 
     private static void AttachStore(CoreWebView2 cw)
     {
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(StoreScript);
-        // Магазин узнаёт WebView2 по заголовку Sec-CH-UA и просит «перейдите на браузер Chrome» — для него называемся Chrome.
+        // The store recognises WebView2 by the Sec-CH-UA header and asks to "switch to Chrome" — for it we call ourselves Chrome.
         cw.AddWebResourceRequestedFilter(StoreOrigin + "*", CoreWebView2WebResourceContext.Document);
         cw.WebResourceRequested += (_, e) =>
         {
@@ -32,7 +32,7 @@ public sealed partial class MainWindow
         };
     }
 
-    /// <summary>Запрос страницы магазина. Чужие сообщения и другие сайты пропускаются.</summary>
+    /// <summary>A store page request. Foreign messages and other sites are skipped.</summary>
     private static async void HandleStoreMessage(CoreWebView2 cw, string source, string message)
     {
         if (!message.StartsWith(StorePrefix, StringComparison.Ordinal) || !source.StartsWith(StoreOrigin, StringComparison.Ordinal)) return;
@@ -58,14 +58,14 @@ public sealed partial class MainWindow
             catch (Exception ex)
             {
                 Journal.Log(ex);
-                result = "unknown_error"; // страница ждёт ответа: без него кнопка осталась бы неактивной
+                result = "unknown_error"; // the page waits for an answer: without it the button would stay disabled
             }
             StorePost(cw, new JsonObject { ["n"] = n.DeepClone(), ["result"] = result });
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>Расширение, которое есть в этом профиле.</summary>
+    /// <summary>An extension present in this profile.</summary>
     private static ExtensionEntry? StoreEntry(string id) => ExtensionsHub.Visible.FirstOrDefault(e => e.Id == id);
 
     private static async Task<string> StoreBeginAsync(string id, string name, string manifest)
@@ -84,8 +84,8 @@ public sealed partial class MainWindow
     {
         if (!StoreApproved.Remove(id)) return "unknown_error";
         var entry = ExtensionLibrary.Find(id);
-        if (entry != null) await ExtensionsHub.InstalledAsync(entry); // файлы уже есть (другой профиль) — только включить здесь
-        else entry = await ExtensionsHub.InstallFromStoreAsync(id); // об ошибке скажет сам
+        if (entry != null) await ExtensionsHub.InstalledAsync(entry); // files already exist (another profile) — just enable here
+        else entry = await ExtensionsHub.InstallFromStoreAsync(id); // reports the error itself
         if (entry == null) return "install_error";
         StoreEvent(cw, "installed", StoreInfo(entry));
         return "success";
@@ -107,7 +107,7 @@ public sealed partial class MainWindow
         return null;
     }
 
-    /// <summary>Сведения о расширении в виде chrome.management.ExtensionInfo.</summary>
+    /// <summary>Extension info as chrome.management.ExtensionInfo.</summary>
     private static JsonObject StoreInfo(ExtensionEntry e)
     {
         var info = ExtensionLibrary.Info(e);
@@ -128,6 +128,6 @@ public sealed partial class MainWindow
         {
             if (cw.Source.StartsWith(StoreOrigin, StringComparison.Ordinal)) cw.PostWebMessageAsString(StorePrefix + message.ToJsonString());
         }
-        catch { /* страница закрылась */ }
+        catch { /* the page was closed */ }
     }
 }

@@ -1,10 +1,10 @@
 namespace MyBrowser.UnitTests;
 
-/// <summary>Ход открытия профиля и инкогнито: только сделанные шаги, без скачков назад.</summary>
+/// <summary>Progress of opening a profile and incognito: only completed steps, no jumping back.</summary>
 public class OpenProgressTests
 {
     [Fact]
-    public void Обычный_профиль_по_шагам()
+    public void Normal_profile_step_by_step()
     {
         var p = new OpenProgress();
         Assert.Equal((0, "Подготавливаю профиль…"), (p.Value, p.Text));
@@ -21,7 +21,7 @@ public class OpenProgressTests
     [Theory]
     [InlineData(OpenStage.Engine, OpenStage.Extensions, "Запускаю расширения…")]
     [InlineData(OpenStage.Extensions, OpenStage.Engine, "Запускаю браузерный движок…")]
-    public void Инкогнито_движок_и_расширения_готовы_в_любом_порядке(OpenStage first, OpenStage second, string between)
+    public void Incognito_engine_and_extensions_get_ready_in_any_order(OpenStage first, OpenStage second, string between)
     {
         var p = new OpenProgress(incognito: true, extensions: true);
         Assert.Equal("Подготавливаю инкогнито…", p.Text);
@@ -35,7 +35,7 @@ public class OpenProgressTests
     }
 
     [Fact]
-    public void Распаковка_двигает_полоску_по_файлам_и_назад_она_не_идёт()
+    public void Unpacking_moves_the_bar_by_files_and_it_does_not_go_back()
     {
         var unpack = new UnpackProgress();
         var p = new OpenProgress(unpack: unpack);

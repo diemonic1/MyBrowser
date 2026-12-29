@@ -1,10 +1,10 @@
 namespace MyBrowser.UnitTests;
 
-/// <summary>Вкладка инкогнито в обычном окне: когда кончается сессия, куда вкладку можно перенести и какие ссылки открывать.</summary>
+/// <summary>Incognito tab in a normal window: when the session ends, where the tab can be moved and which links can be opened.</summary>
 public class IncognitoRulesTests
 {
     [Fact]
-    public void Сессия_кончается_с_последним_окном_или_вкладкой_в_любом_порядке()
+    public void Session_ends_with_the_last_window_or_tab_in_any_order()
     {
         object window = new(), first = new(), second = new();
         foreach (var order in new[] { new[] { window, first, second }, new[] { second, window, first }, new[] { first, second, window } })
@@ -18,38 +18,38 @@ public class IncognitoRulesTests
     }
 
     [Fact]
-    public void Повторный_вход_и_выход_одного_и_того_же_не_считаются()
+    public void Repeated_entry_and_exit_of_the_same_one_do_not_count()
     {
         object tab = new(), other = new();
         var users = new SessionUsers();
         users.Enter(tab);
-        users.Enter(tab); // вкладка вернулась в то же окно
+        users.Enter(tab); // the tab returned to the same window
         users.Enter(other);
         Assert.False(users.Leave(tab));
         Assert.False(users.Leave(tab));
         Assert.True(users.Leave(other));
-        Assert.False(users.Leave(other)); // сессия уже кончилась: второй раз её не закрывают
+        Assert.False(users.Leave(other)); // the session has already ended: it is not closed a second time
     }
 
     [Fact]
-    public void Перенос_вкладки_в_окно_инкогнито_сессию_не_прерывает()
+    public void Moving_a_tab_to_an_incognito_window_does_not_interrupt_the_session()
     {
         object tab = new(), window = new();
         var users = new SessionUsers();
         users.Enter(tab);
-        users.Enter(window); // окно открылось раньше, чем вкладка его заняла
+        users.Enter(window); // the window opened before the tab took it
         Assert.False(users.Leave(tab));
-        users.Enter(tab); // и обратно: вкладка входит, пока её окно ещё открыто
+        users.Enter(tab); // and back: the tab enters while its window is still open
         Assert.False(users.Leave(window));
         Assert.True(users.Leave(tab));
     }
 
     [Fact]
-    public void Вопрос_о_загрузке_задаётся_только_когда_уходят_все()
+    public void Download_question_is_asked_only_when_everyone_leaves()
     {
         object first = new(), second = new(), stranger = new();
         var users = new SessionUsers();
-        Assert.False(users.EndsWithout([])); // сессии нет
+        Assert.False(users.EndsWithout([])); // there is no session
         users.Enter(first);
         users.Enter(second);
         Assert.False(users.EndsWithout([]));
@@ -60,7 +60,7 @@ public class IncognitoRulesTests
     }
 
     [Fact]
-    public void В_окно_инкогнито_переносится_только_вкладка_инкогнито()
+    public void Only_an_incognito_tab_moves_to_an_incognito_window()
     {
         Assert.True(TabMoves.CanJoin(PageOwnerKind.Incognito, null, PageOwnerKind.Incognito, null));
         Assert.False(TabMoves.CanJoin(PageOwnerKind.OpenProfile, "a", PageOwnerKind.Incognito, null));
@@ -68,7 +68,7 @@ public class IncognitoRulesTests
     }
 
     [Fact]
-    public void В_обычное_окно_переносится_любая_вкладка()
+    public void Any_tab_moves_to_a_normal_window()
     {
         Assert.True(TabMoves.CanJoin(PageOwnerKind.OpenProfile, "a", PageOwnerKind.OpenProfile, "a"));
         Assert.True(TabMoves.CanJoin(PageOwnerKind.OtherProfile, "b", PageOwnerKind.OpenProfile, "a"));
@@ -76,7 +76,7 @@ public class IncognitoRulesTests
     }
 
     [Fact]
-    public void В_окно_другого_профиля_переносятся_только_его_вкладки()
+    public void Only_its_own_tabs_move_to_another_profiles_window()
     {
         Assert.True(TabMoves.CanJoin(PageOwnerKind.OtherProfile, "b", PageOwnerKind.OtherProfile, "b"));
         Assert.False(TabMoves.CanJoin(PageOwnerKind.OtherProfile, "c", PageOwnerKind.OtherProfile, "b"));
@@ -99,5 +99,5 @@ public class IncognitoRulesTests
     [InlineData("data:text/html,x", "https://example.com/", false)]
     [InlineData("", "https://example.com/", false)]
     [InlineData(null, "https://example.com/", false)]
-    public void В_инкогнито_открываются_сайты_и_файлы(string? link, string? page, bool opens) => Assert.Equal(opens, LinkMenu.CanOpen(link, page));
+    public void Sites_and_files_open_in_incognito(string? link, string? page, bool opens) => Assert.Equal(opens, LinkMenu.CanOpen(link, page));
 }

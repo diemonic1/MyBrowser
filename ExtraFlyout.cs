@@ -12,9 +12,9 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Список дополнительных приложений за кнопкой «⋯»: карточка с иконками в столбик рядом с кнопкой, на обеих панелях.
-/// Своё окно (поверх всех, без фокуса, сквозное для мыши вне карточки): всплывающая панель — маленькое окно, список
-/// не поместился бы в нём. Когда его открывать и закрывать — решает EdgeController (наведение на кнопку и на карточку).
+/// The list of extra apps behind the "⋯" button: a card with icons in a column next to the button, on both panels.
+/// Its own window (topmost, without focus, mouse-transparent outside the card): the edge panel is a small window, the list
+/// would not fit in it. When to open and close it is decided by EdgeController (hovering the button and the card).
 /// </summary>
 public sealed class ExtraFlyout : Window
 {
@@ -33,7 +33,7 @@ public sealed class ExtraFlyout : Window
 
     public bool IsOpen { get; private set; }
 
-    /// <summary>Приложение выбрано щелчком (список после этого закрывается).</summary>
+    /// <summary>An app was chosen by click (the list closes after that).</summary>
     public event Action<Site>? SiteClicked;
 
     public ExtraFlyout()
@@ -59,26 +59,26 @@ public sealed class ExtraFlyout : Window
         }
         Native.MakeOverlay(_hwnd, noActivate: true);
         Native.SetClickThrough(_hwnd, true);
-        // Список открыли на мониторе с другим масштабом: окно — обратно на посчитанное место.
+        // The list was opened on a monitor with a different scale: the window goes back to the computed place.
         DpiGuard.Attach(_hwnd, () => IsOpen ? _windowRect : null);
         AppWindow.Show(false);
         Native.Cloak(_hwnd, true);
         Motion.SetOpacity(_scaled, 0);
     }
 
-    /// <summary>Карточка (без места под тень) на экране — читает и поток хука мыши.</summary>
+    /// <summary>The card (without shadow room) on screen, also read by the mouse hook thread.</summary>
     public bool HitTest(Native.POINT p) => IsOpen && _hit.Contains(p);
 
     public Native.RECT CardRect => _hit;
 
     public void SetInteractive(bool on) => Native.SetClickThrough(_hwnd, !on);
 
-    /// <summary>Иконка списка под курсором (файлы тащат над списком).</summary>
+    /// <summary>The list icon under the cursor (files are dragged over the list).</summary>
     public AppTile? TileAt(Native.POINT p) => IsOpen ? _tiles.FirstOrDefault(t => t.ScreenRect(_hwnd).Contains(p)) : null;
 
     /// <summary>
-    /// Открывает список рядом с кнопкой <paramref name="anchor"/> (пиксели экрана) со стороны, куда смотрит панель.
-    /// <paramref name="scale"/> — масштаб панели (у всплывающей — «размер панели», у боковой — 1).
+    /// Opens the list next to button <paramref name="anchor"/> (screen pixels) on the side the panel faces.
+    /// <paramref name="scale"/> is the panel scale (the "panel size" for the edge panel, 1 for the sidebar).
     /// </summary>
     public void Open(IReadOnlyList<Site> extras, TileLook look, double scale, Native.Monitor m, Native.RECT anchor, EdgeSide side, double radius)
     {
@@ -104,7 +104,7 @@ public sealed class ExtraFlyout : Window
         _card.Height = cardH;
         _card.Margin = new Thickness(Pad);
         _card.CornerRadius = new CornerRadius(radius);
-        // Цвет и прозрачность всплывающей панели, без тени — как в WPF-версии (тень сплошного списка при полупрозрачной панели видна насквозь).
+        // Color and transparency of the edge panel, without shadow, as in the WPF version (a solid list's shadow shows through a translucent panel).
         _card.Background = new SolidColorBrush(look.FlyoutColor);
         _shadowHost.Width = cardW;
         _shadowHost.Height = cardH;
@@ -116,9 +116,9 @@ public sealed class ExtraFlyout : Window
         var totalH = cardH + 2 * Pad;
         _scaled.Width = totalW;
         _scaled.Height = totalH;
-        _fit.Set(scale, m.Scale); // единица — scale × масштаб монитора, даже пока WinUI не заметил переезд
+        _fit.Set(scale, m.Scale); // the unit is scale × monitor scale, even while WinUI has not noticed the move
 
-        // Место: рядом с кнопкой, со стороны экрана, куда смотрит панель; не за краем рабочей области.
+        // Position: next to the button, on the side of the screen the panel faces; not past the work area edge.
         var f = scale * m.Scale;
         int cw = (int)Math.Ceiling(cardW * f), ch = (int)Math.Ceiling(cardH * f), gap = (int)Math.Round(8 * f), pad = (int)Math.Round(Pad * f);
         int cx, cy;
@@ -170,6 +170,6 @@ public sealed class ExtraFlyout : Window
     public void Shutdown()
     {
         foreach (var t in _tiles) t.Detach();
-        try { Dismiss(); Close(); } catch { /* выход */ }
+        try { Dismiss(); Close(); } catch { /* exiting */ }
     }
 }

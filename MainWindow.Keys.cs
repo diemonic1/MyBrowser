@@ -5,10 +5,10 @@ using Windows.System;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Сочетание клавиш браузера. <see cref="Combos"/> — нажатия в виде кода клавиши из JS (e.code): KeyT, Digit1, Tab, PageUp, F4…
-/// Native — сочетание, которое страница выполняет сама (обновить, назад…): пока фокус в странице, его не перехватываем,
-/// а вне страницы (строка адреса, вкладки) выполняем сами. Без Combos — только для списка в настройках (это делает движок).
-/// Та же таблица, что у WPF-версии.
+/// A browser shortcut. <see cref="Combos"/> — presses as JS key codes (e.code): KeyT, Digit1, Tab, PageUp, F4…
+/// Native — a shortcut the page performs itself (reload, back…): while focus is in the page we don't intercept it,
+/// and outside the page (address bar, tabs) we perform it. Without Combos — only for the list in settings (the engine does it).
+/// The same table as in the WPF version.
 /// </summary>
 public sealed record BrowserShortcut(string Group, string Title, string Keys, string? Action,
     (bool Ctrl, bool Shift, bool Alt, string Code)[] Combos, bool Native = false, string Hint = "")
@@ -16,7 +16,7 @@ public sealed record BrowserShortcut(string Group, string Title, string Keys, st
     public static string ComboId(bool ctrl, bool shift, bool alt, string code) =>
         $"{(ctrl ? 1 : 0)}|{(shift ? 1 : 0)}|{(alt ? 1 : 0)}|{code}";
 
-    /// <summary>Все сочетания по группам — по ним работают клавиши и строится страница настроек «Сочетания клавиш».</summary>
+    /// <summary>All shortcuts by group — keys work from them and the "Keyboard shortcuts" settings page is built from them.</summary>
     public static readonly BrowserShortcut[] All = Build();
 
     private static BrowserShortcut[] Build()
@@ -56,7 +56,7 @@ public sealed record BrowserShortcut(string Group, string Title, string Keys, st
         ];
     }
 
-    /// <summary>Сочетания, которые скрипт страницы перехватывает и передаёт браузеру (все, кроме тех, что страница делает сама).</summary>
+    /// <summary>Shortcuts the page script intercepts and passes to the browser (all except those the page does itself).</summary>
     public static IEnumerable<string> PageCombos() =>
         All.Where(s => s.Action != null && !s.Native).SelectMany(s => s.Combos.Select(c => ComboId(c.Ctrl, c.Shift, c.Alt, c.Code)));
 
@@ -71,7 +71,7 @@ public sealed record BrowserShortcut(string Group, string Title, string Keys, st
         return null;
     }
 
-    /// <summary>Код клавиши из JS (e.code) в клавишу WinUI.</summary>
+    /// <summary>JS key code (e.code) to a WinUI key.</summary>
     public static VirtualKey? KeyOf(string code)
     {
         if (code.Length == 4 && code.StartsWith("Key") && code[3] is >= 'A' and <= 'Z') return VirtualKey.A + (code[3] - 'A');
@@ -89,10 +89,10 @@ public sealed record BrowserShortcut(string Group, string Title, string Keys, st
     }
 }
 
-// Горячие клавиши браузера: акселераторы окна (фокус вне страницы) и скрипт в странице (фокус в WebView2 — туда XAML клавиши не пускает).
+// Browser hotkeys: window accelerators (focus outside the page) and a script in the page (focus in WebView2 — XAML gets no keys from there).
 public sealed partial class MainWindow
 {
-    // hk| — для сочетания переключения профиля, sc| — сочетания браузера из BrowserShortcut, bgopen — средний щелчок и Ctrl+щелчок.
+    // hk| — for the profile switch shortcut, sc| — browser shortcuts from BrowserShortcut, bgopen — middle click and Ctrl+click.
     private static readonly string KeyScript = """
         (function () {
           if (window.top !== window) return;
@@ -101,22 +101,22 @@ public sealed partial class MainWindow
             if ((e.altKey || e.ctrlKey) && /^(Key[A-Z]|Digit\d|F\d{1,2})$/.test(e.code || ''))
               window.chrome.webview.postMessage('hk|' + (e.ctrlKey ? 1 : 0) + '|' + (e.altKey ? 1 : 0) + '|' + (e.shiftKey ? 1 : 0) + '|' + e.code);
             if (e.code === 'Escape') window.chrome.webview.postMessage('esc');
-            var code = (e.code || '').replace(/^Numpad(\d)$/, 'Digit$1'); // цифры с цифровой клавиатуры — как обычные
+            var code = (e.code || '').replace(/^Numpad(\d)$/, 'Digit$1'); // numpad digits work like the regular ones
             var id = ((e.ctrlKey || e.metaKey) ? 1 : 0) + '|' + (e.shiftKey ? 1 : 0) + '|' + (e.altKey ? 1 : 0) + '|' + code;
             if (combos[id]) {
               e.preventDefault(); e.stopPropagation();
               window.chrome.webview.postMessage('sc|' + id);
             }
           }, true);
-          // Средний щелчок и Ctrl+щелчок: новая вкладка откроется в фоне, как в Chrome (см. NewWindowRequested).
+          // Middle click and Ctrl+click: the new tab opens in the background, as in Chrome (see NewWindowRequested).
           window.addEventListener('mousedown', function (e) {
             if (e.button === 1 || (e.button === 0 && (e.ctrlKey || e.metaKey))) window.chrome.webview.postMessage('bgopen');
           }, true);
         })();
         """.Replace("{COMBOS}", "{" + string.Join(",", BrowserShortcut.PageCombos().Distinct().Select(c => $"'{c}':1")) + "}");
 
-    /// <summary>Во вкладке только что нажали среднюю кнопку или Ctrl+щелчок: новое окно от неё открывается в фоне.</summary>
-    // Метка страницы, где нажали: вкладка или (если вкладки нет) стартовая страница.
+    /// <summary>Middle button or Ctrl+click was just pressed in the tab: a new window from it opens in the background.</summary>
+    // Mark of the page where it was pressed: a tab or (if there is no tab) the start page.
     private static readonly object StartKey = new();
     private object? _backgroundHost;
     private DateTime _backgroundUntil;
@@ -135,7 +135,7 @@ public sealed partial class MainWindow
                 var a = new KeyboardAccelerator { Modifiers = mods, Key = key };
                 a.Invoked += (_, e) => { e.Handled = true; RunShortcut(action, index); };
                 Root.KeyboardAccelerators.Add(a);
-                // Ctrl+1…9 и с цифровой клавиатуры (как в WPF-версии)
+                // Ctrl+1…9, numpad too (as in the WPF version)
                 if (key is >= VirtualKey.Number0 and <= VirtualKey.Number9)
                 {
                     var pad = new KeyboardAccelerator { Modifiers = mods, Key = VirtualKey.NumberPad0 + (key - VirtualKey.Number0) };
@@ -144,8 +144,8 @@ public sealed partial class MainWindow
                 }
             }
         }
-        // Ctrl+V с картинкой на стартовой, когда клавиатура не в странице и не в поле ввода (например, на кнопке), —
-        // поиск по картинке, как при вставке в саму страницу (в WPF-версии так же).
+        // Ctrl+V with an image on the start page when the keyboard is not in the page or an input field (e.g. on a button) —
+        // image search, as when pasting into the page itself (same in the WPF version).
         var paste = new KeyboardAccelerator { Modifiers = VirtualKeyModifiers.Control, Key = VirtualKey.V };
         paste.Invoked += (sender, e) =>
         {
@@ -157,7 +157,7 @@ public sealed partial class MainWindow
             {
                 if (!Windows.ApplicationModel.DataTransfer.Clipboard.GetContent().Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Bitmap)) return;
             }
-            catch { return; } // буфер занят другой программой
+            catch { return; } // the clipboard is held by another program
             e.Handled = true;
             _ = SearchImageFromClipboardAsync(WindowContext);
         };
@@ -192,19 +192,19 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Сообщение страницы с клавиатурой и мышью (hk|, sc|, bgopen). Страница приложения (<paramref name="site"/>) шлёт только переключение профиля.</summary>
+    /// <summary>Page message with keyboard and mouse (hk|, sc|, bgopen). An app page (<paramref name="site"/>) sends only the profile switch.</summary>
     private void OnPageKeyMessage(string message, BrowserTab? tab, Site? site)
     {
         if (message == "esc")
         {
-            // Esc, когда клавиатура у страницы: открытая папка закладок закрывается, перетаскивание отменяется (как в WPF-версии).
+            // Esc while the page has the keyboard: the open bookmark folder closes, a drag is cancelled (as in the WPF version).
             if (site != null) return;
             if (_drag != null) CancelDrag();
             else if (_panels.Count > 0) CloseBookmarkPanels();
         }
         else if (message == "bgopen")
         {
-            if (site != null) return; // приложения открывают ссылки сами (Site.NewWindowRequested)
+            if (site != null) return; // apps open links themselves (Site.NewWindowRequested)
             _backgroundHost = (object?)tab ?? StartKey;
             _backgroundUntil = DateTime.UtcNow.AddSeconds(3);
         }
@@ -217,7 +217,7 @@ public sealed partial class MainWindow
         }
         else if (message.StartsWith("sc|", StringComparison.Ordinal))
         {
-            // Только страница, которая сейчас на экране: у стартовой tab и site пусты, у вкладки — вкладка.
+            // Only the page on screen now: the start page has no tab and site, a tab has its tab.
             if (site != null || tab != _active) return;
             if (BrowserShortcut.Find(message[3..]) is { } found) RunShortcut(found.Shortcut.Action!, found.Index);
         }
@@ -230,8 +230,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Сочетание «на основной профиль» (Alt+S) в окне приложения — попапе или отдельном окне, — когда клавиатура у его рамки,
-    /// а не у страницы (из страницы его ловит скрипт, hk|).
+    /// The "to main profile" shortcut (Alt+S) in an app window — popup or separate — when the keyboard is on its frame,
+    /// not on the page (from the page the script catches it, hk|).
     /// </summary>
     internal static void AttachProfileHotkey(UIElement root)
     {
@@ -249,13 +249,13 @@ public sealed partial class MainWindow
         }), true);
     }
 
-    /// <summary>Ссылку открыли средней кнопкой или Ctrl+щелчком — вкладка в фоне после открытой (и после прежних фоновых). Иначе false.</summary>
+    /// <summary>A link was opened with the middle button or Ctrl+click — a background tab after the open one (and after earlier background ones). Otherwise false.</summary>
     private bool TryOpenInBackground(BrowserTab? source, string url, TabContext context)
     {
-        // source == null — стартовая страница: её ссылки тоже можно открыть в фоне.
+        // source == null — start page: its links can be opened in the background too.
         if (_backgroundHost == null || _backgroundHost != (object?)source && !(source == null && _backgroundHost == StartKey) || DateTime.UtcNow >= _backgroundUntil) return false;
         _backgroundHost = null;
-        // Несколько ссылок подряд встают друг за другом (общие _backgroundTail/_backgroundFrom — как у закладок).
+        // Several links in a row line up one after another (shared _backgroundTail/_backgroundFrom — as for bookmarks).
         var after = _backgroundFrom == _active && _backgroundTail is { Removed: false } tail ? tail : source ?? _active;
         _backgroundTail = IsWebUrl(url) ? OpenBackgroundTab(url, null, context, after) : OpenTab(url, context, activate: false, after: after);
         _backgroundFrom = _active;

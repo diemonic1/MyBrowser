@@ -1,15 +1,15 @@
 namespace MyBrowser.UnitTests;
 
-/// <summary>Особая вкладка: значок владельца, обводка и полоса помещаются и не ложатся друг на друга при любых настройках вида вкладок.</summary>
+/// <summary>Special tab: the owner's icon, outline and stripe fit and do not overlap under any tab look settings.</summary>
 public class SpecialTabTests
 {
-    /// <summary>Толщина обводки на экране — не больше двух пикселей разметки (1,5 округляется до целых пикселей монитора).</summary>
+    /// <summary>The outline thickness on screen is no more than two layout pixels (1.5 is rounded to whole monitor pixels).</summary>
     private const double Outline = 2;
 
-    /// <summary>Внутри ли точка вкладки, если отступить от её скруглённого края на <paramref name="edge"/>.</summary>
+    /// <summary>Whether the point is inside the tab, stepping <paramref name="edge"/> in from its rounded edge.</summary>
     private static bool Inside(double x, double y, double w, double h, double radius, double edge)
     {
-        const double eps = 0.06; // доли пикселя на глаз не видны
+        const double eps = 0.06; // fractions of a pixel are invisible to the eye
         if (x < edge - eps || y < edge - eps || x > w - edge + eps || y > h - edge + eps) return false;
         var r = Math.Min(radius, Math.Min(w, h) / 2);
         var (cx, cy) = (Math.Clamp(x, r, w - r), Math.Clamp(y, r, h - r));
@@ -30,38 +30,38 @@ public class SpecialTabTests
     }
 
     [Fact]
-    public void Значок_и_иконка_сайта_внутри_обводки()
+    public void Badge_and_site_icon_are_inside_the_outline()
     {
         foreach (var (w, h, r, icon, incognito) in All())
         {
             var look = SpecialTabLook.Of(w, h, r, icon, incognito);
-            var at = $"ширина {w}, высота {h}, закругление {r}, иконка {icon}";
+            var at = $"width {w}, height {h}, rounding {r}, icon {icon}";
             var (left, top, size) = look.Badge;
             for (var a = 0; a < 360; a += 10)
             {
                 var (x, y) = (left + size / 2 * (1 + Math.Cos(a * Math.PI / 180)), top + size / 2 * (1 + Math.Sin(a * Math.PI / 180)));
-                Assert.True(Inside(x, y, w, h, r, Outline), "аватарка: " + at);
+                Assert.True(Inside(x, y, w, h, r, Outline), "avatar: " + at);
             }
-            // У маски углы скруглены — точки дуг верхних углов; книзу она сужается.
+            // The mask's corners are rounded — points of the arcs of the upper corners; downwards it narrows.
             var (ml, mt, m) = look.Mask;
             var (bl, bt, c) = (ml + m * SpecialTabLook.MaskLeft, mt + m * SpecialTabLook.MaskTop, m * SpecialTabLook.MaskCorner);
             for (var a = 180; a <= 270; a += 10)
-                Assert.True(Inside(bl + c + c * Math.Cos(a * Math.PI / 180), bt + c + c * Math.Sin(a * Math.PI / 180), w, h, r, Outline), "маска: " + at);
-            Assert.True(bt + m * SpecialTabLook.MaskHeight <= h - Outline, "маска снизу: " + at);
-            Assert.True(look.IconLeft + icon <= w - Outline, "иконка: " + at);
-            Assert.True((h - icon) / 2 >= Outline, "иконка по высоте: " + at);
+                Assert.True(Inside(bl + c + c * Math.Cos(a * Math.PI / 180), bt + c + c * Math.Sin(a * Math.PI / 180), w, h, r, Outline), "mask: " + at);
+            Assert.True(bt + m * SpecialTabLook.MaskHeight <= h - Outline, "mask bottom: " + at);
+            Assert.True(look.IconLeft + icon <= w - Outline, "icon: " + at);
+            Assert.True((h - icon) / 2 >= Outline, "icon by height: " + at);
         }
     }
 
     [Fact]
-    public void Значок_выглядывает_но_не_вылезает_справа_и_сверху_из_за_иконки()
+    public void Badge_peeks_out_but_does_not_stick_out_on_the_right_and_top_from_behind_the_icon()
     {
         foreach (var (w, h, r, icon, incognito) in All())
         {
             var look = SpecialTabLook.Of(w, h, r, icon, incognito);
             Assert.InRange(look.Peek, 6, 11);
             var mask = look.Mask.Size * SpecialTabLook.MaskWidth;
-            // Видно от трети до двух третей значка: и заметно, и ясно, что он сзади.
+            // From a third to two thirds of the badge is seen: both noticeable and clearly behind.
             Assert.InRange(look.Peek / (incognito ? mask : look.Badge.Size), 0.33, 0.7);
             Assert.True(look.Badge.Left + look.Badge.Size <= look.IconLeft + icon);
             Assert.True(look.Badge.Size <= icon);
@@ -70,33 +70,33 @@ public class SpecialTabTests
     }
 
     [Fact]
-    public void Полоса_не_ложится_на_иконку_и_не_выходит_за_скругление()
+    public void Stripe_does_not_lie_on_the_icon_and_does_not_go_beyond_the_rounding()
     {
         foreach (var (w, h, r, icon, incognito) in All())
         {
             var look = SpecialTabLook.Of(w, h, r, icon, incognito);
             var (left, top, width, height) = look.Bar;
-            var at = $"ширина {w}, высота {h}, закругление {r}, иконка {icon}";
-            Assert.True(top >= (h + icon) / 2 - 0.01, "на иконке: " + at);
+            var at = $"width {w}, height {h}, rounding {r}, icon {icon}";
+            Assert.True(top >= (h + icon) / 2 - 0.01, "on the icon: " + at);
             Assert.True(top + height <= h + 0.01, at);
-            Assert.True(width >= 10, "коротка: " + at);
-            Assert.True(height >= 2, "тонка: " + at);
-            Assert.True(Inside(left, top + height / 2, w, h, r, 0), "за скруглением: " + at);
-            Assert.True(Inside(left + height / 2, top + height, w, h, r, 0), "низ за скруглением: " + at);
+            Assert.True(width >= 10, "short: " + at);
+            Assert.True(height >= 2, "thin: " + at);
+            Assert.True(Inside(left, top + height / 2, w, h, r, 0), "beyond the rounding: " + at);
+            Assert.True(Inside(left + height / 2, top + height, w, h, r, 0), "bottom beyond the rounding: " + at);
         }
     }
 
     [Fact]
-    public void Особая_только_чужая_для_окна()
+    public void Only_a_foreign_one_for_the_window_is_special()
     {
         Assert.False(SpecialTabLook.IsSpecial(PageOwnerKind.OpenProfile, PageOwnerKind.OpenProfile));
         Assert.True(SpecialTabLook.IsSpecial(PageOwnerKind.Incognito, PageOwnerKind.OpenProfile));
         Assert.True(SpecialTabLook.IsSpecial(PageOwnerKind.OtherProfile, PageOwnerKind.OpenProfile));
-        Assert.False(SpecialTabLook.IsSpecial(PageOwnerKind.OtherProfile, PageOwnerKind.OtherProfile)); // своё окно этого профиля
+        Assert.False(SpecialTabLook.IsSpecial(PageOwnerKind.OtherProfile, PageOwnerKind.OtherProfile)); // this profile's own window
         Assert.False(SpecialTabLook.IsSpecial(PageOwnerKind.Incognito, PageOwnerKind.Incognito));
     }
 
-    // ───────────────────────────── синхронизация настройки ─────────────────────────────
+    // ───────────────────────────── sync of the setting ─────────────────────────────
 
     private const string Key = SyncState.LateSetting;
     private const string Bar = "\"Bar\"", Frame = "\"Outline\"";
@@ -113,32 +113,32 @@ public class SpecialTabTests
     {
         var json = System.Text.Json.JsonSerializer.Serialize(state.ForDisk());
         var read = System.Text.Json.JsonSerializer.Deserialize<SyncState>(json)!;
-        if (old) foreach (var i in read.Items.Values) i.Own = null; // этого поля прежняя версия не знает
+        if (old) foreach (var i in read.Items.Values) i.Own = null; // the previous version does not know this field
         return old ? read : read.FromDisk();
     }
 
     [Fact]
-    public void Не_выбрана_записи_нет_а_имя_ключа_прежнее()
+    public void Not_chosen_means_no_record_and_the_key_name_is_the_former_one()
     {
         Assert.Equal("ui/SpecialTabs", Key);
         Assert.Null(new UiSettings().SpecialTabs);
     }
 
     [Fact]
-    public void Прежняя_версия_на_тех_же_данных_не_удаляет_и_выбор_возвращается()
+    public void Previous_version_on_the_same_data_does_not_delete_and_the_choice_comes_back()
     {
         var old = ReadBack(Chosen(Bar), old: true);
         old.Diff(None, 20, "a", false);
         Assert.False(old.Items[Key].X);
         Assert.Equal((Bar, 10L), (old.Items[Key].V, old.Items[Key].S));
-        // Снова новая версия: настройка в config.json потеряна.
+        // The new version again: the setting in config.json is lost.
         var state = ReadBack(old, old: false);
         state.Diff(None, 30, "a", false);
         Assert.True(state.Items[Key] is { P: true, X: false, V: Bar, S: 10 });
     }
 
     [Fact]
-    public void Потеряна_без_прохода_синхронизации_тоже_возвращается()
+    public void Lost_without_a_sync_pass_comes_back_too()
     {
         var state = ReadBack(Chosen(Bar), old: false);
         state.Diff(None, 30, "a", false);
@@ -146,7 +146,7 @@ public class SpecialTabTests
     }
 
     [Fact]
-    public void Выбор_пользователя_сильнее_ждущего_значения()
+    public void User_choice_is_stronger_than_a_waiting_value()
     {
         var state = new SyncState();
         state.Merge(Chosen(Bar).Items, 20);

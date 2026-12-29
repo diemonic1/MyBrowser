@@ -4,25 +4,25 @@ using Microsoft.Web.WebView2.Core;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Окна, которые движок открывает сам, в обход программы: обычное окно Chromium на панели задач. Так бывает, когда окно
-/// просит не страница программы, а сам движок или скрытая страница расширения (docs/ARCHITECTURE.md, «Окно about:blank»).
-/// Пустое окно прячется, а не закрывается: после закрытия такого окна движок однажды упал вместе со всеми страницами.
-/// Кто его открыл — пишется в журнал. Окно с настоящей страницей (вход в аккаунт расширения) остаётся на экране.
+/// Windows the engine opens itself, bypassing the program: an ordinary Chromium window on the taskbar. This happens when a window
+/// is requested not by a program page but by the engine itself or a hidden extension page (docs/ARCHITECTURE.md, "about:blank window").
+/// An empty window is hidden, not closed: after closing such a window the engine once crashed with all pages.
+/// Who opened it is written to the log. A window with a real page (extension account sign-in) stays on screen.
 /// </summary>
 internal sealed class EngineWindows
 {
-    /// <summary>Страница открывается не сразу: сначала окно пустое у всех.</summary>
+    /// <summary>The page does not open at once: at first the window is empty for everyone.</summary>
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(3);
 
     private readonly uint _pid;
     private readonly Func<bool> _isPrivate;
     private CoreWebView2? _page;
     private Native.ProcessWindowWatcher? _watcher;
-    /// <summary>Замеченные окна: спрятано ли.</summary>
+    /// <summary>Noticed windows: whether hidden.</summary>
     private readonly Dictionary<nint, bool> Seen = new();
 
-    /// <summary>Следить за окнами этого движка. Вызывать в потоке интерфейса; <paramref name="page"/> — любая его страница (для журнала).</summary>
-    /// <param name="isPrivate">Заголовки и адреса в журнал не писать.</param>
+    /// <summary>Watch this engine's windows. Call on the UI thread; <paramref name="page"/> is any of its pages (for the log).</summary>
+    /// <param name="isPrivate">Do not write titles and addresses to the log.</param>
     public EngineWindows(uint pid, CoreWebView2 page, Func<bool> isPrivate)
     {
         _pid = pid;
@@ -31,11 +31,11 @@ internal sealed class EngineWindows
         _watcher = new Native.ProcessWindowWatcher(pid, OnShown, OnRenamed);
     }
 
-    /// <summary>Страницы профиля закрыты: оставшиеся окна движка закрыть, иначе он не завершится и будет держать папку профиля.</summary>
+    /// <summary>Profile pages are closed: close the remaining engine windows, or it will not shut down and will hold the profile folder.</summary>
     public void Close()
     {
         foreach (var hwnd in Seen.Keys)
-            if (Native.ProcessId(hwnd) == _pid) Native.RequestClose(hwnd); // номер окна мог достаться другой программе
+            if (Native.ProcessId(hwnd) == _pid) Native.RequestClose(hwnd); // the window number could go to another program
         _watcher?.Dispose();
         _watcher = null;
         _page = null;
@@ -50,7 +50,7 @@ internal sealed class EngineWindows
         {
             if (Native.IsEngineTaskbarWindow(hwnd))
             {
-                // Иначе на панели задач — значок Microsoft Edge WebView2.
+                // Otherwise the taskbar shows the Microsoft Edge WebView2 icon.
                 Native.SetProgramIcon(hwnd);
                 AppIdentity.SetWindowAppId(hwnd);
             }
@@ -58,7 +58,7 @@ internal sealed class EngineWindows
             Seen[hwnd] = false;
             var watcher = _watcher;
             var opened = DateTime.Now;
-            var targets = _isPrivate() ? "" : await DescribeAsync(); // сразу: скрытая страница, открывшая окно, может скоро закрыться
+            var targets = _isPrivate() ? "" : await DescribeAsync(); // at once: the hidden page that opened the window may close soon
             await Task.Delay(Settle);
             if (_watcher != watcher || !Native.IsStandalonePageWindow(hwnd)) return;
             var title = Native.WindowTitle(hwnd);
@@ -69,12 +69,12 @@ internal sealed class EngineWindows
                 Seen[hwnd] = true;
                 Native.HideWindow(hwnd);
             }
-            Journal.Log(new Exception($"Движок сам открыл окно{(_isPrivate() ? "" : " «" + title + "»")} в {opened:HH:mm:ss}{(blank ? " — пустое, спрятано" : "")}.\n{targets}"));
+            Journal.Log(new Exception($"The engine opened a window itself{(_isPrivate() ? "" : " \"" + title + "\"")} at {opened:HH:mm:ss}{(blank ? " — empty, hidden" : "")}.\n{targets}"));
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>В спрятанном окне всё-таки открылась страница — вернуть его на экран.</summary>
+    /// <summary>A page did open in a hidden window: bring it back on screen.</summary>
     private void OnRenamed(nint hwnd)
     {
         if (!Seen.TryGetValue(hwnd, out var hidden) || !hidden || IsBlank(Native.WindowTitle(hwnd))) return;
@@ -82,7 +82,7 @@ internal sealed class EngineWindows
         Native.ShowWithoutFocus(hwnd);
     }
 
-    /// <summary>Пустые страницы и страницы, открытые другими (с адресом открывшей), и работающие фоновые страницы расширений.</summary>
+    /// <summary>Empty pages and pages opened by others (with the opener's address), and running extension background pages.</summary>
     private async Task<string> DescribeAsync()
     {
         try
@@ -95,12 +95,12 @@ internal sealed class EngineWindows
             foreach (var t in all)
             {
                 var (type, url, opener) = (Of(t, "type"), Of(t, "url"), Of(t, "openerId"));
-                if (type == "page" && opener.Length == 0 && !IsBlank(url) && url.StartsWith("http")) continue; // обычные вкладки ни при чём
-                var from = opener.Length == 0 ? "" : " ← " + (all.Where(x => Of(x, "targetId") == opener).Select(x => Of(x, "url")).FirstOrDefault() ?? "открывшая уже закрыта");
+                if (type == "page" && opener.Length == 0 && !IsBlank(url) && url.StartsWith("http")) continue; // ordinary tabs are not involved
+                var from = opener.Length == 0 ? "" : " ← " + (all.Where(x => Of(x, "targetId") == opener).Select(x => Of(x, "url")).FirstOrDefault() ?? "the opener is already closed");
                 lines.Add($"   {type} {url}{from}");
             }
             return string.Join("\n", lines);
         }
-        catch (Exception ex) { return "   список страниц не получен: " + ex.Message; }
+        catch (Exception ex) { return "   page list not received: " + ex.Message; }
     }
 }

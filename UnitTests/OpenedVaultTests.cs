@@ -1,13 +1,13 @@
 namespace MyBrowser.UnitTests;
 
 /// <summary>
-/// Профили с паролем, открытые вкладками в окнах другого профиля: их может быть несколько сразу, каждый переходит к окну и обратно, а оборваться
-/// всё может в любой точке. Рабочая папка у профиля одна, и ничего из записанного не пропадает.
+/// Password-protected profiles opened as tabs in another profile's windows: there may be several at once, each moves to a window and back, and it
+/// can all break off at any point. A profile has one work folder, and nothing written is lost.
 /// </summary>
 public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
 {
     private static readonly DateTime Stamp = new(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
-    private const string New = "EBWebView/новое";
+    private const string New = "EBWebView/new";
     private readonly VaultTests.Keys _keys;
     private readonly ProfileInfo _a, _b;
     private readonly List<string> _guarded = new();
@@ -35,7 +35,7 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
     private ProfileInfo Profile()
     {
         var p = new ProfileInfo { Crypto = _keys.Crypto, CreatedUtc = Stamp };
-        ProfileVault.WriteFiles(ProfileStore.WebVaultPath(p.Id), new Dictionary<string, byte[]> { ["EBWebView/старое"] = TestData.Bytes(p.Id) }, _keys.Public, Stamp);
+        ProfileVault.WriteFiles(ProfileStore.WebVaultPath(p.Id), new Dictionary<string, byte[]> { ["EBWebView/old"] = TestData.Bytes(p.Id) }, _keys.Public, Stamp);
         return p;
     }
 
@@ -51,37 +51,37 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
     private static string[] Folders() => Directory.GetDirectories(ProfileStore.WebRoot);
 
     [Fact]
-    public async Task Два_профиля_открыты_сразу_и_каждый_запечатывается_в_свой_архив()
+    public async Task Two_profiles_are_open_at_once_and_each_is_sealed_into_its_own_archive()
     {
         var (a, b) = (await Open(_a), await Open(_b));
-        Assert.Equal(2, _guarded.Distinct().Count()); // у каждой папки свой сторож
+        Assert.Equal(2, _guarded.Distinct().Count()); // every folder has its own guard
         Assert.Equal(2, OpenedVault.All.Count);
         foreach (var v in new[] { a, b })
         {
-            TestData.WriteText(v.Work.Path, New, "вход " + v.Profile.Id);
-            v.Files.WriteText("history.txt", "история " + v.Profile.Id);
+            TestData.WriteText(v.Work.Path, New, "login " + v.Profile.Id);
+            v.Files.WriteText("history.txt", "history " + v.Profile.Id);
             ProfileSealing.Start(v, Task.CompletedTask);
         }
         Assert.Empty(OpenedVault.All);
-        // Так ждёт выход из программы.
+        // This is how exiting the program waits.
         foreach (var id in ProfileSealing.PendingIds) Assert.True(await ProfileSealing.WaitAsync(id));
         Assert.Empty(Folders());
         foreach (var p in new[] { _a, _b })
         {
-            Assert.True(TestData.Contains(Archive(p)[New], "вход " + p.Id));
-            Assert.True(TestData.Contains(Archive(p)["EBWebView/старое"], p.Id));
-            Assert.True(TestData.Contains(ProfileVault.ReadFiles(ProfileStore.DataVaultPath(p.Id), _keys.Private)["history.txt"], "история " + p.Id));
+            Assert.True(TestData.Contains(Archive(p)[New], "login " + p.Id));
+            Assert.True(TestData.Contains(Archive(p)["EBWebView/old"], p.Id));
+            Assert.True(TestData.Contains(ProfileVault.ReadFiles(ProfileStore.DataVaultPath(p.Id), _keys.Private)["history.txt"], "history " + p.Id));
         }
     }
 
     [Fact]
-    public async Task Пока_профиль_расшифрован_второй_раз_он_не_открывается()
+    public async Task While_the_profile_is_unpacked_it_does_not_open_a_second_time()
     {
         var a = await Open(_a);
-        TestData.WriteText(a.Work.Path, New, "вход");
+        TestData.WriteText(a.Work.Path, New, "login");
         Assert.Null(await ProfileSealing.OpenFilesAsync(_a, _keys.Private));
         Assert.Throws<InvalidOperationException>(() => OpenedVault.Open(_a, a.Files, _keys.Private));
-        Assert.Single(Folders()); // отказ не завёл вторую папку и не тронул первую
+        Assert.Single(Folders()); // the refusal did not create a second folder and did not touch the first
         Assert.True(File.Exists(Path.Combine(a.Work.Path, New)));
         ProfileSealing.Start(a, Task.CompletedTask);
         Assert.True(await ProfileSealing.WaitAsync(_a.Id));
@@ -89,18 +89,18 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
     }
 
     [Fact]
-    public async Task Запечатывает_кто_то_один_и_ключ_затирается()
+    public async Task Only_one_seals_and_the_key_is_wiped()
     {
         var a = await Open(_a);
         var copy = a.CopyKey()!;
         Assert.Equal(_keys.Private, copy);
-        Array.Clear(copy); // копия — отдельная
+        Array.Clear(copy); // the copy is separate
         Assert.Equal(_keys.Private, a.CopyKey());
-        TestData.WriteText(a.Work.Path, New, "вход");
+        TestData.WriteText(a.Work.Path, New, "login");
         var engine = new TaskCompletionSource();
         ProfileSealing.Start(a, engine.Task);
         Assert.Null(a.CopyKey());
-        ProfileSealing.Start(a, Task.CompletedTask); // второй раз — выход программы: ждать движок всё равно надо
+        ProfileSealing.Start(a, Task.CompletedTask); // the second time is the program exiting: the engine still has to be waited for
         await Task.Delay(100);
         Assert.True(ProfileSealing.IsBusy(_a));
         Assert.Single(Folders());
@@ -110,21 +110,21 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
     }
 
     [Fact]
-    public async Task Открыли_снова_пока_запечатывается_видны_последние_данные()
+    public async Task Reopened_while_being_sealed_shows_the_latest_data()
     {
         var first = await Open(_a);
-        TestData.WriteText(first.Work.Path, New, "вход");
-        first.Files.WriteText("history.txt", "история");
+        TestData.WriteText(first.Work.Path, New, "login");
+        first.Files.WriteText("history.txt", "history");
         ProfileSealing.Start(first, Task.Delay(200));
         var second = await Open(_a);
         Assert.NotEqual(first.Work.Path, second.Work.Path);
-        Assert.Equal("вход", File.ReadAllText(Path.Combine(second.Work.Path, New)));
-        Assert.Equal("история", second.Files.ReadText("history.txt"));
+        Assert.Equal("login", File.ReadAllText(Path.Combine(second.Work.Path, New)));
+        Assert.Equal("history", second.Files.ReadText("history.txt"));
         Assert.Single(Folders());
     }
 
     [Fact]
-    public async Task Закрыли_посреди_распаковки_архив_прежний()
+    public async Task Closed_in_the_middle_of_unpacking_leaves_the_archive_as_it_was()
     {
         var before = File.ReadAllBytes(ProfileStore.WebVaultPath(_a.Id));
         ProfileSealing.Start(await Open(_a, unpacked: false), Task.CompletedTask);
@@ -134,10 +134,10 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
     }
 
     [Fact]
-    public async Task Архив_повреждён_профиль_не_открывается_а_архив_не_меняется()
+    public async Task Damaged_archive_does_not_open_the_profile_and_stays_unchanged()
     {
         var path = ProfileStore.WebVaultPath(_a.Id);
-        var bad = File.ReadAllBytes(path)[..300]; // в конце файла — случайный хвост, его обрезка данных не касается
+        var bad = File.ReadAllBytes(path)[..300]; // the file ends with a random tail, cutting it does not concern the data
         File.WriteAllBytes(path, bad);
         var a = await Open(_a, unpacked: false);
         await Assert.ThrowsAnyAsync<Exception>(() => a.Work.Unpacked);
@@ -148,11 +148,11 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
     }
 
     [Fact]
-    public async Task Один_не_запечатался_другому_это_не_мешает_и_данные_целы()
+    public async Task One_that_failed_to_seal_does_not_hinder_the_other_and_the_data_is_intact()
     {
         var (a, b) = (await Open(_a), await Open(_b));
-        TestData.WriteText(a.Work.Path, New, "вход a");
-        TestData.WriteText(b.Work.Path, New, "вход b");
+        TestData.WriteText(a.Work.Path, New, "login a");
+        TestData.WriteText(b.Work.Path, New, "login b");
         var before = File.ReadAllBytes(ProfileStore.WebVaultPath(_a.Id));
         using (new FileStream(Path.Combine(a.Work.Path, "EBWebView", "lockfile"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
         {
@@ -164,25 +164,25 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
             Assert.Equal(before, File.ReadAllBytes(ProfileStore.WebVaultPath(_a.Id)));
         }
         Assert.Contains(New, Archive(_b).Keys);
-        // Движок отпустил папку: перед новым открытием она запечатывается, открывается свежее.
+        // The engine released the folder: before a new opening it is sealed, the fresh one opens.
         var again = await Open(_a);
-        Assert.Equal("вход a", File.ReadAllText(Path.Combine(again.Work.Path, New)));
+        Assert.Equal("login a", File.ReadAllText(Path.Combine(again.Work.Path, New)));
         Assert.False(ProfileSealing.SealFailed(_a.Id));
     }
 
     [Fact]
-    public async Task Страница_подключалась_дольше_ожидания_папка_запечатывается_сама_когда_это_кончится()
+    public async Task Page_was_connecting_longer_than_the_wait_and_the_folder_is_sealed_by_itself_when_that_ends()
     {
         var a = await Open(_a);
         var before = File.ReadAllBytes(ProfileStore.WebVaultPath(_a.Id));
         using (EngineFolders.Open(a.Work.Path))
         {
-            ProfileSealing.Start(a, Task.CompletedTask); // процесса движка нет — ждать будто бы нечего
+            ProfileSealing.Start(a, Task.CompletedTask); // there is no engine process — seemingly nothing to wait for
             Assert.False(await ProfileSealing.WaitAsync(_a.Id));
             Assert.Equal(before, File.ReadAllBytes(ProfileStore.WebVaultPath(_a.Id)));
-            await Assert.ThrowsAsync<PreviousSessionException>(() => // и открыть старую копию нельзя
+            await Assert.ThrowsAsync<PreviousSessionException>(() => // and the old copy must not be opened either
                 WorkFolder.Open(_a, _keys.Private, ProfileSealing.WaitAsync(_a.Id), protect: _ => { }).Unpacked);
-            TestData.WriteText(a.Work.Path, New, "вход");
+            TestData.WriteText(a.Work.Path, New, "login");
         }
         for (var i = 0; i < 100 && ProfileSealing.SealFailed(_a.Id); i++) await Task.Delay(50);
         Assert.True(await ProfileSealing.EnsureAsync(_a));
@@ -190,18 +190,18 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
         Assert.Contains(New, Archive(_a).Keys);
     }
 
-    /// <summary>Так закрывается вкладка: сломался любой шаг — последняя вкладка всё равно уходит, и профиль запечатывается.</summary>
+    /// <summary>This is how a tab closes: whichever step breaks, the last tab still goes away and the profile is sealed.</summary>
     [Fact]
-    public async Task Ошибка_при_закрытии_вкладки_не_оставляет_профиль_расшифрованным()
+    public async Task Error_while_closing_a_tab_does_not_leave_the_profile_unpacked()
     {
         var a = await Open(_a);
-        TestData.WriteText(a.Work.Path, New, "вход");
+        TestData.WriteText(a.Work.Path, New, "login");
         var (users, tab, closed) = (new SessionUsers(), new object(), false);
         users.Enter(tab);
         Steps.Each(
-            () => throw new InvalidOperationException("полоса вкладок"),
+            () => throw new InvalidOperationException("tab strip"),
             () => closed = true,
-            () => throw new ArgumentException("страница"),
+            () => throw new ArgumentException("page"),
             () => { if (users.Leave(tab)) ProfileSealing.Start(a, Task.CompletedTask); });
         Assert.True(closed);
         Assert.False(OpenedVault.IsOpen(_a.Id));
@@ -209,14 +209,14 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
         Assert.Contains(New, Archive(_a).Keys);
     }
 
-    /// <summary>Своё окно профиля держит его наравне с вкладками: сначала окно, потом последняя вкладка в чужом окне — и только тогда он запечатывается.</summary>
+    /// <summary>The profile's own window holds it like the tabs do: first the window, then the last tab in a foreign window — and only then is it sealed.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Окно_и_вкладки_держат_профиль_вместе_запечатывается_он_один_раз_с_последним(bool windowFirst)
+    public async Task Window_and_tabs_hold_the_profile_together_and_it_is_sealed_once_with_the_last(bool windowFirst)
     {
         var a = await Open(_a);
-        TestData.WriteText(a.Work.Path, New, "вход");
+        TestData.WriteText(a.Work.Path, New, "login");
         var (users, window, inside, outside) = (new SessionUsers(), new object(), new object(), new object());
         foreach (var user in new[] { window, inside, outside }) users.Enter(user);
         var ends = 0;
@@ -226,63 +226,63 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
             ends++;
             ProfileSealing.Start(a, Task.CompletedTask);
         }
-        // Так закрывается окно: его вкладки, потом оно само; сломалась разметка — это не мешает.
-        void CloseWindow() => Steps.Each(() => throw new InvalidOperationException("панели"), () => Leave(inside), () => Leave(window));
+        // This is how a window closes: its tabs, then itself; broken layout does not prevent that.
+        void CloseWindow() => Steps.Each(() => throw new InvalidOperationException("panels"), () => Leave(inside), () => Leave(window));
         Action[] steps = windowFirst ? [CloseWindow, () => Leave(outside)] : [() => Leave(outside), CloseWindow];
         steps[0]();
         Assert.True(OpenedVault.IsOpen(_a.Id));
         steps[1]();
-        CloseWindow(); // закрытие пришло второй раз
+        CloseWindow(); // closing came a second time
         Assert.Equal(1, ends);
         Assert.True(await ProfileSealing.WaitAsync(_a.Id));
         Assert.Contains(New, Archive(_a).Keys);
     }
 
-    /// <summary>Движок упал при открытом окне: оно переходит к следующему владельцу раньше, чем уходит от прежнего, и та же рабочая папка не запечатывается под ним.</summary>
+    /// <summary>The engine crashed with the window open: it moves to the next owner before leaving the previous one, and the same work folder is not sealed under it.</summary>
     [Fact]
-    public async Task Окно_переходит_после_падения_движка_профиль_остаётся_открытым()
+    public async Task Window_moves_on_after_an_engine_crash_and_the_profile_stays_open()
     {
         var a = await Open(_a);
         var (dead, next, window, tab) = (new SessionUsers(), new SessionUsers(), new object(), new object());
         dead.Enter(window);
         dead.Enter(tab);
-        OpenedVault? held = null, moved = a; // папку забрал следующий: прежний, кончаясь, её не запечатывает
+        OpenedVault? held = null, moved = a; // the next one took the folder: the previous one, ending, does not seal it
         void Left(SessionUsers users, object user, OpenedVault? vault) { if (users.Leave(user) && vault != null) ProfileSealing.Start(vault, Task.CompletedTask); }
         next.Enter(window);
         Left(dead, tab, held);
         Left(dead, window, held);
         Assert.True(OpenedVault.IsOpen(_a.Id));
-        Assert.False(next.IsEmpty); // пустое окно, без вкладок, тоже держит
-        TestData.WriteText(a.Work.Path, New, "вход после падения");
+        Assert.False(next.IsEmpty); // an empty window, without tabs, holds too
+        TestData.WriteText(a.Work.Path, New, "login after the crash");
         Left(next, window, moved);
         Assert.False(OpenedVault.IsOpen(_a.Id));
         Assert.True(await ProfileSealing.WaitAsync(_a.Id));
-        Assert.True(TestData.Contains(Archive(_a)[New], "вход после падения"));
+        Assert.True(TestData.Contains(Archive(_a)[New], "login after the crash"));
     }
 
     [Fact]
-    public async Task Зависшая_работа_не_держит_дольше_предела_а_её_ошибка_не_мешает()
+    public async Task Hung_work_does_not_hold_longer_than_the_limit_and_its_error_does_not_interfere()
     {
         Assert.False(await Steps.WithinAsync(new TaskCompletionSource().Task, TimeSpan.FromMilliseconds(50)));
         Assert.True(await Steps.WithinAsync(Task.CompletedTask, TimeSpan.FromSeconds(5)));
         Assert.True(await Steps.WithinAsync(Task.FromException(new IOException()), TimeSpan.FromSeconds(5)));
     }
 
-    /// <summary>Где оборвался сеанс (выключили питание): распаковка, работа, запись нового архива, удаление запечатанной папки.</summary>
+    /// <summary>Where the session broke off (power cut): unpacking, work, writing the new archive, deleting the sealed folder.</summary>
     public enum Cut { Unpacking, Working, WritingArchive, Deleting }
 
     private string CutAt(ProfileInfo p, Cut cut)
     {
         var dir = Path.Combine(ProfileStore.WebRoot, ProfileStore.WorkPrefix + p.Id);
-        TestData.WriteText(dir, "EBWebView/старое", p.Id);
+        TestData.WriteText(dir, "EBWebView/old", p.Id);
         if (cut == Cut.Unpacking) { TestData.WriteText(dir, ProfileVault.UnpackingMarker, ""); return dir; }
         TestData.WriteText(dir, ProfileVault.OwnerFile, "{\"Id\":\"" + p.Id + "\"}");
-        TestData.WriteText(dir, New, "вход " + p.Id);
-        if (cut == Cut.WritingArchive) File.WriteAllText(ProfileStore.WebVaultPath(p.Id) + ".tmp", "половина архива");
+        TestData.WriteText(dir, New, "login " + p.Id);
+        if (cut == Cut.WritingArchive) File.WriteAllText(ProfileStore.WebVaultPath(p.Id) + ".tmp", "half of the archive");
         if (cut != Cut.Deleting) return dir;
         ProfileVault.SealFolder(dir, ProfileStore.WebVaultPath(p.Id), _keys.Public, Stamp, deleteAfter: false);
         TestData.WriteText(dir, ProfileVault.SealedMarker, "");
-        File.Delete(Path.Combine(dir, New)); // удалили только часть: запечатать такое — потерять вход
+        File.Delete(Path.Combine(dir, New)); // only a part was deleted: sealing that would lose the login
         return dir;
     }
 
@@ -295,50 +295,50 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
 
     [Theory]
     [MemberData(nameof(Cuts))]
-    public async Task Питание_выключили_при_двух_открытых_профилях_следующий_запуск_спасает_оба(Cut first, Cut second)
+    public async Task Power_cut_with_two_profiles_open_and_the_next_start_saves_both(Cut first, Cut second)
     {
         CutAt(_a, first);
         CutAt(_b, second);
         ProfileRecovery.SealOrphans(TimeSpan.FromMilliseconds(300));
-        Assert.Empty(Folders()); // расшифрованного не осталось
+        Assert.Empty(Folders()); // nothing unpacked is left
         Assert.Empty(Directory.GetFiles(ProfileStore.WebRoot, "*.tmp"));
         foreach (var (p, cut) in new[] { (_a, first), (_b, second) })
         {
             var vault = await Open(p);
-            Assert.Equal(p.Id, File.ReadAllText(Path.Combine(vault.Work.Path, "EBWebView/старое")));
-            // Посреди распаковки нового ещё не было; во всех остальных случаях вход, сделанный перед обрывом, на месте.
+            Assert.Equal(p.Id, File.ReadAllText(Path.Combine(vault.Work.Path, "EBWebView/old")));
+            // In the middle of unpacking there was nothing new yet; in all other cases the login made before the cut is in place.
             Assert.Equal(cut != Cut.Unpacking, File.Exists(Path.Combine(vault.Work.Path, New)));
-            if (cut != Cut.Unpacking) Assert.Equal("вход " + p.Id, File.ReadAllText(Path.Combine(vault.Work.Path, New)));
+            if (cut != Cut.Unpacking) Assert.Equal("login " + p.Id, File.ReadAllText(Path.Combine(vault.Work.Path, New)));
             Assert.Equal(cut is Cut.Working or Cut.WritingArchive, vault.TellRecovered());
-            Assert.False(vault.TellRecovered()); // об этом говорят один раз, кто бы его ни держал
+            Assert.False(vault.TellRecovered()); // this is told once, whoever holds it
         }
     }
 
     [Fact]
-    public void Ошибки_при_вкладках_профиля_с_паролем_не_попадают_в_общий_журнал_и_в_чужие_файлы()
+    public void Errors_with_password_profile_tabs_do_not_get_into_the_common_log_or_foreign_files()
     {
         var (a, b) = (VaultFiles.Open(_a, _keys.Private), VaultFiles.Open(_b, _keys.Private));
         var log = Path.Combine(Store.Dir, "errors.log");
         try
         {
-            PrivateJournal.Opened(null); // окно — профиля без пароля
+            PrivateJournal.Opened(null); // the window belongs to a profile without a password
             PrivateJournal.OpenedInTab(a);
             Assert.True(ErrorReports.Paused);
-            Journal.Log(new Exception("секрет-1"));
-            Assert.Contains("секрет-1", a.ReadText("errors.log"));
-            PrivateJournal.OpenedInTab(b); // открыли вкладку и второго: чья ошибка, уже не узнать
-            Journal.Log(new Exception("секрет-2"));
+            Journal.Log(new Exception("classified-1"));
+            Assert.Contains("classified-1", a.ReadText("errors.log"));
+            PrivateJournal.OpenedInTab(b); // a tab of a second one was opened too: whose the error is can no longer be told
+            Journal.Log(new Exception("classified-2"));
             PrivateJournal.Closing(b);
-            Journal.Log(new Exception("секрет-3"));
+            Journal.Log(new Exception("classified-3"));
             PrivateJournal.Closed(b);
-            PrivateJournal.Opened(a); // первого сделали основным
-            Journal.Log(new Exception("секрет-4"));
-            Assert.Contains("секрет-4", a.ReadText("errors.log"));
-            foreach (var hidden in new[] { "секрет-2", "секрет-3" }) Assert.DoesNotContain(hidden, a.ReadText("errors.log") + b.ReadText("errors.log"));
+            PrivateJournal.Opened(a); // the first was made the main one
+            Journal.Log(new Exception("classified-4"));
+            Assert.Contains("classified-4", a.ReadText("errors.log"));
+            foreach (var hidden in new[] { "classified-2", "classified-3" }) Assert.DoesNotContain(hidden, a.ReadText("errors.log") + b.ReadText("errors.log"));
             PrivateJournal.Closing(a);
             PrivateJournal.Closed(a);
-            Assert.False(ErrorReports.Paused); // второй раз в списке он не остался
-            Assert.DoesNotContain("секрет", File.Exists(log) ? File.ReadAllText(log) : "");
+            Assert.False(ErrorReports.Paused); // it did not stay in the list a second time
+            Assert.DoesNotContain("classified", File.Exists(log) ? File.ReadAllText(log) : "");
         }
         finally
         {
@@ -348,18 +348,18 @@ public class OpenedVaultTests : IClassFixture<VaultTests.Keys>, IDisposable
     }
 
     [Fact]
-    public void Звук_сайта_во_вкладке_профиля_с_паролем_в_общие_настройки_не_пишется()
+    public void Site_sound_in_a_password_profile_tab_is_not_written_to_the_common_settings()
     {
         var files = VaultFiles.Open(_a, _keys.Private);
-        List<string> shared = ["тихий.рф"];
+        List<string> shared = ["quiet.example"];
         var saves = 0;
         ProfilePageStore Store(PageOwnerKind kind, ProfileInfo p) => new(kind, p, files, new BrowsingHistory(), null, () => shared, () => saves++);
         var tab = Store(PageOwnerKind.OtherProfile, _a);
-        Assert.True(tab.SetMuted("секрет.рф", true));
-        Assert.True(tab.IsMuted("секрет.рф") && tab.IsMuted("тихий.рф"));
-        Assert.True(tab.SetMuted("тихий.рф", false));
-        Assert.False(tab.IsMuted("тихий.рф"));
-        Assert.Equal(["тихий.рф"], shared);
+        Assert.True(tab.SetMuted("secret.example", true));
+        Assert.True(tab.IsMuted("secret.example") && tab.IsMuted("quiet.example"));
+        Assert.True(tab.SetMuted("quiet.example", false));
+        Assert.False(tab.IsMuted("quiet.example"));
+        Assert.Equal(["quiet.example"], shared);
         Assert.Equal(0, saves);
         files.Discard();
     }

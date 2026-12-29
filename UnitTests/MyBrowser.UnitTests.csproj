@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Обычные тесты логики: без сети, без окон, на временных папках. Запуск — run-tests.ps1 (или «Тесты» в Visual Studio).
-       Живая проверка внешних сервисов — отдельно, в Tests/. -->
+  <!-- Ordinary logic tests: no network, no windows, on temporary folders. Run with run-tests.ps1 (or "Tests" in Visual Studio).
+       The live check of external services is separate, in Tests/. -->
   <PropertyGroup>
     <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
     <RootNamespace>MyBrowser.UnitTests</RootNamespace>
@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
-    <!-- Имена проверок — фразы на русском: их и видно в отчёте -->
+    <!-- Test names are phrases in English: they are what is visible in the report -->
     <NoWarn>$(NoWarn);CA1707</NoWarn>
   </PropertyGroup>
 

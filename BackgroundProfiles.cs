@@ -6,32 +6,32 @@ using Microsoft.Web.WebView2.Core;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Уведомления профиля, пока открыт другой (BackgroundProfileHost WPF-версии): у профиля без пароля с включённым
-/// «Уведомления, когда открыт другой профиль» его приложения, которые загружаются сразу или держатся в памяти, работают в фоне
-/// со своим браузерным движком (в папке этого профиля). Уведомление попадает в историю уведомлений ТОГО профиля и показывается
-/// с его именем; щелчок — переключиться на профиль и открыть приложение.
+/// Notifications of a profile while another one is open (BackgroundProfileHost of the WPF version): for a profile without a password with
+/// "Notifications while another profile is open" enabled, its apps that load at once or stay in memory run in the background
+/// with their own browser engine (in that profile's folder). A notification goes into the notification history of THAT profile and is shown
+/// with its name; a click switches to the profile and opens the app.
 ///
-/// Окна для страниц нет (в WPF было скрытое окно за краем экрана): страница — невидимый контроллер движка (IsVisible = false)
-/// внутри основного окна браузера. Так же живут спрятанные приложения открытого профиля (страница в спрятанном попапе
-/// невидима) и присылают уведомления; таймеры не замедляются — аргументы движка те же (Engine.Args).
-/// Профиль с паролем в фоне не работает: пока он закрыт, его данные зашифрованы.
+/// There is no window for the pages (WPF had a hidden window off screen): a page is an invisible engine controller (IsVisible = false)
+/// inside the main browser window. Hidden apps of the open profile live the same way (a page in a hidden popup
+/// is invisible) and send notifications; timers are not slowed down, the engine arguments are the same (Engine.Args).
+/// A password-protected profile does not run in the background: while it is closed its data is encrypted.
 /// </summary>
 public static class BackgroundProfiles
 {
     private static readonly Dictionary<string, Host> Hosts = new();
 
-    /// <summary>Окно, внутри которого живут невидимые страницы (основное окно браузера).</summary>
+    /// <summary>The window inside which invisible pages live (the main browser window).</summary>
     public static Func<nint>? ParentWindow { get; set; }
 
-    /// <summary>Уведомление фонового профиля: профиль, запись (уже в его истории), значок приложения, id приложения, id уведомления.</summary>
+    /// <summary>A notification of a background profile: profile, record (already in its history), app icon, app id, notification id.</summary>
     public static event Action<ProfileInfo, NotificationRecord, ImageSource?, string>? Notified;
 
-    /// <summary>Запустить фоновые профили, где это включено (кроме открытого), и остановить лишние. Зовётся после смены профиля и настроек.</summary>
+    /// <summary>Start background profiles where enabled (except the open one) and stop extra ones. Called after a profile switch or settings change.</summary>
     public static async void Refresh()
     {
-        // Идёт смена профиля (или пароля) — она сама позовёт Refresh в конце; иначе запустили бы профиль, который сейчас откроется.
+        // A profile (or password) change is in progress: it calls Refresh itself at the end; otherwise we would start the profile about to open.
         if (App.IsExiting || App.IsSwitching) return;
-        if (_refreshing) { _again = true; return; } // идёт запуск — пройдём ещё раз, когда он закончится
+        if (_refreshing) { _again = true; return; } // a start is in progress: go over once more when it ends
         _refreshing = true;
         try
         {
@@ -47,7 +47,7 @@ public static class BackgroundProfiles
                 var host = new Host(p);
                 Hosts[p.Id] = host;
                 await host.StartAsync();
-                // Пока запускался, профиль открыли или настройку сняли.
+                // While it was starting, the profile was opened or the setting turned off.
                 if (Hosts.TryGetValue(p.Id, out var h) && h == host && !Eligible(p)) await StopAsync(p.Id);
             }
         }
@@ -62,7 +62,7 @@ public static class BackgroundProfiles
 
     private static bool _refreshing, _again;
 
-    /// <summary>Движок профиля упал вместе с его приложениями: запустить их заново.</summary>
+    /// <summary>A profile's engine crashed along with its apps: start them again.</summary>
     public static async void Restart(string id)
     {
         if (!Hosts.ContainsKey(id)) return;
@@ -71,14 +71,14 @@ public static class BackgroundProfiles
         Refresh();
     }
 
-    /// <summary>О сайте этого адреса уведомляет работающее фоновое приложение профиля — вкладке того же профиля уведомлять незачем.</summary>
+    /// <summary>A running background app of the profile already notifies about this site: no need for a tab of the same profile to notify.</summary>
     public static bool Notifies(string profileId, string? origin) =>
         Hosts.TryGetValue(profileId, out var host) && OtherProfileTabs.NotifiesInBackground(host.Running, origin);
 
     private static bool Eligible(ProfileInfo p) => p != Session.Profile && p.NotifyInBackground && !p.HasPassword;
 
-    /// <summary>Остановить фоновый профиль (null — все): страницы закрываются, история уведомлений записывается.</summary>
-    /// <remarks>Движок завершается сам; дождаться его — <see cref="EngineHosts.ExitedAsync"/>.</remarks>
+    /// <summary>Stop a background profile (null means all): pages are closed, notification history is written.</summary>
+    /// <remarks>The engine shuts down by itself; wait for it with <see cref="EngineHosts.ExitedAsync"/>.</remarks>
     public static async Task StopAsync(string? id)
     {
         foreach (var host in Hosts.Values.Where(h => id == null || h.Profile.Id == id).ToList())
@@ -92,7 +92,7 @@ public static class BackgroundProfiles
         }
     }
 
-    /// <summary>Выход из программы: страницы закрываются штатно (движки дописывают данные), история — на диск.</summary>
+    /// <summary>Program exit: pages are closed properly (engines finish writing data), history goes to disk.</summary>
     public static void CloseAll()
     {
         foreach (var host in Hosts.Values.ToList())
@@ -103,7 +103,7 @@ public static class BackgroundProfiles
     private sealed class Host(ProfileInfo profile)
     {
         public ProfileInfo Profile { get; } = profile;
-        /// <summary>Адреса запущенных приложений.</summary>
+        /// <summary>Addresses of the running apps.</summary>
         public List<string> Running { get; } = new();
         private readonly FolderFiles _files = new(ProfileStore.ProfileDir(profile.Id));
         private readonly List<CoreWebView2Controller> _pages = new();
@@ -114,10 +114,10 @@ public static class BackgroundProfiles
         private Task _start = Task.CompletedTask;
         private readonly TaskCompletionSource _stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        /// <summary>Дольше запускающуюся страницу не ждём. Обычно она создаётся за секунду, первый запуск движка бывает и 5 с.</summary>
+        /// <summary>We wait no longer for a page that is starting. Usually it is created in a second, the first engine start can take 5 s.</summary>
         private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(10);
 
-        /// <summary>Кончается, когда всё запущено или профиль остановили: зависший запуск не держит остальные профили.</summary>
+        /// <summary>Completes when everything is started or the profile is stopped: a hung start does not hold up other profiles.</summary>
         public Task StartAsync() => Task.WhenAny(_start = StartCoreAsync(), _stopping.Task);
 
         private async Task StartCoreAsync()
@@ -139,11 +139,11 @@ public static class BackgroundProfiles
                     controller.IsVisible = false;
                     var cw = controller.CoreWebView2;
                     cw.IsMuted = Site.MuteAudio();
-                    cw.NewWindowRequested += (_, e) => e.Handled = true; // ссылки из фона никуда не открываются
+                    cw.NewWindowRequested += (_, e) => e.Handled = true; // links from the background open nowhere
                     cw.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
                     var siteId = sc.Id;
                     cw.WebMessageReceived += (_, e) => OnMessage(siteId, e);
-                    // Пока страница грузится и ещё немного после — без уведомлений: это старые сообщения.
+                    // While the page loads and a bit after, no notifications: those are old messages.
                     _quietUntil[siteId] = DateTime.MaxValue;
                     cw.NavigationStarting += (_, _) => _quietUntil[siteId] = DateTime.MaxValue;
                     cw.NavigationCompleted += (_, _) => _quietUntil[siteId] = DateTime.UtcNow + Notifier.StartupQuiet;
@@ -152,10 +152,10 @@ public static class BackgroundProfiles
                     cw.Navigate(sc.Url);
                     Running.Add(sc.Url);
                 }
-                Journal.Log(new Exception($"Фоновый профиль «{Profile.Name}»: запущено приложений {_pages.Count}")); // для проверки этапа 15
+                Journal.Log(new Exception($"Background profile \"{Profile.Name}\": apps started {_pages.Count}")); // to verify stage 15
             }
             catch (Exception ex) when (!_stopped) { Journal.Log(ex); }
-            catch { /* остановили посреди запуска */ }
+            catch { /* stopped in the middle of starting */ }
         }
 
         private ImageSource? LoadIcon(SiteConfig sc)
@@ -195,15 +195,15 @@ public static class BackgroundProfiles
             catch (Exception ex) { Journal.Log(ex); }
         }
 
-        /// <summary>Закрывает страницы; движок завершится сам — открытие этого профиля дождётся его (<see cref="EngineHosts"/>).</summary>
+        /// <summary>Closes pages; the engine shuts down by itself, opening this profile waits for it (<see cref="EngineHosts"/>).</summary>
         public async Task StopAsync()
         {
             _stopped = true;
-            ClosedNotifications.Flush(Profile.Id); // профиль сейчас откроют — его история должна быть уже на диске
-            if (_engine is { Env.IsCompleted: false }) ReleaseEngine(); // ещё ждёт прежний движок своей папки — смену профиля этим не держать
-            // Страница так и не создалась — её закроет сам запуск, когда она появится; папку до тех пор никто не запечатает и не удалит (EngineFolders).
+            ClosedNotifications.Flush(Profile.Id); // the profile is about to be opened: its history must already be on disk
+            if (_engine is { Env.IsCompleted: false }) ReleaseEngine(); // still waiting for the previous engine of its folder: do not hold up the profile switch
+            // The page was never created: the start itself closes it when it appears; until then nobody seals or deletes the folder (EngineFolders).
             if (!await Steps.WithinAsync(_start, StopLimit))
-                Journal.Log(new TimeoutException($"Фоновая страница профиля не создалась за {StopLimit.TotalSeconds:0} с.: профиль закрывается без неё"));
+                Journal.Log(new TimeoutException($"A background page of the profile was not created in {StopLimit.TotalSeconds:0} s: the profile is closed without it"));
             Close();
         }
 

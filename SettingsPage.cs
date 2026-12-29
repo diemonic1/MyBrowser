@@ -11,7 +11,7 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-/// <summary>Что настройки умеют делать с браузером, кроме самих UiSettings (как ISettingsHost WPF-версии).</summary>
+/// <summary>What the settings can do with the browser besides UiSettings themselves (like ISettingsHost of the WPF version).</summary>
 public interface ISettingsHost
 {
     Window Owner { get; }
@@ -28,7 +28,7 @@ public interface ISettingsHost
     void ResetPopups();
     void ReloadAllApps();
     void OpenDataFolder();
-    /// <summary>Открыть табло и показать на нём правку плитки или анимацию папки (<see cref="TabloPage.Show"/>).</summary>
+    /// <summary>Open the tablo and show a tile edit or folder animation on it (<see cref="TabloPage.Show"/>).</summary>
     void ShowOnTablo(System.Text.Json.Nodes.JsonObject show);
     void ExportData();
     void ImportData();
@@ -46,22 +46,22 @@ public interface ISettingsHost
     UiSettings CurrentUi { get; }
     void AddProfile();
     void RenameProfile(ProfileInfo p, string name);
-    /// <summary>«Уведомления, когда открыт другой профиль» (только у профиля без пароля).</summary>
+    /// <summary>"Notifications while another profile is open" (only for a profile without a password).</summary>
     void SetProfileBackgroundNotify(ProfileInfo p, bool on);
     void ChangeProfileAvatar(ProfileInfo p);
     void RemoveProfileAvatar(ProfileInfo p);
-    /// <summary>null — вернуть цвет по умолчанию. Страницу настроек не перестраивает: цвет меняют, пока открыта палитра.</summary>
+    /// <summary>null: restore the default color. Does not rebuild the settings page: the color is changed while the palette is open.</summary>
     void SetProfileColor(ProfileInfo p, string? color);
     void DeleteProfile(ProfileInfo p);
     void SwitchProfile(ProfileInfo p);
     void SetProfilePassword(ProfileInfo p);
     void RemoveProfilePassword(ProfileInfo p);
     bool IsProfileBusy(ProfileInfo p);
-    /// <summary>Движок текущего профиля — для страницы «Данные сайтов».</summary>
+    /// <summary>Engine of the current profile, for the "Site data" page.</summary>
     Task<Microsoft.Web.WebView2.Core.CoreWebView2?> SiteDataViewAsync();
 }
 
-/// <summary>Строки в линию с переносом: варианты выбора и квадратики с цветом.</summary>
+/// <summary>Rows in a line with wrapping: options and color squares.</summary>
 public sealed class WrapPanel : Panel
 {
     protected override Size MeasureOverride(Size available)
@@ -105,10 +105,10 @@ public sealed class WrapPanel : Panel
 }
 
 /// <summary>
-/// Настройки — страница внутри окна браузера (вкладка «Настройки»). Слева разделы и поиск, справа строки: название,
-/// краткое описание, регулятор. Изменения применяются сразу. Названия используют понятия из словаря в Models.cs.
-/// Вид — как у SettingsView WPF-версии. Строки разделов лежат в списке (<see cref="Add"/>), а не в дереве элементов:
-/// так поиск по всем разделам просто фильтрует текст строк.
+/// Settings are a page inside the browser window (the "Settings" tab). Sections and search on the left, rows on the right: name,
+/// short description, control. Changes apply at once. Names use the terms of the glossary in Models.cs.
+/// Looks like SettingsView of the WPF version. Section rows live in a list (<see cref="Add"/>), not in the element tree:
+/// so searching all sections simply filters row texts.
 /// </summary>
 public sealed partial class SettingsPage : Grid
 {
@@ -118,7 +118,7 @@ public sealed partial class SettingsPage : Grid
 
     private sealed record PageDef(string Icon, string Id, string Title, string Hint, bool PreviewEdge, Action Build);
 
-    /// <summary>Настройки изменились (копия); второй параметр — показать всплывающую панель для предпросмотра.</summary>
+    /// <summary>Settings changed (copy); the second parameter: show the edge panel as a preview.</summary>
     public event Action<UiSettings, bool>? Changed;
     public event Action? CloseRequested;
 
@@ -183,7 +183,7 @@ public sealed partial class SettingsPage : Grid
         head.Children.Add(_hint);
         right.Children.Add(head);
         _scroller.Content = _body;
-        // Ширина — явная: растянутый столбец с MaxWidth WinUI ставит по ширине содержимого, и он прыгал вбок от раздела к разделу.
+        // Width is explicit: WinUI sizes a stretched column with MaxWidth to its content, and it jumped sideways between sections.
         _scroller.SizeChanged += (_, e) => _body.Width = Math.Clamp(e.NewSize.Width - _body.Margin.Left - _body.Margin.Right, 0, 900);
         Grid.SetRow(_scroller, 1);
         right.Children.Add(_scroller);
@@ -199,7 +199,7 @@ public sealed partial class SettingsPage : Grid
         };
     }
 
-    // ───────────────────────────── разделы слева и поиск ─────────────────────────────
+    // ───────────────────────────── sections on the left and search ─────────────────────────────
 
     private void BuildNav()
     {
@@ -216,7 +216,7 @@ public sealed partial class SettingsPage : Grid
             Margin = new Thickness(12, 0, 0, 14), FontFamily = Look.UiFont,
         });
 
-        // Поиск сразу по всем разделам.
+        // Search across all sections at once.
         var box = new Grid { Height = 36 };
         var frame = new Border
         {
@@ -229,8 +229,8 @@ public sealed partial class SettingsPage : Grid
             Glyph = "", FontFamily = Look.IconFont, FontSize = 13, Foreground = Look.Brush(Look.Muted),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), IsHitTestVisible = false,
         });
-        // Подсказка — собственная у поля (PlaceholderText): отдельная надпись поверх не совпадала с местом курсора.
-        // Текст начинается с Margin + рамка 1 + Padding = 34, как раньше подсказка.
+        // The hint is the field's own (PlaceholderText): a separate label on top did not match the caret position.
+        // Text starts at Margin + border 1 + Padding = 34, as the hint did before.
         _searchBox.FontSize = 13.5;
         _searchBox.FontFamily = Look.UiFont;
         _searchBox.Margin = new Thickness(33, 0, 28, 0);
@@ -286,7 +286,7 @@ public sealed partial class SettingsPage : Grid
             Foreground = Look.Brush(Color.FromArgb(255, 0x55, 0x55, 0x55)), Margin = new Thickness(12, 14, 0, 0), FontFamily = Look.UiFont,
         };
         list.Children.Add(version);
-        // Разделов много: в невысоком окне список прокручивается, а кнопка под ним остаётся на месте.
+        // Many sections: in a low window the list scrolls and the button under it stays in place.
         var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 0, -10, 10), Padding = new Thickness(0, 0, 10, 0) };
         Grid.SetRow(scroll, 2);
         dock.Children.Add(scroll);
@@ -319,9 +319,9 @@ public sealed partial class SettingsPage : Grid
         }
     }
 
-    // ───────────────────────────── вход и выход ─────────────────────────────
+    // ───────────────────────────── entry and exit ─────────────────────────────
 
-    /// <param name="id">Обозначение раздела — второе в списке разделов: «general», «site_data»…</param>
+    /// <param name="id">Section identifier, the second one in the section list: "general", "site_data"…</param>
     public void ShowPageNamed(string id)
     {
         var index = Array.FindIndex(_pages, p => p.Id == id);
@@ -337,7 +337,7 @@ public sealed partial class SettingsPage : Grid
     public void ShowDownloadsPage() => ShowPageNamed("downloads");
     public void ShowExtensionsPage() => ShowPageNamed("extensions");
 
-    /// <summary>Перерисовывает открытую страницу (например, «не беспокоить» включили с уведомления, сменился профиль).</summary>
+    /// <summary>Redraws the open page (e.g. "do not disturb" was turned on from a notification, the profile changed).</summary>
     public void RefreshPage()
     {
         if (Host?.CurrentUi is { } ui)
@@ -349,14 +349,14 @@ public sealed partial class SettingsPage : Grid
         if (Visibility == Visibility.Visible && XamlRoot != null) Rebuild();
     }
 
-    /// <summary>Настройки сменились не здесь (пришли с другого устройства).</summary>
+    /// <summary>Settings changed elsewhere (came from another device).</summary>
     public void TakeSettings(UiSettings settings)
     {
         _settings = settings.Clone();
         if (Visibility == Visibility.Visible && XamlRoot != null) Rebuild();
     }
 
-    /// <summary>Всплывающую панель перетащили к другому месту: открытая страница показывает новые край и сдвиг.</summary>
+    /// <summary>The edge panel was dragged elsewhere: the open page shows the new edge and offset.</summary>
     public void EdgePlacementChanged(EdgeSide side, double offset)
     {
         _settings.EdgeSide = side;
@@ -364,7 +364,7 @@ public sealed partial class SettingsPage : Grid
         if (Visibility == Visibility.Visible && XamlRoot != null) Rebuild();
     }
 
-    /// <summary>Открывает страницу с текущими настройками; <paramref name="keepScroll"/> — вернулись на ту же вкладку настроек.</summary>
+    /// <summary>Opens the page with current settings; <paramref name="keepScroll"/>: returned to the same settings tab.</summary>
     public void Load(UiSettings settings, bool keepScroll = false)
     {
         _settings = settings.Clone();
@@ -378,7 +378,7 @@ public sealed partial class SettingsPage : Grid
 
     public void RememberScroll() => _hiddenOffset = _scroller.VerticalOffset;
 
-    // ───────────────────────────── показ раздела ─────────────────────────────
+    // ───────────────────────────── showing a section ─────────────────────────────
 
     private List<Item> BuildPageItems(int index)
     {
@@ -413,7 +413,7 @@ public sealed partial class SettingsPage : Grid
         UpdateNav();
     }
 
-    /// <summary>Перерисовать страницу чуть позже, одним разом (несколько вызовов подряд — одна перерисовка).</summary>
+    /// <summary>Redraw the page a bit later, at once (several calls in a row make one redraw).</summary>
     private void Rebuild()
     {
         if (_rebuildPending) return;
@@ -427,7 +427,7 @@ public sealed partial class SettingsPage : Grid
         });
     }
 
-    // ───────────────────────────── поиск по всем разделам ─────────────────────────────
+    // ───────────────────────────── search across all sections ─────────────────────────────
 
     private string _query = "";
     private bool _settingQuery;
@@ -440,7 +440,7 @@ public sealed partial class SettingsPage : Grid
         if (_settingQuery) return;
         _searchTimer?.Stop();
         if (_searchBox.Text.Trim().Length == 0) { RunSearch(); return; }
-        // Поиск строит все разделы — ждём, пока перестанут печатать (~0,25 с), а не на каждую букву.
+        // Search builds all sections: wait until typing stops (~0.25 s), not on every letter.
         if (_searchTimer == null)
         {
             _searchTimer = DispatcherQueue.CreateTimer();
@@ -474,7 +474,7 @@ public sealed partial class SettingsPage : Grid
 
     private static bool Matches(string text, string[] words) => SearchText.Matches(text, words);
 
-    /// <summary>Строит каждый раздел и оставляет строки, где есть все слова запроса, под заголовком раздела.</summary>
+    /// <summary>Builds each section and keeps the rows containing all query words, under the section heading.</summary>
     private void ShowSearch(bool keepScroll = false)
     {
         var words = SearchText.Words(_query);
@@ -487,7 +487,7 @@ public sealed partial class SettingsPage : Grid
         {
             var page = _pages[i];
             var pageMatch = Matches(page.Title + " " + page.Hint, words);
-            // «Данные сайтов» строятся долго и ищут сами по себе — в общем поиске только ссылка на раздел.
+            // "Site data" is slow to build and searches by itself: the general search only links to the section.
             if (page.Build == BuildSiteData)
             {
                 if (!pageMatch) continue;
@@ -513,7 +513,7 @@ public sealed partial class SettingsPage : Grid
                 kept.Add(item);
             }
             if (kept.Count == 0 && !pageMatch) continue;
-            // «Стартовая вкладка» разбита на части — открыть ту, где нашлось.
+            // "Start page" is split into parts: open the one where the match was found.
             result.Add(SearchSectionHeader(i, kept.FirstOrDefault()?.El.Tag as string));
             result.AddRange(kept.Select(k => k.El));
             found += kept.Count(k => !k.IsGroup);
@@ -546,8 +546,8 @@ public sealed partial class SettingsPage : Grid
     }
 
     /// <summary>
-    /// Настройки изменились. <paramref name="page"/> — раздел регулятора: в результатах поиска регуляторы из разных
-    /// разделов, и всплывающая панель выезжает для предпросмотра, только если регулятор из её раздела.
+    /// The settings changed. <paramref name="page"/> is the control's section: search results hold controls from different
+    /// sections, and the edge panel slides out as a preview only if the control is from its section.
     /// </summary>
     private void Notify(int? page = null)
     {
@@ -558,8 +558,8 @@ public sealed partial class SettingsPage : Grid
     }
 
     /// <summary>
-    /// Всё, что есть на странице, — по умолчанию. То, что программа запоминает сама и на странице не настраивается
-    /// (звук, отключённый у сайтов насовсем, размеры попапов, время импорта, закрытая подсказка закладок), остаётся — как в WPF-версии.
+    /// Everything on the page goes to default. What the program remembers itself and the page does not configure
+    /// (sound, sites muted for good, popup sizes, import time, dismissed bookmark hint) stays, as in the WPF version.
     /// </summary>
     private void ResetAll()
     {
@@ -575,14 +575,14 @@ public sealed partial class SettingsPage : Grid
             ExtSidePanelWidth = old.ExtSidePanelWidth,
             DownloadsWidth = old.DownloadsWidth, DownloadsHeight = old.DownloadsHeight,
             TileSize = old.TileSize,
-            // Не null: «не выбрано» синхронизация вернула бы к прежнему выбору.
+            // Not null: sync would return "not chosen" to the previous choice.
             SpecialTabs = old.SpecialTabs == null ? null : SpecialTabStyle.Outline,
         };
         if (Searching) ShowSearch(); else ShowPage(_page);
         Notify();
     }
 
-    // ───────────────────────────── строительные блоки ─────────────────────────────
+    // ───────────────────────────── building blocks ─────────────────────────────
 
     private void Add(FrameworkElement el, string text) => _cur.Add(new Item(el, text, false));
 
@@ -618,7 +618,7 @@ public sealed partial class SettingsPage : Grid
         Padding = padding ?? new Thickness(18, 14, 18, 14), Margin = new Thickness(0, 0, 0, 6), Child = child,
     };
 
-    /// <summary>Строка: название и описание слева, регулятор справа.</summary>
+    /// <summary>Row: name and description on the left, control on the right.</summary>
     private void Row(string title, string hint, FrameworkElement control, string extraSearch = "")
     {
         var grid = new Grid();
@@ -651,7 +651,7 @@ public sealed partial class SettingsPage : Grid
         return p;
     }
 
-    /// <summary>Поле ввода в оформлении программы (фон #121212, рамка, акцент при фокусе).</summary>
+    /// <summary>Input field in the program's style (background #121212, border, accent on focus).</summary>
     internal static TextBox Box(string text, double width = double.NaN, bool readOnly = false)
     {
         var box = new TextBox
@@ -673,7 +673,7 @@ public sealed partial class SettingsPage : Grid
         return box;
     }
 
-    /// <summary>Строка-вариант выбора («чип»): выбранный — цвета акцента.</summary>
+    /// <summary>Option row ("chip"): the selected one has the accent color.</summary>
     private void Chips<T>(string title, string hint, T current, Action<T> set, params (T Value, string Text)[] options)
         where T : notnull
     {
@@ -815,7 +815,7 @@ public sealed partial class SettingsPage : Grid
         ToolTipService.SetToolTip(hex, null);
         Tip(hex, L.T("settings.color_hex_tip"));
         var rings = new List<(string Color, Border Ring)>();
-        // Ячейка «свой цвет»: радуга со значком палитры, а когда выбран цвет не из готовых — сам этот цвет в рамке акцента.
+        // The "custom color" cell: a rainbow with a palette icon, and when a non-preset color is chosen, that color in an accent border.
         var customFace = new Border { CornerRadius = new CornerRadius(5), BorderBrush = Look.Brush(Color.FromArgb(0x44, 255, 255, 255)), BorderThickness = new Thickness(1) };
         var customGlyph = new FontIcon { Glyph = "\uE790", FontFamily = Look.IconFont, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var customInner = new Grid();
@@ -899,10 +899,10 @@ public sealed partial class SettingsPage : Grid
         };
         row.Children.Add(swatches);
         row.Children.Add(hex);
-        Row(title, hint, row, get()); // поиск находит и по самому цвету (#…)
+        Row(title, hint, row, get()); // search also finds by the color itself (#…)
     }
 
-    /// <summary>Радуга для ячейки «свой цвет».</summary>
+    /// <summary>Rainbow for the "custom color" cell.</summary>
     private static LinearGradientBrush Rainbow()
     {
         var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
@@ -916,8 +916,8 @@ public sealed partial class SettingsPage : Grid
     }
 
     /// <summary>
-    /// Палитра (ColorPicker WinUI: поле оттенка и яркости, ползунок, при <paramref name="alpha"/> — прозрачность) в окошке у ячейки.
-    /// Цвет применяется сразу, пока тянешь, но не чаще раза в 60 мс: каждое изменение перестраивает окно браузера.
+    /// Palette (WinUI ColorPicker: hue and brightness field, slider, opacity when <paramref name="alpha"/>) in a small window by the cell.
+    /// The color applies at once while dragging, but at most once per 60 ms: every change rebuilds the browser window.
     /// </summary>
     private void ShowPalette(FrameworkElement target, string current, bool alpha, Action<string> apply)
     {
@@ -984,7 +984,7 @@ public sealed partial class SettingsPage : Grid
         flyout.ShowAt(target);
     }
 
-    /// <summary>Текстовое поле: Enter или уход из поля — применить (если <paramref name="commit"/> принял значение), Esc — отменить.</summary>
+    /// <summary>Text field: Enter or leaving it applies (if <paramref name="commit"/> accepted the value), Esc cancels.</summary>
     private void TextField(string title, string hint, string value, string reset, Func<string, bool> commit, string placeholder = "")
     {
         var page = _buildPage;
@@ -1013,10 +1013,10 @@ public sealed partial class SettingsPage : Grid
             else if (e.Key == VirtualKey.Escape) { box.Text = current; Paint(true); e.Handled = true; }
         };
         box.LostFocus += (_, _) => Apply();
-        Row(title, hint, Line(box, Button(L.T("common.by_default"), () => { box.Text = reset; Apply(); })), value + " " + L.T("common.by_default")); // и по введённому значению
+        Row(title, hint, Line(box, Button(L.T("common.by_default"), () => { box.Text = reset; Apply(); })), value + " " + L.T("common.by_default")); // by the entered value too
     }
 
-    /// <summary>Поле «нажмите сочетание»: запоминает сочетание с Ctrl или Alt.</summary>
+    /// <summary>"Press a shortcut" field: remembers a combination with Ctrl or Alt.</summary>
     private void HotkeyRow(string title, string hint, string value, string reset, Action<string> set)
     {
         var box = Box(value, 180, readOnly: true);
@@ -1037,8 +1037,8 @@ public sealed partial class SettingsPage : Grid
             if (Down(VirtualKey.Shift)) parts.Add("Shift");
             if (Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows)) parts.Add("Win");
             if (!parts.Contains("Ctrl") && !parts.Contains("Alt")) { box.Text = L.T("settings.hotkey.needs_modifier"); return; }
-            // Только клавиши, которые узнаёт и скрипт страниц (буквы, цифры, F1–F12): знаки вроде «,» записались бы как «Alt+188»
-            // и в странице не сработали бы.
+            // Only keys that the page script also recognizes (letters, digits, F1–F12): signs like "," would be recorded as "Alt+188"
+            // and would not work in the page.
             string? key = e.Key switch
             {
                 >= VirtualKey.Number0 and <= VirtualKey.Number9 => ((int)(e.Key - VirtualKey.Number0)).ToString(),
@@ -1056,7 +1056,7 @@ public sealed partial class SettingsPage : Grid
         Row(title, hint, Line(box, Button(L.T("common.by_default"), () => { current = reset; box.Text = reset; set(reset); })), value + " " + L.T("common.by_default"));
     }
 
-    /// <summary>Небольшая кнопка-значок в строке списка (выше, ниже, ещё…).</summary>
+    /// <summary>Small icon button in a list row (up, down, more…).</summary>
     private static Grid SmallIcon(string glyph, string tip, Action click, bool enabled = true)
     {
         var b = Look.IconButton(glyph, 32, 30, 12, tip, click);
@@ -1064,8 +1064,8 @@ public sealed partial class SettingsPage : Grid
         return b;
     }
 
-    /// <summary>Строка списка: значок слева, название и описание, кнопки справа. Название — поле для правки по щелчку.</summary>
-    /// <param name="renameStarter">Получает действие «начать переименование» — для пункта «Переименовать» в меню строки.</param>
+    /// <summary>List row: icon on the left, name and description, buttons on the right. The name is editable on click.</summary>
+    /// <param name="renameStarter">Receives the "start renaming" action, for the "Rename" item in the row menu.</param>
     private FrameworkElement ListRow(FrameworkElement icon, string title, string hint, Action<string>? rename, FrameworkElement buttons, string nameForEdit,
         Action<Action>? renameStarter = null)
     {
@@ -1079,7 +1079,7 @@ public sealed partial class SettingsPage : Grid
 
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var name = RowTitle(title);
-        // Название, которое можно переименовать, — с курсором «I» и подсказкой, как в WPF-версии.
+        // A renamable name has an "I" cursor and a tooltip, as in the WPF version.
         FrameworkElement shown = name;
         if (rename != null)
         {
@@ -1108,7 +1108,7 @@ public sealed partial class SettingsPage : Grid
         return RowFrame(grid, new Thickness(16, 10, 10, 10));
     }
 
-    /// <summary>Переименование прямо в строке: Enter или уход из поля — сохранить, Esc — отменить.</summary>
+    /// <summary>Inline renaming: Enter or leaving the field saves, Esc cancels.</summary>
     private void StartRename(StackPanel text, FrameworkElement shown, TextBlock title, string value, Action<string> save)
     {
         if (text.Children.OfType<TextBox>().Any()) return;
@@ -1140,7 +1140,7 @@ public sealed partial class SettingsPage : Grid
 
     private static FrameworkElement Spacer() => new Border { Width = 1, Height = 1 };
 
-    /// <summary>Подсказка программы у элемента (как у кнопок окна).</summary>
+    /// <summary>The program's tooltip on an element (as for window buttons).</summary>
     private void Tip(FrameworkElement e, string text)
     {
         if (Host?.Owner is { } owner) Hint.Attach(e, text, owner);

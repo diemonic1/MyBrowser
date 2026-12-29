@@ -8,9 +8,9 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Вкладки других устройств (docs/SYNC.md, 5.4). В шапке справа, левее кнопок и аватарки профиля, — капсула с названием устройства и стрелкой: она есть, только если
-// у другого устройства этого профиля есть вкладки. Выбрали другое — на месте своих вкладок стоят его: щелчок открывает копию здесь
-// (и полоса возвращается к своим), крестик закрывает вкладку на том устройстве, «+» — новая вкладка здесь.
+// Tabs of other devices (docs/SYNC.md, 5.4). At the top right, left of the buttons and the profile avatar, there is a capsule with a device name and an arrow: present only if
+// another device of this profile has tabs. Choose another one — its tabs replace your own: a click opens a copy here
+// (and the strip returns to yours), the cross closes the tab on that device, "+" is a new tab here.
 public sealed partial class MainWindow
 {
     private readonly HandGrid _deviceButton = new() { Background = new SolidColorBrush(Colors.Transparent), Visibility = Visibility.Collapsed };
@@ -21,11 +21,11 @@ public sealed partial class MainWindow
         TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center,
     };
     private DeviceTabStrip _deviceStrip = null!;
-    /// <summary>Чьи вкладки в полосе; null — свои.</summary>
+    /// <summary>Whose tabs are in the strip; null — own.</summary>
     private string? _device;
     private List<DeviceTabs> _devices = [];
 
-    /// <summary>Обе полосы вкладок и капсула (в шапку справа её ставит сам BuildTitleBar).</summary>
+    /// <summary>Both tab strips and the capsule (BuildTitleBar itself puts it at the top right).</summary>
     private Grid BuildTabRow()
     {
         var row = new Grid();
@@ -57,7 +57,7 @@ public sealed partial class MainWindow
 
     private void QueueCaption() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateCaption);
 
-    /// <summary>По высоте кнопок шапки (она зависит от высоты вкладок из настроек), по их середине.</summary>
+    /// <summary>As high as the header buttons (depends on the tab height from settings), centred with them.</summary>
     private void SizeDeviceButton()
     {
         _deviceButton.Height = Math.Min(28, TitleButtonHeight - 2);
@@ -85,16 +85,16 @@ public sealed partial class MainWindow
         UpdateDevices();
     }
 
-    /// <summary>Синхронизация что-то узнала, выбрали другое устройство или открыли свою вкладку.</summary>
+    /// <summary>Sync learned something, another device was chosen or an own tab was opened.</summary>
     private void UpdateDevices()
     {
         if (_closed) return;
         _devices = !IsRegular ? [] : SyncHub.OtherTabs();
         var shown = _devices.FirstOrDefault(d => d.DeviceId == _device);
-        if (shown == null) _device = null; // вкладок там больше нет
+        if (shown == null) _device = null; // no tabs there any more
         _deviceButton.Visibility = _devices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _deviceName.Text = shown?.Device ?? SyncHub.Settings.DeviceName;
-        // Свои вкладки не прячем совсем, а гасим: раскладка полосы остаётся живой, и вкладки не прыгают при возврате.
+        // Own tabs are not hidden but faded out: the strip layout stays alive, and tabs don't jump on return.
         _strip.IsHitTestVisible = shown == null;
         Motion.Fade(_strip, shown == null ? 1 : 0, shown == null ? Motion.Show : Motion.Hide);
         if (shown == null) _deviceStrip.Visibility = Visibility.Collapsed;
@@ -112,7 +112,7 @@ public sealed partial class MainWindow
     }
 }
 
-/// <summary>Полоса с вкладками другого устройства: только названия и значки (из здешнего кэша), страниц за ними нет.</summary>
+/// <summary>Strip with another device's tabs: only titles and icons (from the local cache), no pages behind them.</summary>
 public sealed partial class DeviceTabStrip : Grid
 {
     private const double MinTabWidth = 90;
@@ -142,7 +142,7 @@ public sealed partial class DeviceTabStrip : Grid
             Content = _row, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, HorizontalAlignment = HorizontalAlignment.Left,
         };
-        // Вкладок с телефона бывает много: полоса прокручивается колесом.
+        // There are often many tabs from a phone: the strip scrolls with the wheel.
         _scroll.AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
         {
             e.Handled = true;
@@ -152,7 +152,7 @@ public sealed partial class DeviceTabStrip : Grid
         SizeChanged += (_, _) => Resize();
     }
 
-    /// <summary>Нажимаемое в полосе; дальше — заголовок окна.</summary>
+    /// <summary>The clickable part of the strip; beyond it is the window title area.</summary>
     public double InteractiveWidth => Math.Min(ActualWidth, _count * TabWidth + 32);
 
     private double TabWidth => Math.Clamp(Math.Floor((ActualWidth - 90) / Math.Max(1, _count)), MinTabWidth, Math.Clamp(_s.TabWidth, 100, 400));
@@ -160,13 +160,13 @@ public sealed partial class DeviceTabStrip : Grid
     private void Resize()
     {
         foreach (var cell in _row.Children.OfType<HandGrid>()) if (cell != _newTab) cell.Width = TabWidth;
-        _scroll.MaxWidth = Math.Max(0, ActualWidth - 56); // место, за которое тянут окно
+        _scroll.MaxWidth = Math.Max(0, ActualWidth - 56); // room for dragging the window
         LayoutChanged?.Invoke();
     }
 
     public void Show(DeviceTabs device)
     {
-        // Синхронизация сообщает о себе раз в минуту: то же самое не перестраиваем — подсветка под курсором не мигает.
+        // Sync reports once a minute: the same content is not rebuilt — the highlight under the cursor does not flicker.
         var key = device.DeviceId + "|" + _own.RowHeight + "|" + _s.TabTextSize + "|" + string.Join("|", device.Tabs.Select(t => t.Id + t.Url + t.Title));
         if (key == _shown) return;
         _shown = key;
@@ -204,7 +204,7 @@ public sealed partial class DeviceTabStrip : Grid
         };
         SetColumn(title, 1);
         row.Children.Add(title);
-        // Без Id (на том устройстве старая версия) закрыть вкладку издалека нельзя.
+        // Without an Id (old version on that device) the tab cannot be closed remotely.
         if (tab.Id != null)
         {
             var close = Look.IconButton("\uE711", 22, 22, 8.5, "", () => Closed?.Invoke(tab),

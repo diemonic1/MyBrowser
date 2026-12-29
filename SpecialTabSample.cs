@@ -9,8 +9,8 @@ using Color = Windows.UI.Color;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Предпросмотр особых вкладок в «Настройки → Вкладки»: инкогнито и другой профиль, открытая и нет, одна загружается.
-/// Показывает и остальные настройки вида вкладок — высоту, закругление, размер иконок, цвета.
+/// Preview of special tabs in "Settings → Tabs": incognito and another profile, open and not, one loading.
+/// Also shows the other tab look settings: height, rounding, icon size, colors.
 /// </summary>
 internal sealed class SpecialTabSample : Grid
 {
@@ -18,7 +18,7 @@ internal sealed class SpecialTabSample : Grid
 
     private readonly List<Cell> _cells = [];
 
-    /// <param name="other">Чей значок показать; null — других профилей нет, берётся выдуманный.</param>
+    /// <param name="other">Whose icon to show; null: there are no other profiles, a made-up one is taken.</param>
     public SpecialTabSample(ProfileInfo? other)
     {
         CornerRadius = new CornerRadius(8);
@@ -77,7 +77,7 @@ internal sealed class SpecialTabSample : Grid
     {
         Background = new SolidColorBrush(ColorText.Parse(s.FrameColor, Look.Bar));
         var (height, radius, icon) = (TabStrip.HeightOf(s), TabStrip.RadiusOf(s), TabStrip.IconOf(s));
-        var width = Math.Clamp(s.TabWidth, 100, 230) - 6; // две в ряд помещаются в окно обычной ширины
+        var width = Math.Clamp(s.TabWidth, 100, 230) - 6; // two in a row fit in a window of ordinary width
         foreach (var c in _cells)
         {
             (c.Box.Width, c.Box.Height) = (width, height);

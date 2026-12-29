@@ -3,10 +3,10 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace MyBrowser.Next;
 
-/// <summary>Галочка расширения «Разрешить в режиме инкогнито» с пояснением под ней: в окне «О расширении» и в настройках.</summary>
+/// <summary>The extension checkbox "Allow in incognito" with an explanation under it: in "About extension" and in settings.</summary>
 internal static class IncognitoCheck
 {
-    /// <param name="about">Объяснить, что галочка значит (в настройках это написано один раз под списком).</param>
+    /// <param name="about">Explain what the checkbox means (in settings it is written once under the list).</param>
     public static StackPanel Create(ExtensionEntry e, bool about)
     {
         var note = new TextBlock

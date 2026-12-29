@@ -6,7 +6,7 @@ namespace MyBrowser.Next;
 
 public enum TranslateState
 {
-    /// <summary>Страница на языке системы, язык не определён или переводить нечего — кнопки нет.</summary>
+    /// <summary>The page is in the system language, the language is unknown or there is nothing to translate: no button.</summary>
     None,
     Offered,
     Working,
@@ -15,17 +15,17 @@ public enum TranslateState
 }
 
 /// <summary>
-/// Перевод страницы одной вкладки. Язык определяется на компьютере (<see cref="PageLanguage"/>); в переводчик текст уходит
-/// только после нажатия «Перевести» и только тот, что показан на экране или рядом (остальное — по мере прокрутки).
-/// Скрипт (Core/Translation/page-translate.js) работает в отдельном «мире» страницы через DevTools: сайт его не видит,
-/// его запреты (CSP) не мешают, а запросы к переводчику шлёт сама программа.
+/// Translation of one tab's page. The language is detected on the computer (<see cref="PageLanguage"/>); text goes to the translator
+/// only after "Translate" is pressed, and only what is shown on screen or nearby (the rest as you scroll).
+/// The script (Core/Translation/page-translate.js) runs in a separate "world" of the page via DevTools: the site does not see it,
+/// its restrictions (CSP) do not interfere, and the program itself sends the requests to the translator.
 /// </summary>
 public sealed class PageTranslation
 {
     private static readonly IPageTranslator Translator = new GoogleTranslator();
     private static readonly string Script = LoadScript();
 
-    /// <summary>Языки в списке кнопки (язык системы программа ставит первым).</summary>
+    /// <summary>Languages in the button's list (the program puts the system language first).</summary>
     public static readonly IReadOnlyList<(string Code, string Name)> Languages =
     [
         ("ru", L.T("languages.ru")), ("en", L.T("languages.en")), ("uk", L.T("languages.uk")), ("be", L.T("languages.be")), ("kk", L.T("languages.kk")), ("de", L.T("languages.de")),
@@ -33,7 +33,7 @@ public sealed class PageTranslation
         ("tr", L.T("languages.tr")), ("zh", L.T("languages.zh")), ("ja", L.T("languages.ja")), ("ko", L.T("languages.ko")),
     ];
 
-    /// <summary>Название языка по-русски; которого нет в списке — от Windows.</summary>
+    /// <summary>Language name; for one not in the list, from Windows.</summary>
     public static string NameOf(string code)
     {
         if (code.Length == 0) return L.T("translate.page_language");
@@ -44,16 +44,16 @@ public sealed class PageTranslation
     private readonly CoreWebView2 _cw;
     private readonly Dictionary<string, string[]> _cache = new();
     private CancellationTokenSource? _run;
-    private int _page; // растёт с каждой новой страницей: ответы для прежней выбрасываются
+    private int _page; // grows with each new page: replies for the previous one are dropped
 
     public TranslateState State { get; private set; }
-    /// <summary>Язык страницы.</summary>
+    /// <summary>Page language.</summary>
     public string From { get; private set; } = "";
     public string To { get; private set; } = PageLanguage.Own;
-    /// <summary>На странице сейчас есть переведённый текст (и тогда, когда продолжить перевод не удалось).</summary>
+    /// <summary>There is translated text on the page now (also when continuing the translation failed).</summary>
     public bool HasTranslated { get; private set; }
 
-    /// <summary>Сменилось состояние — обновить кнопку.</summary>
+    /// <summary>The state changed: update the button.</summary>
     public event Action? Changed;
 
     public PageTranslation(CoreWebView2 cw)
@@ -63,10 +63,10 @@ public sealed class PageTranslation
         cw.SourceChanged += (_, e) =>
         {
             if (e.IsNewDocument) Reset();
-            else DetectLater(1200); // одностраничный сайт открыл другой раздел без загрузки
+            else DetectLater(1200); // a single-page site opened another section without loading
         };
         cw.DOMContentLoaded += (_, _) => DetectLater(0);
-        // Многие сайты рисуют текст скриптом уже после загрузки.
+        // Many sites draw text by script after loading.
         cw.NavigationCompleted += (_, e) => { if (e.IsSuccess) { DetectLater(300); DetectLater(2500); } };
     }
 
@@ -88,7 +88,7 @@ public sealed class PageTranslation
         Changed?.Invoke();
     }
 
-    // ───────────────────────────── язык страницы ─────────────────────────────
+    // ───────────────────────────── page language ─────────────────────────────
 
     private async void DetectLater(int delay)
     {
@@ -98,7 +98,7 @@ public sealed class PageTranslation
             if (delay > 0) await Task.Delay(delay);
             if (!Idle(page) || !_cw.Source.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return;
             var world = await PrepareAsync();
-            if (!Idle(page)) return; // уже нажали «Перевести» — страницу не трогать
+            if (!Idle(page)) return; // "Translate" was already pressed, leave the page alone
             using var doc = JsonDocument.Parse(await EvalAsync(world, "__mbTranslate.sample()"));
             var root = doc.RootElement;
             string? lang = null;
@@ -112,14 +112,14 @@ public sealed class PageTranslation
             From = lang ?? "";
             Set(lang != null ? TranslateState.Offered : TranslateState.None);
         }
-        catch { /* страница ушла или закрыта */ }
+        catch { /* the page is gone or closed */ }
     }
 
     private bool Idle(int page) => page == _page && State is (TranslateState.None or TranslateState.Offered);
 
-    // ───────────────────────────── перевод ─────────────────────────────
+    // ───────────────────────────── translation ─────────────────────────────
 
-    /// <summary>Переводит страницу и дальше следит за ней: прокрутка, подгрузка, новые сообщения.</summary>
+    /// <summary>Translates the page and keeps watching it: scrolling, lazy loading, new messages.</summary>
     public async void Translate(string to)
     {
         _run?.Cancel();
@@ -132,7 +132,7 @@ public sealed class PageTranslation
             var world = await PrepareAsync();
             if (run.IsCancellationRequested) return;
             await EvalAsync(world, "__mbTranslate.start()");
-            using var slots = new SemaphoreSlim(3); // не больше трёх запросов сразу
+            using var slots = new SemaphoreSlim(3); // at most three requests at once
             while (!run.IsCancellationRequested)
             {
                 await slots.WaitAsync(run.Token);
@@ -171,38 +171,38 @@ public sealed class PageTranslation
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Fail(run, ex); }
-        finally { try { slots.Release(); } catch (ObjectDisposedException) { /* перевод уже закончен */ } }
+        finally { try { slots.Release(); } catch (ObjectDisposedException) { /* translation already finished */ } }
     }
 
-    /// <summary>Переводчик отказал: новых запросов нет, переведённое остаётся, на кнопке — «Повторить».</summary>
+    /// <summary>The translator refused: no new requests, what is translated stays, the button shows "Retry".</summary>
     private async void Fail(CancellationTokenSource run, Exception ex)
     {
-        // Со страницы ушли — её «мира» больше нет, и движок отвечает «параметр задан неверно» раньше, чем говорит о новой странице (Reset).
-        // Подождать эту весть: придёт — перевод просто отменён, нет — это настоящая ошибка.
+        // The page was left: its "world" is gone and the engine replies "the parameter is incorrect" before it reports the new page (Reset).
+        // Wait for that news: if it comes, the translation is simply cancelled; if not, it is a real error.
         if (ex is ArgumentException) await Task.Delay(1000);
-        if (run.IsCancellationRequested || run != _run) return; // страница сменилась или показали оригинал
+        if (run.IsCancellationRequested || run != _run) return; // the page changed or the original was shown
         run.Cancel();
         Journal.Log(ex);
         Set(TranslateState.Failed);
     }
 
-    /// <summary>Возвращает странице её текст.</summary>
+    /// <summary>Gives the page its text back.</summary>
     public async void ShowOriginal()
     {
         _run?.Cancel();
         _run = null;
         To = PageLanguage.Own;
         HasTranslated = false;
-        // Язык не определён (перевод начали из меню страницы) — предлагать кнопкой нечего.
+        // Language unknown (translation started from the page menu): nothing to offer with the button.
         Set(From.Length > 0 ? TranslateState.Offered : TranslateState.None);
         try { await EvalAsync(await PrepareAsync(), "__mbTranslate.restore()"); }
-        catch (ArgumentException) { /* страницы, которой возвращали текст, уже нет */ }
+        catch (ArgumentException) { /* the page whose text was being restored is gone */ }
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    // ───────────────────────────── скрипт в отдельном «мире» страницы ─────────────────────────────
+    // ───────────────────────────── script in a separate page "world" ─────────────────────────────
 
-    /// <summary>Создаёт «мир» (повторно — тот же самый, пока страница та же) и ставит в него скрипт; возвращает его номер.</summary>
+    /// <summary>Creates the "world" (again: the same one while the page is the same) and puts the script in it; returns its id.</summary>
     private async Task<int> PrepareAsync()
     {
         using var tree = JsonDocument.Parse(await _cw.CallDevToolsProtocolMethodAsync("Page.getFrameTree", "{}"));
@@ -214,12 +214,12 @@ public sealed class PageTranslation
         return world;
     }
 
-    /// <summary>Выполняет выражение и ждёт его обещание; ответ — строка (пустая, если вернулось не строковое).</summary>
+    /// <summary>Evaluates an expression and awaits its promise; the reply is a string (empty if a non-string was returned).</summary>
     private async Task<string> EvalAsync(int world, string expression)
     {
         using var doc = JsonDocument.Parse(await _cw.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
             JsonSerializer.Serialize(new { expression, contextId = world, awaitPromise = true, returnByValue = true })));
-        if (doc.RootElement.TryGetProperty("exceptionDetails", out var error)) throw new InvalidOperationException("Скрипт перевода: " + error);
+        if (doc.RootElement.TryGetProperty("exceptionDetails", out var error)) throw new InvalidOperationException("Translation script: " + error);
         return doc.RootElement.GetProperty("result").TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
     }
 

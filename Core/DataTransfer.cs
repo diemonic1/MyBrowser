@@ -8,17 +8,17 @@ using System.Text.Json.Nodes;
 namespace MyBrowser;
 
 /// <summary>
-/// Экспорт и импорт ВСЕХ данных пользователя одним zip-файлом: настройки, приложения, иконки, история уведомлений
-/// (папка Store.Dir) и профиль браузера — входы в аккаунты, cookie, данные сайтов (папка Store.WebDataDir).
+/// Export and import of ALL user data as a single zip file: settings, apps, icons, notification history
+/// (the Store.Dir folder) and the browser profile: account logins, cookies, site data (the Store.WebDataDir folder).
 ///
-/// Всё, что программа хранит о пользователе, должно лежать в одной из этих двух папок — тогда оно само попадёт
-/// в экспорт. Кэши браузера не сохраняются: они большие и восстанавливаются сами.
+/// Everything the program keeps about the user must live in one of these two folders, then it gets into
+/// the export by itself. Browser caches are not saved: they are large and restore themselves.
 ///
-/// Профиль браузера нельзя копировать, пока браузер работает (файлы заняты, часть данных ещё в памяти),
-/// поэтому экспорт и импорт делает отдельный запуск программы (<c>--export</c> / <c>--import</c>) после того,
-/// как прежний штатно закрылся. Cookie в профиле зашифрованы ключом, привязанным к учётной записи Windows;
-/// чтобы входы работали на другом компьютере, ключ кладётся в архив в открытом виде и при импорте
-/// снова шифруется для нового пользователя. Поэтому архив надо беречь как пароль.
+/// The browser profile cannot be copied while the browser is running (files are busy, some data is still in memory),
+/// so export and import are done by a separate run of the program (<c>--export</c> / <c>--import</c>) after
+/// the previous one has closed properly. Cookies in the profile are encrypted with a key bound to the Windows account;
+/// for logins to work on another computer, the key is put into the archive in clear form and on import
+/// is encrypted again for the new user. So the archive must be guarded like a password.
 /// </summary>
 public static class DataTransfer
 {
@@ -27,22 +27,22 @@ public static class DataTransfer
     private const string ManifestName = "manifest.json";
     private const int Format = 2;
 
-    /// <summary>Папки и файлы браузера, которые не нужны в архиве: кэши, отчёты о сбоях, служебные блокировки.</summary>
+    /// <summary>Browser folders and files not needed in the archive: caches, crash reports, service locks.</summary>
     internal static readonly HashSet<string> SkipDirs = new(StringComparer.OrdinalIgnoreCase)
     {
         "Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "GraphiteDawnCache", "DawnCache",
         "DawnGraphiteCache", "DawnWebGPUCache", "GPUPersistentCache", "Crashpad", "component_crx_cache",
         "extensions_crx_cache", "Local Traces", "Safe Browsing", "optimization_guide_model_store",
-        "ErrorReports", // неотправленные отчёты об ошибках этого компьютера
-        "Shared Dictionary", // словари сжатия страниц — часть кэша, без него бесполезны
-        "ScriptCache", // скомпилированный код сервис-воркеров — пересобирается сам
+        "ErrorReports", // unsent error reports of this computer
+        "Shared Dictionary", // page compression dictionaries: part of the cache, useless without it
+        "ScriptCache", // compiled service worker code, rebuilt by itself
     };
 
     internal static readonly HashSet<string> SkipFiles = new(StringComparer.OrdinalIgnoreCase)
     {
         "lockfile", "BrowserMetrics-spare.pma",
-        OpenTrace.FileName, // замеры этого компьютера
-        "debug-input.log", // журнал мыши прежних версий: больше не пишется, но файл мог остаться
+        OpenTrace.FileName, // measurements of this computer
+        "debug-input.log", // mouse log of earlier versions: no longer written, but the file may remain
     };
 
     private sealed class Manifest
@@ -50,14 +50,14 @@ public static class DataTransfer
         public int Format { get; set; }
         public string App { get; set; } = "MyBrowser";
         public DateTime ExportedUtc { get; set; }
-        /// <summary>Ключ шифрования cookie (base64), уже расшифрованный из DPAPI.</summary>
+        /// <summary>Cookie encryption key (base64), already decrypted from DPAPI.</summary>
         public string? CookieKey { get; set; }
-        /// <summary>Формат 2: ключи cookie профилей без пароля — «папка движка относительно Store.WebDataDir» → ключ.
-        /// У профилей с паролем ключ лежит внутри их зашифрованного файла.</summary>
+        /// <summary>Format 2: cookie keys of profiles without a password: "engine folder relative to Store.WebDataDir" → key.
+        /// For password-protected profiles the key lies inside their encrypted file.</summary>
         public Dictionary<string, string>? CookieKeys { get; set; }
     }
 
-    /// <summary>Папки браузерного движка профилей без пароля (относительно Store.WebDataDir).</summary>
+    /// <summary>Browser engine folders of profiles without a password (relative to Store.WebDataDir).</summary>
     private static IEnumerable<string> PlainWebDirs()
     {
         yield return "WebView2";
@@ -70,7 +70,7 @@ public static class DataTransfer
     private static string LocalStateOf(string relativeDir) =>
         Path.Combine(Store.WebDataDir, relativeDir.Replace('/', Path.DirectorySeparatorChar), "EBWebView", "Local State");
 
-    /// <summary>Ждёт, пока браузерные движки всех профилей прежнего запуска отпустят свои папки (до <paramref name="timeout"/>).</summary>
+    /// <summary>Waits until the browser engines of all profiles of the previous run release their folders (up to <paramref name="timeout"/>).</summary>
     public static bool WaitForBrowserExit(TimeSpan timeout)
     {
         var until = DateTime.UtcNow + timeout;
@@ -83,7 +83,7 @@ public static class DataTransfer
         return true;
     }
 
-    /// <summary>Ждёт, пока браузерный движок отпустит файл блокировки своей папки.</summary>
+    /// <summary>Waits until the browser engine releases the lock file of its folder.</summary>
     public static bool WaitForBrowserExit(string lockFile, TimeSpan timeout)
     {
         var until = DateTime.UtcNow + timeout;
@@ -101,12 +101,12 @@ public static class DataTransfer
         }
     }
 
-    /// <summary>Сохраняет всё в архив. <paramref name="progress"/> получает (сколько байт уже сохранено, сколько всего).</summary>
+    /// <summary>Saves everything into the archive. <paramref name="progress"/> receives (bytes saved so far, total bytes).</summary>
     public static void Export(string zipPath, Action<long, long>? progress = null)
     {
         var tmp = zipPath + ".part";
         if (File.Exists(tmp)) File.Delete(tmp);
-        // Сначала список файлов — чтобы показывать, сколько осталось.
+        // The file list comes first, to show how much is left.
         var files = new List<(string File, string Entry, long Size)>();
         CollectFiles(files, Store.Dir, RoamingPrefix, browser: false);
         CollectFiles(files, Store.WebDataDir, LocalPrefix, browser: true);
@@ -122,7 +122,7 @@ public static class DataTransfer
                 try
                 {
                     using var src = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    // «Быстрое» сжатие: в разы быстрее «оптимального», а данные сайтов и так в основном уже сжаты.
+                    // "Fastest" compression: several times faster than "optimal", and site data is mostly compressed already.
                     var fileEntry = zip.CreateEntry(entryName, CompressionLevel.Fastest);
                     fileEntry.LastWriteTime = File.GetLastWriteTime(file);
                     using var dst = fileEntry.Open();
@@ -138,7 +138,7 @@ public static class DataTransfer
                         }
                     }
                 }
-                catch (IOException ex) { Journal.Log(ex); }   // занятый файл пропускаем, остальное сохраняем
+                catch (IOException ex) { Journal.Log(ex); }   // a busy file is skipped, the rest is saved
             }
             progress?.Invoke(total, total);
             var keys = new Dictionary<string, string>();
@@ -154,8 +154,8 @@ public static class DataTransfer
     }
 
     /// <summary>
-    /// Заменяет все данные содержимым архива. Прежние данные не удаляются, а переносятся в папки
-    /// «…before-import-дата» рядом; если импорт сорвался — возвращаются на место. Возвращает путь к копии прежних данных.
+    /// Replaces all data with the content of the archive. The old data is not deleted but moved to folders
+    /// "…before-import-date" alongside; if the import fails, it is put back. Returns the path to the copy of the old data.
     /// </summary>
     public static string Import(string zipPath)
     {
@@ -169,7 +169,7 @@ public static class DataTransfer
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         var roamingBackup = Store.Dir + ".before-import-" + stamp;
         var localBackup = Store.WebDataDir + ".before-import-" + stamp;
-        // Что было до импорта: папки, которых не было, после неудачи просто убираются; отложенные — возвращаются.
+        // What existed before the import: folders that did not exist are simply removed after a failure; set-aside ones are returned.
         var existed = new[] { Directory.Exists(Store.Dir), Directory.Exists(Store.WebDataDir) };
         var moved = new List<(string Dir, string Backup)>();
         try
@@ -194,13 +194,13 @@ public static class DataTransfer
         }
         catch (Exception ex)
         {
-            // Возвращаем всё как было. Папку удаляем, только если её содержимое — от импорта: она была отложена или её не было.
+            // Put everything back as it was. A folder is deleted only if its content comes from the import: it was set aside or did not exist.
             var problems = new List<string>();
             var dirs = new[] { Store.Dir, Store.WebDataDir };
             for (var i = 0; i < dirs.Length; i++)
             {
                 var backup = moved.FirstOrDefault(m => m.Dir == dirs[i]).Backup;
-                if (backup == null && existed[i]) continue; // не отложена — это прежние данные, не трогаем
+                if (backup == null && existed[i]) continue; // not set aside, so this is the old data, leave it alone
                 if (!Retry(() => { if (Directory.Exists(dirs[i])) Directory.Delete(dirs[i], recursive: true); }))
                 {
                     problems.Add(dirs[i]);
@@ -215,7 +215,7 @@ public static class DataTransfer
         return moved.Count > 0 && moved[0].Dir == Store.Dir ? roamingBackup : localBackup;
     }
 
-    /// <summary>Повторяет действие с файлами, пока его не перестанут блокировать (до ~5 с). false — так и не вышло.</summary>
+    /// <summary>Repeats a file operation until it stops being blocked (up to ~5 s). false: never succeeded.</summary>
     private static bool Retry(Action action)
     {
         for (var attempt = 1; ; attempt++)
@@ -229,7 +229,7 @@ public static class DataTransfer
         }
     }
 
-    // ───────────────────────────── внутреннее ─────────────────────────────
+    // ───────────────────────────── internal ─────────────────────────────
 
     private static void CollectFiles(List<(string File, string Entry, long Size)> files, string root, string prefix, bool browser)
     {
@@ -244,15 +244,15 @@ public static class DataTransfer
             {
                 var name = Path.GetFileName(sub);
                 if (browser && SkipDirs.Contains(name)) continue;
-                // Профили старых версий (у каждого приложения был свой) больше не используются.
+                // Profiles of old versions (each app had its own) are no longer used.
                 if (browser && name.StartsWith("WV2Profile_s_", StringComparison.OrdinalIgnoreCase)) continue;
-                // Копии данных, отложенные прошлым импортом.
+                // Data copies set aside by a previous import.
                 if (name.Contains(".before-import-")) continue;
-                // Рабочие папки открытых профилей с паролем: при экспорте программа закрыта, и они уже запечатаны.
+                // Work folders of opened password-protected profiles: during export the program is closed and they are already sealed.
                 if (browser && name.StartsWith(ProfileStore.WorkPrefix) && Path.GetFileName(dir) == "Profiles") continue;
-                // Папки инкогнито: если остались после сбоя, их данных нет ни в одном профиле.
+                // Incognito folders: if left over after a crash, their data belongs to no profile.
                 if (browser && dir == rootFull && name.Equals(IncognitoFolders.RootName, StringComparison.OrdinalIgnoreCase)) continue;
-                // Уже запечатанные папки, которые не успели удалиться.
+                // Already sealed folders that were not deleted in time.
                 if (browser && name.StartsWith(ProfileVault.SealedPrefix) && Path.GetFileName(dir) == "Profiles") continue;
                 pending.Push(sub);
             }

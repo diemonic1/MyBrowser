@@ -7,9 +7,9 @@ using Microsoft.UI.Xaml.Media;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Автообновление вкладки: в меню вкладки «Обновлять автоматически» → 5 с … 5 мин (галочка у выбранного, повторный
-/// щелчок выключает). Пока включено, справа от кнопки «Обновить» виден обратный отсчёт открытой вкладки; щелчок по
-/// нему выключает автообновление. (Порт MainWindow.AutoReload WPF-версии.)
+/// Tab auto-reload: the tab menu "Reload automatically" → 5 s … 5 min (the chosen one is checked, clicking it
+/// again turns it off). While on, a countdown for the open tab shows right of the reload button; clicking it
+/// turns auto-reload off. (Port of MainWindow.AutoReload of the WPF version.)
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -23,7 +23,7 @@ public sealed partial class MainWindow
     private Grid _autoReloadButton = null!;
     private TextBlock _autoReloadText = null!;
 
-    /// <summary>Кнопка «Обновить» вместе с отсчётом автообновления справа от неё (зовётся из BuildToolbar).</summary>
+    /// <summary>The reload button with the auto-reload countdown to its right (called from BuildToolbar).</summary>
     private void WrapReloadButton(Grid bar)
     {
         bar.Children.Remove(_reload);
@@ -46,20 +46,20 @@ public sealed partial class MainWindow
         bar.Children.Add(cell);
     }
 
-    /// <summary>Пункт «Обновлять автоматически» в меню вкладки: открывает второе меню с промежутками.</summary>
+    /// <summary>The "Reload automatically" item of the tab menu: opens a second menu with the intervals.</summary>
     private Look.MenuItem AutoReloadMenuItem(BrowserTab tab) => AutoReloadMenuItem(tab.AutoReloadSeconds, s => SetAutoReload(tab, s));
 
-    /// <summary>Тот же пункт для вкладки и для отдельного окна приложения (<see cref="SiteWindow"/>): <paramref name="set"/> получает промежуток, 0 — выключить.</summary>
+    /// <summary>The same item for a tab and for a separate app window (<see cref="SiteWindow"/>): <paramref name="set"/> receives the interval, 0 — turn off.</summary>
     internal static Look.MenuItem AutoReloadMenuItem(int current, Action<int> set)
     {
-        // Подменю — выбор промежутка: общее подменю Look.Menu (наведение или щелчок открывают его, наведение на
-        // другой пункт закрывает; меню вкладки при этом продолжает откликаться на курсор).
+        // Submenu — the interval choice: the shared Look.Menu submenu (hover or click opens it, hovering
+        // another item closes it; the tab menu keeps responding to the cursor meanwhile).
         var choices = AutoReloadChoices.Select(c =>
             new Look.MenuItem(c.Text, current == c.Seconds, () => set(current == c.Seconds ? 0 : c.Seconds))).ToList();
         return new(L.T("auto_reload.menu"), false, () => { }) { Glyph = "\uE72C", Sub = choices };
     }
 
-    /// <summary>Включает автообновление вкладки с заданным промежутком (0 — выключает).</summary>
+    /// <summary>Turns on tab auto-reload with the given interval (0 — turns it off).</summary>
     private void SetAutoReload(BrowserTab tab, int seconds)
     {
         tab.AutoReloadSeconds = seconds;
@@ -86,7 +86,7 @@ public sealed partial class MainWindow
                 any = true;
                 if (now < t.AutoReloadAtUtc) continue;
                 t.AutoReloadAtUtc = now.AddSeconds(t.AutoReloadSeconds);
-                try { t.View.CoreWebView2?.Reload(); } // вкладка без страницы движка (ещё не открывали) просто ждёт
+                try { t.View.CoreWebView2?.Reload(); } // a tab with no engine page (not opened yet) just waits
                 catch (Exception ex) { Journal.Log(ex); }
             }
             UpdateAutoReloadLabel();
@@ -95,14 +95,14 @@ public sealed partial class MainWindow
         return timer;
     }
 
-    /// <summary>Сколько осталось до обновления: «0:27».</summary>
+    /// <summary>Time left until reload: "0:27".</summary>
     internal static string AutoReloadLeft(DateTime atUtc)
     {
         var left = Math.Max(0, (int)Math.Ceiling((atUtc - DateTime.UtcNow).TotalSeconds));
         return $"{left / 60}:{left % 60:00}";
     }
 
-    /// <summary>Отсчёт до обновления открытой вкладки справа от кнопки «Обновить».</summary>
+    /// <summary>Countdown to the reload of the open tab, right of the reload button.</summary>
     private void UpdateAutoReloadLabel()
     {
         if (_autoReloadButton == null) return;

@@ -11,7 +11,7 @@ public sealed class LocalizationTests : IDisposable
     public void Dispose() => L.Use("ru");
 
     [Fact]
-    public void Чего_нет_в_языке_берётся_из_английского_потом_из_русского()
+    public void What_a_language_lacks_is_taken_from_English_then_from_Russian()
     {
         Language("ru", """{ "@language": "Русский", "a.one": "раз", "a.two": "два", "a.three": "три" }""");
         Language("en", """{ "@language": "English", "a.one": "one", "a.two": "two" }""");
@@ -22,10 +22,10 @@ public sealed class LocalizationTests : IDisposable
 
     [Theory]
     [InlineData("ru", "ru"), InlineData("pt-BR", "pt"), InlineData("zh-Hans", "zh-CN"), InlineData("zh-Hant", "zh-TW"), InlineData("zh-TW", "zh-TW")]
-    public void Код_языка_для_внешних_сервисов(string code, string web) => Assert.Equal(web, Languages.Web(code));
+    public void Language_code_for_external_services(string code, string web) => Assert.Equal(web, Languages.Web(code));
 
     [Fact]
-    public void Подстановка_по_именам_за_один_проход()
+    public void Substitution_by_names_in_one_pass()
     {
         Language("ru", """{ "a.text": "{who} и {what}, {unknown}; {who}" }""");
         L.Use("ru", _folder);
@@ -34,19 +34,19 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
-    public void Форму_числа_выбирают_правила_языка_текста()
+    public void Plural_form_is_chosen_by_the_rules_of_the_text_language()
     {
         Language("ru", """{ "a.tabs": { "one": "{count} вкладка", "few": "{count} вкладки", "many": "{count} вкладок", "other": "{count} вкладки" }, "b.files": { "one": "{count} файл", "few": "{count} файла", "many": "{count} файлов", "other": "{count} файла" } }""");
         Language("en", """{ "a.tabs": { "one": "{count} tab", "other": "{count} tabs" } }""");
         L.Use("en", _folder);
         Assert.Equal(["1 tab", "2 tabs", "21 tabs"], new[] { 1, 2, 21 }.Select(n => L.T("a.tabs", ("count", n))));
-        Assert.Equal("21 файл", L.T("b.files", ("count", 21))); // текст русский — и правило русское
+        Assert.Equal("21 файл", L.T("b.files", ("count", 21))); // the text is Russian, so the rule is Russian
         L.Use("ru", _folder);
         Assert.Equal(["1 вкладка", "3 вкладки", "11 вкладок", "101 вкладка"], new[] { 1, 3, 11, 101 }.Select(n => L.T("a.tabs", ("count", n))));
     }
 
     [Fact]
-    public void Нет_нужной_формы_берётся_общая_а_нет_и_её_любая()
+    public void Missing_form_falls_back_to_the_general_one_and_then_to_any()
     {
         Language("ru", """{ "a.x": { "one": "один", "other": "прочие" }, "a.y": { "many": "много" } }""");
         L.Use("ru", _folder);
@@ -71,7 +71,7 @@ public sealed class LocalizationTests : IDisposable
     [InlineData("ar", 5, "few")]
     [InlineData("ja", 1, "other")]
     [InlineData("tr", 1, "one")]
-    public void Правила_чисел(string language, long count, string category) => Assert.Equal(category, PluralRules.Category(language, count));
+    public void Plural_rules(string language, long count, string category) => Assert.Equal(category, PluralRules.Category(language, count));
 
     [Theory]
     [InlineData("pt-BR", "pt-BR")]
@@ -80,28 +80,28 @@ public sealed class LocalizationTests : IDisposable
     [InlineData("zh-Hans-CN", "zh-Hans")]
     [InlineData("zh-CN", "zh-Hans")]
     [InlineData("de-AT", "de")]
-    [InlineData("es-MX", "es-419")] // другого испанского нет
+    [InlineData("es-MX", "es-419")] // there is no other Spanish
     [InlineData("nb-NO", "no")]
     [InlineData("xx", null)]
-    public void Язык_системы_находит_файл(string system, string? file) =>
+    public void System_language_finds_a_file(string system, string? file) =>
         Assert.Equal(file, Languages.Match([system], ["de", "en", "es-419", "no", "pt", "pt-BR", "ru", "zh-Hans", "zh-Hant"]));
 
     [Fact]
-    public void Как_в_системе_берётся_первый_подходящий_а_без_него_английский()
+    public void Same_as_system_takes_the_first_suitable_and_English_without_it()
     {
         Language("ru", """{ "a.x": "ру" }""");
         Language("de", """{ "a.x": "де" }""");
         L.Use(L.Auto, _folder, "fr-FR", "de-CH", "ru-RU");
         Assert.Equal("de", L.Code);
         L.Use(L.Auto, _folder, "fr-FR");
-        Assert.Equal("ru", L.Code); // английского файла нет — русский
+        Assert.Equal("ru", L.Code); // there is no English file — Russian
         Language("en", """{ "a.x": "en" }""");
         L.Use(L.Auto, _folder, "fr-FR");
         Assert.Equal("en", L.Code);
     }
 
     [Fact]
-    public void Выбранный_язык_без_файла_работает_как_в_системе()
+    public void Chosen_language_without_a_file_works_as_same_as_system()
     {
         Language("ru", """{ "a.x": "ру" }""");
         Language("de", """{ "a.x": "де" }""");
@@ -110,7 +110,7 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
-    public void Испорченный_файл_и_строка_не_того_вида_не_мешают()
+    public void Broken_file_and_a_string_of_the_wrong_kind_do_not_interfere()
     {
         Language("ru", """{ "a.x": "ру", "a.y": "у" }""");
         Language("de", "{ \"a.x\": ");
@@ -123,7 +123,7 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
-    public void Новый_файл_сам_появляется_в_списке_языков()
+    public void New_file_appears_in_the_language_list_by_itself()
     {
         Language("ru", """{ "@language": "Русский" }""");
         File.WriteAllText(Path.Combine(_folder, "notes.json"), """{ "a.x": "note" }""");
@@ -135,7 +135,7 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
-    public void Настройка_хранится_отдельно_от_синхронизируемых()
+    public void Setting_is_stored_apart_from_the_synced_ones()
     {
         TestData.ClearStore();
         Assert.Equal(L.Auto, L.Setting);
@@ -146,7 +146,7 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
-    public void Тексты_для_страниц_не_ломают_скрипт()
+    public void Texts_for_pages_do_not_break_the_script()
     {
         Language("ru", """{ "p.a": "</script>\"'\\ \u2028 & {x}", "p.b": { "one": "1", "few": "2", "many": "5", "other": "2" }, "q.c": "нет" }""");
         L.Use("ru", _folder);
@@ -163,7 +163,7 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
-    public void Место_для_ссылки_делит_текст_на_части()
+    public void Link_placeholder_splits_the_text_into_parts()
     {
         Language("ru", """{ "a.x": "до {link} после" }""");
         L.Use("ru", _folder);
@@ -171,7 +171,7 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
-    public void Файл_языка_ищется_по_той_же_очереди()
+    public void Language_file_is_looked_up_in_the_same_order()
     {
         Language("ru", "{}");
         Language("de", """{ "a.x": "x" }""");
@@ -183,7 +183,7 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
-    public void Даты_по_языку_интерфейса()
+    public void Dates_follow_the_interface_language()
     {
         var day = new DateTime(2026, 9, 3, 14, 5, 6);
         Assert.Equal("3 сентября, четверг", L.Date(day, "d MMMM, dddd"));
@@ -195,17 +195,17 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
-    public void Старые_записи_журнала_синхронизации_читаются()
+    public void Old_sync_log_entries_are_read()
     {
         var report = new SyncReport { Sent = { ["закладки"] = 2, ["bookmarks"] = 3, ["tabs"] = 1 } };
         Assert.Equal("Отправлено: вкладки — 1, закладки — 5", Assert.Single(report.Lines()));
     }
 
     [Fact]
-    public void Список_расширений_читается_на_любом_языке()
+    public void Extension_list_is_read_in_any_language()
     {
         const string id = "abcdefghijklmnopabcdefghijklmnop";
-        ExtensionListFile.Item[] items = [new("Имя", "1.0", false, id, null)];
+        ExtensionListFile.Item[] items = [new("Name", "1.0", false, id, null)];
         Assert.Contains("выключено", ExtensionListFile.Write(items, DateTime.Now));
         Language("de", """{ "a.x": "x" }""");
         L.Use("de", _folder);
@@ -216,7 +216,7 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
-    public void Большое_число_с_разделителями_и_формой_слова()
+    public void Big_number_with_separators_and_the_word_form()
     {
         Language("en", """{ "a.hint": { "one": "{count} request", "other": "{count} requests" }, "a.text": "All: {count}." }""");
         L.Use("en", _folder);
@@ -229,7 +229,7 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
-    public void Часы_по_русски_всегда_24_часовые_а_иначе_как_принято_в_языке()
+    public void Clock_in_Russian_is_always_24_hour_and_otherwise_as_customary_in_the_language()
     {
         foreach (var code in new[] { "ru", "en", "de" }) Language(code, """{ "a.x": "x" }""");
         var before = CultureInfo.CurrentCulture;
@@ -244,7 +244,7 @@ public sealed class LocalizationTests : IDisposable
             Assert.False(L.Is24Hour);
             L.Use("de", _folder);
             Assert.True(L.Is24Hour);
-            // Язык системы тот же — действует то, что человек выбрал в Windows.
+            // The system language is the same — what the person chose in Windows applies.
             var own = (CultureInfo)CultureInfo.GetCultureInfo("en-US").Clone();
             own.DateTimeFormat.ShortTimePattern = "HH:mm";
             CultureInfo.CurrentCulture = own;
@@ -256,8 +256,8 @@ public sealed class LocalizationTests : IDisposable
 
     [Theory]
     [InlineData("doesn't", "Sync doesn’t make these requests."), InlineData("doesn’t", "It doesn't"), InlineData("ещЕ", "Еще раз"), InlineData("make  SYNC", "Sync doesn’t make these requests.")]
-    public void Поиск_не_различает_апострофы_и_ё(string query, string text) => Assert.True(SearchText.Matches(text, SearchText.Words(query)));
+    public void Search_does_not_distinguish_apostrophes_and_yo(string query, string text) => Assert.True(SearchText.Matches(text, SearchText.Words(query)));
 
     [Fact]
-    public void Поиск_требует_все_слова() => Assert.False(SearchText.Matches("Sync doesn’t make", SearchText.Words("sync don't")));
+    public void Search_requires_all_words() => Assert.False(SearchText.Matches("Sync doesn’t make", SearchText.Words("sync don't")));
 }

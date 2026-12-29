@@ -8,12 +8,12 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Окна, нужные настройкам.
+// Dialogs needed by settings.
 public sealed partial class DialogHost
 {
     /// <summary>
-    /// Окно «Кнопка поиска» (как SearchButtonDialog WPF-версии): название, подсказка, адрес поиска и иконка.
-    /// Возвращает изменённую копию или null, если закрыли без «Сохранить».
+    /// "Search button" dialog (like SearchButtonDialog of the WPF version): name, tooltip, search address and icon.
+    /// Returns the changed copy, or null if closed without "Save".
     /// </summary>
     public Task<SearchButton?> SearchButtonEdit(SearchButton button, bool isNew, Func<Task<string?>> pickIcon)
     {

@@ -2,7 +2,7 @@ using System.Net;
 
 namespace MyBrowser.UnitTests;
 
-/// <summary>Строка адреса: что считается адресом, что — поиском, что — локальной сетью.</summary>
+/// <summary>The address bar: what counts as an address, as a search, as a local network.</summary>
 public class AddressTests
 {
     [Theory]
@@ -18,7 +18,7 @@ public class AddressTests
     [InlineData("example.com/ что это", null)]
     [InlineData("ftp://example.com", null)]
     [InlineData("javascript://example.com", null)]
-    public void Адрес_сайта(string typed, string? expected) => Assert.Equal(expected, UrlUtil.TryNormalizeSite(typed));
+    public void Site_address(string typed, string? expected) => Assert.Equal(expected, UrlUtil.TryNormalizeSite(typed));
 
     [Theory]
     [InlineData("example.com", "https://example.com/")]
@@ -32,7 +32,7 @@ public class AddressTests
     [InlineData(@"\\server\share\a.html", "file://server/share/a.html")]
     [InlineData("c: что это", "https://www.google.com/search?q=c%3A%20%D1%87%D1%82%D0%BE%20%D1%8D%D1%82%D0%BE")]
     [InlineData("chrome-extension://abc/page.html", "chrome-extension://abc/page.html")]
-    public void Введённое_в_строку_адреса(string typed, string expected) => Assert.Equal(expected, UrlUtil.NormalizeAddress(typed));
+    public void Text_typed_in_the_address_bar(string typed, string expected) => Assert.Equal(expected, UrlUtil.NormalizeAddress(typed));
 
     [Theory]
     [InlineData("S:/a b.html", "file:///S:/a%20b.html")]
@@ -43,10 +43,10 @@ public class AddressTests
     [InlineData("https://example.com/", null)]
     [InlineData("погода", null)]
     [InlineData(null, null)]
-    public void Табло_открывает_файлы_только_с_диска(string? typed, string? expected) => Assert.Equal(expected, UrlUtil.DiskFileUrl(typed));
+    public void Tablo_opens_files_only_from_disk(string? typed, string? expected) => Assert.Equal(expected, UrlUtil.DiskFileUrl(typed));
 
     [Fact]
-    public void Поиск_идёт_в_выбранную_систему() =>
+    public void Search_goes_to_the_chosen_engine() =>
         Assert.Equal("https://yandex.ru/search/?text=a%20b", UrlUtil.NormalizeAddress(" a b ", SearchEngine.Yandex));
 
     [Theory]
@@ -54,7 +54,7 @@ public class AddressTests
     [InlineData("https://mail.example.com:8080/", "mail.example.com")]
     [InlineData("не адрес", "")]
     [InlineData(null, "")]
-    public void Имя_сайта(string? url, string expected) => Assert.Equal(expected, UrlUtil.HostOf(url));
+    public void Site_name(string? url, string expected) => Assert.Equal(expected, UrlUtil.HostOf(url));
 
     [Theory]
     [InlineData("http://localhost/", true)]
@@ -73,16 +73,16 @@ public class AddressTests
     [InlineData("https://example.com/", false)]
     [InlineData("https://8.8.8.8/", false)]
     [InlineData("https://notlocal.com/", false)]
-    public void Локальная_сеть(string url, bool expected) => Assert.Equal(expected, UrlUtil.IsLocalNetwork(new Uri(url)));
+    public void Local_network(string url, bool expected) => Assert.Equal(expected, UrlUtil.IsLocalNetwork(new Uri(url)));
 
     [Theory]
-    [InlineData("198.18.0.1", false)] // выдают программы-прокси вместо настоящих адресов
+    [InlineData("198.18.0.1", false)] // proxy programs hand these out instead of real addresses
     [InlineData("::ffff:192.168.0.1", true)]
     [InlineData("fd00::1", true)]
-    public void Локальный_ip(string ip, bool expected) => Assert.Equal(expected, UrlUtil.IsLocalAddress(IPAddress.Parse(ip)));
+    public void Local_ip(string ip, bool expected) => Assert.Equal(expected, UrlUtil.IsLocalAddress(IPAddress.Parse(ip)));
 
     [Fact]
-    public void Страница_Notion_узнаётся_по_любому_адресу()
+    public void Notion_page_is_recognized_by_any_address()
     {
         const string id = "0123456789abcdef0123456789abcdef";
         Assert.Equal(id, UrlUtil.NotionPageId("https://www.notion.so/team/Name-" + id));
@@ -93,7 +93,7 @@ public class AddressTests
     }
 
     [Fact]
-    public void Стартовая_страница()
+    public void Start_page()
     {
         Assert.True(UrlUtil.IsStartPage("about:blank", "https://a.ru/"));
         Assert.True(UrlUtil.IsStartPage("https://www.google.com/?hl=ru", "https://google.ru"));
@@ -110,22 +110,22 @@ public class AddressTests
     [InlineData("Фильм (1999)", 0)]
     [InlineData("Почта", 0)]
     [InlineData(null, 0)]
-    public void Число_непрочитанных_в_заголовке(string? title, int expected) => Assert.Equal(expected, BadgeParser.Parse(title));
+    public void Unread_count_in_the_title(string? title, int expected) => Assert.Equal(expected, BadgeParser.Parse(title));
 
     [Theory]
     [InlineData("ghbdtn", "привет")]
     [InlineData("GHBDTN", "привет")]
     [InlineData("[jhjij", "хорошо")]
     [InlineData("123", "123")]
-    public void Русское_слово_в_английской_раскладке(string typed, string expected) => Assert.Equal(expected, KeyboardLayout.ToRussian(typed));
+    public void Russian_word_in_the_English_layout(string typed, string expected) => Assert.Equal(expected, KeyboardLayout.ToRussian(typed));
 
     [Theory]
     [InlineData("куьфлу", "remake")]
     [InlineData("пшергии", "githubb")]
-    public void Английское_слово_в_русской_раскладке(string typed, string expected) => Assert.Equal(expected, KeyboardLayout.ToEnglish(typed));
+    public void English_word_in_the_Russian_layout(string typed, string expected) => Assert.Equal(expected, KeyboardLayout.ToEnglish(typed));
 
     [Fact]
-    public void Кнопка_поиска_подставляет_запрос()
+    public void Search_button_substitutes_the_query()
     {
         Assert.Equal("https://a.ru/?q=x%26y&z=1", new SearchButton { Url = "https://a.ru/?q={q}&z=1" }.UrlFor("x&y"));
         Assert.Equal("https://a.ru/x%20y", new SearchButton { Url = "https://a.ru/" }.UrlFor("x y"));
@@ -137,10 +137,10 @@ public class AddressTests
     [InlineData("WIFI:S:дом;P:123;;", null)]
     [InlineData("смотри https://a.ru", null)]
     [InlineData("javascript:alert(1)", null)]
-    public void Ссылка_в_QR_коде(string text, string? expected) => Assert.Equal(expected, QrCode.LinkOf(text));
+    public void Link_in_a_QR_code(string text, string? expected) => Assert.Equal(expected, QrCode.LinkOf(text));
 
     [Fact]
-    public void Поиск_по_картинке()
+    public void Image_search()
     {
         Assert.EndsWith("url=https%3A%2F%2Fa.ru%2F1.png%3Fx%3D1%262", ImageSearch.YandexByAddress("https://a.ru/1.png?x=1&2"));
         var (url, type, body) = ImageSearch.GoogleUpload([1, 2, 3], 40, 30);

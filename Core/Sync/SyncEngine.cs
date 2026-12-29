@@ -6,76 +6,76 @@ using System.Text.RegularExpressions;
 
 namespace MyBrowser;
 
-/// <summary>Что синхронизации нужно от программы. «В потоке интерфейса» — внутри <see cref="Ui{T}"/>.</summary>
+/// <summary>What sync needs from the program. "On the UI thread" means inside <see cref="Ui{T}"/>.</summary>
 public interface ISyncHost
 {
-    /// <summary>Папка для состояния синхронизации (не профиля).</summary>
+    /// <summary>Folder for the sync state (not of a profile).</summary>
     string StateDir { get; }
     Task<T> Ui<T>(Func<T> f);
 
-    /// <summary>Общее: настройки, список профилей, расширения. blobs — содержимое файлов, на которые ссылаются записи.</summary>
+    /// <summary>Shared: settings, profile list, extensions. blobs: content of the files that records refer to.</summary>
     Task<Dictionary<string, string>> CaptureCommonAsync(SyncState state, Dictionary<string, Func<byte[]?>> blobs);
-    /// <summary>Применяет общее; возвращает, что применилось (или осознанно не применяется здесь). Остальное предложат снова.</summary>
+    /// <summary>Applies the shared data; returns what was applied (or is deliberately not applied here). The rest will be offered again.</summary>
     Task<ICollection<string>> ApplyCommonAsync(IReadOnlyDictionary<string, string?> changes, Func<string, Task<byte[]?>> blob);
 
-    /// <summary>В потоке интерфейса.</summary>
+    /// <summary>On the UI thread.</summary>
     List<ProfileInfo> Profiles();
-    /// <summary>В потоке интерфейса: сами данные профиля (открытого — живые); null — сейчас недоступны (закрыт с паролем, идёт смена).</summary>
+    /// <summary>On the UI thread: the profile data itself (live for the open one); null: unavailable now (closed with a password, a change is in progress).</summary>
     SyncProfile? OpenProfile(ProfileInfo p);
-    /// <summary>В потоке интерфейса: применённое к данным показать и сохранить.</summary>
+    /// <summary>On the UI thread: show and save what was applied to the data.</summary>
     void CommitProfile(ProfileInfo p, SyncProfile data, bool history);
     void FilesChanged(ProfileInfo p, IReadOnlyList<string> paths);
-    /// <summary>Дождаться записи данных на диск.</summary>
+    /// <summary>Wait for the data to be written to disk.</summary>
     Task FlushAsync();
-    /// <summary>Закрытый ключ открытого профиля с паролем (копия).</summary>
+    /// <summary>Private key of an open password-protected profile (a copy).</summary>
     byte[]? PrivateKey(string profileId);
-    /// <summary>В потоке интерфейса: открытые вкладки профиля; null — профиль закрыт.</summary>
+    /// <summary>On the UI thread: the open tabs of a profile; null: the profile is closed.</summary>
     List<TabState>? Tabs(ProfileInfo p);
-    /// <summary>В потоке интерфейса: закрыть вкладки, о которых попросило другое устройство.</summary>
+    /// <summary>On the UI thread: close the tabs that another device asked to close.</summary>
     void CloseTabs(ProfileInfo p, IReadOnlyList<TabRequest> tabs);
-    /// <summary>Пропало много закладок или приложений: true — удалить везде, false — вернуть из облака, null — решить позже.</summary>
+    /// <summary>Many bookmarks or apps disappeared: true: delete everywhere, false: restore from the cloud, null: decide later.</summary>
     Task<bool?> ConfirmMassDeleteAsync(ProfileInfo p, int count);
-    /// <summary>Файлы данных расширений для первого переноса (расширение → архив); меняются редко.</summary>
+    /// <summary>Extension data files for the first transfer (extension → archive); they change rarely.</summary>
     Task<Dictionary<string, byte[]>?> ExtensionDataAsync(ProfileInfo p);
 }
 
 /// <summary>
-/// Синхронизация профилей, настроек, закладок, истории и расширений через S3-хранилище.
+/// Sync of profiles, settings, bookmarks, history and extensions through S3 storage.
 ///
-/// Каждое устройство пишет только в свою папку devices/&lt;id&gt; и держит там полную копию общих данных; чужие папки только
-/// читает. Поэтому одновременные записи не сталкиваются, а пропажа чужих (или всех) файлов ничего здесь не удаляет.
-/// Данные разбиты на записи (SyncItem), у каждой — время изменения; при объединении побеждает более позднее.
-/// Файлы устройства: manifest (список версий, пишется последним), c — общее, p-/h-/t-/b-&lt;профиль&gt; — данные, история, вкладки
-/// и указатель картинок, k-* — пачки картинок (не меняются), x-* — данные расширений.
-/// dry — прикидка размера: ничего не записывает на этом устройстве.
-/// Файлы профиля с паролем дополнительно закрыты его ключом: без пароля профиля их не прочитать и с паролем синхронизации.
+/// Each device writes only into its own folder devices/&lt;id&gt; and keeps there a full copy of the shared data; other folders it only
+/// reads. So simultaneous writes do not collide, and the loss of others' (or all) files deletes nothing here.
+/// The data is split into records (SyncItem), each with a modification time; on merging the later one wins.
+/// Device files: manifest (list of versions, written last), c is the shared data, p-/h-/t-/b-&lt;profile&gt; are data, history, tabs
+/// and the image index, k-* are image packs (never change), x-* are extension data.
+/// dry: a size estimate: writes nothing on this device.
+/// Files of a password-protected profile are additionally closed with its key: without the profile password they cannot be read even with the sync password.
 /// </summary>
 public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, string folder, string device, string deviceName, bool dry = false, RequestStats? requests = null)
 {
-    /// <summary>Файл к отправке. Quiet — меняется постоянно (история, вкладки): уходит через пять минут и не едет попутно с другими.</summary>
+    /// <summary>A file to send. Quiet: changes constantly (history, tabs): leaves after five minutes and does not ride along with others.</summary>
     private sealed record Outgoing(byte[] Data, string? PublicKey, bool Quiet = false)
     {
-        /// <summary>Сколько внутри вкладок или просьб — для журнала.</summary>
+        /// <summary>How many tabs or requests are inside, for the journal.</summary>
         public int Items { get; init; }
-        /// <summary>То же, что уже лежит в облаке, только под ключом профиля (<see cref="SealOwnAsync"/>): в журнале это не новость.</summary>
+        /// <summary>The same as already lies in the cloud, only under the profile key (<see cref="SealOwnAsync"/>): in the journal it is not news.</summary>
         public bool Resealed { get; init; }
-        /// <summary>Версия — по исходным данным: под ключом профиля шифр каждый раз другой.</summary>
+        /// <summary>Version is from the source data: under the profile key the ciphertext is different every time.</summary>
         public string Rev => SyncCrypto.Hash([.. Data, .. System.Text.Encoding.UTF8.GetBytes(PublicKey ?? "")]);
     }
 
     private sealed class Published
     {
-        /// <summary>Отпечаток ключа: сменили пароль, бакет или папку — всё отправляется заново.</summary>
+        /// <summary>Key fingerprint: if the password, bucket or folder changed, everything is sent anew.</summary>
         public string Key { get; set; } = "";
         public Dictionary<string, string> Files { get; set; } = new();
-        /// <summary>Раздел (c или профиль) → отпечаток → место в пачке.</summary>
+        /// <summary>Section (c or a profile) → fingerprint → place in a pack.</summary>
         public Dictionary<string, Dictionary<string, BlobPlace>> Blobs { get; set; } = new();
         /// <summary>
-        /// Файлы профилей с паролем, про которые известно, что в облаке они закрыты ключом профиля: имя → <see cref="SealMark"/>. Чего здесь нет
-        /// (прежняя версия не записывала), то проверяется один раз.
+        /// Files of password-protected profiles known to be closed with the profile key in the cloud: name → <see cref="SealMark"/>. What is not here
+        /// (an earlier version did not record it) is checked once.
         /// </summary>
         public Dictionary<string, string> Sealed { get; set; } = new();
-        /// <summary>Когда последний раз отправляли данные расширений профиля.</summary>
+        /// <summary>When a profile's extension data was last sent.</summary>
         public Dictionary<string, DateTime> ExtensionData { get; set; } = new();
     }
 
@@ -84,11 +84,11 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         public string? ETag;
         public SyncManifest Manifest = new();
         public readonly Dictionary<string, (string Rev, Dictionary<string, BlobPlace> Index)> Blobs = new();
-        /// <summary>Вкладки профилей, как прочитаны последний раз.</summary>
+        /// <summary>Tabs of profiles as last read.</summary>
         public readonly Dictionary<string, (string Rev, List<TabState> Tabs)> Tabs = new();
-        /// <summary>Версии просьб закрыть вкладки, которые уже выполнены.</summary>
+        /// <summary>Versions of requests to close tabs that have already been carried out.</summary>
         public readonly Dictionary<string, string> Asked = new();
-        /// <summary>Призыв этого устройства, на который здесь уже ответили.</summary>
+        /// <summary>The call of this device that has already been answered here.</summary>
         public string? Answered;
     }
 
@@ -101,30 +101,30 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     private readonly ConditionalWeakTable<ProfileFiles, ConcurrentDictionary<string, (long Length, DateTime Time, string Hash)>> _hashes = new();
     private Published? _published;
     private DateTime _listed;
-    /// <summary>С какого времени история и вкладки ждут отправки.</summary>
+    /// <summary>Since what time history and tabs have been waiting to be sent.</summary>
     private DateTime? _quietSince;
     private long _sentBytes;
 
-    /// <summary>Закрытые профили, уже сверенные (и с какими версиями чужих файлов): пока в облаке нет нового, второй раз не читаются.</summary>
+    /// <summary>Closed profiles already reconciled (and with which versions of others' files): while there is nothing new in the cloud, they are not read again.</summary>
     private readonly ConcurrentDictionary<string, string> _checked = new();
 
-    /// <summary>Профили, которые здесь не сверяются, и почему (id → текст).</summary>
+    /// <summary>Profiles that are not reconciled here, and why (id → text).</summary>
     public ConcurrentDictionary<string, string> Skipped { get; } = new();
-    /// <summary>Сколько байт отправлено за всё время работы программы.</summary>
+    /// <summary>How many bytes have been sent over the whole run of the program.</summary>
     public long SentBytes => _sentBytes;
-    /// <summary>Призыв к другим устройствам прислать всё сейчас; новое значение уходит с ближайшим проходом. Менять не во время прохода.</summary>
+    /// <summary>A call to other devices to send everything now; a new value goes with the next pass. Do not change during a pass.</summary>
     public string? Call { get; set; }
     private string? _sentCall;
-    /// <summary>Есть изменения, отправка которых отложена (история и вкладки).</summary>
+    /// <summary>There are changes whose sending is postponed (history and tabs).</summary>
     public bool Waiting { get; private set; }
     public IReadOnlyList<(string Name, DateTime Utc)> OtherDevices => _remotes.Values.Select(r => (r.Manifest.Name, r.Manifest.Utc)).ToList();
 
-    /// <summary>Что отправлено и получено за последний проход (для журнала). Не отправленное переходит в следующий.</summary>
+    /// <summary>What was sent and received in the last pass (for the journal). What was not sent carries over to the next.</summary>
     public SyncReport Report { get; private set; } = new();
-    /// <summary>Свои правки, которые ещё не ушли: файл → вид → сколько.</summary>
+    /// <summary>Own changes that have not gone out yet: file → kind → how many.</summary>
     private readonly Dictionary<string, Dictionary<string, int>> _unsent = new();
 
-    /// <summary>Считает правки, которые нашёл Diff.</summary>
+    /// <summary>Counts the changes found by Diff.</summary>
     private void Diff(SyncState state, string file, IReadOnlyDictionary<string, string> local, bool join)
     {
         var before = state.Items.ToDictionary(i => i.Key, i => i.Value.S);
@@ -137,15 +137,15 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             }
     }
 
-    /// <summary>Данные закрытого профиля могли измениться — сверить его в следующий раз.</summary>
+    /// <summary>Data of a closed profile could have changed: reconcile it next time.</summary>
     public void Recheck(string profileId) => _checked.TryRemove(profileId, out _);
 
     private string Path(string dev, string name) => _root + dev + "/" + name;
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-    // ───────────────────────────── проход ─────────────────────────────
+    // ───────────────────────────── pass ─────────────────────────────
 
-    /// <summary>Один проход: прочитать новое у других, объединить, применить здесь, отправить своё.</summary>
+    /// <summary>One pass: read what is new at others, merge, apply here, send own.</summary>
     public async Task RunAsync(bool force = false, CancellationToken ct = default)
     {
         Directory.CreateDirectory(host.StateDir);
@@ -163,9 +163,9 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
                 await SyncProfileAsync(p, output, ct);
                 await SealOwnAsync(p.Id, output, ct);
             }
-            await PublishAsync(output, force || calls.Count > 0, ct); // зовут — вкладки и история уходят сразу
-            WriteLocal("published.json", _published!); // что оказалось уже закрытым; отправка к этому месту закончена
-            foreach (var (remote, call) in calls) remote.Answered = call; // только теперь: оборвалось — ответим в следующий раз
+            await PublishAsync(output, force || calls.Count > 0, ct); // being called: tabs and history leave at once
+            WriteLocal("published.json", _published!); // what turned out already closed; sending up to this point is finished
+            foreach (var (remote, call) in calls) remote.Answered = call; // only now: if interrupted, we answer next time
             await CleanPacksAsync(ct);
         }
         finally { _packs.Clear(); }
@@ -182,7 +182,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
 
     private List<string> _ownPacks = [];
 
-    /// <summary>Свои пачки картинок, на которые больше ничего не ссылается (сменили пароль, прошлая отправка оборвалась).</summary>
+    /// <summary>Own image packs that nothing refers to any more (password changed, previous sending was interrupted).</summary>
     private async Task CleanPacksAsync(CancellationToken ct)
     {
         if (_ownPacks.Count == 0) return;
@@ -199,9 +199,9 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             _ownPacks = all.Where(k => k.StartsWith(Path(device, "k-"), StringComparison.Ordinal)).Select(k => k[Path(device, "").Length..]).ToList();
             var found = all.Where(k => k.EndsWith("/manifest", StringComparison.Ordinal))
                 .Select(k => k[_root.Length..^"/manifest".Length]).ToHashSet();
-            // Своих файлов в облаке нет (его очистили, сменили бакет) — отправить всё заново. Здесь ничего не удаляется.
+            // Our own files are not in the cloud (it was cleared, the bucket changed): send everything anew. Nothing is deleted here.
             if (!found.Contains(device) && _published!.Files.Count > 0) _published = NewPublished();
-            lock (_remotes) // OtherTabs читает их из потока интерфейса
+            lock (_remotes) // OtherTabs reads them from the UI thread
             {
                 foreach (var gone in _remotes.Keys.Where(k => !found.Contains(k)).ToList()) _remotes.Remove(gone);
                 foreach (var id in found.Where(k => k != device)) _remotes.TryAdd(id, new Remote());
@@ -228,7 +228,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     private readonly Dictionary<string, string> _written = new();
     private readonly ConditionalWeakTable<ProfileFiles, Dictionary<string, string>> _writtenStates = new();
 
-    /// <summary>Проход идёт раз в минуту — на диск пишется только то, что изменилось.</summary>
+    /// <summary>A pass runs once a minute: only what changed is written to disk.</summary>
     private static bool IsNew(Dictionary<string, string> written, string name, byte[] data)
     {
         var hash = SyncCrypto.Hash(data);
@@ -249,7 +249,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         if (!dry && IsNew(_writtenStates.GetOrCreateValue(files), name, data)) files.Write(name, data);
     }
 
-    /// <summary>Файл другого устройства; у профиля с паролем — ещё и под ключом профиля. null — нет или не открывается.</summary>
+    /// <summary>A file of another device; for a password-protected profile also under the profile key. null: absent or does not open.</summary>
     private async Task<byte[]?> ReadRemoteAsync(string dev, string name, byte[]? privateKey, CancellationToken ct)
     {
         var path = Path(dev, name);
@@ -257,7 +257,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         return Unwrap(SyncCrypto.Open(key, path, data), privateKey);
     }
 
-    /// <summary>Первый байт — закрыт ли файл ещё и ключом профиля.</summary>
+    /// <summary>The first byte says whether the file is also closed with the profile key.</summary>
     private static byte[]? Unwrap(byte[] data, byte[]? privateKey)
     {
         if (data.Length == 0) return null;
@@ -270,7 +270,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     private static byte[] Wrap(byte[] data, string? publicKey) =>
         publicKey == null ? [0, .. data] : [1, .. ProfileVault.SealBytes(data, Convert.FromBase64String(publicKey))];
 
-    /// <summary>Новые версии файла раздела у других устройств.</summary>
+    /// <summary>New versions of a section file at other devices.</summary>
     private async Task<List<(string Dev, string Rev, Dictionary<string, SyncItem> Items)>> NewDocumentsAsync(string name, SyncState state, byte[]? privateKey, CancellationToken ct)
     {
         var result = new List<(string, string, Dictionary<string, SyncItem>)>();
@@ -291,11 +291,11 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         }
     }
 
-    // ───────────────────────────── общее ─────────────────────────────
+    // ───────────────────────────── shared ─────────────────────────────
 
     private SyncState? _common;
 
-    /// <summary>Общие данные, как их знает это устройство (для показа и для пароля профиля).</summary>
+    /// <summary>Shared data as this device knows it (for display and for the profile password).</summary>
     public string? CommonValue(string itemKey)
     {
         var c = _common;
@@ -303,7 +303,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         lock (c) return c.Items.TryGetValue(itemKey, out var it) ? it.Shared : null;
     }
 
-    /// <summary>Удалённое на другом устройстве, но ещё живое здесь.</summary>
+    /// <summary>Deleted on another device but still alive here.</summary>
     public List<string> DeletedElsewhere(string prefix)
     {
         var c = _common;
@@ -312,8 +312,8 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     }
 
     /// <summary>
-    /// Оставить профиль, удалённый на другом устройстве, или вернуть его пропавшие ключи: он сам и всё, что ему принадлежит, снова живые, и для всех.
-    /// Одним куском: проход не застанет профиль без ключей.
+    /// Keep a profile deleted on another device, or return its lost keys: it and everything that belongs to it are alive again, and for everyone.
+    /// In one piece: a pass will not catch the profile without keys.
     /// </summary>
     public void RestoreProfile(string id)
     {
@@ -322,10 +322,10 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         Recheck(id);
     }
 
-    /// <summary>Профиль удалён на другом устройстве (или в общих данных его ещё нет).</summary>
+    /// <summary>The profile was deleted on another device (or is not in the shared data yet).</summary>
     public bool IsProfileDeleted(string id) => CommonValue(ProfileRecords.Profile + id) == null;
 
-    /// <summary>Профили с паролем, чьи ключи пропали из общих данных: их файлы не отправляются (<see cref="ProfileRecords.LostKeys"/>).</summary>
+    /// <summary>Password-protected profiles whose keys disappeared from the shared data: their files are not sent (<see cref="ProfileRecords.LostKeys"/>).</summary>
     public List<string> LostKeys()
     {
         if (_common is not { } c) return [];
@@ -382,18 +382,18 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     private static byte[] Document(SyncState state) =>
         Bytes(new SyncDocument { Items = state.Items.OrderBy(i => i.Key, StringComparer.Ordinal).ToDictionary(i => i.Key, i => i.Value.Public()) });
 
-    // ───────────────────────────── профиль ─────────────────────────────
+    // ───────────────────────────── profile ─────────────────────────────
 
     private const string MainState = "sync-p.json", HistoryState = "sync-h.json";
     private readonly ConditionalWeakTable<ProfileFiles, SyncState[]> _states = new();
-    /// <summary>Файлы профиля, которые синхронизируются: значки приложений, вкладок и закладок.</summary>
+    /// <summary>Profile files that are synced: icons of apps, tabs and bookmarks.</summary>
     private static readonly string[] FileDirs = ["icons/", "bookmark-icons/", "tab-icons/"];
-    /// <summary>Встроенная стартовая страница: её настройки и свои обои. По именам, а не папкой: рядом лежат резервные копии (.bak).</summary>
+    /// <summary>The built-in start page: its settings and own wallpaper. By names, not as a folder: backup copies (.bak) lie nearby.</summary>
     private static readonly string[] TabloFiles = [SyncState.TabloDir + "settings.json", SyncState.TabloDir + "wallpaper"];
 
     private async Task SyncProfileAsync(ProfileInfo p, Dictionary<string, Outgoing> output, CancellationToken ct)
     {
-        // Пароль профиля: у файлов в облаке тот, что в общих данных; своё устройство могло ещё не догнать.
+        // Profile password: for files in the cloud the one in the shared data applies; this device might not have caught up yet.
         var crypto = CommonValue("pcrypto/" + p.Id) is { } c ? JsonSerializer.Deserialize<ProfileCrypto>(c, SyncProfile.Json) : null;
         var privateKey = host.PrivateKey(p.Id);
         try
@@ -405,7 +405,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             }
             if (crypto == null && p.Crypto != null)
             {
-                // Здесь у профиля пароль, а ключей в общих данных нет: файлы ушли бы закрытыми только паролем синхронизации.
+                // Here the profile has a password but there are no keys in the shared data: the files would leave closed only with the sync password.
                 Skipped[p.Id] = IsProfileDeleted(p.Id)
                     ? L.T("sync.skipped.deleted_elsewhere", ("name", p.Name))
                     : L.T("sync.skipped.password_only_here", ("name", p.Name));
@@ -415,7 +415,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             var isOpen = await host.Ui(() => host.Tabs(p));
             var revs = string.Join('|', _remotes.OrderBy(r => r.Key, StringComparer.Ordinal)
                 .Select(r => r.Key + r.Value.Manifest.Files.GetValueOrDefault("p-" + p.Id) + r.Value.Manifest.Files.GetValueOrDefault("h-" + p.Id)))
-                + "|" + crypto?.PublicKey; // задали или сняли пароль — в облаке не должно остаться прежних файлов
+                + "|" + crypto?.PublicKey; // a password was set or removed: no old files must remain in the cloud
             if (isOpen == null && _checked.GetValueOrDefault(p.Id) == revs && _published!.Files.ContainsKey("p-" + p.Id)) return;
             var data = await host.Ui(() =>
             {
@@ -439,11 +439,11 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             var ok = await SyncPartAsync(p, data, main, "p-" + p.Id, false, blobs, privateKey, ct)
                      & await SyncPartAsync(p, data, history, "h-" + p.Id, true, blobs, privateKey, ct);
             if (!ok) return;
-            // Картинки, которые пока не скачались, остаются ждать — такой профиль сверяется снова.
+            // Images that have not downloaded yet keep waiting: such a profile is reconciled again.
             if (isOpen == null && !main.Items.Values.Any(i => i.P)) _checked[p.Id] = revs;
 
             output["p-" + p.Id] = new(Document(main), publicKey);
-            // Профилю задали или сняли пароль — тихие файлы не ждут: в облаке не должно остаться открытых.
+            // A profile was given a password or lost it: quiet files do not wait, no open ones must remain in the cloud.
             var quiet = _published!.Blobs.TryGetValue(p.Id, out var sealedAs) && sealedAs.ContainsKey(SealMark(publicKey));
             output["h-" + p.Id] = new(Document(history), publicKey, quiet);
             if (isOpen != null)
@@ -452,7 +452,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
                 if (await CloseAskedTabsAsync(p, isOpen, privateKey, ct))
                 {
                     isOpen = await host.Ui(() => host.Tabs(p)) ?? [];
-                    quiet = false; // просивший ждёт ответа
+                    quiet = false; // the one who asked is waiting for an answer
                 }
                 output["t-" + p.Id] = new(Bytes(isOpen.Where(IsWeb).ToList()), publicKey, quiet) { Items = isOpen.Count(IsWeb) };
                 var asked = TabRequests.Prune(files, _remotes.ContainsKey, dev => TabsOf(dev, p.Id));
@@ -471,10 +471,10 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     }
 
     /// <summary>
-    /// У профиля в общих данных есть пароль — в своей папке облака не должно остаться его файлов, закрытых только паролем синхронизации. Пароль могли
-    /// задать на другом устройстве, а здесь его ещё не ввели, или профиль закрыт: прочитать его данные нельзя, но для этого и не нужно. Прежние
-    /// файлы берутся из своей папки и закрываются открытым ключом профиля. Содержание то же, поэтому ни у кого ничего не пропадает и не меняется;
-    /// данные на этом устройстве не трогаются. Как на Android (SyncEngine.reseal).
+    /// The profile has a password in the shared data: its own cloud folder must not keep its files closed only with the sync password. The password could have been
+    /// set on another device and not yet entered here, or the profile is closed: its data cannot be read, but that is not needed for this. The old
+    /// files are taken from the own folder and closed with the profile's public key. The content is the same, so nobody loses anything and nothing changes;
+    /// the data on this device is not touched. As on Android (SyncEngine.reseal).
     /// </summary>
     private async Task SealOwnAsync(string id, Dictionary<string, Outgoing> output, CancellationToken ct)
     {
@@ -486,21 +486,21 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             if (!published.Files.TryGetValue(name, out var rev) || published.Sealed.GetValueOrDefault(name) == mark) continue;
             if (output.TryGetValue(name, out var fresh))
             {
-                // Ключ профиля входит в версию: совпала — в облаке уже закрытый этим ключом. Нет — уходит сейчас, пяти минут не ждёт.
+                // The profile key is part of the version: if it matches, the cloud already holds it closed with this key. If not, it leaves now without waiting five minutes.
                 if (fresh.Rev == rev) published.Sealed[name] = mark;
                 else output[name] = fresh with { Quiet = false };
             }
             else if (await OwnOpenAsync(name, ct) is { } data) output[name] = new(data, publicKey) { Resealed = true };
             else published.Sealed[name] = mark;
         }
-        // Картинки. Где они лежат, известно и здесь, а отметка SealMark(null) говорит, что пачки открытые. Указатель уходит последним: оборвалось раньше —
-        // в следующий раз всё повторится с прежних пачек, они удаляются только после manifest.
+        // Images. Where they lie is known here too, and the SealMark(null) mark says the packs are open. The index goes last: if interrupted earlier,
+        // next time everything repeats from the old packs, which are deleted only after the manifest.
         if (output.ContainsKey("b-" + id) || !published.Files.ContainsKey("b-" + id) || !published.Blobs.TryGetValue(id, out var known) || !known.ContainsKey(SealMark(null))) return;
         var index = new Dictionary<string, BlobPlace> { [mark] = new("", 0, 0) };
         var old = known.Where(b => b.Value.Pack.StartsWith("k-", StringComparison.Ordinal)).GroupBy(b => b.Value.Pack).ToList();
         foreach (var places in old)
         {
-            if (await OwnOpenAsync(places.Key, ct) is not { } data) continue; // пачки нет — картинки уйдут заново, когда профиль откроют
+            if (await OwnOpenAsync(places.Key, ct) is not { } data) continue; // no pack: the images go anew when the profile is opened
             var name = "k-" + Guid.NewGuid().ToString("N");
             output[name] = new(data, publicKey) { Resealed = true };
             foreach (var (hash, place) in places) index[hash] = new BlobPlace(name, place.Offset, place.Length);
@@ -510,7 +510,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         _ownPacks = [.. _ownPacks.Union(old.Select(g => g.Key))];
     }
 
-    /// <summary>Содержимое своего файла в облаке, если ключом профиля он не закрыт; null — закрыт или его нет.</summary>
+    /// <summary>Content of own file in the cloud if it is not closed with the profile key; null: it is closed or absent.</summary>
     private async Task<byte[]?> OwnOpenAsync(string name, CancellationToken ct)
     {
         var path = Path(device, name);
@@ -518,7 +518,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         return SyncCrypto.Open(key, path, data) is { Length: > 0 } content && content[0] == 0 ? content[1..] : null;
     }
 
-    /// <summary>Сверяет часть профиля (данные или историю). false — ждём решения пользователя.</summary>
+    /// <summary>Reconciles part of a profile (data or history). false: waiting for the user's decision.</summary>
     private async Task<bool> SyncPartAsync(ProfileInfo p, SyncProfile data, SyncState state, string name, bool isHistory,
         Dictionary<string, Func<byte[]?>> blobs, byte[]? privateKey, CancellationToken ct)
     {
@@ -526,7 +526,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         var join = state.IsNew && documents.Count > 0;
         if (join && !isHistory)
         {
-            // Такие же приложения и закладки уже есть в облаке — берём их Id, чтобы не удвоились.
+            // The same apps and bookmarks are already in the cloud: take their Ids so they do not double.
             var union = new SyncState();
             foreach (var d in documents) union.Merge(d.Items, Now);
             data = await host.Ui(() =>
@@ -535,8 +535,8 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
                 if (live.AdoptIds(union.Items)) host.CommitProfile(p, live, false);
                 return live.Copy();
             });
-            // Табло здесь ещё не меняли, а у профиля на других устройствах оно уже есть (нет файла — русское): верх берёт оно, иначе здешний
-            // набор плиток заменил бы его там.
+            // The tablo has not been changed here yet, while the profile on other devices already has one (no file means the Russian set): it takes over, otherwise the local
+            // set of tiles would replace it there.
             if (!dry && TabloDefaults.IsStarter(data.Files.Read(TabloFiles[0])))
             {
                 data.Files.Delete(TabloFiles[0]);
@@ -551,7 +551,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             var had = state.Items.Count(i => i.Value.Expected != null && (i.Key.StartsWith("bm/", StringComparison.Ordinal) || i.Key.StartsWith("site/", StringComparison.Ordinal)));
             if (missing.Count >= 20 && missing.Count * 2 >= had)
             {
-                // Разом пропало больше половины: то ли удалили, то ли испортился файл. Не разносим это по устройствам молча.
+                // More than half disappeared at once: either deleted or the file got corrupted. Do not spread this to devices silently.
                 if (await host.ConfirmMassDeleteAsync(p, missing.Count) is not { } delete) return false;
                 if (!delete)
                     foreach (var (_, it) in state.Items.Where(i => i.Value.Expected != null && !local.ContainsKey(i.Key)))
@@ -574,7 +574,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         {
             var result = await host.Ui(() =>
             {
-                // Пользователь мог что-то поменять, пока мы сверяли: применяем к тому, что есть сейчас, и смотрим разницу.
+                // The user may have changed something while we were reconciling: apply to what there is now and look at the difference.
                 if (host.OpenProfile(p) is not { } live || live.Files != data.Files && live.Files is VaultFiles) return null;
                 var before = isHistory ? live.CaptureHistory() : live.Capture();
                 if (isHistory) live.ApplyHistory(pending); else live.Apply(pending);
@@ -588,17 +588,17 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
                 if (k.StartsWith("f/", StringComparison.Ordinal)) continue;
                 var value = after.GetValueOrDefault(k);
                 if (pending.ContainsKey(k)) { it.SetLocal(value); it.P = false; SyncReport.Count(Report.Received, SyncReport.KindOf(k)); }
-                else if (before.GetValueOrDefault(k) != value) it.SetLocal(value); // порядок и папки, которые применение поправило само
+                else if (before.GetValueOrDefault(k) != value) it.SetLocal(value); // order and folders that applying fixed by itself
             }
         }
         if (filePending.Count > 0) await ApplyFilesAsync(p, data.Files, state, filePending, privateKey, ct);
-        await host.FlushAsync(); // сначала данные, потом состояние: сбой между ними не примет старое за новую правку
+        await host.FlushAsync(); // data first, then state: a failure between them will not take the old for a new change
         state.IsNew = false;
         WriteState(data.Files, isHistory ? HistoryState : MainState, state);
         return true;
     }
 
-    /// <summary>История ограничена: старое, вытесненное новым, не «удалено», а просто больше не хранится.</summary>
+    /// <summary>History is limited: the old pushed out by the new is not "deleted", just no longer stored.</summary>
     private static void TrimMissing(SyncState state, Dictionary<string, string> local)
     {
         if (local.Count < SyncProfile.HistoryMax) return;
@@ -615,7 +615,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             state.Items.Remove(k);
     }
 
-    // ───────────────────────────── значки и другие файлы ─────────────────────────────
+    // ───────────────────────────── icons and other files ─────────────────────────────
 
     private void CaptureFiles(ProfileFiles files, Dictionary<string, string> map, Dictionary<string, Func<byte[]?>> blobs)
     {
@@ -657,12 +657,12 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         foreach (var (k, value) in pending)
         {
             var path = k[2..];
-            // Имя пришло из облака: только известные папки и без выхода наружу.
+            // The name came from the cloud: only known folders and no way outside.
             if (!FileDirs.Any(d => path.StartsWith(d, StringComparison.Ordinal)) && !TabloFiles.Contains(path) || path.Contains("..") || path.IndexOfAny(['\\', ':']) >= 0) { state.Items[k].P = false; continue; }
             if (value == null) files.Delete(path);
             else
             {
-                if (HashOf(value) is not { } hash || await BlobAsync(p.Id, hash, privateKey, ct) is not { } bytes) continue; // попробуем в следующий раз
+                if (HashOf(value) is not { } hash || await BlobAsync(p.Id, hash, privateKey, ct) is not { } bytes) continue; // try next time
                 files.Write(path, bytes);
             }
             state.Items[k].SetLocal(value);
@@ -673,7 +673,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         if (done.Count > 0) await host.Ui(() => { host.FilesChanged(p, done); return true; });
     }
 
-    /// <summary>Содержимое по отпечатку — из пачек других устройств.</summary>
+    /// <summary>Content by fingerprint, from packs of other devices.</summary>
     private async Task<byte[]?> BlobAsync(string group, string hash, byte[]? privateKey, CancellationToken ct)
     {
         foreach (var (dev, remote) in _remotes)
@@ -702,12 +702,12 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
 
     private static string SealMark(string? publicKey) => "seal:" + (publicKey == null ? "" : SyncCrypto.Hash(System.Text.Encoding.UTF8.GetBytes(publicKey)));
 
-    /// <summary>Готовит к отправке пачки с картинками, которых в своей папке облака ещё нет.</summary>
+    /// <summary>Prepares for sending the packs with images that the own cloud folder does not have yet.</summary>
     private async Task PackAsync(string group, SyncState state, string? publicKey, Dictionary<string, Func<byte[]?>> blobs, byte[]? privateKey,
         Dictionary<string, Outgoing> output, CancellationToken ct)
     {
         var index = _published!.Blobs.TryGetValue(group, out var known) ? new Dictionary<string, BlobPlace>(known) : new();
-        // Пароль профиля задали или сняли — его картинки закрываются (или открываются) заново.
+        // A profile password was set or removed: its images are closed (or opened) anew.
         var seal = SealMark(publicKey);
         if (!index.ContainsKey(seal)) index.Clear();
         index[seal] = new BlobPlace("", 0, 0);
@@ -727,7 +727,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         {
             var bytes = blobs.TryGetValue(hash, out var read) ? await Task.Run(read, ct) : null;
             if (bytes == null || SyncCrypto.Hash(bytes) != hash) bytes = await BlobAsync(group, hash, privateKey, ct);
-            if (bytes == null) continue; // файла пока нет нигде — отправим, когда появится
+            if (bytes == null) continue; // the file is nowhere yet, send it when it appears
             places.Add((hash, (int)pack.Length, bytes.Length));
             pack.Write(bytes);
             if (pack.Length >= PackSize) Close();
@@ -739,12 +739,12 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
 
     private readonly Dictionary<string, Dictionary<string, BlobPlace>> _newBlobs = new();
 
-    // ───────────────────────────── отправка ─────────────────────────────
+    // ───────────────────────────── sending ─────────────────────────────
 
-    /// <summary>Прошлая отправка оборвалась: manifest ещё не говорит о том, что уже записано.</summary>
+    /// <summary>The previous sending was interrupted: the manifest does not yet tell about what has already been written.</summary>
     private bool _unfinished;
 
-    /// <summary>Отправляет изменившиеся файлы: сначала данные, последним — manifest, чтобы другие не увидели половину.</summary>
+    /// <summary>Sends changed files: data first, the manifest last, so that others do not see half.</summary>
     private async Task PublishAsync(Dictionary<string, Outgoing> output, bool force, CancellationToken ct)
     {
         var published = _published!;
@@ -757,8 +757,8 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         var profiles = (await host.Ui(host.Profiles)).Select(p => p.Id).ToHashSet();
         var stale = published.Files.Keys.Where(n => n.Length > 2 && n[0] is 'p' or 'h' or 't' or 'q' or 'b' or 'x' && n[1] == '-' && n != "b-c"
             && !profiles.Any(id => n[2..] == id || n.StartsWith("x-" + id + "-", StringComparison.Ordinal) && CommonValue("pcrypto/" + id) == null)).ToList();
-        // История и вкладки меняются на каждой странице: они уходят через пять минут после изменения (или сразу — force) и не едут
-        // попутно с другими. Первый раз — вместе со всем.
+        // History and tabs change on every page: they leave five minutes after a change (or at once with force) and do not ride
+        // along with others. The first time, together with everything.
         bool Quiet((string Name, Outgoing File, string Rev) x) => x.File.Quiet && published.Files.ContainsKey(x.Name);
         if (!changed.Any(Quiet)) _quietSince = null;
         else _quietSince ??= DateTime.UtcNow;
@@ -779,7 +779,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
                 published.Files[name] = rev;
                 if (file.PublicKey != null) published.Sealed[name] = SealMark(file.PublicKey); else published.Sealed.Remove(name);
             }
-            // Указатель картинок отправлен — их пачки уже в облаке, после обрыва второй раз не уйдут.
+            // The image index has been sent: its packs are already in the cloud, after an interruption they will not go a second time.
             if (name.StartsWith("b-", StringComparison.Ordinal) && _newBlobs.TryGetValue(name[2..], out var index)) published.Blobs[name[2..]] = index;
         }
         foreach (var n in stale)
@@ -806,7 +806,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         foreach (var n in stale) await store.DeleteAsync(Path(device, n), ct);
     }
 
-    // ───────────────────────────── прочее ─────────────────────────────
+    // ───────────────────────────── misc ─────────────────────────────
 
     private static bool IsWeb(TabState t) =>
         t.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || t.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
@@ -816,7 +816,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         lock (_remotes) return _remotes.TryGetValue(dev, out var r) && r.Tabs.TryGetValue(profileId, out var t) ? t.Tabs : null;
     }
 
-    /// <summary>Вкладки этого профиля на других устройствах, как они прочитаны последним проходом (без сети). Свежие устройства первыми.</summary>
+    /// <summary>Tabs of this profile on other devices, as read by the last pass (without network). Fresh devices first.</summary>
     public List<DeviceTabs> OtherTabs(string profileId)
     {
         lock (_remotes)
@@ -824,7 +824,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
                 .Select(r => new DeviceTabs { DeviceId = r.Key, Device = r.Value.Manifest.Name, Utc = r.Value.Manifest.Utc, Tabs = r.Value.Tabs[profileId].Tabs }).ToList();
     }
 
-    /// <summary>Читает вкладки других устройств, где они изменились.</summary>
+    /// <summary>Reads tabs of other devices where they changed.</summary>
     private async Task ReadTabsAsync(string profileId, byte[]? privateKey, CancellationToken ct)
     {
         var name = "t-" + profileId;
@@ -840,11 +840,11 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             var tabs = Parse<List<TabState>>(data).Where(IsWeb).ToList();
             foreach (var t in tabs) if (!TabRequests.IsId(t.Id)) t.Id = null;
             lock (_remotes) remote.Tabs[profileId] = (rev, tabs);
-            if (known) Report.TabsFrom.Add(remote.Manifest.Name); // первый раз после запуска — не новость
+            if (known) Report.TabsFrom.Add(remote.Manifest.Name); // the first time after start is not news
         }
     }
 
-    /// <summary>Другие устройства просят закрыть вкладки здесь. true — что-то закрыли.</summary>
+    /// <summary>Other devices ask to close tabs here. true: something was closed.</summary>
     private async Task<bool> CloseAskedTabsAsync(ProfileInfo p, List<TabState> open, byte[]? privateKey, CancellationToken ct)
     {
         var name = "q-" + p.Id;
@@ -854,7 +854,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             if (!remote.Manifest.Files.TryGetValue(name, out var rev) || remote.Asked.GetValueOrDefault(p.Id) == rev) continue;
             if (await ReadRemoteAsync(dev, name, privateKey, ct) is not { } data) continue;
             var asked = Parse<Dictionary<string, List<TabRequest>>>(data).GetValueOrDefault(device) ?? [];
-            // Вкладка ушла на другой адрес — ею здесь пользуются, не трогаем.
+            // The tab went to another address: it is being used here, do not touch it.
             var match = asked.Where(r => open.Any(t => t.Id == r.Id && t.Url == r.Url)).ToList();
             if (match.Count > 0)
             {
@@ -867,7 +867,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         return closed;
     }
 
-    /// <summary>Данные расширения с другого устройства (самые свежие) — для первого переноса.</summary>
+    /// <summary>Extension data from another device (the freshest), for the first transfer.</summary>
     public async Task<byte[]?> ExtensionDataAsync(string profileId, string extensionId, CancellationToken ct = default)
     {
         var name = "x-" + profileId + "-" + extensionId;
@@ -876,7 +876,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         return null;
     }
 
-    /// <summary>Удаляет из облака папку этого устройства (чужие не трогает).</summary>
+    /// <summary>Deletes this device's folder from the cloud (does not touch others).</summary>
     public async Task DeleteOwnAsync(CancellationToken ct = default)
     {
         foreach (var k in (await store.ListAsync(_root + device + "/", ct)).OrderByDescending(k => k.EndsWith("/manifest", StringComparison.Ordinal))) await store.DeleteAsync(k, ct);
@@ -884,7 +884,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         WriteLocal("published.json", _published);
     }
 
-    /// <summary>Проверка связи: пробный файл записать, прочитать, удалить; пароль — по файлам других устройств.</summary>
+    /// <summary>Connection check: write, read and delete a test file; the password by other devices' files.</summary>
     public async Task<string> TestAsync(CancellationToken ct = default)
     {
         LoadPublished();

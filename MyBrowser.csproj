@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- MyBrowser на WinUI 3 (история переноса — docs/WINUI3_PLAN.md). Старая версия на WPF лежит в Legacy/.
-       Без упаковки MSIX: обычный exe, Windows App SDK лежит рядом с программой.
-       Сборка и запуск — только release.ps1 (в publish, запуск через explorer.exe). -->
+  <!-- MyBrowser on WinUI 3 (the history of the port is in docs/WINUI3_PLAN.md). The old WPF version is in Legacy/.
+       No MSIX packaging: an ordinary exe, the Windows App SDK lies next to the program.
+       Build and launch only through release.ps1 (into publish, launched through explorer.exe). -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
@@ -17,26 +17,26 @@
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
-    <!-- Без этого dotnet publish не кладёт в publish разметку окон (MyBrowser.pri, *.xbf) -->
+    <!-- Without this dotnet publish does not put the window markup (MyBrowser.pri, *.xbf) into publish -->
     <EnableMsixTooling>true</EnableMsixTooling>
-    <!-- Свой Main: ключ «exit» и одна копия программы решаются до запуска XAML -->
+    <!-- Own Main: the "exit" switch and the single instance of the program are decided before XAML starts -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <!-- release.ps1 поднимает последнюю цифру перед каждой сборкой; первые две меняются вручную -->
-    <Version>2.0.190</Version>
+    <!-- release.ps1 bumps the last number before every build; the first two are changed by hand -->
+    <Version>2.0.191</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
-      <!-- Общее ядро, старая версия, склонированные образцы и результаты сборки не входят в файлы этого проекта -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);Core/**;Locales/**;Tests/**;UnitTests/**;Legacy/**;nexus/**;WebView2Browser/**;publish/**;publish/**;docs/**;материалы*/**</DefaultItemExcludes>
+      <!-- The shared core, the old version, cloned samples and build outputs are not part of this project's files -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core/**;Locales/**;Tests/**;UnitTests/**;Legacy/**;nexus/**;WebView2Browser/**;publish/**;publish/**;docs/**;development materials/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
-    <!-- Нейросети и виджеты приходят вместе с Windows App SDK; программе не нужны — в сборку не берём (версии — как у зависимостей Windows App SDK) -->
+    <!-- Neural networks and widgets come with the Windows App SDK; the program does not need them, so they are not included in the build (versions are those of the Windows App SDK dependencies) -->
     <PackageReference Include="Microsoft.WindowsAppSDK.AI" Version="1.8.79" ExcludeAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.ML" Version="1.8.2223" ExcludeAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Widgets" Version="1.8.251231004" ExcludeAssets="all" />
@@ -46,33 +46,33 @@
 
   <ItemGroup>
     <Content Include="Assets\app.ico" Link="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" />
-    <!-- Значок файлов .html и .htm в Проводнике (DefaultBrowser.cs) -->
+    <!-- Icon of .html and .htm files in Explorer (DefaultBrowser.cs) -->
     <Content Include="Assets\html.ico" Link="Assets\html.ico" CopyToOutputDirectory="PreserveNewest" />
-    <!-- Свои иконки сервисов (Telegram, ВКонтакте…) — те же, что у WPF-версии -->
-    <!-- Значки кнопок поиска в строке адреса (Claude, ChatGPT, YouTube) -->
-    <!-- Звук уведомления -->
+    <!-- Own icons of services (Telegram, VK…), the same as in the WPF version -->
+    <!-- Icons of the search buttons in the address bar (Claude, ChatGPT, YouTube) -->
+    <!-- Notification sound -->
     <Content Include="Assets\ext-icons\*.png" Link="Assets\ext-icons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <!-- Встроенная стартовая страница (TabloPage.cs) -->
+    <!-- Built-in start page (TabloPage.cs) -->
     <Content Include="Assets\tablo\**" Link="Assets\tablo\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <!-- Лицензии чужого, что вошло в программу -->
+    <!-- Licenses of third-party things included in the program -->
     <Content Include="Assets\licenses\*.txt" Link="Assets\licenses\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\download.png" Link="Assets\download.png" CopyToOutputDirectory="PreserveNewest" />
-    <!-- Белые значки своих пунктов в меню страницы (PageMenu.Picture) -->
+    <!-- White icons of the program's own items in the page menu (PageMenu.Picture) -->
     <Content Include="Assets\menu-*.png" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\notify.wav" Link="Assets\notify.wav" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\search-*.png" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\telegram.png;Assets\vk.png;Assets\feedly.png;Assets\yandexmail.png" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Своя страница ошибки (ErrorPage.cs) -->
+    <!-- Own error page (ErrorPage.cs) -->
     <EmbeddedResource Include="Assets\error-page.js" LogicalName="error-page.js" />
     <EmbeddedResource Include="Assets\video-window.js" LogicalName="video-window.js" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Общее ядро обеих версий программы: модели, настройки, профили, закладки, история -->
+    <!-- The shared core of both versions of the program: models, settings, profiles, bookmarks, history -->
     <ProjectReference Include="Core\MyBrowser.Core.csproj" />
   </ItemGroup>
 
-  <!-- В publish — только MyBrowser.exe и папка app; лишнее в неё не попадает -->
+  <!-- publish holds only MyBrowser.exe and the app folder; nothing extra gets into it -->
   <Import Project="Layout.targets" />
 </Project>

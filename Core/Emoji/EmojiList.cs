@@ -1,19 +1,19 @@
 namespace MyBrowser;
 
 /// <summary>
-/// Смайлики системы (шрифт Segoe UI Emoji) для реакций на вкладках: разделы, поиск по русским и английским словам, порядок «последние — первыми».
-/// Список — <c>Locales/emoji/ru.txt</c>, у другого языка интерфейса может быть свой файл рядом: «# Раздел», затем строки «смайлик, табуляция, слова». Флагов стран нет: Windows рисует вместо них буквы.
+/// System emoji (Segoe UI Emoji font) for tab reactions: sections, search by Russian and English words, "recent first" order.
+/// The list is <c>Locales/emoji/ru.txt</c>, another interface language may have its own file next to it: "# Section", then lines "emoji, tab, words". There are no country flags: Windows draws letters instead.
 /// </summary>
 public static class EmojiList
 {
     public sealed record Entry(string Text, string[] Words);
     public sealed record Section(string Title, IReadOnlyList<Entry> Items);
 
-    /// <summary>Что показывать в меню вкладки, пока своих ещё не выбирали (и чем дополнять, пока их мало).</summary>
+    /// <summary>What to show in the tab menu while the user has not picked any yet (and to pad with while there are few).</summary>
     private static readonly string[] Defaults =
         ["👍", "❤️", "😀", "🔥", "😂", "⭐", "✅", "👀", "🤔", "🎉", "😍", "😎", "😢", "😡", "⚠️", "📌", "💡", "👎"];
 
-    /// <summary>Сколько последних помнить.</summary>
+    /// <summary>How many recent ones to remember.</summary>
     public const int MaxRecent = 36;
 
     private static readonly Lazy<List<Section>> Loaded = new(Load);
@@ -38,10 +38,10 @@ public static class EmojiList
         return sections;
     }
 
-    /// <summary>Строка меню: последние выбранные (новые левее), затем стандартные.</summary>
+    /// <summary>Menu row: the recently picked ones (newer to the left), then the standard ones.</summary>
     public static List<string> Quick(IEnumerable<string> recent, int count) => recent.Concat(Defaults).Distinct().Take(count).ToList();
 
-    /// <summary>Смайлик выбрали: он становится первым, остальные сдвигаются вправо.</summary>
+    /// <summary>An emoji was picked: it becomes the first, the rest shift right.</summary>
     public static void Use(List<string> recent, string emoji)
     {
         recent.Remove(emoji);
@@ -50,8 +50,8 @@ public static class EmojiList
     }
 
     /// <summary>
-    /// Поиск: каждое слово запроса — начало какого-нибудь слова смайлика; слово целиком — выше. Ничего не нашлось —
-    /// то же, как если бы набирали в другой раскладке.
+    /// Search: each query word is the start of some emoji word; a whole word ranks higher. Nothing found:
+    /// the same as if it had been typed in another keyboard layout.
     /// </summary>
     public static List<string> Search(string query)
     {
@@ -68,7 +68,7 @@ public static class EmojiList
         if (words.Length == 0) return [];
         return Sections.SelectMany(s => s.Items)
             .Where(e => e.Text == text || words.All(w => e.Words.Any(x => x.StartsWith(w, StringComparison.Ordinal))))
-            .OrderByDescending(e => words.Count(w => e.Words.Contains(w))) // порядок списка внутри равных сохраняется
+            .OrderByDescending(e => words.Count(w => e.Words.Contains(w))) // list order is kept among equals
             .Select(e => e.Text).ToList();
     }
 }
