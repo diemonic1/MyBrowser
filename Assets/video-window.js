@@ -147,20 +147,50 @@
     } catch (e) {}
   }
 
+  /** Что пошло не так — в журнал программы (VideoWindow.Attach): снаружи видно только пустое окно. Адресов в журнале быть не должно (инкогнито). */
+  function report(what, e) {
+    try { window.chrome.webview.postMessage('mbvideo-log|' + (what + (e ? ': ' + (e.stack || e) : '')).replace(/https?:[^\s"')]+/g, '…')); } catch (x) {}
+  }
+  function state(v, w) {
+    var t = 'видео ' + v.videoWidth + 'x' + v.videoHeight + ' готово ' + v.readyState + (v.paused ? ' пауза' : '') + ', окно ';
+    try { return t + (!w ? 'нет' : w.closed ? 'закрыто' : w.location.href + ' ' + w.document.readyState + ' элементов ' + (w.document.body ? w.document.body.children.length : 'нет body')); }
+    catch (e) { return t + 'недоступно: ' + e; }
+  }
+
   function popOut(v) {
     if (cur) cur.close();
     if (v.mediaKeys) { enginePicture(v); return; } // защищённое видео на canvas рисуется чёрным
     var ratio = v.videoWidth / v.videoHeight, area = 480 * 270;
     var width = Math.round(Math.sqrt(area * ratio)), height = Math.round(width / ratio), w = null;
     try { w = openWindow.call(window, 'about:blank', 'mbvideo-' + token + '-' + Date.now(), 'popup,width=' + width + ',height=' + height); } catch (e) {}
-    var allowed = false;
-    try { allowed = !!(w && w.document.body); } catch (e) {}
-    if (!allowed) { enginePicture(v); return; }
-    cur = session(v, w);
+    var why = null;
+    try { if (!w) why = 'window.open вернул null'; else if (!w.document.body) why = 'в окне нет body'; } catch (e) { why = 'нет доступа к окну: ' + e; }
+    if (why) {
+      report('Видео не вынесено, ' + why + '; ' + state(v, w));
+      try { if (w) w.close(); } catch (e) {}
+      enginePicture(v);
+      return;
+    }
+    fill(v, w, 0);
   }
 
-  function session(v, w) {
-    var s = { video: v, cover: null, coverButton: null, close: close };
+  /** Рисует окно. Страницу в нём успели подменить (документ другой) — ещё раз, уже в новой. */
+  function fill(v, w, again) {
+    try {
+      cur = session(v, w, function () {
+        report('Страницу в окне с видео подменили (' + again + '); ' + state(v, w));
+        if (again < 3) fill(v, w, again + 1);
+      });
+    } catch (e) {
+      report('Видео не вынесено; ' + state(v, w), e);
+      if (cur) cur.close();
+      cur = null;
+      try { w.close(); } catch (x) {}
+    }
+  }
+
+  function session(v, w, replaced) {
+    var s = cur = { video: v, cover: null, coverButton: null, close: close }; // сразу: сорвётся на полпути — будет что закрыть
     var d = w.document, done = false, off = [];
     function on(t, types, f, o) {
       types.split(' ').forEach(function (type) {
@@ -479,6 +509,7 @@
     var lost = 0;
     var watch = setInterval(function () {
       if (w.closed) { finish(); return; }
+      if (swapped()) return;
       place();
       // Сайт убрал видео со страницы (перешли к другому разделу) — показывать больше нечего. Пустой плеер ждём дольше:
       // YouTube между рекламой и роликом остаётся без источника на несколько секунд.
@@ -488,16 +519,26 @@
       if (lost >= 64) close();
     }, 300);
     on(window, 'pagehide', function () { close(); });
-    w.addEventListener('pagehide', finish);
+    w.addEventListener('pagehide', function () {
+      if (!linked) report('Страница в окне с видео ушла до связи с программой; ' + state(v, w));
+      setTimeout(function () { if (!swapped()) finish(); }, 0);
+    });
+    function swapped() {
+      var other = false;
+      try { other = !done && !w.closed && w.document !== d && !!w.document.body; } catch (e) {}
+      if (other) { finish(); replaced(); }
+      return other;
+    }
+    setTimeout(function () { if (!done && !linked) report('Окно с видео не связалось с программой; ' + state(v, w)); }, 3000);
 
     function finish() {
       if (done) return;
       done = true;
       if (cur === s) cur = null;
       clearInterval(watch);
-      size.disconnect();
+      if (size) size.disconnect();
       off.forEach(function (f) { f(); });
-      cover.remove();
+      if (cover) cover.remove();
     }
     function close() {
       finish();

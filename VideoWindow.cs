@@ -52,6 +52,12 @@ public sealed class VideoWindow : Window
     public static void Attach(CoreWebView2 cw)
     {
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(Script + $"('{Prefix["mbvideo-".Length..]}', {Texts});");
+        cw.WebMessageReceived += (_, e) =>
+        {
+            string? m = null;
+            try { m = e.TryGetWebMessageAsString(); } catch { /* не строка */ }
+            if (m != null && m.StartsWith("mbvideo-log|", StringComparison.Ordinal)) Journal.Log(new Exception(m["mbvideo-log|".Length..]));
+        };
     }
 
     private static string Load()
