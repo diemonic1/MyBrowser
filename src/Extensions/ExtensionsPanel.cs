@@ -19,15 +19,15 @@ namespace MyBrowser.Next;
 public sealed class ExtensionsPanel : Grid
 {
     private static readonly Color Bg = Color.FromArgb(255, 0x1F, 0x1F, 0x1F);
-    private static readonly Color RowBg = Color.FromArgb(255, 0x27, 0x27, 0x27);
-    private static readonly Color RowHover = Color.FromArgb(255, 0x32, 0x32, 0x32);
-    private static readonly Color ButtonBg = Color.FromArgb(255, 0x3A, 0x3A, 0x3A);
-    private static readonly Color ButtonHover = Color.FromArgb(255, 0x4A, 0x4A, 0x4A);
+    private static Color RowBg => Glass.Veil(Color.FromArgb(255, 0x27, 0x27, 0x27), 0x12);
+    private static Color RowHover => Glass.Veil(Color.FromArgb(255, 0x32, 0x32, 0x32));
+    private static Color ButtonBg => Glass.Veil(Color.FromArgb(255, 0x3A, 0x3A, 0x3A), 0x1C);
+    private static Color ButtonHover => Glass.Veil(Color.FromArgb(255, 0x4A, 0x4A, 0x4A), 0x2C);
     private static readonly Color DevBadge = Color.FromArgb(255, 0x8D, 0x23, 0x59);
     private static readonly Color ToggleOn = Color.FromArgb(255, 0x07, 0x7B, 0x10);
     private static readonly Color ToggleOff = Color.FromArgb(255, 0x55, 0x55, 0x55);
     private static readonly Color TextColor = Color.FromArgb(255, 0xE8, 0xE8, 0xE8);
-    private static readonly Color MutedColor = Color.FromArgb(255, 0x9A, 0x9A, 0x9A);
+    private static Color MutedColor => Glass.On ? Look.PopupMuted : Color.FromArgb(255, 0x9A, 0x9A, 0x9A);
     private static readonly Color Divider = Color.FromArgb(255, 0x3A, 0x3A, 0x3A);
 
     private static SolidColorBrush B(Color c) => new(c);
@@ -68,11 +68,12 @@ public sealed class ExtensionsPanel : Grid
         KeyboardAccelerators.Add(esc);
 
         var shadow = new Border { IsHitTestVisible = false };
-        PanelShadow.Attach(shadow, 12, Bg);
+        var shade = PanelShadow.Attach(shadow, 12, Bg);
         _card = new Border
         {
             Background = B(Bg), BorderBrush = B(Look.Line2), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
         };
+        Glass.Attach(shadow, _card, 12, Bg, shade);
         _host = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 14, 14) };
         _host.Children.Add(shadow);
         _host.Children.Add(_card);
@@ -643,7 +644,7 @@ public sealed class ExtensionsPanel : Grid
         void Paint(bool hover)
         {
             row.Background = B(hover ? RowHover : Colors.Transparent);
-            cover.Background = B(hover ? RowHover : Bg);
+            cover.Background = B(Glass.On ? Colors.Transparent : hover ? RowHover : Bg);
             more.Visibility = hover ? Visibility.Visible : Visibility.Collapsed;
             cover.Visibility = hover || pinned ? Visibility.Visible : Visibility.Collapsed;
         }

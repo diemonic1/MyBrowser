@@ -38,7 +38,7 @@ public sealed partial class DialogHost
         var size = $"{shot.Width} × {shot.Height}" + (shot.Cut ? " · " + L.T("screenshot.cut") : "");
         var status = new TextBlock
         {
-            Text = size + (zoomable ? " · " + L.T("screenshot.zoom_hint") : ""), FontSize = 12, FontFamily = Look.UiFont, Foreground = new SolidColorBrush(Look.Muted),
+            Text = size + (zoomable ? " · " + L.T("screenshot.zoom_hint") : ""), FontSize = 12, FontFamily = Look.UiFont, Foreground = new SolidColorBrush(Look.PopupMuted),
             TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
         };
 

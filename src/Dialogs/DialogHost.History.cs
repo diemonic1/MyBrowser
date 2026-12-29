@@ -21,7 +21,7 @@ public sealed partial class DialogHost
         stack.Children.Add(new TextBlock
         {
             Text = L.T("history.clear_which", ("profile", profile)), FontSize = 13, TextWrapping = TextWrapping.Wrap, FontFamily = Look.UiFont,
-            Foreground = new SolidColorBrush(Look.Muted), Margin = new Thickness(0, 0, 0, 8),
+            Foreground = new SolidColorBrush(Look.PopupMuted), Margin = new Thickness(0, 0, 0, 8),
         });
 
         var count = new TextBlock
@@ -35,7 +35,7 @@ public sealed partial class DialogHost
         {
             foreach (var (period, (ring, dot)) in marks)
             {
-                ring.Stroke = new SolidColorBrush(period == chosen ? Look.Accent : Look.Muted);
+                ring.Stroke = new SolidColorBrush(period == chosen ? Look.Accent : Look.PopupMuted);
                 dot.Visibility = period == chosen ? Visibility.Visible : Visibility.Collapsed;
             }
             var n = history.Count(chosen, nowUtc);

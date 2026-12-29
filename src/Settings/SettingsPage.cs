@@ -979,16 +979,11 @@ public sealed partial class SettingsPage : Grid
         body.Children.Add(buttons);
 
         var style = new Style(typeof(FlyoutPresenter));
-        style.Setters.Add(new Setter(Control.BackgroundProperty, Look.Brush(Color.FromArgb(255, 0x1A, 0x1A, 0x1A))));
-        style.Setters.Add(new Setter(Control.BorderBrushProperty, Look.Brush(Look.Line2)));
-        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
-        style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(12)));
-        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
         style.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 0d));
         style.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, 1000d));
         style.Setters.Add(new Setter(FrameworkElement.MaxHeightProperty, 1000d));
         style.Setters.Add(new Setter(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled));
-        flyout.FlyoutPresenterStyle = style;
+        Glass.Dress(flyout, style, Color.FromArgb(255, 0x1A, 0x1A, 0x1A), Look.Line2, 12, new Thickness(0));
         flyout.Closed += (_, _) => Flush();
         flyout.ShowAt(target);
     }

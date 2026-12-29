@@ -21,7 +21,7 @@ public sealed partial class DialogHost
         stack.Children.Add(Heading(L.T("updates.available_title", ("version", release.Version))));
         stack.Children.Add(Text(release.PublishedUtc is { } published
             ? L.T("updates.available_text", ("current", current), ("date", L.Date(published.ToLocalTime(), "d MMMM yyyy")))
-            : L.T("updates.available_text_no_date", ("current", current)), Look.Muted));
+            : L.T("updates.available_text_no_date", ("current", current)), Look.PopupMuted));
         if (release.Notes.Length > 0)
         {
             var notes = Text(string.Join("\n", release.Notes.ReplaceLineEndings("\n").Split('\n').Select(line => line.StartsWith("- ") ? "•  " + line[2..] : line)), Look.Text);
@@ -32,7 +32,7 @@ public sealed partial class DialogHost
                 Child = new ScrollViewer { Content = notes, MaxHeight = 260, Padding = new Thickness(12, 10, 12, 10), VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
             });
         }
-        var status = Text(L.T("updates.restart_note"), Look.Muted);
+        var status = Text(L.T("updates.restart_note"), Look.PopupMuted);
         status.Margin = new Thickness(0, 12, 0, 16);
         stack.Children.Add(status);
 
@@ -82,7 +82,7 @@ public sealed partial class DialogHost
             running = null;
             if (error == null && !cancelled) { Finish(true, stack); return; }
             status.Text = error ?? L.T("updates.restart_note");
-            status.Foreground = new SolidColorBrush(error == null ? Look.Muted : Color.FromArgb(255, 0xFF, 0x7A, 0x6B));
+            status.Foreground = new SolidColorBrush(error == null ? Look.PopupMuted : Color.FromArgb(255, 0xFF, 0x7A, 0x6B));
             page.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
             cancelling.Visibility = Visibility.Collapsed;
             choice.Visibility = Visibility.Visible;

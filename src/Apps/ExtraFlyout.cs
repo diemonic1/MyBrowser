@@ -24,6 +24,7 @@ public sealed class ExtraFlyout : Window
     private readonly Grid _scaled = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     private readonly Border _shadowHost = new() { IsHitTestVisible = false };
     private readonly Border _card = new();
+    private WindowGlass? _glass;
     private readonly StackPanel _list = new();
     private readonly List<AppTile> _tiles = new();
     private Native.RECT _hit;
@@ -105,7 +106,12 @@ public sealed class ExtraFlyout : Window
         _card.Margin = new Thickness(Pad);
         _card.CornerRadius = new CornerRadius(radius);
         // Color and transparency of the edge panel, without shadow, as in the WPF version (a solid list's shadow shows through a translucent panel).
-        _card.Background = new SolidColorBrush(look.FlyoutColor);
+        // Under glass the color is the same, the transparency is that of the glass.
+        _card.Background = new SolidColorBrush(Glass.Fill(look.FlyoutColor));
+        _card.BorderThickness = new Thickness(Glass.On ? 1 : 0);
+        _card.BorderBrush = Glass.On ? Glass.Rim(look.FlyoutColor) : null;
+        if (Glass.On) SystemBackdrop = _glass = new WindowGlass(); // anew every time: the strength may have changed
+        else if (_glass != null) { _glass = null; SystemBackdrop = new TransparentTintBackdrop(); }
         _shadowHost.Width = cardW;
         _shadowHost.Height = cardH;
         _shadowHost.Margin = _card.Margin;
@@ -148,6 +154,9 @@ public sealed class ExtraFlyout : Window
             EdgeSide.Bottom => new Vector3(0, (float)SlideDistance, 0),
             _ => new Vector3((float)-SlideDistance, 0, 0),
         };
+        _glass?.Place(new Windows.Foundation.Rect(pad, pad, cw, ch), radius * f);
+        _glass?.Fade(1, Motion.Show);
+        _glass?.Shift(from * (float)f, Vector3.Zero, Motion.Show);
         Motion.SetOpacity(_scaled, 0);
         Motion.SetTranslation(_scaled, from);
         Motion.Fade(_scaled, 1, Motion.Show);
@@ -161,6 +170,7 @@ public sealed class ExtraFlyout : Window
         Hint.HideNow();
         SetInteractive(false);
         var v = ++_version;
+        _glass?.Fade(0, Motion.Hide);
         Motion.Fade(_scaled, 0, Motion.Hide, () =>
         {
             if (v == _version) Native.Cloak(_hwnd, true);

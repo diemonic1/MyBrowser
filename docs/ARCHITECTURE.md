@@ -210,6 +210,8 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Pages/PageMenu.cs`, `src/Pages/QrHighlight.cs`, `src/Core/QrReader.cs` | Right-click menu on a page (drawn by the program), looking for QR codes on the visible part of the page, a frame around the code |
 | `src/MainWindow/MainWindow.History.cs`, `src/MainWindow/HistoryPanel.cs` | History button and panel over the page (search, calendar, trash, clearing), loading in portions. Fast deletion: WinUI reports the cursor over a row only when the mouse moves, so after a deletion `KeepUnderCursor` itself puts the next row in the place of the deleted one (scroll plus temporary empty space below, `_tail`) and shows its trash can (`SetHot`) |
 | `src/Dialogs/DialogHost.History.cs` | "Clear history" dialog: period and number of records; the last choice is `AppConfig.ClearHistoryPeriod`, not synced |
+| `src/Look/Glass.cs` | Glass popups (Appearance, off by default): fill, blur and rim of cards, menus and see-through windows (item 82) |
+| `src/Pages/PageGlass.cs` | Blur of a web page under a card: panes in the page's own composition tree (item 82) |
 | `src/Look/PanelShadow.cs` | Shadow of panels inside the window, done the same way as for the edge panel (sprite with a mask) |
 | `src/Icons/TabIcons.cs` (`Icons`) | Site icons in the profile's files (`tab-icons/<host>.png`); `Icons` is the cache for lists (suggestions, history) |
 | `src/MainWindow/MainWindow.Bookmarks.cs` | Bookmarks bar (buttons are not recreated, the overflow goes into "»"), the star, menu, editing/adding, dragging an address from outside, auto-import on schedule, import/export (WinRT file windows `FileOpenPicker`/`FileSavePicker` via `InitializeWithWindow`) |
@@ -959,6 +961,18 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
 81. **Self-update** (2.0.197): `src/Core/AppUpdates.cs` (finding, downloading, replacing), `Updater.cs` (when and with which windows), `DialogHost.Update.cs`; rules: `docs/RELEASE.md`.
     - The replacing is done by the new exe, started from its own unpacked folder: the running program cannot replace itself, and a separate updater would be a second exe.
     - A loaded library cannot be deleted but can be renamed on the same disk, so old files are moved into the working folder next to the exe.
+
+82. **Glass** (`Glass.cs`, `PageGlass.cs`; settings `GlassPopups`, `GlassStrength`). No single backdrop sees everything, so there are three ways:
+    - **A card inside the window** has two layers. The WinUI `CompositionBackdropBrush` blurs our interface but sees **black** instead of a WebView2 page. The page is blurred by a pane in the page's own tree, `Windows.UI.Composition`.
+      `RootVisualTarget` of the composition controller is not a visual but a `ContentExternalOutputLink`, which is an `ICompositionTarget`. The order matters: first our container becomes the engine's target, then our root goes into the link;
+      the other way round gives `UnauthorizedAccessException`. `ControllerCatch` catches the controller only if options are passed. On failure the page goes into `Failed`, one log line, the card works without the page blur.
+    - **Menus and flyouts** (`Glass.Dress`) are separate windows: a `SystemBackdrop` with `CreateBackdropBrush()` sees the page, other windows and the desktop. `CreateHostBackdropBrush` gives black, Acrylic turns solid when transparency is off in Windows.
+    - **Our see-through windows** (`WindowGlass`: notifications): a WinUIEx backdrop with a mask of the card's shape.
+    - **Opacity on a group** with a backdrop sprite breaks the blur: opacity goes on the sprite, only the offset on the group. So cards are animated through `Motion`, which passes both on (`FollowOpacity`, `FollowShift`).
+    - **The shadow must be hollow**, otherwise it darkens the glass. The clip with a hole sits on a container around the shadow sprite: on the sprite itself it removes the shadow altogether.
+    - **A card over another card** becomes solid, or the text of the lower one shows through. Tooltips, the edge panel (own transparency) and popups that are web pages are not glass.
+    - A new popup over the interface: `Glass.Attach` for a card, `Glass.Dress` for a flyout, colors through `Glass.Veil` and `Look.PopupMuted`. Tablo gets `glass` from `TabloPage` and uses `backdrop-filter`.
+    - Checked at 100 % scale only: the panes take physical pixels, multiplied by `RasterizationScale`.
 
 ## What remains different from the WPF version
 

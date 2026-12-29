@@ -31,10 +31,10 @@ public sealed class HistoryPanel : Grid
     /// <summary>Approximate row height: how many rows are needed to fill the panel with a margin.</summary>
     private const double RowHeight = 34;
 
-    private static readonly Color CardBg = Color.FromArgb(255, 0x20, 0x20, 0x20);
-    private static readonly Color Field = Color.FromArgb(255, 0x22, 0x22, 0x26);
+    private static Color CardBg => Glass.Veil(Color.FromArgb(255, 0x20, 0x20, 0x20), 0x1A);
+    private static Color Field => Glass.Veil(Color.FromArgb(255, 0x22, 0x22, 0x26), 0x1A);
     private static readonly Color PanelBg = Color.FromArgb(255, 0x1A, 0x1A, 0x1A);
-    private static readonly Color Subtle = Color.FromArgb(255, 0x55, 0x55, 0x55);
+    private static Color Subtle => Glass.On ? Color.FromArgb(255, 0xA0, 0xA0, 0xA0) : Color.FromArgb(255, 0x55, 0x55, 0x55);
 
     private readonly Window _owner;
     private readonly Func<HistoryEntry, Task<ImageSource?>> _iconLoader;
@@ -97,7 +97,7 @@ public sealed class HistoryPanel : Grid
         _stage.Margin = new Thickness(6, 8, 0, 8);
 
         var shadow = new Border { IsHitTestVisible = false };
-        PanelShadow.Attach(shadow, 12, PanelBg);
+        var shade = PanelShadow.Attach(shadow, 12, PanelBg);
         _stage.Children.Add(shadow);
 
         _box = new Border
@@ -105,6 +105,7 @@ public sealed class HistoryPanel : Grid
             Background = new SolidColorBrush(PanelBg), BorderBrush = new SolidColorBrush(Look.Line2), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
         };
+        Glass.Attach(shadow, _box, 12, PanelBg, shade);
         _stage.Children.Add(_box);
 
         var layout = new Grid();
@@ -116,7 +117,7 @@ public sealed class HistoryPanel : Grid
         var header = new Grid { Margin = new Thickness(19, 14, 12, 7) };
         header.Children.Add(new TextBlock
         {
-            Text = L.T("history.title_caps"), Foreground = new SolidColorBrush(Look.Muted), FontSize = 13.8, FontWeight = FontWeights.SemiBold,
+            Text = L.T("history.title_caps"), Foreground = new SolidColorBrush(Look.PopupMuted), FontSize = 13.8, FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
         });
         _calendarButton = Look.IconButton("", 32, 30, 15, "", ToggleCalendar);
@@ -185,7 +186,7 @@ public sealed class HistoryPanel : Grid
         layout.Children.Add(line);
 
         _empty.FontSize = 15.6;
-        _empty.Foreground = new SolidColorBrush(Look.Muted);
+        _empty.Foreground = new SolidColorBrush(Look.PopupMuted);
         _empty.Margin = new Thickness(19, 22, 19, 17);
         _empty.Visibility = Visibility.Collapsed;
         Grid.SetRow(_empty, 4);
@@ -305,7 +306,7 @@ public sealed class HistoryPanel : Grid
             {
                 _rows.Children.Add(new TextBlock
                 {
-                    Text = d, Foreground = new SolidColorBrush(Look.Muted), FontSize = 14.4, FontWeight = FontWeights.SemiBold,
+                    Text = d, Foreground = new SolidColorBrush(Look.PopupMuted), FontSize = 14.4, FontWeight = FontWeights.SemiBold,
                     Margin = new Thickness(19, 12, 19, 5), Tag = "day",
                 });
                 _day = d;
@@ -343,7 +344,7 @@ public sealed class HistoryPanel : Grid
         var icon = new Grid { Width = 19, Height = 19, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         var globe = new FontIcon
         {
-            Glyph = "", FontFamily = Look.IconFont, FontSize = 15.6, Foreground = new SolidColorBrush(Look.Muted),
+            Glyph = "", FontFamily = Look.IconFont, FontSize = 15.6, Foreground = new SolidColorBrush(Look.PopupMuted),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         };
         var image = new Image { Width = 19, Height = 19 };
@@ -514,14 +515,14 @@ public sealed class HistoryPanel : Grid
     /// <summary>Link button (LinkButton style of the WPF version): grey text, lighter under the cursor, corner radius 6.</summary>
     private static FrameworkElement LinkButton(string text, double size, Action click, bool danger = false)
     {
-        var normal = danger ? Color.FromArgb(255, 0xFF, 0x8A, 0x8A) : Look.Muted;
+        var normal = danger ? Color.FromArgb(255, 0xFF, 0x8A, 0x8A) : Look.PopupMuted;
         var hot = danger ? Color.FromArgb(255, 0xFF, 0xB0, 0xB0) : Look.Text;
         var label = new TextBlock
         {
             Text = text, FontSize = size, Foreground = new SolidColorBrush(normal),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         };
-        var hover = new Border { CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Look.CardHover) };
+        var hover = new Border { CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Look.RowHover) };
         var cell = new HandGrid { Background = new SolidColorBrush(Colors.Transparent), VerticalAlignment = VerticalAlignment.Center };
         label.Margin = new Thickness(8, 4, 8, 4);
         cell.Children.Add(hover);

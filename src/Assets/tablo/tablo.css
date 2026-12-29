@@ -385,4 +385,12 @@ input[type=color]::-webkit-color-swatch{border:none;border-radius:4px}
 }
 .popover button:hover{background:rgba(255,255,255,.12)}
 .popover button.danger{color:#ff9d9d}
+/* ---------- glass popups (browser settings) ---------- */
+
+.glass :is(.popover,.dlg-box,.settings){
+  background:rgba(30,30,36,var(--glass-fill));
+  backdrop-filter:var(--glass-filter);-webkit-backdrop-filter:var(--glass-filter);
+  border-color:rgba(255,255,255,.2);
+  box-shadow:0 20px 60px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.25);
+}
 .font-hint{color:#ffb74d;font-size:12px;line-height:1.4;margin:4px 0 8px}

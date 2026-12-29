@@ -83,7 +83,7 @@ public sealed partial class MainWindow
             CornerRadius = new CornerRadius(10), Padding = new Thickness(4), Child = _suggestList,
         };
         var shadow = new Border { IsHitTestVisible = false };
-        PanelShadow.Attach(shadow, 10, bg);
+        Glass.Attach(shadow, _suggestBody, 10, bg, PanelShadow.Attach(shadow, 10, bg));
         _suggestHost = new Grid
         {
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed,
@@ -237,7 +237,7 @@ public sealed partial class MainWindow
         }
 
         var text = new SolidColorBrush(Look.Text);
-        var muted = new SolidColorBrush(Look.Muted);
+        var muted = new SolidColorBrush(Look.PopupMuted);
         foreach (var node in _suggestBookmarks)
             AddSite(SiteIcon(node.Url!), node.Title.Length > 0 ? node.Title : node.Url!, node.Url!);
         foreach (var site in sites) AddSite(ServiceIcon(site), site.Title, site.Url);
@@ -274,7 +274,7 @@ public sealed partial class MainWindow
     /// <summary>Row glyph icon (magnifier of engine suggestions) — same width as a bookmark icon: texts align.</summary>
     private static FrameworkElement Glyph(string glyph) => new FontIcon
     {
-        Glyph = glyph, FontFamily = Look.IconFont, FontSize = 13, Foreground = new SolidColorBrush(Look.Muted),
+        Glyph = glyph, FontFamily = Look.IconFont, FontSize = 13, Foreground = new SolidColorBrush(Look.PopupMuted),
         VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
     };
 
@@ -366,7 +366,7 @@ public sealed partial class MainWindow
     {
         _suggestActive = index;
         for (var i = 0; i < _suggestRows.Count; i++)
-            _suggestRows[i].Background = new SolidColorBrush(i == index ? Look.CardHover : Colors.Transparent);
+            _suggestRows[i].Background = new SolidColorBrush(i == index ? Look.RowHover : Colors.Transparent);
         if (!fillText) return;
         SetAddressText(index >= 0 && index < _suggestFill.Count ? _suggestFill[index] : _suggestTyped);
     }

@@ -18,10 +18,14 @@ public static class Look
     public static readonly Color Bar = C(0x11, 0x11, 0x11);
     public static readonly Color Text = C(0xE8, 0xE8, 0xE8);
     public static readonly Color CardHover = C(0x2A, 0x2A, 0x2A);
+    /// <summary>Highlight of a row in a popup (<see cref="Glass"/>).</summary>
+    public static Color RowHover => Glass.Veil(CardHover);
     public static readonly Color ActiveCard = C(0x33, 0x33, 0x33);
     /// <summary>Accent color from the settings (buttons, selection); picked up when elements are built.</summary>
     public static Color Accent => ColorText.Parse(Session.Ui.AccentColor, C(0xFF, 0xD6, 0xF0));
     public static readonly Color Muted = C(0x88, 0x88, 0x88);
+    /// <summary>Secondary text in popups: lighter on glass, there may be a light page under it.</summary>
+    public static Color PopupMuted => Glass.On ? C(0xB8, 0xB8, 0xB8) : Muted;
     public static readonly Color Line = C(0x2A, 0x2A, 0x2A);
     /// <summary>Selected text background in all fields: opaque gray (WinUI draws translucent white as white, the text becomes invisible).</summary>
     public static readonly Color SelectionColor = C(0x5A, 0x5F, 0x6B);
@@ -228,8 +232,9 @@ public static class Look
     private static void ShowNext(FrameworkElement cell, MenuItem item, IReadOnlyList<MenuItem> items, Flyout flyout, SubState state, Windows.Foundation.Point? at)
     {
         state.Open?.Hide();
-        // The item's own menu is where its parent is: inside the window the cursor over it is a hand.
-        var menu = Menu(items.Select(s => WithClose(s, flyout.Hide)), inside: items == item.Context && flyout.ShouldConstrainToRootBounds);
+        // The item's own menu is where its parent is: inside the window the cursor over it is a hand. Not under glass: there a card inside the window
+        // does not blur another one, and the items of the parent would show through.
+        var menu = Menu(items.Select(s => WithClose(s, flyout.Hide)), inside: !Glass.On && items == item.Context && flyout.ShouldConstrainToRootBounds);
         // The second menu does not take focus and does not cover the parent menu with a "click outside to close" layer:
         // otherwise the parent items stop highlighting under the cursor until you click.
         if (flyout.Content is UIElement parent) menu.OverlayInputPassThroughElement = parent;
@@ -307,15 +312,9 @@ public static class Look
             ShouldConstrainToRootBounds = inside,
         };
         var style = new Style(typeof(FlyoutPresenter));
-        style.Setters.Add(new Setter(Control.BackgroundProperty, Brush(MenuBg)));
-        style.Setters.Add(new Setter(Control.BorderBrushProperty, Brush(MenuBorder)));
-        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
-        style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(10)));
-        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(4)));
         style.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 0d));
         style.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 0d));
         style.Setters.Add(new Setter(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled));
-        flyout.FlyoutPresenterStyle = style;
 
         var list = new StackPanel();
         var subs = new SubState();
@@ -330,7 +329,7 @@ public static class Look
             }
             if (item.Text.Length == 0)
             {
-                list.Children.Add(new Border { Height = 1, Background = Brush(MenuBorder), Margin = new Thickness(8, 4, 8, 4) });
+                list.Children.Add(new Border { Height = 1, Background = Brush(Glass.Veil(MenuBorder)), Margin = new Thickness(8, 4, 8, 4) });
                 continue;
             }
             if (item.Glyph != null || item.Icon != null)
@@ -338,7 +337,7 @@ public static class Look
                 list.Children.Add(IconRow(item, flyout, subs));
                 continue;
             }
-            var hover = new Border { CornerRadius = new CornerRadius(6), Background = Brush(CardHover) };
+            var hover = new Border { CornerRadius = new CornerRadius(6), Background = Brush(RowHover) };
             var row = new Grid { MinWidth = 190, Padding = new Thickness(14, 8, 14, 8) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -348,7 +347,7 @@ public static class Look
                 Glyph = item.Sub != null ? "\uE76C" : "",
                 FontFamily = IconFont,
                 FontSize = item.Sub != null ? 10 : 12,
-                Foreground = Brush(item.Sub != null ? Muted : Accent),
+                Foreground = Brush(item.Sub != null ? PopupMuted : Accent),
                 Margin = new Thickness(16, 0, 0, 0),
                 Visibility = item.Checked || item.Sub != null ? Visibility.Visible : Visibility.Collapsed,
             };
@@ -372,6 +371,7 @@ public static class Look
             list.Children.Add(cell);
         }
         flyout.Content = list;
+        Glass.Dress(flyout, style, MenuBg, MenuBorder, 10, new Thickness(4));
         flyout.Opening += (_, _) =>
         {
             Motion.SetOpacity(list, 0);
@@ -404,7 +404,7 @@ public static class Look
         }
 
         var icon = new Grid { MinWidth = 16, MinHeight = 16, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
-        icon.Children.Add(item.Icon ?? Symbol(item.Glyph!, 13, Muted, 0));
+        icon.Children.Add(item.Icon ?? Symbol(item.Glyph!, 13, PopupMuted, 0));
         Put(icon, 0);
         Put(new TextBlock
         {
@@ -415,15 +415,15 @@ public static class Look
         {
             Put(new TextBlock
             {
-                Text = item.Keys, FontSize = 12, FontFamily = UiFont, Foreground = Brush(Muted),
+                Text = item.Keys, FontSize = 12, FontFamily = UiFont, Foreground = Brush(PopupMuted),
                 Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
             }, 2);
         }
-        if (item.Mark != null) Put(Symbol(item.Mark, 12, Muted, 12), 3);
+        if (item.Mark != null) Put(Symbol(item.Mark, 12, PopupMuted, 12), 3);
         if (item.Checked) Put(Symbol("\uE73E", 12, Accent, 12), 4);
-        else if (item.Sub != null) Put(Symbol("\uE76C", 10, Muted, 12), 4);
+        else if (item.Sub != null) Put(Symbol("\uE76C", 10, PopupMuted, 12), 4);
 
-        var hover = new Border { CornerRadius = new CornerRadius(6), Background = Brush(CardHover) };
+        var hover = new Border { CornerRadius = new CornerRadius(6), Background = Brush(RowHover) };
         var cell = new HandGrid { Background = Brush(Colors.Transparent), IsHitTestVisible = item.Enabled };
         cell.Children.Add(hover);
         cell.Children.Add(row);

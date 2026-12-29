@@ -49,7 +49,7 @@ public sealed partial class DialogHost
         var hint = new TextBlock
         {
             Text = L.T("bookmark_icon.searching"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8),
-            Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont,
+            Foreground = new SolidColorBrush(Look.PopupMuted), FontFamily = Look.UiFont,
         };
         parent.Children.Add(hint);
         var hintText = hint.Text;
@@ -77,7 +77,7 @@ public sealed partial class DialogHost
             stack.Children.Add(new TextBlock
             {
                 Text = label, FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0),
-                Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont, TextTrimming = TextTrimming.CharacterEllipsis,
+                Foreground = new SolidColorBrush(Look.PopupMuted), FontFamily = Look.UiFont, TextTrimming = TextTrimming.CharacterEllipsis,
             });
             var tile = new Border
             {
@@ -103,7 +103,7 @@ public sealed partial class DialogHost
 
         FrameworkElement Glyph(string glyph) => new FontIcon
         {
-            Glyph = glyph, FontFamily = Look.IconFont, FontSize = 18, Foreground = new SolidColorBrush(Look.Muted),
+            Glyph = glyph, FontFamily = Look.IconFont, FontSize = 18, Foreground = new SolidColorBrush(Look.PopupMuted),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         };
 

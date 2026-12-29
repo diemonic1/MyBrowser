@@ -31,7 +31,7 @@ public sealed partial class DialogHost
         foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })
         {
             box.Resources["TextControlBackground" + state] = fill;
-            box.Resources["TextControlBorderBrush" + state] = new SolidColorBrush(state == "Focused" ? Look.Muted : Look.Line2);
+            box.Resources["TextControlBorderBrush" + state] = new SolidColorBrush(state == "Focused" ? Look.PopupMuted : Look.Line2);
             box.Resources["TextControlForeground" + state] = new SolidColorBrush(Look.Text);
         }
         box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(1);
@@ -46,7 +46,7 @@ public sealed partial class DialogHost
             stack.Children.Add(new TextBlock
             {
                 Text = hint, FontSize = 12.5, Margin = new Thickness(0, -6, 0, 14), TextWrapping = TextWrapping.Wrap,
-                Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont,
+                Foreground = new SolidColorBrush(Look.PopupMuted), FontFamily = Look.UiFont,
             });
         var first = PasswordField(stack, isNew ? L.T("password.new") : L.T("password.password"));
         var second = isNew ? PasswordField(stack, L.T("password.again")) : null;

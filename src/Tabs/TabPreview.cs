@@ -61,14 +61,15 @@ internal sealed class TabPreview
         stack.Children.Add(_picture);
         stack.Children.Add(text);
         var shadow = new Border();
-        PanelShadow.Attach(shadow, Radius, Look.CardHover);
+        var card = new Border { Background = Look.Brush(Look.CardHover), CornerRadius = new CornerRadius(Radius), Child = stack };
+        Glass.Attach(shadow, card, Radius, Look.CardHover, PanelShadow.Attach(shadow, Radius, Look.CardHover));
         _host = new Grid
         {
             Width = CardWidth, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             Visibility = Visibility.Collapsed, IsHitTestVisible = false,
         };
         _host.Children.Add(shadow);
-        _host.Children.Add(new Border { Background = Look.Brush(Look.CardHover), CornerRadius = new CornerRadius(Radius), Child = stack });
+        _host.Children.Add(card);
         Grid.SetRowSpan(_host, 4);
         Grid.SetColumnSpan(_host, 2);
         Canvas.SetZIndex(_host, 100);

@@ -406,6 +406,10 @@ public sealed class UiSettings
     public double SidebarTint { get; set; } = 0.5;
     /// <summary>Window frame color (side and top panels) when a non-start tab is open.</summary>
     public string FrameColor { get; set; } = "#202024";
+    /// <summary>Glass popups: what is under menus and cards over the interface shows through them blurred.</summary>
+    public bool GlassPopups { get; set; }
+    /// <summary>How strong the glass is, 0–100: both the transparency and the blur.</summary>
+    public double GlassStrength { get; set; } = 50;
     /// <summary>How both panels show that an app is loaded in memory.</summary>
     public LoadedStyle LoadedStyle { get; set; } = LoadedStyle.Dim;
 

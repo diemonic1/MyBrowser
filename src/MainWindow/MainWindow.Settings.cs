@@ -129,7 +129,8 @@ public sealed partial class MainWindow
         // Program-wide things once; window appearance in every open browser window.
         if (names.Contains(nameof(UiSettings.HideTrayIcon))) Primary?._tray?.SetVisible(!_ui.HideTrayIcon);
         if (names.Contains(nameof(UiSettings.HardwareAcceleration))) Engine.HardwareAcceleration = _ui.HardwareAcceleration; // from the next launch
-        if (Any(names, "SearchEngine", "SearchButtons")) TabloPage.SearchChanged();
+        if (Any(names, "Glass")) Glass.Refresh();
+        if (Any(names, "SearchEngine", "SearchButtons", "Glass")) TabloPage.BrowserSettingsChanged();
         if (names.Contains(nameof(UiSettings.ExtGroups))) ExtensionsHub.RaiseChanged(); // the manager and the list in settings follow the new groups
         // Bookmark auto-import was enabled or the browser changed — check at once, not in 10 minutes (as in the WPF version).
         if (names.Contains(nameof(UiSettings.BookmarkSync)) || names.Contains(nameof(UiSettings.BookmarkSyncFile))) _ = Primary?.SyncBookmarksAsync();

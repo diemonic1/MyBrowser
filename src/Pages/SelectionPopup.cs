@@ -18,7 +18,7 @@ public static class SelectionPopup
     public static readonly string Token = Guid.NewGuid().ToString("N");
 
     public static string Script => """
-        (function (token, searchTitle, copyTitle) {
+        (function (token, searchTitle, copyTitle, glass) {
           if (window.top !== window || window.__mbSel) return;
           window.__mbSel = 1;
           var post = window.chrome && chrome.webview && chrome.webview.postMessage.bind(chrome.webview);
@@ -49,7 +49,9 @@ public static class SelectionPopup
             + 'button{all:unset;box-sizing:border-box;width:32px;height:30px;display:flex;align-items:center;justify-content:center;'
             + 'border-radius:7px;cursor:pointer;color:#e8e8e8}'
             + 'button:hover{background:#34343a}'
-            + 'svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}';
+            + 'svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}'
+            + (glass ? '.bar{background:rgba(30,30,36,' + glass.fill + ');backdrop-filter:' + glass.filter + ';border-color:rgba(255,255,255,.2)}'
+              + 'button:hover{background:rgba(255,255,255,.16)}' : '');
 
           function build() {
             host = el('mybrowser-selection');
@@ -134,7 +136,7 @@ public static class SelectionPopup
             if (!s || s.isCollapsed) hide();
           });
         })
-        """ + $"('{Token}', {L.Quote(L.T("selection.search_tip"))}, {L.Quote(L.T("common.copy"))});";
+        """ + $"('{Token}', {L.Quote(L.T("selection.search_tip"))}, {L.Quote(L.T("common.copy"))}, {(Glass.On ? Glass.Css().ToJsonString() : "null")});";
 
     /// <summary>
     /// Attaches the panel to a page. <paramref name="search"/> receives the text to search, <paramref name="copy"/> the text for the clipboard.

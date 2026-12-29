@@ -102,6 +102,16 @@ const host = window.chrome && window.chrome.webview;
 let stored = { settings: null, wallpaper: null, search: null };
 try { stored = JSON.parse($("#mb-data").textContent); } catch {}
 
+// glass popups are turned on in the browser settings
+function setGlass(g) {
+  const root = document.documentElement;
+  root.classList.toggle("glass", !!g);
+  if (!g) return;
+  root.style.setProperty("--glass-filter", g.filter);
+  root.style.setProperty("--glass-fill", g.fill);
+}
+setGlass(stored.glass);
+
 function tell(message) { if (host) host.postMessage("mb:tablo|" + JSON.stringify(message)); }
 if (host) host.addEventListener("message", e => {
   if (typeof e.data !== "string" || !e.data.startsWith("mb:tablo|")) return;
@@ -125,6 +135,7 @@ const toBase64 = blob => new Promise((res, rej) => {
 // settings changed in another window or on another device
 let waiting = null;
 function takeData(m) {
+  setGlass(m.glass);
   // the search engine and buttons are not edited here, nothing to wait for
   if (JSON.stringify(m.search) !== JSON.stringify(stored.search)) { stored.search = m.search; renderSearchButtons(); }
   // tile editing is open or something was just changed here: it waits, one's own edit is newer

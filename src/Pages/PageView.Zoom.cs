@@ -12,6 +12,9 @@ public partial class PageView
 
     private CoreWebView2Controller? _controller;
     private ZoomPopup? _zoomPopup;
+
+    /// <summary>What the engine draws the page through, for <see cref="PageGlass"/>; null: not caught.</summary>
+    internal CoreWebView2CompositionController? Compositing => _controller as CoreWebView2CompositionController;
     private bool _zoomSet;
 
     /// <summary>Page zoom in percent.</summary>

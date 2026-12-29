@@ -22,9 +22,9 @@ namespace MyBrowser.Next;
 public sealed class DownloadsPanel : Grid
 {
     private static readonly Color Text = Color.FromArgb(255, 0xE8, 0xE8, 0xE8);
-    private static readonly Color Muted = Color.FromArgb(255, 0x9A, 0x9A, 0x9A);
+    private static Color Muted => Glass.On ? Look.PopupMuted : Color.FromArgb(255, 0x9A, 0x9A, 0x9A);
     private static readonly Color ErrorColor = Color.FromArgb(255, 0xF0, 0x7A, 0x7A);
-    private static readonly Color Hover = Color.FromArgb(255, 0x2C, 0x2C, 0x2C);
+    private static Color Hover => Glass.Veil(Color.FromArgb(255, 0x2C, 0x2C, 0x2C));
     internal static readonly Color Track = Color.FromArgb(255, 0x3A, 0x3A, 0x3A);
     private static readonly Color NewDot = Color.FromArgb(255, 0x4C, 0xA8, 0xFF);
     private static readonly Color CardBg = Color.FromArgb(255, 0x1F, 0x1F, 0x1F);
@@ -101,12 +101,13 @@ public sealed class DownloadsPanel : Grid
         root.Children.Add(settings);
 
         var shadow = new Border { IsHitTestVisible = false };
-        PanelShadow.Attach(shadow, 12, CardBg);
+        var shade = PanelShadow.Attach(shadow, 12, CardBg);
         _card = new Border
         {
             Background = new SolidColorBrush(CardBg), BorderBrush = new SolidColorBrush(Look.Line2), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12), Child = root,
         };
+        Glass.Attach(shadow, _card, 12, CardBg, shade);
         _host = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 14, 14) };
         _host.Children.Add(shadow);
         _host.Children.Add(_card);

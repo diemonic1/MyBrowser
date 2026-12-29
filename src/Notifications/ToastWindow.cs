@@ -25,6 +25,7 @@ public sealed class ToastWindow : Window
     private readonly nint _hwnd;
     private readonly Grid _root;
     private readonly Border _card;
+    private readonly WindowGlass? _glass = Glass.On ? new() : null;
     private readonly Grid _gear;
     /// <summary>The gear menu is open: the notification does not expire.</summary>
     private bool _menuOpen;
@@ -51,7 +52,7 @@ public sealed class ToastWindow : Window
         Microsoft.UI.Xaml.Media.ImageSource? avatar, TimeSpan life)
     {
         Title = L.T("notifications.window_title");
-        SystemBackdrop = new TransparentTintBackdrop();
+        SystemBackdrop = (TransparentTintBackdrop?)_glass ?? new TransparentTintBackdrop();
 
         var head = new Grid();
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -106,10 +107,10 @@ public sealed class ToastWindow : Window
         inner.PointerExited += (_, _) => { _hover = false; Restart(TimeSpan.FromSeconds(1.5)); };
 
         var shadow = new Border { IsHitTestVisible = false };
-        PanelShadow.Attach(shadow, 10, CardBg, 16, 0.45f, 2);
+        PanelShadow.Attach(shadow, 10, CardBg, 16, 0.45f, 2).SetHollow(_glass != null);
         _card = new Border
         {
-            Background = new SolidColorBrush(CardBg), BorderBrush = new SolidColorBrush(Color.FromArgb(255, 0x3A, 0x3A, 0x3A)), BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(Glass.Fill(CardBg)), BorderBrush = Glass.Rim(Color.FromArgb(255, 0x3A, 0x3A, 0x3A)), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10), Child = inner,
         };
         _root = new Grid { Width = CardWidth + Margin * 2, Padding = new Thickness(Margin), Background = new SolidColorBrush(Colors.Transparent) };
@@ -227,6 +228,10 @@ public sealed class ToastWindow : Window
         Motion.SetOpacity(_card, 0);
         Motion.SetTranslation(_card, new System.Numerics.Vector3(24, 0, 0));
         Native.Cloak(_hwnd, false);
+        var k = m.Scale;
+        _glass?.Place(new Windows.Foundation.Rect(Margin * k, Margin * k, CardWidth * k, PixelHeight - 2 * Margin * k), 10 * k);
+        _glass?.Fade(1, TimeSpan.FromMilliseconds(220));
+        _glass?.Shift(new System.Numerics.Vector3((float)(24 * k), 0, 0), System.Numerics.Vector3.Zero, TimeSpan.FromMilliseconds(220));
         Motion.Fade(_card, 1, TimeSpan.FromMilliseconds(220));
         Motion.Translate(_card, System.Numerics.Vector3.Zero, TimeSpan.FromMilliseconds(220));
         Restart(_life.Interval);
@@ -247,6 +252,8 @@ public sealed class ToastWindow : Window
         _life.Stop();
         StopOutsideWatch();
         _menu?.Hide(); // the menu leaves with the notification instead of hanging while it moves away
+        _glass?.Fade(0, TimeSpan.FromMilliseconds(180));
+        _glass?.Shift(System.Numerics.Vector3.Zero, new System.Numerics.Vector3((float)(24 * (_monitor?.Scale ?? 1)), 0, 0), TimeSpan.FromMilliseconds(180));
         Motion.Fade(_card, 0, TimeSpan.FromMilliseconds(180));
         Motion.Translate(_card, new System.Numerics.Vector3(24, 0, 0), TimeSpan.FromMilliseconds(180), () =>
         {

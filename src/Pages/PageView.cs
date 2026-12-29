@@ -69,6 +69,7 @@ public partial class PageView : WebView2
     public new void Close()
     {
         _gone.TrySetResult();
+        PageGlass.Closed(this);
         base.Close();
     }
 
@@ -142,6 +143,7 @@ public partial class PageView : WebView2
         _drop.Attach(CoreWebView2);
         _wheel.Attach(CoreWebView2);
         AttachZoom(CoreWebView2);
+        PageGlass.Attached(this);
         AddHandler(DragEnterEvent, new DragEventHandler((_, e) => _lastOp = e.AcceptedOperation), true);
         AddHandler(DragOverEvent, new DragEventHandler((_, e) =>
         {

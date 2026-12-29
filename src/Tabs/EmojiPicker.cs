@@ -53,7 +53,7 @@ public static class EmojiPicker
             var emoji = EmojiList.Quick(Session.Config.RecentEmoji, count - 1);
             if (current != null && !emoji.Contains(current)) emoji[^1] = current;
             var cells = emoji.Select(x => Cell(Glyph(x, 17), x == current, () => pick(x))).ToList();
-            var plus = Cell(new FontIcon { Glyph = "\uE710", FontFamily = Look.IconFont, FontSize = 13, Foreground = Look.Brush(Look.Muted) }, false, more);
+            var plus = Cell(new FontIcon { Glyph = "\uE710", FontFamily = Look.IconFont, FontSize = 13, Foreground = Look.Brush(Look.PopupMuted) }, false, more);
             Hint.AttachAtCursor(plus, L.T("emoji.all_tip"));
             cells.Add(plus);
             for (var i = 0; i < cells.Count; i++)
@@ -74,14 +74,8 @@ public static class EmojiPicker
             AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = true, // inside the window: the only way the hand cursor shows (ARCHITECTURE.md, item 38)
         };
         var style = new Style(typeof(FlyoutPresenter));
-        style.Setters.Add(new Setter(Control.BackgroundProperty, Look.Brush(Look.MenuBg)));
-        style.Setters.Add(new Setter(Control.BorderBrushProperty, Look.Brush(Look.MenuBorder)));
-        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
-        style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(12)));
-        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(10)));
         style.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 0d));
         style.Setters.Add(new Setter(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled));
-        flyout.FlyoutPresenterStyle = style;
 
         void Choose(string emoji)
         {
@@ -94,13 +88,13 @@ public static class EmojiPicker
         var line = new Grid { ColumnSpacing = 9 };
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        line.Children.Add(new FontIcon { Glyph = "\uE721", FontFamily = Look.IconFont, FontSize = 12, Foreground = Look.Brush(Look.Muted) });
+        line.Children.Add(new FontIcon { Glyph = "\uE721", FontFamily = Look.IconFont, FontSize = 12, Foreground = Look.Brush(Look.PopupMuted) });
         Grid.SetColumn(search, 1);
         line.Children.Add(search);
         var box = new Border
         {
             Height = 34, CornerRadius = new CornerRadius(8), Padding = new Thickness(11, 0, 11, 0), Margin = new Thickness(0, 0, 0, 8),
-            Background = Look.Brush(Look.CardHover), Child = line,
+            Background = Look.Brush(Look.RowHover), Child = line,
         };
 
         // There are over a thousand emoji: only visible rows (and a couple of neighbors) are in the markup, the rest are created on scroll.
@@ -129,7 +123,7 @@ public static class EmojiPicker
                 if (rows[i].Title is { } title)
                     line = new TextBlock
                     {
-                        Text = title, FontSize = 12, FontFamily = Look.UiFont, Foreground = Look.Brush(Look.Muted),
+                        Text = title, FontSize = 12, FontFamily = Look.UiFont, Foreground = Look.Brush(Look.PopupMuted),
                         Height = CellSize, Padding = new Thickness(6, 16, 0, 0),
                     };
                 else
@@ -192,6 +186,7 @@ public static class EmojiPicker
         body.Children.Add(box);
         body.Children.Add(scroll);
         flyout.Content = body;
+        Glass.Dress(flyout, style, Look.MenuBg, Look.MenuBorder, 12, new Thickness(10));
         flyout.Opened += (_, _) => search.Focus(FocusState.Programmatic);
         flyout.ShowAt(target, options);
     }

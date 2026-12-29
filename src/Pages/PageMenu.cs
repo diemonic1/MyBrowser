@@ -73,6 +73,7 @@ public static class PageMenu
             if (view?.XamlRoot == null || e.MenuItems.Count == 0) return;
 
             var flyout = new MenuFlyout { AreOpenCloseAnimationsEnabled = false, ShouldConstrainToRootBounds = false, MenuFlyoutPresenterStyle = PresenterStyle() };
+            if (Glass.On) flyout.SystemBackdrop = new GlassBackdrop(); // submenus take it from the menu
             var command = -1;
             Action? action = null;
             if (fixes != null) AddFixes(flyout.Items, fixes, text => action = () => _ = ReplaceSelectionAsync(cw, text));
@@ -363,8 +364,8 @@ public static class PageMenu
     private static Style PresenterStyle()
     {
         var style = new Style(typeof(MenuFlyoutPresenter));
-        style.Setters.Add(new Setter(Control.BackgroundProperty, Look.Brush(Look.MenuBg)));
-        style.Setters.Add(new Setter(Control.BorderBrushProperty, Look.Brush(Look.MenuBorder)));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, Look.Brush(Glass.Fill(Look.MenuBg))));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, Glass.Rim(Look.MenuBorder)));
         style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(10)));
         style.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, 620d)); // a link from a QR code is visible whole or nearly so
         return style;

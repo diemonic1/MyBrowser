@@ -181,6 +181,7 @@ public static class TabloPage
         ["settings"] = Data()?.Settings?.DeepClone(),
         ["wallpaper"] = Data()?.Version is { } v ? WallpaperPath + "?v=" + v : null,
         ["search"] = SearchJson(),
+        ["glass"] = Glass.On ? Glass.Css() : null,
     };
 
     /// <summary>Search engine and search buttons come from the browser settings, the tablo has none of its own: the same as in the address bar.</summary>
@@ -197,8 +198,8 @@ public static class TabloPage
         }).ToArray()),
     };
 
-    /// <summary>The search engine or search buttons were changed in the browser settings.</summary>
-    public static void SearchChanged() => Broadcast(null);
+    /// <summary>The search engine, search buttons or glass popups were changed in the browser settings.</summary>
+    public static void BrowserSettingsChanged() => Broadcast(null);
 
     /// <summary>
     /// Data for the page. Wallpaper goes at once as a style: it is drawn by the very first frame, without waiting for the script.

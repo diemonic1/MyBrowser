@@ -16,7 +16,7 @@ namespace MyBrowser.Next;
 public sealed class NotifyPanel : Grid
 {
     private static readonly Color CardBg = Color.FromArgb(255, 0x1F, 0x1F, 0x1F);
-    private static readonly Color Muted = Color.FromArgb(255, 0x9A, 0x9A, 0x9A);
+    private static Color Muted => Glass.On ? Look.PopupMuted : Color.FromArgb(255, 0x9A, 0x9A, 0x9A);
 
     private readonly Window _owner;
     private readonly Notifier _notifier;
@@ -90,12 +90,13 @@ public sealed class NotifyPanel : Grid
         root.Children.Add(scroll);
 
         var shadow = new Border { IsHitTestVisible = false };
-        PanelShadow.Attach(shadow, 12, CardBg);
+        var shade = PanelShadow.Attach(shadow, 12, CardBg);
         _card = new Border
         {
             Background = new SolidColorBrush(CardBg), BorderBrush = new SolidColorBrush(Look.Line2), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12), Child = root, Width = 380, MaxHeight = 560,
         };
+        Glass.Attach(shadow, _card, 12, CardBg, shade);
         _host = new Grid { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 4, 0, 14) };
         _host.Children.Add(shadow);
         _host.Children.Add(_card);
@@ -243,7 +244,7 @@ public sealed class NotifyPanel : Grid
         Grid.SetColumn(info, 1);
         grid.Children.Add(info);
 
-        var hover = new Border { CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Color.FromArgb(255, 0x2C, 0x2C, 0x2C)), IsHitTestVisible = false };
+        var hover = new Border { CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Glass.Veil(Color.FromArgb(255, 0x2C, 0x2C, 0x2C))), IsHitTestVisible = false };
         var row = new HandGrid { Margin = new Thickness(0, 0, 0, 2), Background = new SolidColorBrush(Colors.Transparent) };
         row.Children.Add(hover);
         row.Children.Add(grid);

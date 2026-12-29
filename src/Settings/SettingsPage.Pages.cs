@@ -248,6 +248,10 @@ public sealed partial class SettingsPage
             0, 100, 1, s.SidebarTint * 100, v => s.SidebarTint = v / 100, v => v < 1 ? L.T("settings.look.panel_tint_off") : $"{v:0}%");
         ColorRow(L.T("settings.look.frame_color"), L.T("settings.look.frame_color_hint"),
             FrameColors, () => s.FrameColor, v => s.FrameColor = v);
+        Switch(L.T("settings.look.glass"), L.T("settings.look.glass_hint"), s.GlassPopups, v => { s.GlassPopups = v; Rebuild(); });
+        if (s.GlassPopups)
+            Slider(L.T("settings.look.glass_strength"), L.T("settings.look.glass_strength_hint"),
+                0, 100, 1, s.GlassStrength, v => s.GlassStrength = v, v => $"{v:0}%");
         Chips(L.T("settings.look.loaded_app"), L.T("settings.look.loaded_app_hint"), s.LoadedStyle, v => s.LoadedStyle = v,
             (LoadedStyle.Bar, L.T("settings.look.loaded_app_bar")), (LoadedStyle.Dim, L.T("settings.look.loaded_app_dim")));
 

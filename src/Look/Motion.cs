@@ -58,6 +58,7 @@ public static class Motion
     public static void Fade(UIElement e, float to, TimeSpan duration, Action? done = null)
     {
         if (IsInstant) { SetOpacity(e, to); done?.Invoke(); return; }
+        Glass.FollowOpacity(e, to, duration);
         var v = VisualOf(e);
         var a = v.Compositor.CreateScalarKeyFrameAnimation();
         a.InsertKeyFrame(1f, to, EaseOut(v.Compositor));
@@ -81,6 +82,7 @@ public static class Motion
     public static void Translate(UIElement e, Vector3 to, TimeSpan duration, Action? done = null)
     {
         if (IsInstant) { SetTranslation(e, to); done?.Invoke(); return; }
+        Glass.FollowShift(e, to, duration);
         ElementCompositionPreview.SetIsTranslationEnabled(e, true);
         var v = VisualOf(e);
         var a = v.Compositor.CreateVector3KeyFrameAnimation();
@@ -96,6 +98,7 @@ public static class Motion
         var v = VisualOf(e);
         v.StopAnimation("Translation");
         v.Properties.InsertVector3("Translation", value);
+        Glass.FollowShift(e, value, TimeSpan.Zero);
     }
 
     public static void SetOpacity(UIElement e, float value)
@@ -103,6 +106,7 @@ public static class Motion
         var v = VisualOf(e);
         v.StopAnimation("Opacity");
         v.Opacity = value;
+        Glass.FollowOpacity(e, value, TimeSpan.Zero);
     }
 
     public static void SetScale(UIElement e, float value)

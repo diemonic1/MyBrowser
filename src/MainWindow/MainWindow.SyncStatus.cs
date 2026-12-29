@@ -127,14 +127,9 @@ public sealed partial class MainWindow
             Content = _syncBody,
         };
         var style = new Style(typeof(FlyoutPresenter));
-        style.Setters.Add(new Setter(Control.BackgroundProperty, new SolidColorBrush(Color.FromArgb(255, 0x1A, 0x1A, 0x1A))));
-        style.Setters.Add(new Setter(Control.BorderBrushProperty, new SolidColorBrush(Look.Line2)));
-        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
-        style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(12)));
-        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
         style.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 0d));
         style.Setters.Add(new Setter(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Auto));
-        flyout.FlyoutPresenterStyle = style;
+        Glass.Dress(flyout, style, Color.FromArgb(255, 0x1A, 0x1A, 0x1A), Look.Line2, 12, new Thickness(0));
         _syncLogOpen = false;
         FillSyncPopup();
         flyout.Closed += (_, _) =>
@@ -151,7 +146,7 @@ public sealed partial class MainWindow
 
     private TextBlock SyncText(string text, double size = 13, Color? color = null, bool bold = false, double bottom = 6) => new()
     {
-        Text = text, FontSize = size, Foreground = new SolidColorBrush(color ?? Look.Muted), FontFamily = Look.UiFont,
+        Text = text, FontSize = size, Foreground = new SolidColorBrush(color ?? Look.PopupMuted), FontFamily = Look.UiFont,
         FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
         TextWrapping = TextWrapping.Wrap, LineHeight = size * 1.4, Margin = new Thickness(0, 0, 0, bottom),
     };
@@ -206,10 +201,10 @@ public sealed partial class MainWindow
         label.VerticalAlignment = VerticalAlignment.Center;
         var arrow = new FontIcon
         {
-            Glyph = _syncLogOpen ? "\uE70E" : "\uE70D", FontFamily = Look.IconFont, FontSize = 10, Foreground = new SolidColorBrush(Look.Muted),
+            Glyph = _syncLogOpen ? "\uE70E" : "\uE70D", FontFamily = Look.IconFont, FontSize = 10, Foreground = new SolidColorBrush(Look.PopupMuted),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
         };
-        var hover = new Border { CornerRadius = new CornerRadius(8), IsHitTestVisible = false, Background = new SolidColorBrush(Look.CardHover), Margin = new Thickness(-10, 0, -10, 0) };
+        var hover = new Border { CornerRadius = new CornerRadius(8), IsHitTestVisible = false, Background = new SolidColorBrush(Look.RowHover), Margin = new Thickness(-10, 0, -10, 0) };
         var row = new HandGrid { Height = 34, Margin = new Thickness(0, 8, 0, 0), Background = new SolidColorBrush(Colors.Transparent) };
         row.Children.Add(hover);
         row.Children.Add(label);
@@ -240,7 +235,7 @@ public sealed partial class MainWindow
 
     private FrameworkElement SyncSettingsButton()
     {
-        var hover = new Border { CornerRadius = new CornerRadius(9), IsHitTestVisible = false, Background = new SolidColorBrush(Look.CardHover) };
+        var hover = new Border { CornerRadius = new CornerRadius(9), IsHitTestVisible = false, Background = new SolidColorBrush(Look.RowHover) };
         var b = new HandGrid { Height = 34, CornerRadius = new CornerRadius(9), Background = new SolidColorBrush(Color.FromArgb(255, 0x20, 0x20, 0x20)) };
         b.Children.Add(hover); // under the text and over the whole button
         b.Children.Add(new TextBlock

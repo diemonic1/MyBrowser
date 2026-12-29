@@ -55,12 +55,13 @@ public sealed partial class DialogHost : Grid
         Background = new SolidColorBrush(Color.FromArgb(0x66, 0, 0, 0));
         var shadow = new Border { IsHitTestVisible = false };
         _shadow = shadow;
-        PanelShadow.Attach(shadow, 12, Look.MenuBg);
+        var shade = PanelShadow.Attach(shadow, 12, Look.MenuBg);
         _card = new Border
         {
             Background = new SolidColorBrush(Look.MenuBg), BorderBrush = new SolidColorBrush(Look.MenuBorder), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12), Padding = new Thickness(20, 16, 20, 16), Width = 460,
         };
+        Glass.Attach(shadow, _card, 12, Look.MenuBg, shade);
         _cardHost = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         _cardHost.Children.Add(shadow);
         _cardHost.Children.Add(_card);
@@ -86,7 +87,7 @@ public sealed partial class DialogHost : Grid
 
     private static TextBlock Label(string text) => new()
     {
-        Text = text, FontSize = 12, Margin = new Thickness(0, 0, 0, 4), Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont,
+        Text = text, FontSize = 12, Margin = new Thickness(0, 0, 0, 4), Foreground = new SolidColorBrush(Look.PopupMuted), FontFamily = Look.UiFont,
     };
 
     private static TextBlock Heading(string text) => new()
@@ -337,7 +338,7 @@ public sealed partial class DialogHost : Grid
         stack.Children.Add(Heading(heading));
         var status = new TextBlock
         {
-            Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont,
+            Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Look.PopupMuted), FontFamily = Look.UiFont,
             Margin = new Thickness(0, 0, 0, 8),
         };
         stack.Children.Add(status);
@@ -365,7 +366,7 @@ public sealed partial class DialogHost : Grid
     {
         foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })
             if (box.Resources.TryGetValue("TextControlBorderBrush" + state, out var v) && v is SolidColorBrush brush)
-                brush.Color = bad ? Color.FromArgb(255, 0xE0, 0x55, 0x55) : state == "Focused" ? Look.Muted : Look.Line2;
+                brush.Color = bad ? Color.FromArgb(255, 0xE0, 0x55, 0x55) : state == "Focused" ? Look.PopupMuted : Look.Line2;
     }
 
     private static TextBox Field(Panel parent, string label, string value)
@@ -381,7 +382,7 @@ public sealed partial class DialogHost : Grid
         foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })
         {
             box.Resources["TextControlBackground" + state] = fill;
-            box.Resources["TextControlBorderBrush" + state] = new SolidColorBrush(state == "Focused" ? Look.Muted : Look.Line2);
+            box.Resources["TextControlBorderBrush" + state] = new SolidColorBrush(state == "Focused" ? Look.PopupMuted : Look.Line2);
             box.Resources["TextControlForeground" + state] = new SolidColorBrush(Look.Text);
         }
         box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(1);

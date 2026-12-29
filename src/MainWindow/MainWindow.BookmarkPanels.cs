@@ -31,7 +31,7 @@ public sealed partial class MainWindow
     /// <summary>A folder or bookmark row in a folder window: highlighted under the cursor and while its subfolder is open.</summary>
     private sealed partial class BookmarkRow : HandGrid
     {
-        public Border Glow { get; } = new() { CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Look.CardHover), IsHitTestVisible = false };
+        public Border Glow { get; } = new() { CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Look.RowHover), IsHitTestVisible = false };
         private bool _lit;
 
         public BookmarkRow()
@@ -202,7 +202,7 @@ public sealed partial class MainWindow
             CornerRadius = new CornerRadius(10), Padding = new Thickness(4), Child = inner, MinWidth = 220,
         };
         var shadow = new Border { IsHitTestVisible = false };
-        PanelShadow.Attach(shadow, 10, PanelBackground);
+        Glass.Attach(shadow, card, 10, PanelBackground, PanelShadow.Attach(shadow, 10, PanelBackground));
         var host = new Grid { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         host.Children.Add(shadow);
         host.Children.Add(card);
@@ -352,7 +352,7 @@ public sealed partial class MainWindow
             panel.Empty ??= new Border
             {
                 Padding = new Thickness(10, 6, 10, 6), MinWidth = 220,
-                Child = new TextBlock { Text = L.T("bookmarks.empty_folder"), FontSize = 13, Foreground = new SolidColorBrush(Look.Muted), FontFamily = Look.UiFont },
+                Child = new TextBlock { Text = L.T("bookmarks.empty_folder"), FontSize = 13, Foreground = new SolidColorBrush(Look.PopupMuted), FontFamily = Look.UiFont },
             };
             target.Add(panel.Empty);
         }
@@ -384,7 +384,7 @@ public sealed partial class MainWindow
             var arrow = new FontIcon
             {
                 Glyph = "", FontFamily = Look.IconFont, FontSize = 10, Margin = new Thickness(14, 0, 0, 0),
-                Foreground = new SolidColorBrush(Look.Muted), VerticalAlignment = VerticalAlignment.Center,
+                Foreground = new SolidColorBrush(Look.PopupMuted), VerticalAlignment = VerticalAlignment.Center,
             };
             Grid.SetColumn(arrow, 2);
             grid.Children.Add(arrow);
@@ -711,7 +711,7 @@ public sealed partial class MainWindow
     {
         if (old != null)
         {
-            if (old.Into != null && old.Element is BookmarkRow oldRow && (old.Panel == null || old.Panel.OpenRow != oldRow)) oldRow.SetLit(false, Look.CardHover);
+            if (old.Into != null && old.Element is BookmarkRow oldRow && (old.Panel == null || old.Panel.OpenRow != oldRow)) oldRow.SetLit(false, Look.RowHover);
             if (old.Into != null && old.Panel == null && old.Element != null && _barLights.TryGetValue(old.Element, out var light) && (_panels.Count == 0 || _panels[0].Anchor != old.Element)) light(false);
             if (old.Panel != null) old.Panel.Marker.Visibility = Visibility.Collapsed;
             if (old.Panel == null && old.Into == null) _dropMarker.Visibility = Visibility.Collapsed;
