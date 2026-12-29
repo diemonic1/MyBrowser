@@ -139,14 +139,6 @@
 
   // ───────────── вынос ─────────────
 
-  /** Живая картинка видео. Защищённое видео и файл с чужого сайта движок так не отдаёт. */
-  function streamOf(v) {
-    try {
-      if (window.MediaStream && v.srcObject instanceof MediaStream) return v.srcObject;
-      return v.captureStream();
-    } catch (e) { return null; }
-  }
-
   /** Своё окно не вышло (защита от копирования, запрет окон у кадра) — окошко самого движка. */
   function enginePicture(v) {
     try {
@@ -157,21 +149,19 @@
 
   function popOut(v) {
     if (cur) cur.close();
-    var stream = streamOf(v), url = v.currentSrc || '';
-    if (!stream && !/^https?:/i.test(url)) { enginePicture(v); return; }
+    if (v.mediaKeys) { enginePicture(v); return; } // защищённое видео на canvas рисуется чёрным
     var ratio = v.videoWidth / v.videoHeight, area = 480 * 270;
     var width = Math.round(Math.sqrt(area * ratio)), height = Math.round(width / ratio), w = null;
     try { w = openWindow.call(window, 'about:blank', 'mbvideo-' + token + '-' + Date.now(), 'popup,width=' + width + ',height=' + height); } catch (e) {}
     var allowed = false;
     try { allowed = !!(w && w.document.body); } catch (e) {}
     if (!allowed) { enginePicture(v); return; }
-    cur = session(v, w, stream ? null : url);
+    cur = session(v, w);
   }
 
-  function session(v, w, copyUrl) {
+  function session(v, w) {
     var s = { video: v, cover: null, coverButton: null, close: close };
     var d = w.document, done = false, off = [];
-    var live = v.srcObject && !copyUrl, own = null; // own — поток, созданный нами (его и останавливать)
     function on(t, types, f, o) {
       types.split(' ').forEach(function (type) {
         t.addEventListener(type, f, o);
@@ -195,7 +185,7 @@
     // ── разметка окна ──
     d.title = document.title;
     style(d, w, 'html,body{margin:0;height:100%;background:#000;overflow:hidden;user-select:none;font:13px "Segoe UI",sans-serif;color:#fff}'
-      + 'video,canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:contain}canvas{display:none}canvas.on{display:block}'
+      + 'canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:contain}'
       + '.ui{position:fixed;inset:0;opacity:0;transition:opacity .12s ease-out;cursor:none}.ui.on{opacity:1;cursor:default}'
       + '.ui:not(.on) .top,.ui:not(.on) .bottom{pointer-events:none}'
       + '.top{position:absolute;left:0;right:0;top:0;height:64px;box-sizing:border-box;padding:5px 5px 0 14px;display:flex;align-items:flex-start;background:linear-gradient(rgba(0,0,0,.7),transparent)}'
@@ -220,7 +210,7 @@
       + '@media(max-width:350px){.time{font-size:12px}.sound:hover .vol{width:0}}@media(max-width:270px){.time{display:none}}'
       + '@media(max-height:170px){.bottom{height:62px;padding-top:4px}.top{height:40px}}' + SVG);
     var body = d.body;
-    var pic = make(d, 'video', '', body), still = make(d, 'canvas', '', body);
+    var pic = make(d, 'canvas', '', body), pen = pic.getContext('2d', { alpha: false });
     var ui = make(d, 'div', 'ui on', body);
     var top = make(d, 'div', 'top', ui), title = make(d, 'div', 'title', top);
     function button(parent, tip, paths, click, cls, fill) {
@@ -238,7 +228,7 @@
     var buf = make(d, 'i', 'buf', line), pos = make(d, 'i', 'pos', line), knob = make(d, 'b', '', line), tip = make(d, 'span', 'tip', line);
     var row = make(d, 'div', 'row', bottom);
     var play = button(row, '', [], toggle);
-    var sound = make(d, 'div', 'sound', row), mute = button(sound, '', [], function () { m.muted = !m.muted; });
+    var sound = make(d, 'div', 'sound', row), mute = button(sound, '', [], function () { v.muted = !v.muted; });
     var vol = make(d, 'div', 'vol', sound);
     make(d, 'i', '', vol);
     var volPos = make(d, 'i', 'pos', vol);
@@ -253,11 +243,11 @@
       var b = make(d, 'button', '', speeds);
       b.textContent = String(k).replace('.', ',');
       b.rate = k;
-      b.addEventListener('click', function () { m.playbackRate = k; });
+      b.addEventListener('click', function () { v.playbackRate = k; });
     });
     var loop = make(d, 'button', 'loop', menu);
     loop.textContent = T('video_window.loop');
-    loop.addEventListener('click', function () { m.loop = !m.loop; paint(); });
+    loop.addEventListener('click', function () { v.loop = !v.loop; paint(); });
     // Края окна: за них тянут размер (соотношение сторон держит программа).
     [['top', 'left:0;right:0;top:0;height:4px;cursor:ns-resize'], ['bottom', 'left:0;right:0;bottom:0;height:4px;cursor:ns-resize'],
      ['left', 'left:0;top:0;bottom:0;width:5px;cursor:ew-resize'], ['right', 'right:0;top:0;bottom:0;width:5px;cursor:ew-resize'],
@@ -270,80 +260,65 @@
       });
 
     // ── картинка ──
-    var m = copyUrl ? pic : v; // чем управляют кнопки
-    if (copyUrl) {
-      var at = v.currentTime, was = !v.paused;
-      pic.src = copyUrl;
-      pic.volume = v.volume; pic.muted = v.muted; pic.loop = v.loop;
-      pic.defaultPlaybackRate = pic.playbackRate = v.playbackRate;
-      pic.currentTime = at;
-      v.pause();
-      if (was) pic.play().catch(function () {});
-    } else {
-      pic.muted = true;
-      pic.autoplay = true;
-      attach();
-      on(v, 'loadeddata', attach);              // следующий ролик в том же плеере
-      on(v, 'playing', function () {
-        var tr = pic.srcObject && pic.srcObject.getVideoTracks();
-        if (!tr || !tr.some(function (t) { return t.readyState === 'live'; })) attach(); // после конца ролика поток пустеет
-        w.setTimeout(function () { if (!v.paused) still.classList.remove('on'); }, 150);
-      });
-      on(v, 'pause seeked', freeze);
-      freeze();
-    }
-    function attach() {
+    // Кадры рисуем сами на каждое обновление экрана. Не пропускать «лишние» по счётчику кадров: пока вкладка спрятана, движок
+    // меняет кадр только тогда, когда его берут (docs/ARCHITECTURE.md, п. 57).
+    var fresh = 0; // на паузе рисуем только после событий, но не один раз: новый кадр бывает готов чуть позже события
+    function refresh() { fresh = 30; }
+    var drawn = 0;
+    function draw(now) {
       if (done) return;
-      var next = streamOf(v);
-      if (!next) return;
-      if (own && own !== next) own.getTracks().forEach(function (t) { t.stop(); });
-      own = next === v.srcObject ? null : next;
-      pic.srcObject = next;
-      pic.play().catch(function () {});
-      freeze();
+      w.requestAnimationFrame(draw);
+      // Кадр спрятанной вкладки движок меняет не чаще 60 раз в секунду: на мониторе 60 Гц взять чуть раньше срока — пропустить его.
+      if (document.hidden && now - drawn > 10) w.setTimeout(frame, 8);
+      drawn = now;
+      frame();
     }
-    /** На паузе поток кадров не шлёт (перемотали — картинка была бы старой): показываем кадр сами. */
-    function freeze() {
-      if (done || !v.paused || v.readyState < 2 || !v.videoWidth) return;
-      var k = Math.min(1, 1920 / v.videoWidth);
-      still.width = Math.round(v.videoWidth * k);
-      still.height = Math.round(v.videoHeight * k);
-      try { still.getContext('2d').drawImage(v, 0, 0, still.width, still.height); still.classList.add('on'); } catch (e) {}
+    function frame() {
+      if (done || v.readyState < 2 || !v.videoWidth || !w.innerWidth) return; // между роликами остаётся прежний кадр
+      if (v.paused && fresh-- <= 0) return;
+      var k = Math.min(1, w.devicePixelRatio * Math.min(w.innerWidth / v.videoWidth, w.innerHeight / v.videoHeight));
+      var a = Math.max(1, Math.round(v.videoWidth * k)), b = Math.max(1, Math.round(v.videoHeight * k));
+      if (pic.width !== a || pic.height !== b) { pic.width = a; pic.height = b; pen.imageSmoothingQuality = 'medium'; }
+      try { pen.drawImage(v, 0, 0, a, b); } catch (e) {}
     }
+    on(v, 'pause seeked loadeddata resize', refresh);
+    w.addEventListener('resize', refresh);
+    refresh();
+    draw(0);
     var ratio = '';
     function sendRatio() {
-      var a = m.videoWidth || v.videoWidth, b = m.videoHeight || v.videoHeight;
+      var a = v.videoWidth, b = v.videoHeight;
       if (a && b && ratio !== a + '|' + b) post('ratio|' + (ratio = a + '|' + b));
     }
-    on(m, 'resize loadedmetadata', sendRatio);
+    on(v, 'resize loadedmetadata', sendRatio);
 
     // ── управление ──
-    function toggle() { if (m.paused) m.play().catch(function () {}); else m.pause(); }
+    function toggle() { if (v.paused) v.play().catch(function () {}); else v.pause(); }
     function fullScreen() { if (d.fullscreenElement) d.exitFullscreen(); else d.documentElement.requestFullscreen().catch(function () {}); }
     function clock(t) {
       t = Math.max(0, Math.floor(t || 0));
       var h = Math.floor(t / 3600), mm = Math.floor(t / 60) % 60, ss = ('0' + t % 60).slice(-2);
       return h ? h + ':' + ('0' + mm).slice(-2) + ':' + ss : mm + ':' + ss;
     }
-    function known() { return isFinite(m.duration) && m.duration > 0; }
+    function known() { return isFinite(v.duration) && v.duration > 0; }
     var drag = null, shownPlay = null, shownVol = null, shownFull = null;
     function paint() {
       if (done) return;
-      var t = drag != null ? drag : m.currentTime, len = m.duration;
+      var t = drag != null ? drag : v.currentTime, len = v.duration;
       line.style.visibility = known() ? '' : 'hidden';
-      time.textContent = known() ? clock(t) + ' / ' + clock(len) : live || len === Infinity ? T('video_window.live') : clock(t);
+      time.textContent = known() ? clock(t) + ' / ' + clock(len) : v.srcObject || len === Infinity ? T('video_window.live') : clock(t);
       if (known()) {
         var p = Math.min(100, t / len * 100) + '%', b = 0;
-        for (var i = 0; i < m.buffered.length; i++) if (m.buffered.start(i) <= t + 1) b = Math.max(b, m.buffered.end(i));
+        for (var i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= t + 1) b = Math.max(b, v.buffered.end(i));
         pos.style.width = knob.style.left = p;
         buf.style.width = Math.min(100, b / len * 100) + '%';
       }
-      if (shownPlay !== m.paused) {
-        shownPlay = m.paused;
-        setIcon(play, m.paused ? ['M7 4l13 8-13 8z'] : ['M7 5h2v14H7z', 'M15 5h2v14h-2z'], true);
-        play.title = m.paused ? T('video_window.play_tip') : T('video_window.pause_tip');
+      if (shownPlay !== v.paused) {
+        shownPlay = v.paused;
+        setIcon(play, v.paused ? ['M7 4l13 8-13 8z'] : ['M7 5h2v14H7z', 'M15 5h2v14h-2z'], true);
+        play.title = v.paused ? T('video_window.play_tip') : T('video_window.pause_tip');
       }
-      var level = m.muted ? 0 : m.volume, kind = level === 0 ? 0 : level < .5 ? 1 : 2;
+      var level = v.muted ? 0 : v.volume, kind = level === 0 ? 0 : level < .5 ? 1 : 2;
       if (shownVol !== kind) {
         shownVol = kind;
         var base = ['M4 9v6h4l5 4V5L8 9z'];
@@ -357,10 +332,10 @@
         setIcon(full, f ? ['M9 4v5H4', 'M15 4v5h5', 'M9 20v-5H4', 'M15 20v-5h5'] : ['M4 9V4h5', 'M20 9V4h-5', 'M4 15v5h5', 'M20 15v5h-5']);
         full.title = f ? T('video_window.exit_full_screen_tip') : T('video_window.full_screen_tip');
       }
-      Array.prototype.forEach.call(speeds.children, function (b) { b.classList.toggle('sel', b.rate === m.playbackRate); });
-      loop.classList.toggle('sel', m.loop);
+      Array.prototype.forEach.call(speeds.children, function (b) { b.classList.toggle('sel', b.rate === v.playbackRate); });
+      loop.classList.toggle('sel', v.loop);
     }
-    on(m, 'timeupdate play pause volumechange ratechange durationchange seeked progress ended', paint);
+    on(v, 'timeupdate play pause volumechange ratechange durationchange seeked progress ended', paint);
     d.addEventListener('fullscreenchange', paint);
 
     var idle = 0, over = true;
@@ -370,7 +345,7 @@
       idle = w.setTimeout(sleep, 2500);
     }
     function sleep() {
-      if (m.paused && over || drag != null || menu.classList.contains('on') && over) return;
+      if (v.paused && over || drag != null || menu.classList.contains('on') && over) return;
       menu.classList.remove('on');
       ui.classList.remove('on');
     }
@@ -402,16 +377,16 @@
     var sought = 0;
     slide(line, 0, function (p) {
       if (!known()) return;
-      drag = p * m.duration;
-      if (w.performance.now() - sought > 200) { sought = w.performance.now(); m.currentTime = drag; }
+      drag = p * v.duration;
+      if (w.performance.now() - sought > 200) { sought = w.performance.now(); v.currentTime = drag; }
       paint();
-    }, function (p) { if (known()) m.currentTime = p * m.duration; drag = null; paint(); wake(); });
+    }, function (p) { if (known()) v.currentTime = p * v.duration; drag = null; paint(); wake(); });
     line.addEventListener('pointermove', function (e) {
       var r = line.getBoundingClientRect(), p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-      tip.textContent = clock(p * m.duration);
+      tip.textContent = clock(p * v.duration);
       tip.style.left = Math.min(r.width - 18, Math.max(18, p * r.width)) + 'px';
     });
-    slide(vol, 4, function (p) { m.volume = p; m.muted = p === 0; });
+    slide(vol, 4, function (p) { v.volume = p; v.muted = p === 0; });
 
     // Свободное место: щелчок — пауза, двойной — весь экран, потянули — окно едет за мышью (двигает программа).
     var press = null, dragged = false;
@@ -437,9 +412,9 @@
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       var step = { ArrowLeft: -5, ArrowRight: 5 }[e.code], loud = { ArrowUp: .05, ArrowDown: -.05 }[e.code];
       if (e.code === 'Space' || e.code === 'KeyK') toggle();
-      else if (step) { if (known()) m.currentTime = Math.min(m.duration, Math.max(0, m.currentTime + step)); }
-      else if (loud) { m.muted = false; m.volume = Math.min(1, Math.max(0, m.volume + loud)); }
-      else if (e.code === 'KeyM') m.muted = !m.muted;
+      else if (step) { if (known()) v.currentTime = Math.min(v.duration, Math.max(0, v.currentTime + step)); }
+      else if (loud) { v.muted = false; v.volume = Math.min(1, Math.max(0, v.volume + loud)); }
+      else if (e.code === 'KeyM') v.muted = !v.muted;
       else if (e.code === 'KeyF') fullScreen();
       else return;
       e.preventDefault();
@@ -508,7 +483,7 @@
       // Сайт убрал видео со страницы (перешли к другому разделу) — показывать больше нечего. Пустой плеер ждём дольше:
       // YouTube между рекламой и роликом остаётся без источника на несколько секунд.
       if (!v.isConnected) lost += 8;
-      else if (!copyUrl && !v.srcObject && (v.networkState === 0 || v.networkState === 3)) lost++;
+      else if (!v.srcObject && (v.networkState === 0 || v.networkState === 3)) lost++;
       else lost = 0;
       if (lost >= 64) close();
     }, 300);
@@ -523,15 +498,6 @@
       size.disconnect();
       off.forEach(function (f) { f(); });
       cover.remove();
-      if (copyUrl) {
-        try {
-          var playing = !pic.paused && !pic.ended;
-          if (pic.readyState) v.currentTime = pic.currentTime;
-          v.volume = pic.volume; v.muted = pic.muted; v.playbackRate = pic.playbackRate; v.loop = pic.loop;
-          pic.pause();
-          if (playing) v.play().catch(function () {});
-        } catch (e) {}
-      } else if (own) own.getTracks().forEach(function (t) { t.stop(); });
     }
     function close() {
       finish();
