@@ -12,7 +12,7 @@ public static class ProfileColor
 {
     public const string Key = "pcolor/";
 
-    /// <summary>Порядок важен: от него зависит, какой цвет достанется профилю. Похожих на цвет инкогнито (#A93DE8) нет.</summary>
+    /// <summary>Порядок важен: от него зависит, какой цвет достанется профилю. Такого же, как у инкогнито (#554AD9), нет; ближе всех синий #2F5FD0.</summary>
     public static readonly IReadOnlyList<string> Palette =
     [
         "#FF4060", "#C43300", "#EE7430", "#946320", "#C29200", "#8AA80F",

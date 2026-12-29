@@ -136,7 +136,7 @@
 | `OtherProfiles.cs`, `MainWindow.OtherProfiles.cs`, `Core/OtherProfileTabs.cs` | Вкладки другого профиля в окне открытого (п. 72) |
 | `MainWindow.ProfileWindow.cs`, `Core/ProfileWindows.cs` | Окно другого профиля и его передача, когда профиль делают основным (п. 77) |
 | `IncognitoSession.cs`, `MainWindow.Incognito.cs`, `Core/IncognitoFolders.cs` | Окно и сессия инкогнито (п. 69) |
-| `IncognitoMask.cs`, `Assets/licenses` | Значок инкогнито (маска Lucide): `Line`, `Filled`, `Badge`; контур — `Body`, `Eyes`. Лицензии чужого, что вошло в программу |
+| `IncognitoMask.cs`, `Assets/licenses` | Значок инкогнито (улыбающаяся маска, выбрана пользователем): `Line`, `ForTab` (серая, за иконкой сайта), `Badge` (белая на круге); там же цвета. Подбор — стенд `development materials/incognito-color.html`. Лицензии чужого, что вошло в программу |
 | `TabOwnerFrame.cs`, `SpecialTabSample.cs`, `Core/SpecialTab.cs` | Вид особой вкладки (инкогнито, другой профиль), его размеры и предпросмотр в настройках — п. 67 |
 | `Site.cs` | `Site` — приложение поверх `SiteConfig`: иконка, буква, страница, счётчик из заголовка `(N)` |
 | `EngineHost.cs` | `EngineHosts` — реестр движков по папкам; `EngineHost` — один движок (окружение, процесс, подключение страниц, завершение, падение; профиль WebView2 **`main`**); `Engine` — движок открытого профиля (п. 66) |

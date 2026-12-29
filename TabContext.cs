@@ -21,8 +21,8 @@ public sealed record TabOwner(ProfileInfo? Profile)
 /// </summary>
 public sealed class TabContext(PageStore store, EngineHost engine, DownloadList downloads, ProfileInfo? profile)
 {
-    /// <summary>Цвет инкогнито.</summary>
-    public const string IncognitoColor = "#A93DE8";
+    /// <summary>Цвет инкогнито: обводка или полоса вкладки. Цвета значка — в <see cref="IncognitoMask"/>.</summary>
+    public const string IncognitoColor = "#554AD9";
 
     public PageStore Store { get; } = store;
     /// <summary>У другого профиля первое обращение запускает движок (<see cref="OtherProfile.Engine"/>).</summary>

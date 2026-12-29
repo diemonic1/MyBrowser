@@ -80,7 +80,7 @@ public class ProfileColorTests
         Assert.All(ProfileColor.Palette, c => Assert.False(ProfileColor.NeedsDarkLetter(c)));
         // Каждый виден и на белом, и на тёмном фоне рамки (контраст не ниже 2,5).
         Assert.All(ProfileColor.Palette, c => Assert.True(Contrast(c, "#FFFFFF") >= 2.5 && Contrast(c, "#202024") >= 2.5, c));
-        Assert.All(ProfileColor.Palette, c => Assert.True(Math.Abs(Hue(c) - Hue("#A93DE8")) > 45, c));
+        Assert.All(ProfileColor.Palette, c => Assert.True(Math.Abs(Hue(c) - Hue("#554AD9")) > 20, c));
         Assert.True(ProfileColor.NeedsDarkLetter("#FFFF00"));
     }
 

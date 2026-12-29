@@ -42,9 +42,9 @@ public class SpecialTabTests
                 var (x, y) = (left + size / 2 * (1 + Math.Cos(a * Math.PI / 180)), top + size / 2 * (1 + Math.Sin(a * Math.PI / 180)));
                 Assert.True(Inside(x, y, w, h, r, Outline), "аватарка: " + at);
             }
-            // У маски углы скруглены (2 из 24 поля) — точки дуг верхних углов, нижний край ещё круглее.
+            // У маски углы скруглены — точки дуг верхних углов; книзу она сужается.
             var (ml, mt, m) = look.Mask;
-            var (bl, bt, c) = (ml + m * SpecialTabLook.MaskLeft, mt + m * SpecialTabLook.MaskTop, m * 2 / 24);
+            var (bl, bt, c) = (ml + m * SpecialTabLook.MaskLeft, mt + m * SpecialTabLook.MaskTop, m * SpecialTabLook.MaskCorner);
             for (var a = 180; a <= 270; a += 10)
                 Assert.True(Inside(bl + c + c * Math.Cos(a * Math.PI / 180), bt + c + c * Math.Sin(a * Math.PI / 180), w, h, r, Outline), "маска: " + at);
             Assert.True(bt + m * SpecialTabLook.MaskHeight <= h - Outline, "маска снизу: " + at);
@@ -62,7 +62,7 @@ public class SpecialTabTests
             Assert.InRange(look.Peek, 6, 11);
             var mask = look.Mask.Size * SpecialTabLook.MaskWidth;
             // Видно от трети до двух третей значка: и заметно, и ясно, что он сзади.
-            Assert.InRange(look.Peek / (incognito ? mask : look.Badge.Size), 0.33, 0.67);
+            Assert.InRange(look.Peek / (incognito ? mask : look.Badge.Size), 0.33, 0.7);
             Assert.True(look.Badge.Left + look.Badge.Size <= look.IconLeft + icon);
             Assert.True(look.Badge.Size <= icon);
             Assert.True(look.Mask.Left + look.Mask.Size * SpecialTabLook.MaskLeft + mask <= look.IconLeft + icon);

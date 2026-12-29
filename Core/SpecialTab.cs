@@ -21,7 +21,9 @@ public sealed class SpecialTabLook
     private const double Edge = 3, MaskField = 20;
 
     /// <summary>Доли поля 24×24, в которых нарисована маска (IncognitoMask).</summary>
-    public const double MaskLeft = 2 / 24d, MaskWidth = 20 / 24d, MaskTop = 6 / 24d, MaskHeight = 13 / 24d;
+    public const double MaskLeft = 2.71 / 24, MaskWidth = 18.58 / 24, MaskTop = 2 / 24d, MaskHeight = 20 / 24d;
+    /// <summary>Скругление верхних углов маски.</summary>
+    public const double MaskCorner = 2 / 24d;
 
     /// <summary>Где начинается иконка сайта (она стоит посередине высоты).</summary>
     public double IconLeft { get; private init; }
@@ -50,12 +52,16 @@ public sealed class SpecialTabLook
         // Насколько скругление отходит от бока вкладки на высоте y от её низа; у самой полосы концы тоже круглые.
         double Curve(double y) => y >= r ? 0 : r - Math.Sqrt(r * r - (r - y) * (r - y));
         var inset = Math.Max(2, Math.Max(Curve(under + bar / 2), Curve(under) - bar / 2) + 1);
+        // Маска высокая: на сильно скруглённой вкладке её верхний угол вышел бы за обводку — тогда она чуть правее.
+        var (corner, top) = (MaskField * MaskCorner, height / 2 - MaskField * (MaskTop + MaskHeight / 2) + MaskField * MaskTop);
+        var (reach, rise) = (r - 2 - corner, r - top - corner);
+        var maskLeft = rise > 0 && reach > rise ? Math.Max(Edge, r - corner - Math.Sqrt(reach * reach - rise * rise)) : Edge;
         return new SpecialTabLook
         {
             IconLeft = Edge + step,
             Peek = step - Gap,
             Badge = (Edge, (height - badge) / 2, badge),
-            Mask = (Edge - MaskField * MaskLeft, height / 2 - MaskField * (MaskTop + MaskHeight / 2), MaskField),
+            Mask = (maskLeft - MaskField * MaskLeft, height / 2 - MaskField * (MaskTop + MaskHeight / 2), MaskField),
             Bar = (inset, height - under - bar, Math.Max(0, width - 2 * inset), bar),
         };
     }

@@ -64,7 +64,7 @@ internal sealed class TabOwnerFrame : Canvas
         {
             _markKey = key;
             _mark.Children.Clear();
-            _mark.Children.Add(owner.Profile is { } p ? ProfileBadge.Create(p, place.Size, covered ? look.Peek : null) : IncognitoMask.Filled(place.Size));
+            _mark.Children.Add(owner.Profile is { } p ? ProfileBadge.Create(p, place.Size, covered ? look.Peek : null) : IncognitoMask.ForTab(place.Size));
         }
         SetLeft(_mark.Children[0], place.Left);
         SetTop(_mark.Children[0], place.Top);
