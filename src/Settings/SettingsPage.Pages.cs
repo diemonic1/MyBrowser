@@ -37,23 +37,6 @@ public sealed partial class SettingsPage
         Switch(L.T("settings.general.error_reports"), L.T("settings.general.error_reports_hint", ("what", ErrorConsent.What)),
             Session.Config.ErrorReports == true, ErrorConsent.Set);
 
-        Group(L.T("settings.links.group"));
-        Chips(L.T("settings.links.from_sidebar_app"), L.T("settings.links.from_sidebar_app_hint"),
-            s.SidebarLinks, v => s.SidebarLinks = v,
-            (LinkTarget.Internal, L.T("settings.links.in_this_browser")), (LinkTarget.External, L.T("settings.links.in_external_browser")));
-        Chips(L.T("settings.links.from_edge_app"), L.T("settings.links.from_edge_app_hint"),
-            s.EdgeLinks, v => s.EdgeLinks = v,
-            (LinkTarget.Internal, L.T("settings.links.in_this_browser")), (LinkTarget.External, L.T("settings.links.in_external_browser")));
-
-        Group(L.T("settings.updates.group"));
-        Switch(L.T("settings.updates.check_at_start"), L.T("settings.updates.check_at_start_hint"), Session.Config.CheckUpdates, v =>
-        {
-            Session.Config.CheckUpdates = v;
-            Session.SaveSoon();
-        });
-        ButtonRow(L.T("app.version", ("version", ErrorConsent.Version)), L.T("settings.updates.check_now_hint"), L.T("settings.updates.check_now_button"),
-            () => { if (Host != null) _ = Updater.CheckNowAsync(Host.Dialogs); });
-
         Group(L.T("settings.data.group"));
         Row(L.T("settings.data.all_in_one_file"),
             L.T("settings.data.all_in_one_file_hint"),
@@ -91,6 +74,32 @@ public sealed partial class SettingsPage
         })).ShowAt(button, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight }), Flag(Current()));
         Row(L.T("settings.general.language"), L.Resolve(L.Setting) == L.Code ? L.T("settings.general.language_hint") : L.T("settings.general.language_pending_hint"),
             button, L.T("settings.search_words.language") + " " + string.Join(" ", languages.Select(l => l.Name)), translation);
+    }
+
+    // ───────────────────────────── Updates ─────────────────────────────
+
+    private void BuildUpdates()
+    {
+        Switch(L.T("settings.updates.check_at_start"), L.T("settings.updates.check_at_start_hint"), Session.Config.CheckUpdates, v =>
+        {
+            Session.Config.CheckUpdates = v;
+            Session.SaveSoon();
+        });
+        ButtonRow(L.T("app.version", ("version", ErrorConsent.Version)), L.T("settings.updates.check_now_hint"), L.T("settings.updates.check_now_button"),
+            () => { if (Host != null) _ = Updater.CheckNowAsync(Host.Dialogs); });
+    }
+
+    // ───────────────────────────── Links from apps ─────────────────────────────
+
+    private void BuildLinks()
+    {
+        var s = _settings;
+        Chips(L.T("settings.links.from_sidebar_app"), L.T("settings.links.from_sidebar_app_hint"),
+            s.SidebarLinks, v => s.SidebarLinks = v,
+            (LinkTarget.Internal, L.T("settings.links.in_this_browser")), (LinkTarget.External, L.T("settings.links.in_external_browser")));
+        Chips(L.T("settings.links.from_edge_app"), L.T("settings.links.from_edge_app_hint"),
+            s.EdgeLinks, v => s.EdgeLinks = v,
+            (LinkTarget.Internal, L.T("settings.links.in_this_browser")), (LinkTarget.External, L.T("settings.links.in_external_browser")));
     }
 
     // ───────────────────────────── App links ─────────────────────────────

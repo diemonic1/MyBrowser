@@ -409,7 +409,7 @@ public sealed class UiSettings
     /// <summary>Glass popups: what is under menus and cards over the interface shows through them blurred.</summary>
     public bool GlassPopups { get; set; }
     /// <summary>How strong the glass is, 0–100: both the transparency and the blur.</summary>
-    public double GlassStrength { get; set; } = 50;
+    public double GlassStrength { get; set; } = 25;
     /// <summary>How both panels show that an app is loaded in memory.</summary>
     public LoadedStyle LoadedStyle { get; set; } = LoadedStyle.Dim;
 

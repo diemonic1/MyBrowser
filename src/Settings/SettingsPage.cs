@@ -148,6 +148,7 @@ public sealed partial class SettingsPage : Grid
         _pages =
         [
             new("", "general", L.T("settings.section.general"), L.T("settings.section.general_hint"), false, BuildGeneral),
+            new("\uE777", "updates", L.T("settings.section.updates"), L.T("settings.section.updates_hint"), false, BuildUpdates),
             new("", "profiles", L.T("settings.section.profiles"), L.T("settings.section.profiles_hint"), false, BuildProfiles),
             new("\uE895", "sync", L.T("settings.section.sync"), L.T("settings.section.sync_hint"), false, BuildSync),
             new("", "look", L.T("settings.section.look"), L.T("settings.section.look_hint"), false, BuildLook),
@@ -168,6 +169,7 @@ public sealed partial class SettingsPage : Grid
             new("", "extensions", L.T("settings.section.extensions"), L.T("settings.section.extensions_hint"), false, BuildExtensions),
             new("", "keys", L.T("settings.section.keys"), L.T("settings.section.keys_hint"), false, BuildShortcuts),
             new("\uEDA2", "site_data", L.T("settings.section.site_data"), L.T("settings.section.site_data_hint"), false, BuildSiteData),
+            new("\uE8A7", "links", L.T("settings.section.links"), L.T("settings.section.links_hint"), false, BuildLinks),
             new("\uE71B", "app_links", L.T("settings.section.app_links"), L.T("settings.section.app_links_hint"), false, BuildAppLinks),
             new("\uEA80", "features", L.T("settings.section.features"), L.T("settings.section.features_hint"), false, BuildFeatures),
         ];
