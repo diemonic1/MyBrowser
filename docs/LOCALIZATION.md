@@ -8,8 +8,8 @@ The system's code is in `Core/Localization`: `L` (texts, language choice, dates)
 
 ## If you change the program
 
-- **A new text** is a new key in `Locales/ru.json`, in its area. Do not touch other languages: translators will catch up.
-- **The meaning or the `{…}` substitutions changed**: a new key, delete the old one: its translations become "no translation" rather than staying wrong.
+- **A new text** is a new key in its area in **every** `Locales/<code>.json`, translated at once. Check with `python tools/locales.py`: every language is complete, no errors.
+- **The meaning or the `{…}` substitutions changed**: a new key in every language, delete the old one everywhere.
   If only the wording was fixed, keep the key.
 - A key is `area.name` or `area.section.name`, in English, lowercase, with `_`. It names the role, not the words (`settings.sync.connect_button`).
   Shared buttons are `common.*`. The same Russian text in different roles (a button and a title) gets different keys.
@@ -28,7 +28,7 @@ The system's code is in `Core/Localization`: `L` (texts, language choice, dates)
   `error-page.js` and `video-window.js` get their own `L.Page("error_page.")`, `L.Page("video_window.")`; a single string into a script is `L.Quote(…)`.
 - Developer logs and exceptions a person will not see are not translated: they are written in English right in the code. Russian stays in the code only as data (file formats,
   words people type); such a place goes to the list with a reason in `UnitTests/LocaleFilesTests.cs`.
-- `run-tests.ps1` checks (`LocaleFilesTests`): keys from code exist in `ru.json`, there are no extra ones, there is no Russian in code, comments and names. Other languages are not checked.
+- `run-tests.ps1` checks (`LocaleFilesTests`): keys from code exist in `ru.json`, there are no extra ones, there is no Russian in code, comments and names. Other languages are checked by `python tools/locales.py`.
 - An ambiguous text or little space: an explanation in English in `Locales/notes.json` (it does not get into the program).
 
 ## If you translate

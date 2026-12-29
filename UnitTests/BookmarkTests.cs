@@ -197,6 +197,26 @@ public class HistoryTests
         Assert.Empty(Open(folder).Items);
     }
 
+    [Theory]
+    [InlineData(HistoryPeriod.Hour, "week day old")]
+    [InlineData(HistoryPeriod.Day, "week old")]
+    [InlineData(HistoryPeriod.Week, "old")]
+    [InlineData(HistoryPeriod.All, "")]
+    public void Cleared_for_a_period(HistoryPeriod period, string left)
+    {
+        var folder = TestData.NewFolder();
+        var h = Open(folder);
+        var now = new DateTime(2026, 12, 29, 12, 0, 0, DateTimeKind.Utc);
+        HistoryEntry At(string id, TimeSpan ago) => new() { Id = id, Url = "https://a.ru/" + id, TimeUtc = now - ago };
+        h.Replace([At("new", TimeSpan.FromMinutes(-1)), At("hour", TimeSpan.FromMinutes(59)), At("week", TimeSpan.FromDays(6)), At("day", TimeSpan.FromHours(2)), At("old", TimeSpan.FromDays(8))]);
+        var kept = left.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(5 - kept.Length, h.Count(period, now));
+        h.Clear(period, now);
+        Assert.Equal(kept, h.Items.Select(x => x.Id));
+        Assert.Equal(kept, Open(folder).Items.Select(x => x.Id));
+        Assert.Equal(0, h.Count(period, now));
+    }
+
     [Fact]
     public void Old_entries_get_permanent_Ids()
     {

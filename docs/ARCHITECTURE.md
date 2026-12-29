@@ -180,7 +180,8 @@ prints what broke, why, what the user will lack and where it is in the code. It 
 | `ImageDrag.cs` | A picture from a page is dragged into another program as a file: script in the page → picture from the engine → Windows drag and drop (item 53) |
 | `MainWindow.ImageSearch.cs`, `Core/ImageSearch.cs` (addresses and form) | Search by picture: pasting on the start page (script in the page → message), picture menu items, Google Lens/Yandex |
 | `PageMenu.cs`, `QrHighlight.cs`, `Core/QrReader.cs` | Right-click menu on a page (drawn by the program), looking for QR codes on the visible part of the page, a frame around the code |
-| `MainWindow.History.cs`, `HistoryPanel.cs` | History button and panel over the page (search, calendar, trash, clearing), loading in portions |
+| `MainWindow.History.cs`, `HistoryPanel.cs` | History button and panel over the page (search, calendar, trash, clearing), loading in portions. Fast deletion: WinUI reports the cursor over a row only when the mouse moves, so after a deletion `KeepUnderCursor` itself puts the next row in the place of the deleted one (scroll plus temporary empty space below, `_tail`) and shows its trash can (`SetHot`) |
+| `DialogHost.History.cs` | "Clear history" dialog: period and number of records; the last choice is `AppConfig.ClearHistoryPeriod`, not synced |
 | `PanelShadow.cs` | Shadow of panels inside the window, done the same way as for the edge panel (sprite with a mask) |
 | `TabIcons.cs` (`Icons`) | Site icons in the profile's files (`tab-icons/<host>.png`); `Icons` is the cache for lists (suggestions, history) |
 | `MainWindow.Bookmarks.cs` | Bookmarks bar (buttons are not recreated, the overflow goes into "»"), the star, menu, editing/adding, dragging an address from outside, auto-import on schedule, import/export (WinRT file windows `FileOpenPicker`/`FileSavePicker` via `InitializeWithWindow`) |
@@ -933,7 +934,7 @@ The comparison with the old version is closed. Small things deliberately left as
 - The wait cursor is not shown when switching and encrypting a profile.
 - Address bar suggestions slide out with a 10 px shift, not the full height from under the bar.
 - Keyboard shortcuts do not work when focus is in an embedded frame (iframe), in a PDF or on an error page: keys are caught by a script of the top page only.
-- The icon of a history entry is by site, not by the page itself; icons from apps are not saved into history. Scrolling of history after deleting many entries: to be checked.
+- The icon of a history entry is by site, not by the page itself; icons from apps are not saved into history.
 - The gear on a notification expands "Do not disturb" inside the window, not as a drop-down menu; a notification history row is one picture on the left.
 - The edge panel animation uses a composition curve, not a spring (if the cursor leaves and returns, the motion may jerk slightly).
 - A popup placement from very old versions (in pixels) is not read: the popup is placed by layout.

@@ -28,6 +28,9 @@ public sealed class HistoryEntry
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url + "|" + time.Ticks)))[..16].ToLowerInvariant();
 }
 
+/// <summary>For what time history is cleared: counted back from now.</summary>
+public enum HistoryPeriod { Hour, Day, Week, All }
+
 /// <summary>Day heading in the history list ("Today", "Yesterday", "December 5").</summary>
 public sealed record HistoryDay(string Text);
 
@@ -130,12 +133,31 @@ public sealed class BrowsingHistory
         if (Items.Remove(entry)) Touch();
     }
 
-    public void Clear()
+    public void Clear() => Clear(HistoryPeriod.All, DateTime.UtcNow);
+
+    /// <summary>Deletes the records of the last <paramref name="period"/> before <paramref name="nowUtc"/> (and everything newer).</summary>
+    public void Clear(HistoryPeriod period, DateTime nowUtc)
     {
-        Items.Clear();
+        var from = From(period, nowUtc);
+        Items.RemoveAll(x => x.TimeUtc >= from);
         Touch();
         Flush();
     }
+
+    /// <summary>How many records <see cref="Clear(HistoryPeriod, DateTime)"/> would delete.</summary>
+    public int Count(HistoryPeriod period, DateTime nowUtc)
+    {
+        var from = From(period, nowUtc);
+        return Items.Count(x => x.TimeUtc >= from);
+    }
+
+    private static DateTime From(HistoryPeriod period, DateTime nowUtc) => period switch
+    {
+        HistoryPeriod.Hour => nowUtc.AddHours(-1),
+        HistoryPeriod.Day => nowUtc.AddDays(-1),
+        HistoryPeriod.Week => nowUtc.AddDays(-7),
+        _ => DateTime.MinValue,
+    };
 
     /// <summary>Records merged with other devices (sync); newest first.</summary>
     public void Replace(List<HistoryEntry> items)

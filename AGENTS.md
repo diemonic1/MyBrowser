@@ -7,6 +7,8 @@
 - **Russian, like any other language except English, may appear only in the translation files** (`Locales/<code>.json`).
 - Any text a person sees, **error messages included**, goes through the localization system: `L.T("key")`, the text itself in the translation file. An exception or a log line
   stays in English; if an error has to be shown, show a localized text and write the English one to the log.
+- **Every new or changed text is translated at once into all languages the app supports**: the key goes into every `Locales/<code>.json` (now `ru`, `en`, `tr`), with the number forms of each language.
+  Deleted a key: delete it in every file. Then `python tools/locales.py` must show every language complete and without errors.
 - The only exceptions are data, not text: words people type (service search, keyboard layouts), words in saved files and in the sync protocol, test samples that are about
   non-English text, the user's own terms in the vocabulary. Each such string in the code is in the list with its reason in `UnitTests/LocaleFilesTests.cs`; do not add a log line or an error there.
 

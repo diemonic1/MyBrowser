@@ -139,6 +139,9 @@ public sealed class AppConfig
     /// <summary>The latest emoji chosen for tabs, newest first (<see cref="EmojiList"/>). Not synced.</summary>
     public List<string> RecentEmoji { get; set; } = new();
 
+    /// <summary>The period last chosen in the "Clear history" dialog. Not synced.</summary>
+    public HistoryPeriod ClearHistoryPeriod { get; set; } = HistoryPeriod.Hour;
+
     /// <summary>Notifications from the version without profiles (move into the main profile).</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<NotificationRecord>? Notifications { get; set; }

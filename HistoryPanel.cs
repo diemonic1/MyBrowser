@@ -11,6 +11,13 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
+/// <summary>A row of the history list.</summary>
+internal sealed partial class VisitRow : HandGrid
+{
+    /// <summary>The cursor came to the row or left it.</summary>
+    public Action<bool> ShowHot { get; set; } = _ => { };
+}
+
 /// <summary>
 /// Profile browsing history (stage 5 of the plan; in the WPF version a popup in MainWindow.xaml and MainWindow.Profiles.cs): visited
 /// pages by day, search by title and address, a "go to date" calendar, a trash can on a row, "Clear history".
@@ -45,7 +52,6 @@ public sealed class HistoryPanel : Grid
     private readonly ScrollViewer _scroll = new();
     private readonly StackPanel _rows = new();
     private readonly StackPanel _headerButtons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-    private readonly StackPanel _confirm = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Visibility = Visibility.Collapsed };
     private readonly Grid _calendarButton;
     private readonly FrameworkElement _clearButton;
 
@@ -56,6 +62,13 @@ public sealed class HistoryPanel : Grid
     private DateTime? _dayFilter;
     private DateTime _calendarMonth;
     private bool _filling, _morePending;
+    private VisitRow? _hot;
+    /// <summary>Empty space under the last row: keeps rows in place while records are deleted one after another.</summary>
+    private double _tail;
+    /// <summary>When a record was last deleted with the trash can (<see cref="Environment.TickCount64"/>).</summary>
+    private long _lastDelete;
+    /// <summary>For this long after a deletion a click past the trash can does not open a page: most likely it is one more fast click on the trash can.</summary>
+    private const int DeleteSeriesMs = 400;
     private int _version;
 
     public bool IsOpen { get; private set; }
@@ -113,16 +126,6 @@ public sealed class HistoryPanel : Grid
         _headerButtons.Children.Add(_calendarButton);
         _headerButtons.Children.Add(_clearButton);
         header.Children.Add(_headerButtons);
-
-        // A question instead of the buttons: the new version has no question dialogs, ask right here.
-        _confirm.Children.Add(new TextBlock
-        {
-            Text = L.T("history.clear_all_question"), Foreground = new SolidColorBrush(Look.Text), FontSize = 14.4,
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0),
-        });
-        _confirm.Children.Add(LinkButton(L.T("history.clear_button"), 14.4, ClearAll, danger: true));
-        _confirm.Children.Add(LinkButton(L.T("common.cancel"), 14.4, () => SetConfirm(false)));
-        header.Children.Add(_confirm);
         layout.Children.Add(header);
 
         // History search: by page title and address (all words of the query)
@@ -192,6 +195,13 @@ public sealed class HistoryPanel : Grid
         _scroll.Margin = new Thickness(0, 4, 0, 6);
         _scroll.Content = _rows;
         _scroll.ViewChanged += (_, _) => MoreOnScroll();
+        _scroll.PointerExited += (_, e) =>
+        {
+            var p = e.GetCurrentPoint(_scroll).Position;
+            if (p.X >= 0 && p.Y >= 0 && p.X < _scroll.ActualWidth && p.Y < _scroll.ActualHeight) return; // only the row under the cursor is gone
+            SetHot(null);
+            SetTail(0);
+        };
         Grid.SetRow(_scroll, 5);
         layout.Children.Add(_scroll);
 
@@ -212,7 +222,6 @@ public sealed class HistoryPanel : Grid
         IsOpen = true;
         _version++;
         _calendar.Visibility = Visibility.Collapsed;
-        SetConfirm(false);
         _filling = true;
         _search.Text = "";
         _filling = false;
@@ -235,6 +244,7 @@ public sealed class HistoryPanel : Grid
         {
             if (version != _version) return;
             Visibility = Visibility.Collapsed;
+            _hot = null;
             _rows.Children.Clear(); // rows with icons are not kept while history is closed
         });
     }
@@ -266,7 +276,9 @@ public sealed class HistoryPanel : Grid
             _next = _shown.FindIndex(x => x.TimeUtc.ToLocalTime() < limit);
             if (_next < 0) _next = _shown.Count;
         }
+        _hot = null;
         _rows.Children.Clear();
+        SetTail(0);
         _scroll.ChangeView(null, 0, null, true);
         // At once as many rows as fill the panel with a margin.
         var height = _stage.ActualHeight > 0 ? _stage.ActualHeight : 800;
@@ -306,7 +318,7 @@ public sealed class HistoryPanel : Grid
     private void MoreOnScroll()
     {
         if (_morePending || _next >= _shown.Count) return;
-        if (_scroll.VerticalOffset + _scroll.ViewportHeight < _scroll.ExtentHeight - 300) return;
+        if (_scroll.VerticalOffset + _scroll.ViewportHeight < _scroll.ExtentHeight - _tail - 300) return;
         _morePending = true;
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
@@ -317,9 +329,9 @@ public sealed class HistoryPanel : Grid
 
     private FrameworkElement BuildRow(HistoryEntry entry)
     {
-        var row = new HandGrid { Margin = new Thickness(7, 1, 7, 1), Background = new SolidColorBrush(Colors.Transparent) };
+        var row = new VisitRow { Margin = new Thickness(7, 1, 7, 1), Background = new SolidColorBrush(Colors.Transparent) };
         var hover = new Border { CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(CardBg) };
-        Motion.AttachHover(row, hover);
+        Motion.SetOpacity(hover, 0);
         row.Children.Add(hover);
 
         var content = new Grid { Margin = new Thickness(12, 7, 12, 7) };
@@ -371,19 +383,20 @@ public sealed class HistoryPanel : Grid
         content.Children.Add(right);
         row.Children.Add(content);
 
-        row.PointerEntered += (_, _) =>
+        row.ShowHot = on =>
         {
-            time.Opacity = 0;
-            trash.Visibility = Visibility.Visible;
+            Motion.Fade(hover, on ? 1 : 0, on ? Motion.HoverIn : Motion.HoverOut);
+            time.Opacity = on ? 0 : 1;
+            trash.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         };
-        row.PointerExited += (_, _) =>
-        {
-            time.Opacity = 1;
-            trash.Visibility = Visibility.Collapsed;
-        };
+        void Leave() { if (_hot == row) SetHot(null); }
+        row.PointerEntered += (_, _) => SetHot(row);
+        row.PointerExited += (_, _) => Leave();
+        row.PointerCanceled += (_, _) => Leave();
         // The trash can takes the press itself (Look.Button), so it does not reach the row.
         var pressed = false;
-        row.PointerPressed += (_, e) => pressed = e.GetCurrentPoint(row).Properties.IsLeftButtonPressed;
+        row.PointerPressed += (_, e) => pressed = e.GetCurrentPoint(row).Properties.IsLeftButtonPressed
+            && Environment.TickCount64 - _lastDelete > DeleteSeriesMs;
         row.PointerReleased += (_, e) =>
         {
             if (!pressed) return;
@@ -409,8 +422,11 @@ public sealed class HistoryPanel : Grid
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>The trash can of a history row: the record is deleted at once, without a question.</summary>
-    private void Delete(HistoryEntry entry, FrameworkElement row)
+    /// <summary>
+    /// The trash can of a history row: the record is deleted at once, without a question. The next row takes exactly the place of the deleted one
+    /// and its trash can is ready at once, so records can be deleted by clicking fast without moving the mouse.
+    /// </summary>
+    private void Delete(HistoryEntry entry, VisitRow row)
     {
         History.Remove(entry);
         var shown = _shown.IndexOf(entry);
@@ -421,40 +437,78 @@ public sealed class HistoryPanel : Grid
         }
         var i = _rows.Children.IndexOf(row);
         if (i < 0) return;
+        _lastDelete = Environment.TickCount64;
+        if (_hot == row) _hot = null;
+        var top = TopOf(row);
+        var offset = _scroll.VerticalOffset;
+        // While the rows are rearranged the list must not become shorter than the scroll position, or it would jump.
+        SetTail(_tail + row.ActualHeight + 100);
         _rows.Children.RemoveAt(i);
         // A day header with no records left under it is removed too.
         if (i > 0 && _rows.Children[i - 1] is FrameworkElement { Tag: "day" }
             && (i == _rows.Children.Count || _rows.Children[i] is FrameworkElement { Tag: "day" }))
         {
-            _rows.Children.RemoveAt(i - 1);
+            _rows.Children.RemoveAt(--i);
             // The next load starts from this same day: the header appears again if there are still records.
-            if (i - 1 == _rows.Children.Count) _day = null;
+            if (i == _rows.Children.Count) _day = null;
         }
-        if (_shown.Count == 0) Fill(null);
+        if (_shown.Count == 0) { Fill(null); return; }
+        if (i >= _rows.Children.Count && _next < _shown.Count) More();
+        if (_rows.Children.Count == 0) { Fill(null); return; } // the chosen day and everything before it is deleted
+        KeepUnderCursor(i, top, offset);
+        MoreOnScroll(); // the list became shorter, and it may be not scrolled at all
+    }
+
+    /// <summary>
+    /// Scrolls the list so that the row after the deleted one (after the last one: the row before it) stands where the deleted one stood, at <paramref name="top"/>
+    /// with scroll <paramref name="offset"/>, and shows its trash can. WinUI itself tells about the cursor over a row only when the mouse moves.
+    /// </summary>
+    private void KeepUnderCursor(int index, double top, double offset)
+    {
+        var next = _rows.Children.Skip(index).OfType<VisitRow>().FirstOrDefault() ?? _rows.Children.Take(index).OfType<VisitRow>().LastOrDefault();
+        _rows.UpdateLayout();
+        var wanted = next == null ? offset : offset + TopOf(next) - top;
+        var target = Math.Max(0, wanted);
+        // Exactly as much empty space below as this scroll position needs; it goes away with the cursor.
+        SetTail(target > 0 ? Math.Max(0, target + _scroll.ViewportHeight - (_rows.DesiredSize.Height - _tail)) : 0);
+        _scroll.UpdateLayout();
+        if (Math.Abs(target - _scroll.VerticalOffset) > 0.5) _scroll.ChangeView(null, target, null, true);
+        if (next != null && Math.Abs(target - wanted) < 1) SetHot(next);
+    }
+
+    private double TopOf(UIElement row) => row.TransformToVisual(_rows).TransformPoint(default).Y;
+
+    private void SetTail(double height)
+    {
+        if (_tail == height) return;
+        _tail = height;
+        _rows.Padding = new Thickness(0, 0, 0, height);
+    }
+
+    /// <summary>The row under the cursor: highlighted, with a trash can instead of the time. There is only one.</summary>
+    private void SetHot(VisitRow? row)
+    {
+        if (_hot == row) return;
+        _hot?.ShowHot(false);
+        _hot = row;
+        row?.ShowHot(true);
     }
 
     // ───────────────────────────── clearing ─────────────────────────────
 
-    /// <summary>Ask with the program's question dialog (with the profile name) whether to clear history. Not set: the question is a line in the header.</summary>
-    public Func<Task<bool>>? ConfirmClear { get; set; }
+    /// <summary>Asks with the program's dialog for what period (before the given moment, UTC) to clear history; null: cancelled.</summary>
+    public Func<BrowsingHistory, DateTime, Task<HistoryPeriod?>> AskPeriod { get; set; } = (_, _) => Task.FromResult<HistoryPeriod?>(null);
 
     private async void AskClear()
     {
-        if (ConfirmClear == null) { SetConfirm(true); return; }
-        if (await ConfirmClear()) ClearAll();
-    }
-
-    private void SetConfirm(bool on)
-    {
-        _confirm.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        _headerButtons.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private void ClearAll()
-    {
-        History.Clear();
-        SetConfirm(false);
-        Fill(null);
+        try
+        {
+            var (history, now) = (History, DateTime.UtcNow);
+            if (await AskPeriod(history, now) is not { } period) return;
+            history.Clear(period, now);
+            if (IsOpen) Fill(period == HistoryPeriod.All ? null : _dayFilter);
+        }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>Link button (LinkButton style of the WPF version): grey text, lighter under the cursor, corner radius 6.</summary>
