@@ -706,7 +706,7 @@ public sealed partial class SettingsPage
         _tabSample = new SpecialTabSample(Host?.Profiles.FirstOrDefault(p => p != Host.CurrentProfile));
         _tabSample.Update(s);
         var sample = new StackPanel { Spacing = 10 };
-        sample.Children.Add(RowHint(L.T("settings.tabs.special_sample_hint")));
+        sample.Children.Add(RowHint(L.T("settings.tabs.special_sample_note")));
         sample.Children.Add(_tabSample);
         Add(RowFrame(sample), L.T("settings.search_words.special_tabs"));
     }

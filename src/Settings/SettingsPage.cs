@@ -169,6 +169,7 @@ public sealed partial class SettingsPage : Grid
             new("", "keys", L.T("settings.section.keys"), L.T("settings.section.keys_hint"), false, BuildShortcuts),
             new("\uEDA2", "site_data", L.T("settings.section.site_data"), L.T("settings.section.site_data_hint"), false, BuildSiteData),
             new("\uE71B", "app_links", L.T("settings.section.app_links"), L.T("settings.section.app_links_hint"), false, BuildAppLinks),
+            new("\uEA80", "features", L.T("settings.section.features"), L.T("settings.section.features_hint"), false, BuildFeatures),
         ];
 
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(260) });
@@ -210,11 +211,21 @@ public sealed partial class SettingsPage : Grid
         dock.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         dock.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        dock.Children.Add(new TextBlock
+        var caption = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Margin = new Thickness(12, 0, 0, 14) };
+        caption.Children.Add(new TextBlock
         {
             Text = L.T("settings.title_caps"), FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Look.Brush(Look.Muted),
-            Margin = new Thickness(12, 0, 0, 14), FontFamily = Look.UiFont,
+            FontFamily = Look.UiFont,
         });
+        // The program version, dimmer than the heading.
+        var version = new Grid { Background = Look.Brush(Colors.Transparent) }; // the tooltip needs a surface between the letters too
+        version.Children.Add(new TextBlock
+        {
+            Text = "\u2022  " + ErrorConsent.Version, FontSize = 12, Foreground = Look.Brush(Color.FromArgb(255, 0x55, 0x55, 0x55)), FontFamily = Look.UiFont,
+        });
+        Hint.AttachAtCursor(version, L.T("settings.version_tip"));
+        caption.Children.Add(version);
+        dock.Children.Add(caption);
 
         // Search across all sections at once.
         var box = new Grid { Height = 36 };
@@ -280,12 +291,6 @@ public sealed partial class SettingsPage : Grid
             _nav.Add((cell, back, icon, label));
             list.Children.Add(cell);
         }
-        var version = new TextBlock
-        {
-            Text = L.T("app.version", ("version", (typeof(SettingsPage).Assembly.GetName().Version?.ToString(3) ?? ""))), FontSize = 12,
-            Foreground = Look.Brush(Color.FromArgb(255, 0x55, 0x55, 0x55)), Margin = new Thickness(12, 14, 0, 0), FontFamily = Look.UiFont,
-        };
-        list.Children.Add(version);
         // Many sections: in a low window the list scrolls and the button under it stays in place.
         var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 0, -10, 10), Padding = new Thickness(0, 0, 10, 0) };
         Grid.SetRow(scroll, 2);

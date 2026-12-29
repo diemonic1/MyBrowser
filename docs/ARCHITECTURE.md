@@ -220,6 +220,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Pages/EngineWindows.cs` | Guard against windows the engine opens by itself (`about:blank` on the taskbar): hides empty ones, logs the culprit (item 33) |
 | `src/Apps/LoadGuard.cs` | Guard of app page loading: reloads a hung or empty page (item 24) |
 | `src/Pages/ErrorPage.cs`, `src/Assets/error-page.js` | Own error page instead of the Microsoft Edge page (item 56) |
+| `src/Settings/SettingsPage.Features.cs` | The "Browser features" section: launch commands with a copy button, gestures and hidden menus, described only. **A new feature that is hard to notice in the interface: add it there** (`settings.features.*`: name, `_text` what it is, optional `_how` how to use it) |
 | `src/Dialogs/DialogHost.cs` | Own question windows (dimming + card): `Info`, `Choose`, `Bookmark`, `Custom`, instead of MessageBox |
 | `src/Look/Hint.cs` | Own tooltips: a separate click-through window |
 | `src/Look/Motion.cs` | Fast composition animations (hover, press, appearance) |
