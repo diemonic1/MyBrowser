@@ -147,6 +147,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Program.cs` | Own `Main`: single instance (mutex `Local\MyBrowser.SingleInstance`, shared with the old version), `--exit` switch (event), XAML startup |
 | `src/Downloads/Downloads.cs` | Download manager (`DownloadRecord`, `DownloadList` is one owner's list, `Downloads`): hooking `DownloadStarting`, speed once a second, saving to the profile's `downloads.json` |
 | `src/MainWindow/LoadBar.cs` | Progress bar of profile and incognito opening under the caption (item 73), steps in `src/Core/OpenProgress.cs` |
+| `src/Core/DownloadWatch.cs` | What a download the engine fell silent about looks like by its file (item 83) |
 | `src/Downloads/DownloadsPanel.cs` | Downloads list card on a layer over the page; `FileIcons` are file type icons from Windows |
 | `src/MainWindow/MainWindow.Downloads.cs` | Button with a counter on the navigation bar, "Downloading/Downloaded" message, `WireDownloads`, "Download again" via a background tab |
 | `src/Notifications/Notifier.cs` | Notification queue (stack of up to 4), history of 10, sound via winmm (`src/Assets/notify.wav`), "Do not disturb", quiet mode during screen sharing |
@@ -978,6 +979,15 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - **A card over another card** becomes solid, or the text of the lower one shows through. Tooltips, the edge panel (own transparency) and popups that are web pages are not glass.
     - A new popup over the interface: `Glass.Attach` for a card, `Glass.Dress` for a flyout, colors through `Glass.Veil` and `Look.PopupMuted`. Tablo gets `glass` from `TabloPage` and uses `backdrop-filter`.
     - Checked at 100 % scale only: the panes take physical pixels, multiplied by `RasterizationScale`.
+
+83. **Downloads without a "completed" event** (`Downloads.LookAsync`, `src/Core/DownloadWatch.cs`, `ExtensionRuntime.ReceiveAsync`).
+    - **`chrome.downloads.download` returns the number at once**, as in Chrome, and the file is downloaded in the background into `<name>.part`; `search` and `onChanged` tell the state. When the number came only at the end,
+      VKSaver on audiovk.com gave up after 15 seconds and the site slipped in a short "how to install the extension" video instead, while the real file was downloading invisibly.
+      Such a download is an ordinary row in the list, but cannot be paused (`CanPause`); `Stop` cancels it, `Restart` repeats it with the same headers and name.
+    - **A page closed during its download**: the engine downloads the file to the end, but `DownloadOperation` sends no more events and throws on `Cancel` (checked with a separate probe). "Download again" closes its tab at once, so this is common.
+      After 3 seconds of silence the size is taken from the file. The end is the `Zone.Identifier` mark: the engine puts it only when it has finished with the file.
+    - **All bytes are there, but the engine never finishes** (seen with that short video; the cause in the engine is not found, the probe did not reproduce it): no mark, the state stays `InProgress`, and cancelling deletes the file.
+      A media file is taken over after 8 seconds (`TakeOverAsync`). Other types only show "finishing…": the engine may be waiting for a security check, and that must not be skipped.
 
 ## What remains different from the WPF version
 

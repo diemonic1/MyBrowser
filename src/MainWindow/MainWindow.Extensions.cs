@@ -895,6 +895,13 @@ public sealed partial class MainWindow
             return done.Task;
         }
 
+        public bool DownloadStarted(DownloadRecord record)
+        {
+            if (owner.IsClosed) return false;
+            Downloads.Begin(owner.Downloads, record);
+            return true;
+        }
+
         /// <summary>A file downloaded by an extension goes to the download manager (like any other).</summary>
         public void DownloadFinished(string extId, string path)
         {

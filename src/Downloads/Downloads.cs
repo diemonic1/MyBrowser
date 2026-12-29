@@ -47,6 +47,18 @@ public sealed class DownloadRecord : Notify
     [JsonIgnore] public double Speed { get => _speed; set { if (Set(ref _speed, value)) Changed(); } }
 
     [JsonIgnore] public CoreWebView2DownloadOperation? Operation { get; set; }
+    /// <summary>Interrupts a download that goes without the engine (by an extension); null for page downloads.</summary>
+    [JsonIgnore] internal Action? Stop { get; set; }
+    /// <summary>"Download again" for a download without the engine: the address alone may not be enough (headers, file name).</summary>
+    [JsonIgnore] internal Action? Restart { get; set; }
+    /// <summary>Only the engine can pause.</summary>
+    [JsonIgnore] public bool CanPause => Operation != null;
+    /// <summary>When the engine last reported something (<see cref="DownloadWatch"/>).</summary>
+    [JsonIgnore] internal DateTime LastEvent { get; set; } = DateTime.UtcNow;
+    /// <summary>The file is being looked at in the background.</summary>
+    [JsonIgnore] internal bool IsLooking { get; set; }
+    /// <summary>The program finishes the download itself: engine events no longer count.</summary>
+    [JsonIgnore] internal bool IsTakenOver { get; set; }
     /// <summary>The list containing this download; null means removed from it.</summary>
     [JsonIgnore] internal DownloadList? List { get; set; }
     [JsonIgnore] public long LastBytes { get; set; }
@@ -77,6 +89,7 @@ public sealed class DownloadRecord : Notify
     [JsonIgnore]
     public string StatusText => State switch
     {
+        DownloadState.InProgress when TotalBytes > 0 && ReceivedBytes >= TotalBytes => L.T("downloads.finishing", ("total", Size(TotalBytes))),
         DownloadState.InProgress => (TotalBytes > 0 ? L.T("downloads.received_of", ("received", Size(ReceivedBytes)), ("total", Size(TotalBytes))) : Size(ReceivedBytes)) +
                                     (Speed > 0 ? " · " + L.T("units.per_second", ("size", Size((long)Speed))) : "") + Remaining(),
         DownloadState.Paused => TotalBytes > 0 ? L.T("downloads.paused_of", ("received", Size(ReceivedBytes)), ("total", Size(TotalBytes)))
@@ -166,6 +179,7 @@ public sealed class DownloadList
         foreach (var d in Items.ToList())
         {
             try { d.Operation?.Cancel(); } catch { /* already */ }
+            d.Stop?.Invoke();
             Downloads.Forget(d);
             d.List = null; // the last events of a cancelled download are of no use to the next profile
         }
@@ -417,47 +431,116 @@ public static class Downloads
         op.BytesReceivedChanged += (_, _) =>
         {
             record.PendingBytes = (long)op.BytesReceived;
+            record.LastEvent = DateTime.UtcNow;
             var t = (long)op.TotalBytesToReceive;
             if (t > 0 && t != record.TotalBytes) record.TotalBytes = t;
         };
         op.StateChanged += (_, _) =>
         {
+            if (record.IsTakenOver || !record.IsActive) return;
+            record.LastEvent = DateTime.UtcNow;
             try { record.ReceivedBytes = record.PendingBytes = (long)op.BytesReceived; } catch { /* the operation is no longer available */ }
             switch (op.State)
             {
                 case CoreWebView2DownloadState.Completed:
                     record.Path = op.ResultFilePath;
-                    record.ReceivedBytes = (long)op.BytesReceived;
                     record.TotalBytes = Math.Max(record.TotalBytes, (long)op.BytesReceived);
-                    record.State = DownloadState.Completed;
-                    record.FinishedUtc = DateTime.UtcNow;
-                    record.IsNew = true;
-                    record.Operation = null;
                     if (incognito) _ = CleanMarkAsync(record.Path);
-                    Notice?.Invoke(record, true);
-                    break;
+                    End(record, DownloadState.Completed);
+                    return;
                 case CoreWebView2DownloadState.Interrupted:
                     if (op.CanResume && (record.State == DownloadState.Paused || op.InterruptReason is CoreWebView2DownloadInterruptReason.UserPaused or CoreWebView2DownloadInterruptReason.None))
                     {
                         record.State = DownloadState.Paused;
                         break;
                     }
-                    record.State = op.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled ? DownloadState.Cancelled : DownloadState.Failed;
-                    record.Error = Reason(op.InterruptReason);
-                    record.FinishedUtc = DateTime.UtcNow;
-                    record.Operation = null;
-                    if (record.State == DownloadState.Failed) Notice?.Invoke(record, true);
-                    break;
+                    End(record, op.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled ? DownloadState.Cancelled : DownloadState.Failed, Reason(op.InterruptReason));
+                    return;
                 default:
                     if (record.State != DownloadState.Paused) record.State = DownloadState.InProgress;
                     break;
             }
             record.Speed = 0;
-            if (!record.IsActive) Running.Remove(record);
             record.List?.RaiseChanged();
         };
         Running.Add(record);
         _speedTimer.Start();
+    }
+
+    /// <summary>A download that goes without the engine started: it is in the list at once, not only when it has finished.</summary>
+    internal static void Begin(DownloadList list, DownloadRecord record)
+    {
+        record.State = DownloadState.InProgress;
+        record.LastTick = DateTime.UtcNow;
+        Running.Add(record);
+        _speedTimer.Start();
+        list.Add(record);
+        Notice?.Invoke(record, false);
+    }
+
+    /// <summary>The download is over, one way or another; a second call does nothing.</summary>
+    internal static void End(DownloadRecord record, DownloadState state, string? error = null)
+    {
+        if (!record.IsActive) return;
+        if (state == DownloadState.Completed)
+        {
+            record.TotalBytes = Math.Max(record.TotalBytes, record.PendingBytes);
+            record.ReceivedBytes = record.PendingBytes = record.TotalBytes;
+            record.IsNew = true;
+        }
+        record.Error = error;
+        record.FinishedUtc = DateTime.UtcNow;
+        record.Operation = null;
+        record.Stop = null;
+        record.Speed = 0;
+        record.State = state;
+        Running.Remove(record);
+        record.List?.RaiseChanged();
+        if (state != DownloadState.Cancelled) Notice?.Invoke(record, true);
+    }
+
+    /// <summary>The engine is silent about this download: the file itself tells how it goes (<see cref="DownloadWatch"/>).</summary>
+    private static async Task LookAsync(DownloadRecord d, TimeSpan silent)
+    {
+        d.IsLooking = true;
+        try
+        {
+            var (path, total) = (d.Path, d.TotalBytes);
+            var (verdict, size) = await Task.Run(() => DownloadWatch.Look(path, total, silent));
+            if (d.State != DownloadState.InProgress || d.IsTakenOver) return;
+            if (size > d.PendingBytes) d.PendingBytes = size;
+            if (verdict == DownloadWatch.Verdict.Done)
+            {
+                if (d.List?.Owner is { IsIncognito: true }) _ = CleanMarkAsync(path);
+                End(d, DownloadState.Completed);
+            }
+            else if (verdict == DownloadWatch.Verdict.Stuck) await TakeOverAsync(d);
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        finally { d.IsLooking = false; }
+    }
+
+    /// <summary>
+    /// The file is whole but the engine never finishes with it. It still considers the file unfinished and deletes it on cancelling or exit,
+    /// so the file steps aside, the engine's download is cancelled and the file returns.
+    /// </summary>
+    private static async Task TakeOverAsync(DownloadRecord d)
+    {
+        var (path, aside) = (d.Path, d.Path + ".ready");
+        d.IsTakenOver = true;
+        try { await Task.Run(() => { ZoneMark.Put(path); File.Move(path, aside); }); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { d.IsTakenOver = false; return; } // busy: next time
+        try { d.Operation?.Cancel(); } catch { /* its page is closed */ }
+        await Task.Delay(1500); // the engine deletes by name, in the background
+        try
+        {
+            if (!d.IsActive) { await Task.Run(() => File.Delete(aside)); return; } // cancelled meanwhile
+            if (File.Exists(path)) d.Path = UniquePath(System.IO.Path.GetDirectoryName(path)!, System.IO.Path.GetFileName(path));
+            var target = d.Path;
+            await Task.Run(() => File.Move(aside, target));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Journal.Log(ex); d.Path = aside; }
+        End(d, DownloadState.Completed);
     }
 
     /// <summary>The profile was closed: events from this download may never come.</summary>
@@ -471,6 +554,7 @@ public static class Downloads
         {
             if (d.State != DownloadState.InProgress) continue;
             any = true;
+            if (d.Operation != null && !d.IsLooking && !d.IsTakenOver && now - d.LastEvent is var silent && silent >= DownloadWatch.Silence) _ = LookAsync(d, silent);
             if (d.PendingBytes > d.ReceivedBytes) d.ReceivedBytes = d.PendingBytes;
             var dt = (now - d.LastTick).TotalSeconds;
             if (dt <= 0) continue;
@@ -562,7 +646,7 @@ public static class Downloads
                 op.Resume();
                 d.State = DownloadState.InProgress;
                 d.LastBytes = d.ReceivedBytes;
-                d.LastTick = DateTime.UtcNow;
+                d.LastTick = d.LastEvent = DateTime.UtcNow;
                 Running.Add(d);
                 _speedTimer.Start();
                 d.List?.RaiseChanged();
@@ -573,13 +657,27 @@ public static class Downloads
         Again(d);
     }
 
-    public static void Cancel(DownloadRecord d) { try { d.Operation?.Cancel(); } catch { /* already */ } }
+    public static void Cancel(DownloadRecord d)
+    {
+        if (d.Stop is { } stop) { stop(); return; }
+        try { d.Operation?.Cancel(); }
+        catch { End(d, DownloadState.Cancelled); return; } // its page is closed: the engine takes no commands and sends no answer
+        _ = EndSilentAsync(d);
+    }
+
+    /// <summary>The engine did not answer the cancel: the row must not hang forever.</summary>
+    private static async Task EndSilentAsync(DownloadRecord d)
+    {
+        await Task.Delay(2000);
+        End(d, DownloadState.Cancelled);
+    }
 
     /// <summary>Download again (the row leaves the list, a new one will come).</summary>
     public static void Again(DownloadRecord d)
     {
         var owner = d.List?.Owner;
         Remove(d);
+        if (d.Restart is { } restart && owner is { IsClosed: false }) { restart(); return; }
         if (owner != null && Uri.TryCreate(d.Url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https") Retry(d.Url, owner);
     }
 

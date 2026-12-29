@@ -342,6 +342,7 @@
   "bookmark_icon.from_site_tip": "С сайта: {name}",
   "import_browsers.yandex": "Яндекс Браузер",
   "downloads.received_of": "{received} из {total}",
+  "downloads.finishing": "{total} · завершается…",
   "downloads.file_gone": "Файл удалён или перемещён",
   "downloads.cancelled": "Отменено",
   "downloads.file_type": "{extension}-файл",

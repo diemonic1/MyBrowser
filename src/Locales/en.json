@@ -342,6 +342,7 @@
   "bookmark_icon.from_site_tip": "From the site: {name}",
   "import_browsers.yandex": "Yandex Browser",
   "downloads.received_of": "{received} of {total}",
+  "downloads.finishing": "{total} · finishing…",
   "downloads.file_gone": "File deleted or moved",
   "downloads.cancelled": "Canceled",
   "downloads.file_type": "{extension} file",

@@ -8,6 +8,16 @@ public static class ZoneMark
 {
     private const string Internet = "3";
 
+    /// <summary>Puts the mark on a file the engine left without it; an existing one stays. A disk without marks (FAT) is not an error.</summary>
+    public static void Put(string path)
+    {
+        try
+        {
+            if (File.Exists(path) && !File.Exists(path + ":Zone.Identifier")) File.WriteAllText(path + ":Zone.Identifier", Clean(""));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException) { /* no marks here */ }
+    }
+
     /// <summary>
     /// Removes the addresses from the mark, the warning itself remains. The start of the mark is overwritten with the same words and only
     /// then the tail is cut: halfway through, the file is never left without the warning. On failure the mark stays; if there is no mark, none appears. Not from the UI thread.

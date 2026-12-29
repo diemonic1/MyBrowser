@@ -342,6 +342,7 @@
   "bookmark_icon.from_site_tip": "Siteden: {name}",
   "import_browsers.yandex": "Yandex Browser",
   "downloads.received_of": "{received} / {total}",
+  "downloads.finishing": "{total} · tamamlanıyor…",
   "downloads.file_gone": "Dosya silinmiş veya taşınmış",
   "downloads.cancelled": "İptal edildi",
   "downloads.file_type": "{extension} dosyası",

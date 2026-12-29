@@ -119,6 +119,7 @@ internal static class IncognitoTemplates
         public void OpenSidePanel(string extId, string url) => throw No();
         public Task<string> CaptureAsync(string format, int? quality) => throw No();
         public Task<string?> ChooseSavePathAsync(string suggestedName) => Task.FromResult<string?>(null);
+        public bool DownloadStarted(DownloadRecord record) => false;
         public void DownloadFinished(string extId, string path) { }
         public void ShowNotification(string extId, string id, string title, string message, string? iconDataUrl, IReadOnlyList<string> buttons,
             Action click, Action<int> button, Action closed) { }

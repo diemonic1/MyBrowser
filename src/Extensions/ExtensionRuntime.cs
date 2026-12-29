@@ -85,6 +85,9 @@ public interface IExtensionUi
     Task<string> CaptureAsync(string format, int? quality);
     /// <summary>"Save as…" (downloads.download with saveAs): the path chosen in the save dialog, or null if cancelled.</summary>
     Task<string?> ChooseSavePathAsync(string suggestedName);
+    /// <summary>An extension started downloading an address: the row goes to the download list. false: there is nowhere to download to anymore.</summary>
+    bool DownloadStarted(DownloadRecord record);
+    /// <summary>A file put together by an extension is ready.</summary>
     void DownloadFinished(string extId, string path);
     void ShowNotification(string extId, string id, string title, string message, string? iconDataUrl, IReadOnlyList<string> buttons,
         Action click, Action<int> button, Action closed);
@@ -655,7 +658,18 @@ public sealed class ExtensionRuntime
 
     // ───────────────────────────── downloads ─────────────────────────────
 
-    private sealed record Download(string Ext, string Url, string Path, long Size);
+    private sealed record Download(string Ext, string Url, string Path, long Size, DownloadRecord? Record = null)
+    {
+        public string State => Record?.State switch
+        {
+            null or DownloadState.Completed => "complete",
+            DownloadState.InProgress or DownloadState.Paused => "in_progress",
+            _ => "interrupted",
+        };
+        public long Received => Record is { } r ? Math.Max(r.PendingBytes, r.ReceivedBytes) : Size;
+        /// <summary>-1: unknown, as in Chrome.</summary>
+        public long Total => Record is { } r ? r.TotalBytes > 0 ? r.TotalBytes : -1 : Size;
+    }
     private readonly Dictionary<int, Download> _downloads = new();
     private readonly Dictionary<string, string> _partial = new();
     private int _downloadSeq;
@@ -668,8 +682,8 @@ public sealed class ExtensionRuntime
 
     private JsonObject DownloadItem(int id, Download d) => new()
     {
-        ["id"] = id, ["url"] = d.Url, ["finalUrl"] = d.Url, ["filename"] = d.Path, ["state"] = "complete",
-        ["exists"] = File.Exists(d.Path), ["totalBytes"] = d.Size, ["fileSize"] = d.Size, ["bytesReceived"] = d.Size,
+        ["id"] = id, ["url"] = d.Url, ["finalUrl"] = d.Url, ["filename"] = d.Path, ["state"] = d.State,
+        ["exists"] = File.Exists(d.Path), ["totalBytes"] = d.Total, ["fileSize"] = d.Total, ["bytesReceived"] = d.Received,
         ["mime"] = "", ["paused"] = false, ["canResume"] = false, ["danger"] = "safe", ["incognito"] = IsIncognito,
     };
 
@@ -685,10 +699,11 @@ public sealed class ExtensionRuntime
         if (saveAs) return await _ui.ChooseSavePathAsync(Path.GetFileName(rel));
         var path = Path.Combine(DownloadsFolder(), rel);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        if (File.Exists(path) && conflict != "overwrite")
+        bool Busy(string p) => _downloads.Values.Any(d => d.State == "in_progress" && string.Equals(d.Path, p, StringComparison.OrdinalIgnoreCase));
+        if (Busy(path) || File.Exists(path) && conflict != "overwrite")
         {
             var dir = Path.GetDirectoryName(path)!; var stem = Path.GetFileNameWithoutExtension(path); var ext = Path.GetExtension(path);
-            for (var i = 1; File.Exists(path); i++) path = Path.Combine(dir, $"{stem} ({i}){ext}");
+            for (var i = 1; File.Exists(path) || Busy(path); i++) path = Path.Combine(dir, $"{stem} ({i}){ext}");
         }
         return path;
     }
@@ -699,16 +714,30 @@ public sealed class ExtensionRuntime
         var size = new FileInfo(path).Length;
         _downloads[id] = new Download(ext, url, path, size);
         _ui.DownloadFinished(ext, path);
-        _ = Task.Delay(50).ContinueWith(_ => UiThread.Post(() =>
-            SendEvent(ext, "download", new JsonObject
-            {
-                ["id"] = id,
-                ["state"] = new JsonObject { ["previous"] = "in_progress", ["current"] = "complete" },
-                ["filename"] = new JsonObject { ["current"] = path },
-            })));
+        TellFinished(ext, id, path, null);
         return id;
     }
 
+    /// <summary>chrome.downloads.onChanged: the download ended. A little later, so that the extension knows its number by then.</summary>
+    /// <param name="error">Chrome's error code; null means complete.</param>
+    private void TellFinished(string ext, int id, string path, string? error) =>
+        _ = Task.Delay(50).ContinueWith(_ => UiThread.Post(() =>
+        {
+            if (_disposed) return;
+            var change = new JsonObject
+            {
+                ["id"] = id,
+                ["state"] = new JsonObject { ["previous"] = "in_progress", ["current"] = error == null ? "complete" : "interrupted" },
+            };
+            if (error == null) change["filename"] = new JsonObject { ["current"] = path };
+            else change["error"] = new JsonObject { ["current"] = error };
+            SendEvent(ext, "download", change);
+        }));
+
+    /// <summary>
+    /// chrome.downloads.download by address. As in Chrome, the number is returned as soon as the download has started, not when it ends:
+    /// extensions wait for it only seconds and then consider the download failed.
+    /// </summary>
     private async Task<JsonNode?> DownloadUrlAsync(string ext, JsonObject a)
     {
         var url = a["url"]?.ToString() ?? throw new ArgumentException("No address");
@@ -719,16 +748,97 @@ public sealed class ExtensionRuntime
         if (a["headers"] is JsonArray hs)
             foreach (var h in hs.OfType<JsonObject>())
                 if (h["name"]?.ToString() is { } hn) request.Headers.TryAddWithoutValidation(hn, h["value"]?.ToString());
-        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
-        response.EnsureSuccessStatusCode();
+        var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        try
+        {
+            response.EnsureSuccessStatusCode();
+            return await BeginAsync(ext, url, a, response);
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>The server has answered: the row goes to the list, the file is downloaded in the background.</summary>
+    private async Task<int> BeginAsync(string ext, string url, JsonObject a, HttpResponseMessage response)
+    {
         var fallback = response.Content.Headers.ContentDisposition?.FileNameStar?.Trim('"')
                        ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"')
                        ?? Uri.UnescapeDataString(Path.GetFileName(new Uri(url).LocalPath));
         if (string.IsNullOrWhiteSpace(fallback)) fallback = "download";
         var path = await TargetAsync(a["filename"]?.ToString(), fallback, a["saveAs"]?.GetValue<bool>() == true, a["conflictAction"]?.ToString() ?? "uniquify")
                    ?? throw new OperationCanceledException("Download cancelled");
-        await using (var fs = File.Create(path)) await response.Content.CopyToAsync(fs);
-        return Finish(ext, url, path);
+        var stop = new CancellationTokenSource();
+        var again = (JsonObject)a.DeepClone();
+        var record = new DownloadRecord
+        {
+            Url = url, Path = path, TotalBytes = Math.Max(0, response.Content.Headers.ContentLength ?? 0), Stop = stop.Cancel,
+            Restart = () => _ = RestartAsync(ext, again),
+        };
+        if (!_ui.DownloadStarted(record)) throw new OperationCanceledException("The profile is closed.");
+        var id = ++_downloadSeq;
+        _downloads[id] = new Download(ext, url, path, 0, record);
+        _ = ReceiveAsync(ext, id, record, response, stop);
+        return id;
+    }
+
+    private async Task RestartAsync(string ext, JsonObject a)
+    {
+        try { if (!_disposed) await DownloadUrlAsync(ext, a); }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    /// <summary>How long the server may send nothing before the download is considered broken.</summary>
+    private static readonly TimeSpan ServerSilence = TimeSpan.FromSeconds(60);
+
+    private async Task ReceiveAsync(string ext, int id, DownloadRecord record, HttpResponseMessage response, CancellationTokenSource stop)
+    {
+        // Under another name until the end: a part must not look like a whole file.
+        var (path, part) = (record.Path, record.Path + ".part");
+        string? error = null, code = null;
+        var cancelled = false;
+        try
+        {
+            await Task.Run(async () =>
+            {
+                using (response)
+                {
+                    await using var input = await response.Content.ReadAsStreamAsync(stop.Token);
+                    await using var output = File.Create(part);
+                    using var silence = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                    var buffer = new byte[128 * 1024];
+                    while (true)
+                    {
+                        silence.CancelAfter(ServerSilence);
+                        var n = await input.ReadAsync(buffer, silence.Token);
+                        if (n == 0) break;
+                        await output.WriteAsync(buffer.AsMemory(0, n), stop.Token);
+                        record.PendingBytes += n;
+                    }
+                }
+                stop.Token.ThrowIfCancellationRequested();
+                File.Move(part, path, true);
+            });
+        }
+        catch (Exception ex)
+        {
+            cancelled = stop.IsCancellationRequested;
+            (error, code) = cancelled ? ("downloads.errors.cancelled", "USER_CANCELED")
+                : ex is OperationCanceledException ? ("downloads.errors.timeout", "NETWORK_TIMEOUT")
+                : ex is UnauthorizedAccessException ? ("downloads.errors.access_denied", "FILE_ACCESS_DENIED")
+                : ex is HttpRequestException or HttpIOException || ex.InnerException is System.Net.Sockets.SocketException ? ("downloads.errors.network", "NETWORK_FAILED")
+                : ex is IOException && (ex.HResult & 0xFFFF) is 0x70 or 0x27 ? ("downloads.errors.no_space", "FILE_NO_SPACE")
+                : ("downloads.errors.other", "FILE_FAILED");
+            if (!cancelled) Journal.Log(ex);
+            await Task.Run(() => { try { File.Delete(part); } catch { /* busy or absent */ } });
+        }
+        UiThread.Post(() =>
+        {
+            Downloads.End(record, error == null ? DownloadState.Completed : cancelled ? DownloadState.Cancelled : DownloadState.Failed, error);
+            TellFinished(ext, id, path, code);
+        });
     }
 
     private async Task<JsonNode?> DownloadDataAsync(string ext, JsonObject a)

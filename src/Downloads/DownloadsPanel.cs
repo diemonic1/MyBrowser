@@ -342,7 +342,7 @@ public sealed class DownloadsPanel : Grid
             switch (d.State)
             {
                 case DownloadState.InProgress:
-                    buttons.Children.Add(Glyph("", L.T("downloads.pause"), () => Downloads.Pause(d)));
+                    if (d.CanPause) buttons.Children.Add(Glyph("", L.T("downloads.pause"), () => Downloads.Pause(d)));
                     buttons.Children.Add(Glyph("", L.T("downloads.cancel_tip"), () => Downloads.Cancel(d)));
                     break;
                 case DownloadState.Paused:
