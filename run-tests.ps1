@@ -1,11 +1,11 @@
 ﻿# Ordinary tests of the Windows version: program logic without network and without windows, on temporary folders.
 # Run:              powershell -ExecutionPolicy Bypass -File run-tests.ps1
-# Only a part:      powershell -ExecutionPolicy Bypass -File run-tests.ps1 Bookmark      (by class name, see UnitTests)
+# Only a part:      powershell -ExecutionPolicy Bypass -File run-tests.ps1 Bookmark      (by class name, see tests/UnitTests)
 # MyBrowser itself is not started or closed, user data is not touched. Exit code: 0 = all passed, 1 = some failed, 3 = did not build.
 param([string]$Filter)
 
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
-$project = Join-Path $PSScriptRoot 'UnitTests\MyBrowser.UnitTests.csproj'
+$project = Join-Path $PSScriptRoot 'tests\UnitTests\MyBrowser.UnitTests.csproj'
 Write-Host 'Building the tests...'
 $build = dotnet build $project -c Release -v quiet -nologo 2>&1
 if ($LASTEXITCODE -ne 0) {

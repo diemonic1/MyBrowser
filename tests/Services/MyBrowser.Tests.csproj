@@ -11,8 +11,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Core\MyBrowser.Core.csproj" />
-    <Compile Include="..\OpenMeteo.cs;..\SiteSuggest.cs;..\ServiceList.cs" LinkBase="App" />
-    <EmbeddedResource Include="..\Assets\tablo\tablo.js" LogicalName="tablo.js" />
+    <ProjectReference Include="..\..\src\Core\MyBrowser.Core.csproj" />
+    <Compile Include="..\..\src\StartPage\OpenMeteo.cs;..\..\src\StartPage\SiteSuggest.cs;..\..\src\StartPage\ServiceList.cs" LinkBase="App" />
+    <EmbeddedResource Include="..\..\src\Assets\tablo\tablo.js" LogicalName="tablo.js" />
   </ItemGroup>
 </Project>

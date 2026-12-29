@@ -8,7 +8,7 @@ namespace MyBrowser.UnitTests;
 /// </summary>
 public class LocaleFilesTests
 {
-    private static readonly JsonObject Russian = JsonNode.Parse(File.ReadAllText(Path.Combine(CodeTexts.Root, "Locales", "ru.json")))!.AsObject();
+    private static readonly JsonObject Russian = JsonNode.Parse(File.ReadAllText(Path.Combine(CodeTexts.Root, "src", "Locales", "ru.json")))!.AsObject();
     private static readonly HashSet<string> Keys = Russian.Select(p => p.Key).Where(k => !k.StartsWith('@')).ToHashSet();
 
     /// <summary>Keys built on the fly: prefixes from the "l10n-keys: prefix.*" comments.</summary>
@@ -50,9 +50,9 @@ public class LocaleFilesTests
     [Fact]
     public void Russian_file_is_written_by_the_rules()
     {
-        var text = File.ReadAllText(Path.Combine(CodeTexts.Root, "Locales", "ru.json"));
+        var text = File.ReadAllText(Path.Combine(CodeTexts.Root, "src", "Locales", "ru.json"));
         Assert.Equal("Русский", Russian["@language"]!.ToString());
-        Assert.NotEqual(0xEF, File.ReadAllBytes(Path.Combine(CodeTexts.Root, "Locales", "ru.json"))[0]);
+        Assert.NotEqual(0xEF, File.ReadAllBytes(Path.Combine(CodeTexts.Root, "src", "Locales", "ru.json"))[0]);
         Assert.DoesNotContain("\\u04", text);
         var written = Regex.Matches(text, @"^  ""([^""]+)"": ", RegexOptions.Multiline).Select(m => m.Groups[1].Value).ToList();
         Assert.Equal(Russian.Count, written.Count); // one key per line, no repeats
@@ -65,7 +65,7 @@ public class LocaleFilesTests
     [Fact]
     public void Notes_for_translators_refer_to_real_keys()
     {
-        var notes = JsonNode.Parse(File.ReadAllText(Path.Combine(CodeTexts.Root, "Locales", "notes.json")))!.AsObject();
+        var notes = JsonNode.Parse(File.ReadAllText(Path.Combine(CodeTexts.Root, "src", "Locales", "notes.json")))!.AsObject();
         Assert.Empty(notes.Select(n => n.Key).Where(k => !Keys.Contains(k) && !(k.EndsWith(".*") && Keys.Any(x => x.StartsWith(k[..^1], StringComparison.Ordinal)))));
     }
 
@@ -77,19 +77,19 @@ public class LocaleFilesTests
     /// </summary>
     private static readonly (string File, string Part, string Why)[] Allowed =
     [
-        ("LaunchOptions.cs", "основной", "a word in the launch argument: --monitor основной"),
-        ("ServiceList.cs", "", "how people type the names of services: words for the search"),
-        ("Core/KeyboardLayout.cs", "", "letters of the Russian keyboard layout"),
-        ("Core/SearchText.cs", "ё", "the search does not tell these two letters apart"),
-        ("Assets/tablo/tablo.js", "a-zа-яё", "pattern of a site address"),
-        ("Assets/tablo/tablo.js", "М.ВИДЕО", "the logo of a shop"),
-        ("Core/Bookmarks.cs", "Яндекс Браузер", "source label in saved bookmarks"),
-        ("MainWindow.Bookmarks.cs", "файл ", "the same: bookmarks from a file"),
-        ("Core/Sync/SyncJournal.cs", "", "names of kinds in journals written before the translations appeared"),
-        ("Core/MainName.cs", "Основной", "words the main profile was created with: a part of the sync protocol; on the screen it is profiles.default_name"),
-        ("Core/Extensions/ExtensionListFile.cs", "ключено", "words in the extension list file"),
-        ("Core/Translation/PageLanguage.cs", "", "letters only Belarusian and Ukrainian have"),
-        ("NotifyScripts.cs", "[KkКк]", "pattern: \"1,2К\" unread on a page"),
+        ("src/System/LaunchOptions.cs", "основной", "a word in the launch argument: --monitor основной"),
+        ("src/StartPage/ServiceList.cs", "", "how people type the names of services: words for the search"),
+        ("src/Core/KeyboardLayout.cs", "", "letters of the Russian keyboard layout"),
+        ("src/Core/SearchText.cs", "ё", "the search does not tell these two letters apart"),
+        ("src/Assets/tablo/tablo.js", "a-zа-яё", "pattern of a site address"),
+        ("src/Assets/tablo/tablo.js", "М.ВИДЕО", "the logo of a shop"),
+        ("src/Core/Bookmarks.cs", "Яндекс Браузер", "source label in saved bookmarks"),
+        ("src/MainWindow/MainWindow.Bookmarks.cs", "файл ", "the same: bookmarks from a file"),
+        ("src/Core/Sync/SyncJournal.cs", "", "names of kinds in journals written before the translations appeared"),
+        ("src/Core/MainName.cs", "Основной", "words the main profile was created with: a part of the sync protocol; on the screen it is profiles.default_name"),
+        ("src/Core/Extensions/ExtensionListFile.cs", "ключено", "words in the extension list file"),
+        ("src/Core/Translation/PageLanguage.cs", "", "letters only Belarusian and Ukrainian have"),
+        ("src/Notifications/NotifyScripts.cs", "[KkКк]", "pattern: \"1,2К\" unread on a page"),
     ];
 
     [Fact]
@@ -103,7 +103,7 @@ public class LocaleFilesTests
             if (!russian.IsMatch(text)) continue;
             var lines = text.Split('\n');
             var outside = CodeTexts.NoStrings(text).Split('\n');
-            var test = file.StartsWith("UnitTests/") || file.StartsWith("Tests/"); // samples in tests may be in any language
+            var test = file.StartsWith("tests/"); // samples in tests may be in any language
             for (var i = 0; i < lines.Length; i++)
             {
                 if (!russian.IsMatch(lines[i])) continue;
@@ -114,7 +114,7 @@ public class LocaleFilesTests
                 else wrong.Add($"{file}:{i + 1}: {lines[i].Trim()}");
             }
         }
-        Assert.True(wrong.Count == 0, "Code, comments, names, logs and errors are in English only; texts for people go to Locales/ru.json (AGENTS.md):\n" + string.Join('\n', wrong));
+        Assert.True(wrong.Count == 0, "Code, comments, names, logs and errors are in English only; texts for people go to src/Locales/ru.json (AGENTS.md):\n" + string.Join('\n', wrong));
         Assert.Empty(Allowed.Where((_, i) => !used.Contains(i)).Select(a => a.File + ": " + a.Part)); // the permission is not needed any more
     }
 }

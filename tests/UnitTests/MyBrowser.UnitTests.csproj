@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Ordinary logic tests: no network, no windows, on temporary folders. Run with run-tests.ps1 (or "Tests" in Visual Studio).
-       The live check of external services is separate, in Tests/. -->
+       The live check of external services is separate, in tests/Services/. -->
   <PropertyGroup>
     <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
     <RootNamespace>MyBrowser.UnitTests</RootNamespace>
@@ -20,9 +20,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Core\MyBrowser.Core.csproj" />
-    <Compile Include="..\SiteSuggest.cs;..\ServiceList.cs" LinkBase="App" />
-    <EmbeddedResource Include="..\docs\sync-vectors.json" LogicalName="sync-vectors.json" />
+    <ProjectReference Include="..\..\src\Core\MyBrowser.Core.csproj" />
+    <Compile Include="..\..\src\StartPage\SiteSuggest.cs;..\..\src\StartPage\ServiceList.cs" LinkBase="App" />
+    <EmbeddedResource Include="..\..\docs\sync-vectors.json" LogicalName="sync-vectors.json" />
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

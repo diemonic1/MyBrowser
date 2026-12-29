@@ -3,7 +3,7 @@
 .SYNOPSIS
     Publishes the Windows version built by release.ps1 in GitHub releases.
 .DESCRIPTION
-    Packs publish\ (what was checked) into an archive; the version is taken from MyBrowser.csproj, the tag is windows-vX.Y.Z.
+    Packs publish\ (what was checked) into an archive; the version is taken from src/MyBrowser.csproj, the tag is windows-vX.Y.Z.
     The release is created as a draft and becomes visible only after the file is uploaded and checked.
     The GitHub sign-in is the one `git push` uses; another token can be given in the GH_TOKEN variable. Details: docs/RELEASE.md.
 .PARAMETER Notes
@@ -70,7 +70,7 @@ $text = $text.Trim()
 if (-not $text) { throw 'There is no description of the changes. Give it in -Notes or -NotesFile.' }
 
 # --- The build that release.ps1 left in publish ---
-$project = [IO.File]::ReadAllText("$root/MyBrowser.csproj")
+$project = [IO.File]::ReadAllText("$root/src/MyBrowser.csproj")
 if ($project -notmatch '<Version>(\d+\.\d+\.\d+)</Version>') { throw 'MyBrowser.csproj has no <Version>X.Y.Z</Version>.' }
 $version = $Matches[1]
 $tag = "$tagPrefix$version"
@@ -86,10 +86,10 @@ foreach ($name in 'MyBrowser.exe', 'app/MyBrowser.dll') {
 # --- Git: what is published must be in origin/main ---
 if (Invoke-Git status --porcelain) { throw 'There are uncommitted changes. Commit and push them first.' }
 Invoke-Git fetch --quiet origin main
-$commit = Invoke-Git log -1 --format=%H '-G<Version>' -- MyBrowser.csproj
+$commit = Invoke-Git log -1 --format=%H '-G<Version>' -- src/MyBrowser.csproj
 & git -C $root merge-base --is-ancestor $commit origin/main
 if ($LASTEXITCODE -ne 0) { throw "The commit with version $version is not in origin/main yet. Push it first." }
-if (Invoke-Git diff --name-only $commit HEAD -- . ':!docs' ':!*.md' ':!*.ps1' ':!UnitTests' ':!Tests' ':!tools') {
+if (Invoke-Git diff --name-only $commit HEAD -- . ':!docs' ':!*.md' ':!*.ps1' ':!tests' ':!tools') {
     throw "The code changed after $version was built. Run release.ps1, commit and push."
 }
 
@@ -114,7 +114,7 @@ if ($newest -and $newest -ge [Version]$version) { throw "The release $newest is 
 
 # --- The archive: one folder MyBrowser with the exe and app ---
 $fileName = "MyBrowser_windows_v$version.zip"
-$folder = Join-Path $root 'obj/release'
+$folder = Join-Path $root 'src/obj/release'
 if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
 $null = New-Item -ItemType Directory -Force "$folder/MyBrowser"
 Copy-Item -LiteralPath "$publish/MyBrowser.exe", "$publish/app" -Destination "$folder/MyBrowser" -Recurse

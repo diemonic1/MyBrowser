@@ -31,32 +31,32 @@ public static class Checks
 
     public static readonly Check[] All =
     [
-        new("Page translation", "Google Translate", "page translation", "Core/Translation/PageTranslator.cs", TranslateAsync),
+        new("Page translation", "Google Translate", "page translation", "src/Core/Translation/PageTranslator.cs", TranslateAsync),
 
-        new("Suggestions in the address bar and tablo search", "Google suggestions", "search suggestions with Google", "Core/SearchSuggest.cs", () => SuggestAsync(SearchEngine.Google)),
-        new("Suggestions in the address bar and tablo search", "Yandex suggestions", "search suggestions with Yandex", "Core/SearchSuggest.cs", () => SuggestAsync(SearchEngine.Yandex)),
+        new("Suggestions in the address bar and tablo search", "Google suggestions", "search suggestions with Google", "src/Core/SearchSuggest.cs", () => SuggestAsync(SearchEngine.Google)),
+        new("Suggestions in the address bar and tablo search", "Yandex suggestions", "search suggestions with Yandex", "src/Core/SearchSuggest.cs", () => SuggestAsync(SearchEngine.Yandex)),
         new("Suggestions in the address bar and tablo search", "Popular sites from Google", "some of the sites in suggestions (“вк” → vk.ru)", "SiteSuggest.cs", () => SitesAsync(SiteSuggest.Google)),
         new("Suggestions in the address bar and tablo search", "Popular sites from Yandex", "some of the sites in suggestions (“вк” → vk.ru)", "SiteSuggest.cs", () => SitesAsync(SiteSuggest.Yandex)),
 
-        new("Reverse image search", "Google Lens: picture upload", "image search in Google", "Core/ImageSearch.cs, MainWindow.ImageSearch.cs", LensUploadAsync),
-        new("Reverse image search", "Google Lens: search by address", "Google search for pictures that could not be downloaded", "Core/ImageSearch.cs, MainWindow.ImageSearch.cs", () => LensAsync(new(HttpMethod.Get, ImageSearch.GoogleByAddress(Picture)))),
-        new("Reverse image search", "Yandex Images: upload page", "Yandex search for a picture from the clipboard or a file", "Core/ImageSearch.cs, MainWindow.ImageSearch.cs", YandexPageAsync),
-        new("Reverse image search", "Yandex Images: search by address", "Yandex search for a picture from a page", "Core/ImageSearch.cs, MainWindow.ImageSearch.cs", YandexByAddressAsync),
+        new("Reverse image search", "Google Lens: picture upload", "image search in Google", "src/Core/ImageSearch.cs, src/MainWindow/MainWindow.ImageSearch.cs", LensUploadAsync),
+        new("Reverse image search", "Google Lens: search by address", "Google search for pictures that could not be downloaded", "src/Core/ImageSearch.cs, src/MainWindow/MainWindow.ImageSearch.cs", () => LensAsync(new(HttpMethod.Get, ImageSearch.GoogleByAddress(Picture)))),
+        new("Reverse image search", "Yandex Images: upload page", "Yandex search for a picture from the clipboard or a file", "src/Core/ImageSearch.cs, src/MainWindow/MainWindow.ImageSearch.cs", YandexPageAsync),
+        new("Reverse image search", "Yandex Images: search by address", "Yandex search for a picture from a page", "src/Core/ImageSearch.cs, src/MainWindow/MainWindow.ImageSearch.cs", YandexByAddressAsync),
 
         new("Weather on the tablo", "Open-Meteo: weather", "weather on the tablo", "OpenMeteo.cs", WeatherAsync),
         new("Weather on the tablo", "Open-Meteo: city search", "choosing the city for the weather", "OpenMeteo.cs", CitiesAsync),
 
-        new("Extensions", "Chrome Web Store: updates", "extension updates", "Core/Extensions/ExtensionLibrary.cs", StoreVersionAsync),
-        new("Extensions", "Chrome Web Store: download", "extension installation", "Core/Extensions/ExtensionLibrary.cs", StorePackageAsync),
-        new("Extensions", "Chrome Web Store: store page", "the extension store", "Core/Extensions/ExtensionLibrary.cs, MainWindow.WebStore.cs", StorePageAsync),
+        new("Extensions", "Chrome Web Store: updates", "extension updates", "src/Core/Extensions/ExtensionLibrary.cs", StoreVersionAsync),
+        new("Extensions", "Chrome Web Store: download", "extension installation", "src/Core/Extensions/ExtensionLibrary.cs", StorePackageAsync),
+        new("Extensions", "Chrome Web Store: store page", "the extension store", "src/Core/Extensions/ExtensionLibrary.cs, src/MainWindow/MainWindow.WebStore.cs", StorePageAsync),
 
         new("Icons and fonts", "Yandex icons: suggestions", "site icons in suggestions", "SiteSuggest.cs", SiteIconAsync),
-        new("Icons and fonts", "Yandex icons: tablo tiles", "tablo tile icons (the fallback ones from Google remain)", "Assets/tablo/tablo.js, favEl", () => TileIconAsync("https://favicon.yandex.net/")),
-        new("Icons and fonts", "Google icons: tablo tiles", "fallback icons of tablo tiles", "Assets/tablo/tablo.js, favEl", () => TileIconAsync("https://www.google.com/s2/")),
-        new("Icons and fonts", "Google service icons (gstatic)", "icons of Gmail, Drive, Sheets and others", "ServiceList.cs, Core/Catalog.cs", ServiceIconsAsync),
-        new("Icons and fonts", "Google Fonts", "some of the tablo fonts (the system font is used instead)", "Assets/tablo/tablo.js, FONTS", FontsAsync),
+        new("Icons and fonts", "Yandex icons: tablo tiles", "tablo tile icons (the fallback ones from Google remain)", "src/Assets/tablo/tablo.js, favEl", () => TileIconAsync("https://favicon.yandex.net/")),
+        new("Icons and fonts", "Google icons: tablo tiles", "fallback icons of tablo tiles", "src/Assets/tablo/tablo.js, favEl", () => TileIconAsync("https://www.google.com/s2/")),
+        new("Icons and fonts", "Google service icons (gstatic)", "icons of Gmail, Drive, Sheets and others", "src/StartPage/ServiceList.cs, src/Core/Catalog.cs", ServiceIconsAsync),
+        new("Icons and fonts", "Google Fonts", "some of the tablo fonts (the system font is used instead)", "src/Assets/tablo/tablo.js, FONTS", FontsAsync),
 
-        new("Error reports", "BugSnag", "error reports will not reach the developer", "Core/ErrorReports.cs", BugSnagAsync),
+        new("Error reports", "BugSnag", "error reports will not reach the developer", "src/Core/ErrorReports.cs", BugSnagAsync),
     ];
 
     // ───────────────────────────── translation and suggestions ─────────────────────────────
@@ -178,14 +178,14 @@ public static class Checks
     });
 
     private static string InTablo(string pattern) =>
-        Regex.Match(Tablo.Value, pattern) is { Success: true } m ? m.Groups[1].Value : throw new Unexpected("the service address was not found in tablo.js: the code changed, update Tests/Checks.cs");
+        Regex.Match(Tablo.Value, pattern) is { Success: true } m ? m.Groups[1].Value : throw new Unexpected("the service address was not found in tablo.js: the code changed, update tests/Services/Checks.cs");
 
     /// <summary>The address comes straight from tablo.js, with a site substituted.</summary>
     private static async Task<string> TileIconAsync(string source)
     {
         var url = InTablo("`(" + Regex.Escape(source) + "[^`]*)`")
             .Replace("${encodeURIComponent(url)}", Uri.EscapeDataString("https://github.com/")).Replace("${encodeURIComponent(host)}", "github.com");
-        if (url.Contains("${")) throw new Unexpected("the address in tablo.js is now built differently, update Tests/Checks.cs");
+        if (url.Contains("${")) throw new Unexpected("the address in tablo.js is now built differently, update tests/Services/Checks.cs");
         return Icon(await PictureAsync(Browser, url));
     }
 
@@ -222,7 +222,7 @@ public static class Checks
     private static async Task<string> EachAsync(string what, IEnumerable<(string Title, string Url)> items, Func<string, Task> check)
     {
         var list = items.ToList();
-        if (list.Count == 0) throw new Unexpected($"no addresses of {what} found in the code: it changed, update Tests/Checks.cs");
+        if (list.Count == 0) throw new Unexpected($"no addresses of {what} found in the code: it changed, update tests/Services/Checks.cs");
         using var few = new SemaphoreSlim(6);
         var failed = (await Task.WhenAll(list.Select(async i =>
         {

@@ -3,8 +3,8 @@
 #
 # Rules:
 #  1. A running program is closed THE REGULAR WAY (MyBrowser.exe --exit), never with taskkill /F.
-#  2. The last number of <Version> in MyBrowser.csproj +1, then dotnet publish into obj\publish-new; if it succeeded, the result
-#     replaces publish\MyBrowser.exe and the publish\app folder (layout: Layout.targets), so old files do not pile up.
+#  2. The last number of <Version> in src\MyBrowser.csproj +1, then dotnet publish into src\obj\publish-new; if it succeeded, the result
+#     replaces publish\MyBrowser.exe and the publish\app folder (layout: src\Layout.targets), so old files do not pile up.
 #  3. Launch through explorer.exe, not directly: from the agent's sandbox the program would see a substituted copy of AppData.
 # The program is WinUI 3. The old WPF version is in Legacy/ (not part of the build; built separately, see Legacy/README.md).
 
@@ -13,7 +13,7 @@ $root = $PSScriptRoot
 $publish = Join-Path $root 'publish'
 $exe = Join-Path $publish 'MyBrowser.exe'
 $app = Join-Path $publish 'app'
-$fresh = Join-Path $root 'obj\publish-new'
+$fresh = Join-Path $root 'src\obj\publish-new'
 $processName = 'MyBrowser'
 
 function Get-AppProcesses {
@@ -37,7 +37,7 @@ if (Get-Process $processName -ErrorAction SilentlyContinue) {
 }
 
 # 2. Version and build
-$csproj = Join-Path $root 'MyBrowser.csproj'
+$csproj = Join-Path $root 'src\MyBrowser.csproj'
 $projectText = [System.IO.File]::ReadAllText($csproj)
 $versionMatch = [regex]::Match($projectText, '<Version>(\d+)\.(\d+)\.(\d+)</Version>')
 if (-not $versionMatch.Success) { Write-Error 'MyBrowser.csproj has no <Version>X.Y.Z</Version>.' }
@@ -49,7 +49,7 @@ Write-Host "Building the program $version into publish..."
 Push-Location $root
 try {
     if (Test-Path $fresh) { Remove-Item $fresh -Recurse -Force }
-    dotnet publish MyBrowser.csproj -c Release -r win-x64 --self-contained false -o $fresh
+    dotnet publish $csproj -c Release -r win-x64 --self-contained false -o $fresh
     if ($LASTEXITCODE -ne 0) {
         [System.IO.File]::WriteAllText($csproj, $projectText, $utf8)
         Write-Error "The build failed (code $LASTEXITCODE). The version stayed the same."

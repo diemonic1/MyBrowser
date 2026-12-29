@@ -11,25 +11,25 @@ internal static class CodeTexts
 
     public static readonly string Root = FindRoot();
 
-    private static string FindRoot([CallerFilePath] string here = "") => Path.GetDirectoryName(Path.GetDirectoryName(here))!;
+    private static string FindRoot([CallerFilePath] string here = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));
 
     private static string Name(string path) => Path.GetRelativePath(Root, path).Replace('\\', '/');
 
-    /// <summary>Program files: the root and Core. Everything but the old WPF version and tests.</summary>
+    /// <summary>Program files: the src folder, with Core. Everything but the old WPF version and tests.</summary>
     public static IEnumerable<(string Name, string Text)> Sources() =>
-        Directory.GetFiles(Root, "*.cs").Concat(Directory.GetFiles(Path.Combine(Root, "Core"), "*.cs", SearchOption.AllDirectories))
+        Directory.GetFiles(Path.Combine(Root, "src"), "*.cs", SearchOption.AllDirectories)
             .Select(f => (Name: Name(f), Path: f))
             .Where(f => !Regex.IsMatch(f.Name, "/(bin|obj)/")).Select(f => (f.Name, File.ReadAllText(f.Path)));
 
     public static IEnumerable<(string Name, string Text)> Scripts() =>
-        new[] { "Assets", "Core/Extensions/Bridge", "Core/Translation" }.SelectMany(d => Directory.GetFiles(Path.Combine(Root, d), "*", SearchOption.AllDirectories))
+        new[] { "src/Assets", "src/Core/Extensions/Bridge", "src/Core/Translation" }.SelectMany(d => Directory.GetFiles(Path.Combine(Root, d), "*", SearchOption.AllDirectories))
             .Where(f => Path.GetExtension(f) is ".js" or ".html").Select(f => (Name(f), File.ReadAllText(f)));
 
     private static readonly string[] CodeKinds = [".cs", ".js", ".css", ".html", ".xaml", ".csproj", ".targets", ".ps1", ".py"];
 
     /// <summary>Everything written by hand, with the tests, scripts and project files; without the old WPF version, translations and what the build makes.</summary>
     public static IEnumerable<(string Name, string Text)> AllFiles() =>
-        new[] { "Assets", "Core", "tools", "Tests", "UnitTests" }.SelectMany(d => Directory.GetFiles(Path.Combine(Root, d), "*", SearchOption.AllDirectories))
+        new[] { "src", "tools", "tests" }.SelectMany(d => Directory.GetFiles(Path.Combine(Root, d), "*", SearchOption.AllDirectories))
             .Concat(Directory.GetFiles(Root)).Where(f => CodeKinds.Contains(Path.GetExtension(f)))
             .Select(f => (Name: Name(f), Path: f)).Where(f => !Regex.IsMatch(f.Name, "/(bin|obj|__pycache__)/")).Select(f => (f.Name, File.ReadAllText(f.Path)));
 

@@ -9,9 +9,9 @@
     <!-- Только ради значка в трее (NotifyIcon) -->
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <!-- Значок программы — единственный файл Assets\app.ico: exe, ярлыки, окна, панель задач, трей, медиапанель.
+    <!-- Значок программы — единственный файл src\Assets\app.ico: exe, ярлыки, окна, панель задач, трей, медиапанель.
          Заменить файл и пересобрать (release.ps1) -->
-    <ApplicationIcon>..\Assets\app.ico</ApplicationIcon>
+    <ApplicationIcon>..\src\Assets\app.ico</ApplicationIcon>
     <!-- Манифест с PerMonitorV2 нужен WPF; совет WinForms задавать DPI через API тут не подходит -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <Nullable>enable</Nullable>
@@ -47,22 +47,22 @@
 
   <ItemGroup>
     <!-- Общее ядро обеих версий программы: модели, настройки, профили, закладки, история -->
-    <ProjectReference Include="../Core/MyBrowser.Core.csproj" />
+    <ProjectReference Include="../src/Core/MyBrowser.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <Resource Include="../Assets/app.ico" Link="Assets/app.ico" />
-    <Resource Include="../Assets/telegram.png" Link="Assets/telegram.png" />
-    <Resource Include="../Assets/vk.png" Link="Assets/vk.png" />
-    <Resource Include="../Assets/feedly.png" Link="Assets/feedly.png" />
-    <Resource Include="../Assets/yandexmail.png" Link="Assets/yandexmail.png" />
-    <Resource Include="../Assets/search-claude.png" Link="Assets/search-claude.png" />
-    <Resource Include="../Assets/search-chatgpt.png" Link="Assets/search-chatgpt.png" />
-    <Resource Include="../Assets/search-youtube.png" Link="Assets/search-youtube.png" />
+    <Resource Include="../src/Assets/app.ico" Link="Assets/app.ico" />
+    <Resource Include="../src/Assets/telegram.png" Link="Assets/telegram.png" />
+    <Resource Include="../src/Assets/vk.png" Link="Assets/vk.png" />
+    <Resource Include="../src/Assets/feedly.png" Link="Assets/feedly.png" />
+    <Resource Include="../src/Assets/yandexmail.png" Link="Assets/yandexmail.png" />
+    <Resource Include="../src/Assets/search-claude.png" Link="Assets/search-claude.png" />
+    <Resource Include="../src/Assets/search-chatgpt.png" Link="Assets/search-chatgpt.png" />
+    <Resource Include="../src/Assets/search-youtube.png" Link="Assets/search-youtube.png" />
     <!-- Звук уведомления: лежит рядом с программой, его играет MediaPlayer -->
-    <EmbeddedResource Include="../Assets/notify.wav" Link="Assets/notify.wav" LogicalName="notify.wav" />
+    <EmbeddedResource Include="../src/Assets/notify.wav" Link="Assets/notify.wav" LogicalName="notify.wav" />
     <!-- Значки кнопки менеджера расширений (варианты из D!EMONIC Extension Manager) -->
-    <Resource Include="../Assets/ext-icons/*.png" Link="Assets/ext-icons/%(Filename)%(Extension)" />
-    <Resource Include="../Assets/download.png" Link="Assets/download.png" />
+    <Resource Include="../src/Assets/ext-icons/*.png" Link="Assets/ext-icons/%(Filename)%(Extension)" />
+    <Resource Include="../src/Assets/download.png" Link="Assets/download.png" />
   </ItemGroup>
 </Project>

@@ -4,7 +4,7 @@ A document for an agent writing one more client (first of all Android). It gives
 everything that must match in all clients. How it is built into the Windows program is in `ARCHITECTURE.md`, the "Sync" section.
 
 - Test vectors: `sync-vectors.json` next to this file (produced by the working code). First get tests passing on them, then write the rest.
-- Reference: `Core/Sync/*.cs`, `SyncHub.cs` (class `SyncHost`), `Core/ProfileVault.cs`. If the document and the code disagree, the code is right: fix the document.
+- Reference: `src/Core/Sync/*.cs`, `src/Profiles/SyncHub.cs` (class `SyncHost`), `src/Core/ProfileVault.cs`. If the document and the code disagree, the code is right: fix the document.
 - If you change the protocol in one client, change it here, in the vectors and in the other clients. An incompatible change means a new `Format` in `manifest`.
 - **MUST / MUST NOT**: a violation corrupts data on other devices. **May**: the client decides.
 
@@ -174,7 +174,7 @@ Field names start with a capital letter, exactly so. Fields with a null value ar
 
 | Key | Value |
 |---|---|
-| `ui/<Setting>` | value of a `UiSettings` property (`Core/Models.cs`) |
+| `ui/<Setting>` | value of a `UiSettings` property (`src/Core/Models.cs`) |
 | `profile/<id>` | `{"n":"name","b":background notifications,"c":"created"}`. The main profile is id `default`, always exists, has no password |
 | `pname/default` | a word the user typed themselves as the main profile's name although it matched the default name. Usually there is no record |
 | `pcrypto/<id>` | `{"Salt","Iterations","WrappedPrivateKey","PublicKey"}`: the profile has a password |
@@ -465,7 +465,7 @@ Fields: endpoint, region, tenant ID (Cloud.ru only), bucket, folder, Key ID, Key
 
 ## 10. Work order for the agent
 
-1. Read this file, then `Core/Sync/SyncState.cs`, `SyncEngine.cs`, `SyncProfile.cs`.
+1. Read this file, then `src/Core/Sync/SyncState.cs`, `SyncEngine.cs`, `SyncProfile.cs`.
 2. Encryption and signing. Tests on `sync-vectors.json`: `deriveKey`, `hash`, `sealedFiles`, `passwordProfile`, `profileColor`, `mainName`, `s3Requests`.
 3. `diff` and `merge` as pure functions, without Android. Tests: the `diff` and `merge` sections of the vectors (`state`, `local`/`remote` → `result`).
 4. A pass over a "storage" interface (get, put, delete, list) with an in-memory fake. Tests on two "devices": the list is below.

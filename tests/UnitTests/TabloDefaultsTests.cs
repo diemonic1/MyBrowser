@@ -8,7 +8,7 @@ public class TabloDefaultsTests
     /// <summary>Like TabloPage.Panel, but the texts stay keys.</summary>
     private static JsonObject Read()
     {
-        var js = File.ReadAllText(Path.Combine(CodeTexts.Root, "Assets", "tablo", "panel.js"));
+        var js = File.ReadAllText(Path.Combine(CodeTexts.Root, "src", "Assets", "tablo", "panel.js"));
         return (JsonObject)JsonNode.Parse(js[js.IndexOf('{', js.IndexOf("const PANEL", StringComparison.Ordinal))..(js.LastIndexOf('}') + 1)])!;
     }
 

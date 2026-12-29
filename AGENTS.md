@@ -4,13 +4,13 @@
 
 - **All code, comments, names, tests, scripts, project files, docs, log lines and exception texts are written in English only.** The user speaks Russian, and you answer
   in Russian, but nothing of that goes into the files.
-- **Russian, like any other language except English, may appear only in the translation files** (`Locales/<code>.json`).
+- **Russian, like any other language except English, may appear only in the translation files** (`src/Locales/<code>.json`).
 - Any text a person sees, **error messages included**, goes through the localization system: `L.T("key")`, the text itself in the translation file. An exception or a log line
   stays in English; if an error has to be shown, show a localized text and write the English one to the log.
-- **Every new or changed text is translated at once into all languages the app supports**: the key goes into every `Locales/<code>.json` (now `ru`, `en`, `tr`), with the number forms of each language.
+- **Every new or changed text is translated at once into all languages the app supports**: the key goes into every `src/Locales/<code>.json` (now `ru`, `en`, `tr`), with the number forms of each language.
   Deleted a key: delete it in every file. Then `python tools/locales.py` must show every language complete and without errors.
 - The only exceptions are data, not text: words people type (service search, keyboard layouts), words in saved files and in the sync protocol, test samples that are about
-  non-English text, the user's own terms in the vocabulary. Each such string in the code is in the list with its reason in `UnitTests/LocaleFilesTests.cs`; do not add a log line or an error there.
+  non-English text, the user's own terms in the vocabulary. Each such string in the code is in the list with its reason in `tests/UnitTests/LocaleFilesTests.cs`; do not add a log line or an error there.
 
 ## After any change: release and launch at once
 
@@ -23,7 +23,7 @@ powershell -ExecutionPolicy Bypass -File release.ps1
 The `release.ps1` script:
 
 1. Closes the running program the regular way (`publish\MyBrowser.exe --exit`) and waits until the browser engine has finished writing its data.
-2. Bumps the last number of `<Version>` in `MyBrowser.csproj` and builds a release into `obj\publish-new`; if the build succeeds, replaces `publish\MyBrowser.exe` and `publish\app` with it (`publish` holds only these, the layout is in `Layout.targets`).
+2. Bumps the last number of `<Version>` in `src/MyBrowser.csproj` and builds a release into `src\obj\publish-new`; if the build succeeds, replaces `publish\MyBrowser.exe` and `publish\app` with it (`publish` holds only these, the layout is in `src/Layout.targets`).
 3. Launches `publish\MyBrowser.exe` through `explorer.exe`.
 
 If the script reported an error (the program did not close, the build failed, the program did not start), tell the user instead of working around it.
@@ -79,4 +79,4 @@ If you need to read these files, first make sure there are no sandbox copies in 
 
 ## Terms
 
-The vocabulary (app, sidebar, edge panel, app popup, separate window) is in `CLAUDE.md` and at the start of `Core/Models.cs`.
+The vocabulary (app, sidebar, edge panel, app popup, separate window) is in `CLAUDE.md` and at the start of `src/Core/Models.cs`.

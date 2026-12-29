@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FOLDERS = [ROOT / "Locales", ROOT / "app/src/main/assets/locales"]
+FOLDERS = [ROOT / "src/Locales", ROOT / "app/src/main/assets/locales"]
 SOURCE = "ru"
 NOT_LANGUAGES = {"notes"}
 CATEGORIES = {"zero", "one", "two", "few", "many", "other"}

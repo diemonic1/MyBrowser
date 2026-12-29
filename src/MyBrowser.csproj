@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- MyBrowser on WinUI 3 (the history of the port is in docs/WINUI3_PLAN.md). The old WPF version is in Legacy/.
+  <!-- MyBrowser on WinUI 3 (the history of the port is in docs/WINUI3_PLAN.md). The old WPF version is in ../Legacy/.
        No MSIX packaging: an ordinary exe, the Windows App SDK lies next to the program.
        Build and launch only through release.ps1 (into publish, launched through explorer.exe). -->
   <PropertyGroup>
@@ -25,13 +25,13 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- release.ps1 bumps the last number before every build; the first two are changed by hand -->
-    <Version>2.0.197</Version>
+    <Version>2.0.198</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
-      <!-- The shared core, the old version, cloned samples and build outputs are not part of this project's files -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);Core/**;Locales/**;Tests/**;UnitTests/**;Legacy/**;nexus/**;WebView2Browser/**;publish/**;publish/**;docs/**;development materials/**</DefaultItemExcludes>
+      <!-- The shared core is a project of its own and brings the texts (Locales) with it: neither is part of this project's files -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core/**;Locales/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

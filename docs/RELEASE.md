@@ -11,7 +11,7 @@ Only at the user's direct request. An ordinary change ends with `release.ps1`, c
 The notes are shown in the update window as plain text: write for the user, in the user's language. The script needs the GitHub sign-in of `git push` (or a token in `GH_TOKEN`).
 It refuses if something is not committed or pushed, if the code changed after the build, if the version is not newer than the last release, or if the repository is private.
 
-What a release looks like (the program relies on it, `Core/AppUpdates.cs`):
+What a release looks like (the program relies on it, `src/Core/AppUpdates.cs`):
 - tag `windows-v2.0.196`, name "MyBrowser for Windows 2.0.196". Releases with other tags are ignored;
 - file `MyBrowser_windows_v2.0.196.zip`, inside it `MyBrowser/MyBrowser.exe` and `MyBrowser/app/`. The checksum is given by GitHub, the program compares it.
 
