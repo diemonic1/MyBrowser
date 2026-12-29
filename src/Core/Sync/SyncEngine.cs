@@ -117,7 +117,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
     private string? _sentCall;
     /// <summary>There are changes whose sending is postponed (history and tabs).</summary>
     public bool Waiting { get; private set; }
-    public IReadOnlyList<(string Name, DateTime Utc)> OtherDevices => _remotes.Values.Select(r => (r.Manifest.Name, r.Manifest.Utc)).ToList();
+    public IReadOnlyList<(string Id, string Name, DateTime Utc)> OtherDevices => _remotes.Select(r => (r.Key, r.Value.Manifest.Name, r.Value.Manifest.Utc)).ToList();
 
     /// <summary>What was sent and received in the last pass (for the journal). What was not sent carries over to the next.</summary>
     public SyncReport Report { get; private set; } = new();
@@ -201,6 +201,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
                 .Select(k => k[_root.Length..^"/manifest".Length]).ToHashSet();
             // Our own files are not in the cloud (it was cleared, the bucket changed): send everything anew. Nothing is deleted here.
             if (!found.Contains(device) && _published!.Files.Count > 0) _published = NewPublished();
+            else ForgetLost(all.ToHashSet());
             lock (_remotes) // OtherTabs reads them from the UI thread
             {
                 foreach (var gone in _remotes.Keys.Where(k => !found.Contains(k)).ToList()) _remotes.Remove(gone);
@@ -219,6 +220,28 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
             remote.ETag = r.ETag;
             if (manifest.Requests is { } counts) requests?.Received(id, manifest.Name, counts);
         }
+    }
+
+    /// <summary>
+    /// Some of our files disappeared though the manifest is there: another device removed this one from sync (<see cref="RemoveDeviceAsync"/>)
+    /// and we wrote a manifest before noticing it. They are sent again.
+    /// </summary>
+    private void ForgetLost(HashSet<string> names)
+    {
+        var published = _published!;
+        bool Lost(string name) => !names.Contains(Path(device, name));
+        var files = published.Files.Keys.Where(Lost).ToList();
+        foreach (var n in files)
+        {
+            published.Files.Remove(n);
+            published.Sealed.Remove(n);
+        }
+        if (files.Any(n => n.StartsWith("x-", StringComparison.Ordinal))) published.ExtensionData.Clear();
+        var blobs = published.Blobs.Where(b => b.Value.Values.Any(p => p.Pack.Length > 0 && Lost(p.Pack))).Select(b => b.Key).ToList();
+        foreach (var group in blobs) published.Blobs.Remove(group);
+        if (files.Count == 0 && blobs.Count == 0) return;
+        _checked.Clear(); // closed profiles are read again, there is something to send
+        _unfinished = true;
     }
 
     private static T Parse<T>(byte[] data) => JsonSerializer.Deserialize<T>(data, SyncProfile.Json) ?? throw new InvalidDataException(L.T("sync.errors.empty_file"));
@@ -882,6 +905,17 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         foreach (var k in (await store.ListAsync(_root + device + "/", ct)).OrderByDescending(k => k.EndsWith("/manifest", StringComparison.Ordinal))) await store.DeleteAsync(k, ct);
         _published = NewPublished();
         WriteLocal("published.json", _published);
+    }
+
+    /// <summary>
+    /// The user removes another device from sync: its folder is deleted from the cloud. The manifest goes last: interrupted, the device stays
+    /// in the list and can be removed again. If it is alive, it notices the loss and sends its copy anew. Not during <see cref="RunAsync"/>.
+    /// </summary>
+    public async Task RemoveDeviceAsync(string id, CancellationToken ct = default)
+    {
+        if (id == device || !_remotes.ContainsKey(id)) return;
+        foreach (var k in (await store.ListAsync(Path(id, ""), ct)).OrderBy(k => k.EndsWith("/manifest", StringComparison.Ordinal))) await store.DeleteAsync(k, ct);
+        lock (_remotes) _remotes.Remove(id);
     }
 
     /// <summary>Connection check: write, read and delete a test file; the password by other devices' files.</summary>

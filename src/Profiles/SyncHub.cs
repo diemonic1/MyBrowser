@@ -45,7 +45,7 @@ public static class SyncHub
     public static SyncPhase Phase { get; private set; }
     public static string? Error { get; private set; }
     public static DateTime? LastUtc { get; private set; }
-    public static IReadOnlyList<(string Name, DateTime Utc)> Devices { get; private set; } = [];
+    public static IReadOnlyList<(string Id, string Name, DateTime Utc)> Devices { get; private set; } = [];
     /// <summary>What is synchronized incompletely and why.</summary>
     public static IReadOnlyList<string> Notes { get; private set; } = [];
     public static event Action? Changed;
@@ -331,6 +331,24 @@ public static class SyncHub
             Gate.Release();
             Set(SyncPhase.Off, null);
         }
+    }
+
+    /// <summary>Remove another device from sync: its copy in the cloud is deleted for good. Waits for the running pass.</summary>
+    public static async Task RemoveDeviceAsync(string id)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            if (!IsEnabled) return;
+            var s = Settings;
+            _host ??= new SyncHost();
+            _engine ??= await Task.Run(() => Create(s, s.CreateStore(), _host, false));
+            var (engine, ct) = (_engine, _stop.Token);
+            await Task.Run(() => engine.RemoveDeviceAsync(id, ct), ct);
+            Devices = Devices.Where(d => d.Id != id).ToList();
+        }
+        finally { RequestStats.Current.Save(); Gate.Release(); }
+        Set(Phase, Error); // its tabs are gone from the tab strip too
     }
 
     /// <summary>

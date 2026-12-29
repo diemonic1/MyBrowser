@@ -49,17 +49,61 @@ public sealed partial class SettingsPage
         foreach (var note in SyncHub.Notes) Note(note);
 
         Group(L.T("settings.sync.devices_group"));
-        Row(s.DeviceName, L.T("settings.sync.this_device_hint"), new Border());
-        foreach (var d in SyncHub.Devices) Row(d.Name, L.T("settings.sync.device_sent", ("date", L.Date(d.Utc.ToLocalTime(), "dd.MM.yyyy HH:mm"))), new Border());
+        FoldRow(L.T("settings.sync.devices"), L.T("settings.sync.devices_hint", ("count", SyncHub.Devices.Count + 1)), _devicesOpen, v => _devicesOpen = v);
+        if (_devicesOpen)
+        {
+            Row(s.DeviceName, L.T("settings.sync.this_device_hint"), new Border());
+            foreach (var d in SyncHub.Devices.OrderByDescending(d => d.Utc))
+                ButtonRow(d.Name, _removingDevice == d.Id ? L.T("settings.sync.device_removing") : L.T("settings.sync.device_sent", ("date", DeviceDate(d.Utc))),
+                    L.T("settings.sync.device_remove_button"), () => RemoveDevice(d.Id, d.Name, d.Utc), dimmed: _removingDevice != null);
+        }
 
         BuildRequestStats(s);
 
         Group(L.T("settings.sync.storage_group"));
-        Row(s.Bucket + "/" + s.Folder, L.T("settings.sync.storage_hint", ("address", s.Endpoint)), new Border());
+        FoldRow(L.T("settings.sync.connection"), L.T("settings.sync.connection_hint"), _connectionOpen, v => _connectionOpen = v);
+        if (_connectionOpen)
+        {
+            foreach (var (name, value) in new[]
+                     {
+                         (L.T("settings.sync.endpoint"), s.Endpoint), (L.T("settings.sync.region"), s.Region), ("Tenant ID", s.TenantId),
+                         (L.T("settings.sync.bucket"), s.Bucket), (L.T("settings.sync.folder"), s.Folder), ("Key ID", s.KeyId),
+                     })
+                if (value.Trim() is { Length: > 0 } text) Row(name, text, CopyButton(text));
+            Note(L.T("settings.sync.connection_secrets_note"));
+        }
         ButtonRow(L.T("settings.sync.disable"), L.T("settings.sync.disable_hint"), L.T("settings.sync.disable_button"), DisableSync);
     }
 
-    private bool _statsOpen;
+    private bool _statsOpen, _devicesOpen, _connectionOpen;
+    /// <summary>The device being removed right now.</summary>
+    private string? _removingDevice;
+
+    private static string DeviceDate(DateTime utc) => L.Date(utc.ToLocalTime(), "dd.MM.yyyy HH:mm");
+
+    /// <summary>A row that shows or hides the rows after it.</summary>
+    private void FoldRow(string title, string hint, bool open, Action<bool> set) =>
+        ButtonRow(title, hint, open ? L.T("common.hide") : L.T("common.show"), () => { set(!open); Rebuild(); });
+
+    private async void RemoveDevice(string id, string name, DateTime utc)
+    {
+        if (Host is not { } host || _removingDevice != null) return;
+        if (await host.Dialogs.Choose(L.T("settings.sync.device_remove_title", ("name", name)), L.T("settings.sync.device_remove_text", ("date", DeviceDate(utc))),
+                L.T("settings.sync.device_remove_confirm")) != 0 || _removingDevice != null) return;
+        _removingDevice = id;
+        Rebuild();
+        string? error = null;
+        try { await SyncHub.RemoveDeviceAsync(id); }
+        catch (OperationCanceledException) { /* the profile is being switched or the program is exiting: the device stays in the list */ }
+        catch (Exception ex)
+        {
+            if (ex is not S3Exception) Journal.Log(ex);
+            error = ex.Message;
+        }
+        _removingDevice = null;
+        Rebuild();
+        if (error != null) await host.Dialogs.Info(L.T("settings.sync.device_not_removed_title"), error);
+    }
 
     /// <summary>Collapsed "Statistics": how many storage requests all devices made this month.</summary>
     private void BuildRequestStats(SyncSettings s)
@@ -71,8 +115,7 @@ public sealed partial class SettingsPage
         var devices = RequestStats.Current.Devices(s.DeviceName);
         var kinds = RequestStats.ByKind(devices);
         Group(L.T("settings.sync.stats_group"));
-        ButtonRow(L.T("settings.sync.requests"), L.T("settings.sync.requests_hint", ("count", L.Grouping(kinds.Sum(k => k.Count)))), _statsOpen ? L.T("common.hide") : L.T("common.show"),
-            () => { _statsOpen = !_statsOpen; Rebuild(); });
+        FoldRow(L.T("settings.sync.requests"), L.T("settings.sync.requests_hint", ("count", L.Grouping(kinds.Sum(k => k.Count)))), _statsOpen, v => _statsOpen = v);
         if (!_statsOpen) return;
         foreach (var (kind, count) in kinds)
             Row(KindName(kind), kind switch

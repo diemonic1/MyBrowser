@@ -18,7 +18,7 @@ everything that must match in all clients. How it is built into the Windows prog
 
 ### What must not be done
 
-1. MUST NOT write or delete anything in another device's folder `devices/<other id>/`.
+1. MUST NOT write or delete anything in another device's folder `devices/<other id>/`. The only exception: the user removes that device from sync and has confirmed it (section 9, step 5).
 2. MUST NOT treat as deleted what the client cannot display. A record the client does not understand stays with `hl: true, l: none, p: true` (section 6.6) and is published further as is.
 3. MUST NOT change `s` and `d` of a record that the user on this device did not change.
 4. MUST NOT write `manifest` before the files it refers to.
@@ -412,6 +412,7 @@ A client that shows bookmarks but cannot change the order still includes `sites`
 ## 7. One pass
 
 1. Read the other devices' `manifest` (`If-None-Match`). The device list is `ListObjectsV2` over `<folder>/devices/`: at startup and once every 15 minutes. If your own `manifest` is not in the cloud but was before, the cloud was cleared: forget what was sent and send everything anew.
+   If the `manifest` is there but some files or packs it refers to are not, forget those and send them again: another device removed this one (section 9, step 5), and a `manifest` was written before that was noticed.
 2. Partition `c`, then profiles: `p-*`, `h-*`. Download only files whose version differs from `seen`.
 3. Snapshot → mass deletion check → diff → merge. If 20 or more bookmarks and apps disappeared and that is no less than half, ask "Delete everywhere" / "Restore"; until answered do not apply or publish the partition. "Restore": missing records get `hl = true`, no `l`, `p = true`.
 4. Apply the pending (`p`) to the data as it is **now**: the user may have changed something while the network was busy. Change data on one thread, briefly.
@@ -470,6 +471,9 @@ Fields: endpoint, region, tenant ID (Cloud.ru only), bucket, folder, Key ID, Key
 2. Calculate the upload size without sending and show it.
 3. Ask for consent. Before it only the test file goes to the cloud.
 4. Disconnecting: data on the device stays; deleting your folder in the cloud is the user's choice.
+5. Removing another device (PC since 2.0.204, Android since 1.0.157): only by a button and after a confirmation that names the device and says its copy is deleted for good. Never automatically, however long it has been silent:
+   its folder may hold changes nobody has received yet. Not during a pass. Delete everything in `devices/<id>/`, `manifest` **last**: if interrupted, the device stays in the list and can be removed again.
+   Nothing is deleted on any device. A removed device that is still connected notices the loss at its next listing (section 7, step 1), sends its copy anew and is back in the list.
 
 ## 10. Work order for the agent
 

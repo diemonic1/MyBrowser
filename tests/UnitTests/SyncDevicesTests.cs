@@ -300,6 +300,61 @@ public class SyncDevicesTests
     // ───────────────────────────── what the tablo starts with (TabloDefaults) ─────────────────────────────
 
     private const string Tablo = "tablo/settings.json";
+    private List<string> FolderOf(string id) => _cloud.Files.Keys.Where(k => k.StartsWith($"f/devices/{id}/", StringComparison.Ordinal)).Order().ToList();
+
+    [Fact]
+    public async Task Removed_device_leaves_the_cloud_and_nothing_is_deleted_elsewhere()
+    {
+        var (a, b) = await Pair("x");
+        await a.Sync();
+        var own = FolderOf("a");
+        Assert.Equal(["b"], a.Engine.OtherDevices.Select(d => d.Id));
+        await a.Engine.RemoveDeviceAsync("b");
+        Assert.Empty(FolderOf("b"));
+        Assert.Equal(own, FolderOf("a"));
+        Assert.Empty(a.Engine.OtherDevices);
+        await a.Sync();
+        Assert.Equal("x", a.Titles);
+    }
+
+    [Fact]
+    public async Task This_and_unknown_devices_are_not_removed()
+    {
+        var (a, _) = await Pair("x");
+        await a.Sync();
+        var before = _cloud.Files.Keys.Order().ToList();
+        await a.Engine.RemoveDeviceAsync("a");
+        await a.Engine.RemoveDeviceAsync("");
+        await a.Engine.RemoveDeviceAsync("unknown");
+        Assert.Equal(before, _cloud.Files.Keys.Order());
+    }
+
+    /// <summary>The removed device is alive. In the second case it writes a manifest before it looks at the list of files.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Removed_but_connected_device_sends_its_whole_copy_again(bool editedAtOnce)
+    {
+        var (a, b) = await Pair("x");
+        b.Data.Files.Write("tab-icons/x.ru.png", [1, 2, 3]);
+        await b.Sync();
+        await a.Sync();
+        var whole = FolderOf("b").Where(k => !k.Contains("/k-")).ToList();
+        await a.Engine.RemoveDeviceAsync("b");
+        if (editedAtOnce)
+        {
+            b.Data.Bar.Add(Link("y"));
+            await Task.Delay(3);
+            await b.Engine.RunAsync(); // not forced: the files are not listed
+            Assert.Contains("f/devices/b/manifest", FolderOf("b"));
+            Assert.DoesNotContain("f/devices/b/c", FolderOf("b"));
+        }
+        await b.Sync();
+        Assert.Equal(whole, FolderOf("b").Where(k => !k.Contains("/k-")));
+        Assert.Contains(FolderOf("b"), k => k.Contains("/k-"));
+        await a.Sync();
+        Assert.Equal(["b"], a.Engine.OtherDevices.Select(d => d.Id));
+        Assert.Equal(editedAtOnce ? "x,y" : "x", a.Titles);
+    }
+
     private static byte[] Starter() => Encoding.UTF8.GetBytes(TabloDefaults.Starter(TabloDefaultsTests.Panel, "en")!.ToJsonString());
 
     [Fact]

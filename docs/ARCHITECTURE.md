@@ -295,6 +295,7 @@ other S3 services have no tenant ID). The former bookmark sync via an extension 
 - **Tabs of other devices** (`MainWindow.DeviceTabs.cs`): a capsule in the title bar on the right (first in `_windowButtons`, left of the buttons and the profile avatar) and a `DeviceTabStrip` over the dimmed own strip. A tab's id is `BrowserTab.Id`, stored in
   `TabState`. Closing there is a request in the profile's `sync-q.json` (`src/Core/Sync/TabRequests.cs`) → file `q-<profile>`; when we are asked, `MainWindow.CloseAsked`.
 - **Journal**: `SyncEngine.Report` → `SyncJournal` (`sync\journal.json`, 50 entries, counts only).
+- **Removing another device** (`SyncHub.RemoveDeviceAsync`, the "Devices" list in settings): deletes its folder in the cloud, only by hand (`docs/SYNC.md`, 9). A removed device that is alive finds its files missing (`SyncEngine.ForgetLost`) and sends them again.
 - **Statistics**: `src/Core/Sync/RequestStats.cs` (`sync\requests.json`): storage requests per month, every attempt (`S3Client`, `onRequest`), from zero on the 1st. Devices' numbers travel
   inside `manifest` (`Requests`), nothing is sent for their sake alone; so others' numbers are as of their last upload.
 

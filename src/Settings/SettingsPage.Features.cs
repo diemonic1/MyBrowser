@@ -90,18 +90,7 @@ public sealed partial class SettingsPage
             Text = "MyBrowser.exe " + arguments, FontSize = 12.5, FontFamily = new FontFamily("Consolas"), TextWrapping = TextWrapping.Wrap,
             Foreground = Look.Brush(Look.Text), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 10, 4),
         });
-        var icon = new FontIcon { Glyph = "\uE8C8", FontFamily = Look.IconFont, FontSize = 13, Foreground = Look.Brush(Look.Muted) };
-        var version = 0;
-        var copy = Look.Button(icon, 30, 26, "", async () =>
-        {
-            if (!await CopyCommandAsync($"\"{Environment.ProcessPath}\" {arguments}")) return;
-            var mine = ++version;
-            icon.Glyph = "\uE73E"; // a check mark for a moment: copied
-            await Task.Delay(1500);
-            if (mine == version) icon.Glyph = "\uE8C8";
-        });
-        copy.VerticalAlignment = VerticalAlignment.Center;
-        Hint.AttachAtCursor(copy, L.T("common.copy"));
+        var copy = CopyButton($"\"{Environment.ProcessPath}\" {arguments}");
         SetColumn(copy, 1);
         grid.Children.Add(copy);
         return new Border
@@ -111,8 +100,26 @@ public sealed partial class SettingsPage
         };
     }
 
+    /// <summary>An icon button that copies the text; a check mark for a moment means it is copied.</summary>
+    private static Grid CopyButton(string text)
+    {
+        var icon = new FontIcon { Glyph = "\uE8C8", FontFamily = Look.IconFont, FontSize = 13, Foreground = Look.Brush(Look.Muted) };
+        var version = 0;
+        var copy = Look.Button(icon, 30, 26, "", async () =>
+        {
+            if (!await CopyTextAsync(text)) return;
+            var mine = ++version;
+            icon.Glyph = "\uE73E";
+            await Task.Delay(1500);
+            if (mine == version) icon.Glyph = "\uE8C8";
+        });
+        copy.VerticalAlignment = VerticalAlignment.Center;
+        Hint.AttachAtCursor(copy, L.T("common.copy"));
+        return copy;
+    }
+
     /// <summary>The clipboard may be held by another program: a few attempts.</summary>
-    private static async Task<bool> CopyCommandAsync(string text)
+    private static async Task<bool> CopyTextAsync(string text)
     {
         for (var attempt = 0; ; attempt++)
         {
