@@ -8,7 +8,7 @@ Only at the user's direct request. An ordinary change ends with `release.ps1`, c
 1. `release.ps1`, commit, push (`AGENTS.md`). The build being published is the one in `publish`: exactly what was checked.
 2. In PowerShell 7: `./publish-release.ps1 -Notes "First change", "Second change"` (or `-NotesFile notes.md`). `-DryRun` checks everything and publishes nothing.
 
-The notes are shown in the update window as plain text: write for the user, in the user's language. The script needs the GitHub sign-in of `git push` (or a token in `GH_TOKEN`).
+The notes are optional; they are shown in the update window as plain text: write for the user, in the user's language. The script needs the GitHub sign-in of `git push` (or a token in `GH_TOKEN`).
 It refuses if something is not committed or pushed, if the code changed after the build, if the version is not newer than the last release, or if the repository is private.
 
 What a release looks like (the program relies on it, `src/Core/AppUpdates.cs`):
