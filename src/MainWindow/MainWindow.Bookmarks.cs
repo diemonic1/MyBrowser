@@ -36,9 +36,9 @@ public sealed partial class MainWindow
     private static bool IsWebUrl(string? url) =>
         url != null && (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>What can be bookmarked: a site, settings (mybrowser://settings) or an extension page (chrome-extension://).</summary>
+    /// <summary>What can be bookmarked: a site, settings (mybrowser://settings), engine flags or an extension page (chrome-extension://).</summary>
     private static bool IsBookmarkable(string? url) =>
-        IsWebUrl(url) || UrlUtil.IsSettings(url ?? "") || (url ?? "").StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase);
+        IsWebUrl(url) || UrlUtil.IsSettings(url) || UrlUtil.IsFlags(url) || (url ?? "").StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase);
 
     private static string NodeSig(BookmarkNode n) => $"{n.IsFolder}\n{n.Title}\n{n.Url}";
 

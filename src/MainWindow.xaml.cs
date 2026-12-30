@@ -363,10 +363,12 @@ public sealed partial class MainWindow : Window
         panel.Children.Add(button);
     }
 
+    private Grid _toolbar = null!;
+
     /// <summary>Navigation bar: back, forward, reload and the address bar.</summary>
     private void BuildToolbar()
     {
-        var bar = new Grid { Margin = new Thickness(8, 0, 12, 0) };
+        var bar = _toolbar = new Grid { Margin = new Thickness(8, 0, 12, 0) };
         Grid.SetRow(bar, 1);
         Grid.SetColumn(bar, 1);
         for (var i = 0; i < 3; i++) bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1310,6 +1312,7 @@ public sealed partial class MainWindow : Window
             var w = Host(tab);
             if (tab == w._active) w.OpenFromAddress(url, newTab, view.Context); // the page clicked on is the one on screen
         }));
+        view.PlainKey = key => Host(tab) is var w && view == w.CurrentView && w.OnPageKey(key);
         cw.ContainsFullScreenElementChanged += (_, _) => DispatcherQueue.TryEnqueue(() => Host(tab).SetPageFullScreen(view, cw.ContainsFullScreenElement));
         cw.StatusBarTextChanged += (_, _) => { if (Host(tab) is var w && view == w.CurrentView) w.ShowLinkStatus(cw.StatusBarText); };
         cw.HistoryChanged += (_, _) => { if (Host(tab) is var w && view == w.CurrentView) w.UpdateNavButtons(); };
@@ -1386,6 +1389,7 @@ public sealed partial class MainWindow : Window
         if (old != null && old != tab && !_closingTab) _ = TabPreview.CaptureAsync(old);
         // Full-screen video stayed on the previous page: otherwise the new one would hang without panels, and Esc would go to it, not the video.
         if (old != tab) LeavePageFullScreen();
+        if (_pageFullScreen) focusAddress = false; // by F11 it stays, and the bar is hidden
         _active = tab;
         ShowDevice(null); // an own tab was opened — the strip shows own ones again
         CloseOverlays(); // moved to another page — panels above the page are no longer needed
@@ -1552,6 +1556,7 @@ public sealed partial class MainWindow : Window
 
     private void FocusAddress()
     {
+        if (_address.ActualWidth == 0) Root.UpdateLayout(); // just left full screen
         TakeAddressFocus();
         _address.SelectAll();
     }
@@ -1879,7 +1884,11 @@ public sealed partial class MainWindow : Window
 
     private Grid _content = null!;
     private Border _contentBg = null!, _contentClip = null!;
+    /// <summary>The window covers the monitor, panels are hidden: for a page's video or by F11.</summary>
     private bool _pageFullScreen;
+    /// <summary>Full screen by F11: stays when tabs are switched, and after a video leaves its own.</summary>
+    private bool _browserFullScreen;
+    private DateTime _fullScreenToggled, _pageLeftFullScreen;
     private WebView2? _fullScreenView; // whose page is full screen
     private readonly List<UIElement> _hiddenByFullScreen = new();
 
@@ -1888,14 +1897,23 @@ public sealed partial class MainWindow : Window
     {
         // A late exit of the previous page must not break the new one's full screen.
         if (view != (on ? CurrentView : _fullScreenView)) return;
+        if (on == (_fullScreenView != null)) return;
+        _fullScreenView = on ? view : null;
+        if (!on) _pageLeftFullScreen = DateTime.UtcNow;
+        UpdateFullScreen();
+    }
+
+    private void UpdateFullScreen()
+    {
+        var on = _browserFullScreen || _fullScreenView != null;
         if (on == _pageFullScreen) return;
         _pageFullScreen = on;
-        _fullScreenView = on ? view : null;
         CloseOverlays();
         if (on)
         {
-            foreach (UIElement child in Root.Children)
-                if (child != _content && child.Visibility == Visibility.Visible) { _hiddenByFullScreen.Add(child); child.Visibility = Visibility.Collapsed; }
+            // Only the panels: dialogs must be able to open over the page, and _focusHolder is needed to switch tabs.
+            foreach (var child in new UIElement?[] { _corner, _sidebar, _titleBar, _toolbar, _bookmarksBar, _extSide })
+                if (child is { Visibility: Visibility.Visible }) { _hiddenByFullScreen.Add(child); child.Visibility = Visibility.Collapsed; }
             Grid.SetRow(_content, 0); Grid.SetColumn(_content, 0);
             Grid.SetRowSpan(_content, 4); Grid.SetColumnSpan(_content, 2);
             _contentBg.CornerRadius = _contentClip.CornerRadius = new CornerRadius(0);
@@ -1922,6 +1940,37 @@ public sealed partial class MainWindow : Window
         catch (Exception ex) { Journal.Log(ex); } // the page is closing
     }
 
+    /// <summary>F11: the open page over the whole monitor; again, or while a video is full screen, back to the window.</summary>
+    private void ToggleFullScreen()
+    {
+        // One press may come twice (from the engine and from the page), and a held key repeats.
+        var now = DateTime.UtcNow;
+        var repeated = now - _fullScreenToggled < TimeSpan.FromMilliseconds(300);
+        _fullScreenToggled = now;
+        if (repeated || _closed) return;
+        if (_pageFullScreen) { LeaveFullScreen(); return; }
+        _browserFullScreen = true;
+        UpdateFullScreen();
+    }
+
+    /// <summary>Back to the window, whatever the full screen was for.</summary>
+    private void LeaveFullScreen()
+    {
+        _browserFullScreen = false;
+        LeavePageFullScreen();
+        UpdateFullScreen();
+    }
+
+    /// <summary>Esc leaves F11 full screen, but first it belongs to a full-screen video, an open dialog or bookmark folder and a drag.</summary>
+    /// <returns>Left.</returns>
+    private bool EscapeFullScreen()
+    {
+        if (!_browserFullScreen || _fullScreenView != null || _drag != null || _panels.Count > 0 || _dialogs is { IsOpen: true }) return false;
+        if (DateTime.UtcNow - _pageLeftFullScreen < TimeSpan.FromMilliseconds(500)) return false; // the same press has just closed the video
+        LeaveFullScreen();
+        return true;
+    }
+
     private void ToggleMaximize()
     {
         if (_presenter.State == OverlappedPresenterState.Maximized) _presenter.Restore();
@@ -1938,8 +1987,8 @@ public sealed partial class MainWindow : Window
     private void HideToTray()
     {
         Hint.HideNow();
-        // Full-screen video: leave full screen first (as in the WPF version), otherwise the window returns from tray without panels.
-        LeavePageFullScreen();
+        // Leave full screen first (as in the WPF version), otherwise the window returns from tray without panels.
+        LeaveFullScreen();
         if (!_isPrimary) _inTray = true; // returns by "Open" from the tray together with the primary one
         AppWindow.Hide();
         if (!All.Any(w => w.AppWindow.IsVisible)) SyncHub.Leave();

@@ -24,7 +24,7 @@ public static partial class SiteSuggest
     private static readonly Dictionary<string, byte[]?> IconCache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A search query was typed, not an address: only that goes to the search engines.</summary>
-    public static bool IsQuery(string q) => q.Length >= 2 && !UrlUtil.IsSettings(q) && !UrlUtil.IsFile(q) && UrlUtil.FilePathUrl(q) == null && UrlUtil.TryNormalizeSite(q) == null;
+    public static bool IsQuery(string q) => q.Length >= 2 && !UrlUtil.IsSettings(q) && !UrlUtil.IsFlags(q) && !UrlUtil.IsFile(q) && UrlUtil.FilePathUrl(q) == null && UrlUtil.TryNormalizeSite(q) == null;
 
     /// <summary>Services for a query. Call on the UI thread; throws no errors except cancellation.</summary>
     public static async Task<List<Service>> FindAsync(string q, CancellationToken ct = default)

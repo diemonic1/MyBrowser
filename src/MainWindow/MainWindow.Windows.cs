@@ -152,7 +152,7 @@ public sealed partial class MainWindow
                 }
                 // Restored — a window of normal size (as the previous one if it is restored), the tab under the cursor.
                 var k = m?.Scale ?? 1;
-                var size = source != null && source._presenter.State != OverlappedPresenterState.Maximized ? source.AppWindow.Size : default;
+                var size = source is { _pageFullScreen: false } && source._presenter.State != OverlappedPresenterState.Maximized ? source.AppWindow.Size : default;
                 var w = size.Width > 300 ? size.Width : (int)(1100 * k);
                 var h = size.Height > 200 ? size.Height : (int)(760 * k);
                 AppWindow.MoveAndResize(new RectInt32(p.X - (int)(110 * k), p.Y - (int)(16 * k), w, h));
@@ -166,7 +166,7 @@ public sealed partial class MainWindow
             Native.Monitor? monitor = null;
             if (source != null)
             {
-                if (!max && source._presenter.State != OverlappedPresenterState.Maximized)
+                if (!max && !source._pageFullScreen && source._presenter.State != OverlappedPresenterState.Maximized)
                 {
                     // Restored from restored — same size, a bit right and down (as in the WPF version).
                     var (pos, size) = (source.AppWindow.Position, source.AppWindow.Size);
@@ -566,7 +566,7 @@ public sealed partial class MainWindow
         p.CloakUntilDrawn(); // neither the hidden window on the old monitor nor the old view on the new one flashes
         try
         {
-            p.LeavePageFullScreen();
+            p.LeaveFullScreen();
             if (p._maximizeOnShow) p.MoveToMonitor(monitor); // not shown yet — maximizes right there
             if (!p.Shown) p.BringToFront();
             if (Native.MonitorOf(p._hwnd)?.Handle != monitor.Handle) p.MoveToMonitor(monitor);
@@ -594,6 +594,7 @@ public sealed partial class MainWindow
         if (!windows.Any(w => w is { Minimized: false, InTray: false, Place: { } p } && Of(p)?.Handle == from.Handle)) return;
         if (Of(place) is not { } monitor || monitor.Handle == Native.MonitorOf(_hwnd)?.Handle) return;
         var front = Native.GetForegroundWindow() == _hwnd;
+        LeaveFullScreen();
         CloakUntilDrawn(); // on another monitor the window appears already with the new profile
         try
         {

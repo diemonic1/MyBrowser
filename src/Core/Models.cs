@@ -924,6 +924,19 @@ public static class UrlUtil
         SettingsUrl, "chrome://settings", "edge://settings", "browser://settings",
     };
 
+    /// <summary>The engine's own page with its experimental settings; saved by the engine in its folder, so each profile has its own flags.</summary>
+    public const string FlagsUrl = "edge://flags";
+
+    private static readonly HashSet<string> FlagsAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        FlagsUrl, "browser://flags", "chrome://flags", "mybrowser://flags",
+    };
+
+    /// <summary>The flags page, also with a flag after "#".</summary>
+    public static bool IsFlags(string? url) => url != null && FlagsAliases.Contains(Bare(url));
+
+    private static string Flags(string url) => url.IndexOf('#') is >= 0 and var hash ? FlagsUrl + "/" + url[hash..].Trim() : FlagsUrl;
+
     private static string Bare(string url)
     {
         var u = url.Trim();
@@ -939,7 +952,7 @@ public static class UrlUtil
 
     /// <summary>An address or search query from the address bar.</summary>
     public static string NormalizeAddress(string text, SearchEngine engine = SearchEngine.Google) =>
-        IsSiteData(text) ? SiteDataUrl : IsSettings(text) ? SettingsUrl
+        IsSiteData(text) ? SiteDataUrl : IsSettings(text) ? SettingsUrl : IsFlags(text) ? Flags(text)
         : text.Trim().StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) ? text.Trim() // extension pages
         : IsFile(text) ? text.Trim() // a page from disk
         : FilePathUrl(text) ?? TryNormalizeSite(text) ?? SearchUrl(engine, text);

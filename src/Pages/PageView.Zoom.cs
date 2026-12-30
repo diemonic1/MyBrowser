@@ -38,6 +38,9 @@ public partial class PageView
         catch (Exception ex) { Journal.Log(ex); }
     }
 
+    /// <summary>A key without Ctrl, Alt and Shift pressed in the page (only those that type nothing: F1…F12, Esc). true: the page will not get it.</summary>
+    internal Func<VirtualKey, bool>? PlainKey { get; set; }
+
     private void AttachZoom(CoreWebView2 cw)
     {
         try { _controller = ControllerCatch.Take(cw); }
@@ -50,6 +53,12 @@ public partial class PageView
         controller.ZoomFactorChanged += (_, _) => ReadZoom();
         controller.AcceleratorKeyPressed += (_, e) =>
         {
+            if (e.KeyEventKind == CoreWebView2KeyEventKind.KeyDown && PlainKey is { } plain
+                && GetKeyState(0x10) >= 0 && GetKeyState(0x11) >= 0 && GetKeyState(0x12) >= 0 && plain((VirtualKey)e.VirtualKey))
+            {
+                e.Handled = true;
+                return;
+            }
             // The engine treats a slider-set zoom as the page's normal one, and its Ctrl+0 would return there instead of 100%.
             if (!_zoomSet || e.KeyEventKind != CoreWebView2KeyEventKind.KeyDown || GetKeyState(0x11) >= 0) return;
             if ((VirtualKey)e.VirtualKey is not (VirtualKey.Number0 or VirtualKey.NumberPad0)) return;

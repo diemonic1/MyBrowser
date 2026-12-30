@@ -48,6 +48,8 @@ public sealed record BrowserShortcut(string Group, string Title, string Keys, st
             new(L.T("shortcuts.group_page"), L.T("shortcuts.zoom"), L.T("shortcuts.zoom_keys"), null, [],
                 Hint: L.T("shortcuts.zoom_hint")),
             new(L.T("shortcuts.group_page"), L.T("page_menu.print"), "Ctrl+P", null, []),
+            new(L.T("shortcuts.group_page"), L.T("shortcuts.full_screen"), "F11", "fullscreen", [K("F11")],
+                Hint: L.T("shortcuts.full_screen_hint")),
 
             new(L.T("shortcuts.group_bookmarks"), L.T("shortcuts.add_bookmark"), "Ctrl+D", "bookmark", [C("KeyD")]),
             new(L.T("shortcuts.group_bookmarks"), L.T("history.title"), "Ctrl+H", "history", [C("KeyH")]),
@@ -162,6 +164,8 @@ public sealed partial class MainWindow
             _ = SearchImageFromClipboardAsync(WindowContext);
         };
         Root.KeyboardAccelerators.Add(paste);
+        // Esc nobody needed, with focus outside the page (settings).
+        Root.KeyDown += (_, e) => { if (e.Key == VirtualKey.Escape && !e.Handled && EscapeFullScreen()) e.Handled = true; };
         ApplyProfileHotkey();
     }
 
@@ -169,8 +173,10 @@ public sealed partial class MainWindow
     {
         var cw = CurrentView?.CoreWebView2;
         var tabs = _strip.Tabs;
+        if (action is "address" or "bookmark" or "history" or "downloads") LeaveFullScreen(); // they show a part of the window hidden in full screen
         switch (action)
         {
+            case "fullscreen": ToggleFullScreen(); break;
             case "newtab": OpenStart(); break;
             case "window": OpenWindow(from: this, profile: SameOwner); break;
             case "incognito": OpenIncognito(this); break;
@@ -190,6 +196,16 @@ public sealed partial class MainWindow
             case "history": ToggleHistory(); break;
             case "downloads": ToggleDownloads(); break;
         }
+    }
+
+    /// <summary>F11 and Esc from a page before the page itself gets them: also from embedded frames, PDF and the flags page, where the script does not work.</summary>
+    /// <returns>The key is used: the page will not get it.</returns>
+    private bool OnPageKey(VirtualKey key)
+    {
+        if (key == VirtualKey.Escape) return EscapeFullScreen();
+        if (key != VirtualKey.F11) return false;
+        ToggleFullScreen();
+        return true;
     }
 
     /// <summary>Page message with keyboard and mouse (hk|, sc|, bgopen). An app page (<paramref name="site"/>) sends only the profile switch.</summary>

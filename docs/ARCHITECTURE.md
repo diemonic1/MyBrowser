@@ -338,7 +338,8 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     `AddScriptToExecuteOnDocumentCreatedAsync`…) return `IAsyncOperation` (can be awaited with `await`, for task lists use `.AsTask()`),
     `CreateWebResourceRequest` takes an `IRandomAccessStream`, not a `Stream`. A lambda `(_, e) =>` declares a parameter `_`:
     inside it `_ = Task…` is an assignment to the parameter, not a discard.
-14. **Key presses in a page** cannot be intercepted before the engine in WinUI `WebView2` (in WPF it was `AcceleratorKeyPressed`). Pasting a picture on the
+14. **Key presses in a page** are not given by WinUI `WebView2`, but its caught controller (`ControllerCatch`) has `AcceleratorKeyPressed`: F1…F12, Esc and combinations with Ctrl or Alt arrive before the page,
+    also from frames, PDF and `edge://` pages (`PageView.PlainKey`, used for F11 and Esc). The other shortcuts still go through the page script. Pasting a picture on the
     start page is caught by a script in the page (`paste`, `postMessage` → `WebMessageReceived`), not by a hotkey.
 15. **Panels over the page and the title bar**: the window's caption regions (`InputNonClientPointerSource`, height 38) are handled by Windows
     before XAML, so buttons in a panel that crept onto the title bar would not be pressable. That is why history and suggestions start below the title bar
@@ -579,6 +580,8 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     The size is verified after the transition (at once, after 50 and 300 ms) and, if the window does not cover the whole monitor, corrected.
     If another tab is opened (including by a link from another program), `Activate` leaves fullscreen itself (`LeavePageFullScreen`): the page that
     asked for it is hidden, Esc will not reach it, and the new one would stay on the whole monitor without panels.
+    **F11** (`ToggleFullScreen`, `_browserFullScreen`) uses the same layout but belongs to the window: it stays when tabs are switched and after a video leaves its own full screen. `_pageFullScreen` means "panels are
+    hidden" for either reason. Esc first closes the video, a dialog or a bookmark folder, and only then F11 mode (`EscapeFullScreen`). Site and app windows do not have F11.
     **Careful with probes:** on 2026-12-23, shortly after running a probe with fullscreen windows (both methods, two monitors), Windows crashed into a blue screen
     (0x139, parameter 0xA). The link is not proven (crashes happened before too), the dump was not analyzed. Do not repeat such a probe without the user's consent.
 
@@ -988,6 +991,11 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
       After 3 seconds of silence the size is taken from the file. The end is the `Zone.Identifier` mark: the engine puts it only when it has finished with the file.
     - **All bytes are there, but the engine never finishes** (seen with that short video; the cause in the engine is not found, the probe did not reproduce it): no mark, the state stays `InProgress`, and cancelling deletes the file.
       A media file is taken over after 8 seconds (`TakeOverAsync`). Other types only show "finishing…": the engine may be waiting for a security check, and that must not be skipped.
+
+84. **Engine flags** (`browser://flags`, `chrome://flags` → `edge://flags`, `UrlUtil.IsFlags`; probe on a separate folder, engine 157).
+    - The page works in WebView2, the choice is saved in the folder's `Local State` (`browser.enabled_labs_experiments`) and works from the next engine start. So flags are per profile and are not kept in incognito.
+    - **Its "Restart" button does nothing**, so settings have our own ("Browser features", `FlagsRow`). `edge://version` does not open at all.
+    - `chrome.webview` does not exist on this page: our page scripts and script shortcuts do not work there.
 
 ## What remains different from the WPF version
 

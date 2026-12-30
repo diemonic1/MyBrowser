@@ -7,7 +7,7 @@ namespace MyBrowser.Next;
 
 /// <summary>
 /// The "Browser features" section: what the program can do but does not show in the interface (launch commands, gestures, hidden menus).
-/// Nothing is configured here. A new feature that is hard to notice: a line here and its texts in Locales.
+/// Nothing is configured here, only the engine flags page opens from the first row. A new feature that is hard to notice: a line here and its texts in Locales.
 /// </summary>
 public sealed partial class SettingsPage
 {
@@ -17,6 +17,9 @@ public sealed partial class SettingsPage
     // l10n-keys: settings.features.*
     private void BuildFeatures()
     {
+        FeatureGroup("flags");
+        FlagsRow();
+
         FeatureGroup("launch");
         Note(L.T("settings.features.launch.note"));
         Feature("launch.layout", "--window 1 https://youtube.com --window 2 https://github.com", "--window primary --window 2 https://github.com https://youtube.com");
@@ -28,7 +31,7 @@ public sealed partial class SettingsPage
         Feature("launch.exit", "--exit");
         Feature("launch.transfer", "--export \"D:\\MyBrowser.zip\"", "--import \"D:\\MyBrowser.zip\"");
 
-        FeatureGroup("page", "screenshot", "qr", "translate", "find_image", "find_text", "spelling", "open_link", "drag_image", "zoom");
+        FeatureGroup("page", "full_screen", "screenshot", "qr", "translate", "find_image", "find_text", "spelling", "open_link", "drag_image", "zoom");
 
         FeatureGroup("video", "pop_out", "menu");
         FeatureKeys("video.play", L.T("settings.features.video.key_space"));
@@ -44,6 +47,19 @@ public sealed partial class SettingsPage
         FeatureGroup("apps", "drop_file", "reorder", "move_edge", "menu", "auto_reload");
         FeatureGroup("tablo", "drag", "tile_menu", "menu", "paste");
         FeatureGroup("extensions", "pause", "download", "incognito");
+    }
+
+    /// <summary>The engine flags page. Its own "Restart" button does nothing in WebView2, so ours is here.</summary>
+    private void FlagsRow()
+    {
+        var restart = L.T("settings.features.flags.restart_button");
+        Row(L.T("settings.features.flags.page"), L.T("settings.features.flags.page_text"),
+            Line(Button("browser://flags", () => ExtensionsHub.OpenUrl(UrlUtil.FlagsUrl), primary: true), Button(restart, async () =>
+            {
+                if (Host == null) return;
+                if (await Host.Dialogs.Ask(L.T("settings.general.language_restart_title"), L.T("settings.features.flags.restart_text"), 440,
+                        L.T("settings.general.language_restart_button"), L.T("settings.general.language_later_button")) == 0) Program.Restart();
+            })), "browser://flags chrome://flags edge://flags " + restart);
     }
 
     private void FeatureGroup(string id, params string[] features)
