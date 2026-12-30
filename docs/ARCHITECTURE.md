@@ -208,7 +208,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Pages/ZoomPopup.cs`, `src/Pages/PageView.Zoom.cs`, `src/Pages/ControllerCatch.cs` | Zoom badge at the top right over the page: percentage, slider, reset (item 59) |
 | `src/Pages/ImageDrag.cs` | A picture from a page is dragged into another program as a file: script in the page → picture from the engine → Windows drag and drop (item 53) |
 | `src/MainWindow/MainWindow.ImageSearch.cs`, `src/Core/ImageSearch.cs` (addresses and form) | Search by picture: pasting on the start page (script in the page → message), picture menu items, Google Lens/Yandex |
-| `src/Pages/PageMenu.cs`, `src/Pages/QrHighlight.cs`, `src/Core/QrReader.cs` | Right-click menu on a page (drawn by the program), looking for QR codes on the visible part of the page, a frame around the code |
+| `src/Pages/PageMenu.cs`, `src/Pages/PageShare.cs`, `src/Pages/QrHighlight.cs`, `src/Core/QrReader.cs` | Right-click menu on a page (drawn by the program), looking for QR codes on the visible part of the page, a frame around the code; the Windows "Share" window |
 | `src/MainWindow/MainWindow.History.cs`, `src/MainWindow/HistoryPanel.cs` | History button and panel over the page (search, calendar, trash, clearing), loading in portions. Fast deletion: WinUI reports the cursor over a row only when the mouse moves, so after a deletion `KeepUnderCursor` itself puts the next row in the place of the deleted one (scroll plus temporary empty space below, `_tail`) and shows its trash can (`SetHot`) |
 | `src/Dialogs/DialogHost.History.cs` | "Clear history" dialog: period and number of records; the last choice is `AppConfig.ClearHistoryPeriod`, not synced |
 | `src/Look/Glass.cs` | Glass popups ("Liquid Glass" in Appearance, off by default): fill and blur of cards, menus and see-through windows (item 82) |
@@ -396,6 +396,8 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - The "Translate page" and "Take scrolling screenshot" icons are white pictures `src/Assets/menu-*.png` (`PageMenu.Picture`), also through `badge`.
     - `PageMenu.TuckRare` changes the order in the finished `MenuFlyout`: the engine's "More tools" (probe: name `moreTools`, `share` inside) goes above "Inspect"
       (`inspectElement`), with "Save as" (`saveAs`) and "Print" (`print`) inside. We do not change `e.MenuItems`: the engine runs a command by number, the item's place does not matter.
+    - "Share" (`share`) is not given to the engine: the user reported that its command does nothing here. `PageShare` opens the Windows "Share" window itself
+      (`DataTransferManagerInterop` for the window the page is in) with the page's link and title.
     - QR codes are searched only on right click: a shot (`CapturePreviewAsync`, PNG) is taken at once, the menu does not wait for it; zxing-cpp
       (NuGet `ZXingCpp`) searches in two passes: as is and enlarged twice (small codes). In probes: Full HD about 0.2 s, 1440p 0.4 s,
       4K 0.9 s (without the shot). The text is read as UTF-8 if the bytes allow; links are not opened or checked by themselves.

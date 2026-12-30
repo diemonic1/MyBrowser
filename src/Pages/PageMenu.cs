@@ -77,7 +77,8 @@ public static class PageMenu
             var command = -1;
             Action? action = null;
             if (fixes != null) AddFixes(flyout.Items, fixes, text => action = () => _ = ReplaceSelectionAsync(cw, text));
-            Fill(flyout.Items, fixes == null ? e.MenuItems : e.MenuItems.Where(x => !IsSpelling(x)), id => command = id);
+            Fill(flyout.Items, fixes == null ? e.MenuItems : e.MenuItems.Where(x => !IsSpelling(x)), id => command = id,
+                () => action = () => PageShare.Show(WindowOf(view), cw.Source, cw.DocumentTitle));
             TuckRare(flyout.Items);
             var highlight = new QrHighlight(view);
             var open = true;
@@ -209,7 +210,8 @@ public static class PageMenu
 
     // ───────────────────────────── engine items ─────────────────────────────
 
-    private static void Fill(IList<MenuFlyoutItemBase> to, IEnumerable<CoreWebView2ContextMenuItem> from, Action<int> choose)
+    /// <param name="share">Instead of the engine's "Share": its command does nothing in the program (<see cref="PageShare"/>).</param>
+    private static void Fill(IList<MenuFlyoutItemBase> to, IEnumerable<CoreWebView2ContextMenuItem> from, Action<int> choose, Action share)
     {
         foreach (var x in from)
         {
@@ -223,7 +225,7 @@ public static class PageMenu
             {
                 var sub = new MenuFlyoutSubItem { Text = text, IsEnabled = x.IsEnabled, Icon = IconOf(x.Name), Tag = x.Name };
                 if (Badges.TryGetValue(x.CommandId, out var subBadge)) SetBadge(sub, subBadge);
-                Fill(sub.Items, x.Children, choose);
+                Fill(sub.Items, x.Children, choose, share);
                 to.Add(sub);
                 continue;
             }
@@ -238,7 +240,8 @@ public static class PageMenu
             var id = x.CommandId;
             if (Badges.TryGetValue(id, out var badge)) SetBadge(item, badge);
             if (Locked.Contains(id)) SetLock(item);
-            item.Click += (_, _) => choose(id);
+            if (x.Name == "share") item.Click += (_, _) => share();
+            else item.Click += (_, _) => choose(id);
             to.Add(item);
         }
         if (to.Count > 0 && to[^1] is MenuFlyoutSeparator) to.RemoveAt(to.Count - 1);
@@ -349,6 +352,7 @@ public static class PageMenu
         "reload" => Glyph("\uE72C"),
         "saveAs" or "saveImageAs" or "saveLinkAs" or "saveMediaAs" => Glyph("\uE74E"),
         "print" => Glyph("\uE749"),
+        "share" => Glyph("\uE72D"),
         "cut" => Glyph("\uE8C6"),
         "copy" or "copyImage" => Glyph("\uE8C8"),
         "paste" => Glyph("\uE77F"),
@@ -372,6 +376,10 @@ public static class PageMenu
         return style;
     }
 
+    /// <summary>The program window the page is in.</summary>
+    private static nint WindowOf(FrameworkElement view) =>
+        Microsoft.UI.Win32Interop.GetWindowFromWindowId(view.XamlRoot.ContentIslandEnvironment.AppWindowId);
+
     /// <summary>
     /// Menu point on the page. The engine gives it in screen pixels from the page corner; if the menu was called with the mouse, the cursor
     /// itself is more precise (a keyboard menu opens at the selection, where the cursor is far).
@@ -380,7 +388,7 @@ public static class PageMenu
     {
         var k = view.XamlRoot.RasterizationScale;
         var at = new Windows.Foundation.Point(e.Location.X / k, e.Location.Y / k);
-        var hwnd = Microsoft.UI.Win32Interop.GetWindowFromWindowId(view.XamlRoot.ContentIslandEnvironment.AppWindowId);
+        var hwnd = WindowOf(view);
         var r = Native.ElementRect(view, hwnd);
         var c = Native.Cursor();
         double x = c.X - r.Left, y = c.Y - r.Top;
