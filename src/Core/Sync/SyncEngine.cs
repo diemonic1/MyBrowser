@@ -617,7 +617,7 @@ public sealed class SyncEngine(ISyncHost host, IObjectStore store, byte[] key, s
         if (filePending.Count > 0) await ApplyFilesAsync(p, data.Files, state, filePending, privateKey, ct);
         await host.FlushAsync(); // data first, then state: a failure between them will not take the old for a new change
         state.IsNew = false;
-        WriteState(data.Files, isHistory ? HistoryState : MainState, state);
+        WriteState(data.Files, isHistory ? HistoryState : MainState, isHistory ? state : state.ForDisk());
         return true;
     }
 

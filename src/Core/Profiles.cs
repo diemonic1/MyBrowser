@@ -108,6 +108,8 @@ public sealed class ProfileData
     public bool ExtensionsPaused { get; set; }
     /// <summary>Extensions pinned by the address bar, in order (up to 10).</summary>
     public List<string> PinnedExtensions { get; set; } = new();
+    /// <summary>Which sites may send notifications (<see cref="MyBrowser.NotifySites"/>).</summary>
+    public Dictionary<string, bool> NotifySites { get; set; } = new();
 }
 
 /// <summary>Where profile data lies and how old data (before profiles) moves into the main profile.</summary>

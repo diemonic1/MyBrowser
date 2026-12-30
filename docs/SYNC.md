@@ -271,6 +271,7 @@ Profile password:
 | `sites` | order of apps: array of ids |
 | `pins` | pinned extensions: array of ids |
 | `exh/<extension id>` | `true`: the extension is removed from this profile |
+| `ns/<site>` | `true` / `false`: the site may / may not send notifications. The site is its address in one form: scheme `http` or `https`, host in lowercase (punycode), the port only if it is not the usual one, nothing after it: `ns/https://calendar.google.com`. Skip any other key or value (6.6). PC since 2.0.213 |
 | `bm/<id>` | bookmark: `{"t":"title","u":"address"?,"f":"where imported from"?,"p":"folder id"}`. No `u` means a folder. `p` = `""` is the bookmarks bar |
 | `bmo/<folder id>` | order inside a folder: array of ids; `bmo/` (empty id) is the bar |
 | `hb/<id>` | site button of the phone's home screen: `{"u":"address","n":"caption"}` (`n` may be empty). Windows has none: it keeps and passes them on (6.6) |
@@ -285,6 +286,11 @@ Profile password:
 3. If a bookmark's folder is deleted, is not a folder, or a cycle arose (folders were moved into each other on different devices), the bookmark goes onto the bar. Check by walking ids in ascending order: then everyone gets the same result (`SyncProfile.ApplyBookmarks`).
 
 An empty order list is not written. When deleting a folder, delete also the records of all its contents and its `bmo/`.
+
+**Answers about notifications (`ns/`).** An answer is changed but **never deleted**: its absence on a device is not a deletion.
+Every device had its own answers before they were synced, and which one is later is unknown, so the first appearance is `s = 2` for `true` and `s = 1` for `false`: the permission wins, any later change is newer than both.
+On PC the engine acts by its own copy: the profile data holds the answers, and the engine is brought to them when it starts and when they arrive. Incognito answers are not kept.
+A client that asks about notifications by itself MAY support the record; otherwise it passes it on (6.6).
 
 **History.** No more than 5000 records, newest first. A record pushed out by the limit is **not deleted through `x`**, it is simply dropped from the state; `x` only when the user deleted it. The id of a new record is random (16 hex).
 
@@ -342,17 +348,20 @@ Compare values as JSON values or in one canonical form of your own. Keep another
 ```
 for each (k, v) in local:
     no items[k]             → items[k] = {v, s: join or k starts with "f/tablo/" ? 0 : now, d: me}
+                              (k starts with "ns/", not join → s = 2 for true, 1 for false, see 5.2)
                               (k = "profile/default", name untouched and not join → s = 1, see 5.1)
     v == expected           → nothing
     not x and v == items[k].v → remove l, hl, p           (returned to shared)
     k = "ui/SpecialTabs"   → change(k, v)                (the record exists only if the user chose, see 6.6)
     k starts with "ui/", p and hl and no l → l = v        (the setting appeared after an update, not an edit)
     k starts with "f/tablo/", hl and no l, not x → l = v, p = true   (another's tablo not yet applied: your old one is not an edit)
+    k starts with "ns/", hl and no l and no p, not x → l = v, p = true   (accepted by a version that did not know it)
     otherwise               → change(k, v)
 for each items[k] not in local: k starts with "f/tablo/", hl and no l, not x → p = true
 for each items[k] not in local and expected exists:
     x                       → remove l, hl, p
     k = "ui/SpecialTabs"    → hl = true, no l, p = true     (an older version lost it: apply again, do not delete)
+    k starts with "ns/"     → hl = true, no l, p = true     (the same)
     k starts with "f/tab-icons/" → hl = true, no l, p = false   (the cache was cleared, this is not a deletion)
     otherwise               → change(k, deleted)
 
@@ -405,7 +414,7 @@ Android will lack much: sidebars, Chrome extensions. For such records:
 that it does not know but that lies in the state as applied. Windows keeps `pcolor/` on disk as unknown (`hl`, `p`, without `l`), and the real marks next to it, in the local field `own`
 (`SyncState.ForDisk`); an older version discards it. Do not write `own` to the cloud. `ui/SpecialTabs` is stored the same way. For it "not chosen" is `null`, and then there is no record;
 therefore its disappearance from `config.json` is neither a deletion nor an edit. Other `ui/` are not protected this way: make a new setting the same kind (`SyncState.LateSetting`).
-`own` does not help new records: Windows 2.0.151–2.0.181 understands this field on any record, decides the record is applied and deletes it. Therefore `pname/default` is stored as unknown without `own` and is applied again after every launch. Android is only installed over itself and does not need this.
+`own` does not help new records: Windows 2.0.151–2.0.181 understands this field on any record, decides the record is applied and deletes it. Therefore `pname/default` and, in the state of a profile, `ns/` are stored as unknown without `own` and are applied again after every launch (for `ns/` diff sees the same value and settles the record; a different one is the user's edit). Android is only installed over itself and does not need this.
 
 A client that shows bookmarks but cannot change the order still includes `sites` and `bmo/*` in `local` as it has them after applying.
 
@@ -455,7 +464,7 @@ Before closing, encrypting or deleting a profile, wait for the pass to finish: o
 
 | | |
 |---|---|
-| Yes | profiles, their names (except the untouched main profile name) and colors, apps, bookmarks, history, settings, icons, avatars, start page (tablo), extension list, home screen buttons of phones and their weather settings, open tabs (each device has its own; from others they can be opened here and closed there), extension names and icons |
+| Yes | profiles, their names (except the untouched main profile name) and colors, apps, bookmarks, history, settings, icons, avatars, answers about site notifications, start page (tablo), extension list, home screen buttons of phones and their weather settings, open tabs (each device has its own; from others they can be opened here and closed there), extension names and icons |
 | Once | extension data, at the first installation |
 | No | sign-ins and cookies, window positions and sizes, downloads, notifications, "do not disturb", extension on/off (they arrive switched off) and the "in incognito mode" permission |
 | Never | incognito: no tabs, no history, no addresses or icons, no downloads, no site sound chosen there; tabs of other profiles (another's tab goes into its own profile's files, and even then only history) |

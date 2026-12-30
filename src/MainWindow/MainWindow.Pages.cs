@@ -39,8 +39,8 @@ public sealed partial class MainWindow
                 if (site != null) { _edge?.ClosePopup(); w.BringToFront(); } // from an app — bring up the browser
             });
         };
-        if (tab != null || site == null) ScriptDialogs.Attach(cw, () => Host(tab)._dialogs, () => Host(tab).RevealForDialog());
-        else ScriptDialogs.AttachApp(cw, () => site.View);
+        if (tab != null || site == null) ScriptDialogs.Attach(cw, context, () => Host(tab)._dialogs, () => Host(tab).RevealForDialog());
+        else ScriptDialogs.AttachApp(cw, context, () => site.View);
         AppLinks.Attach(cw, (url, from, byUser) =>
         {
             if (site != null)

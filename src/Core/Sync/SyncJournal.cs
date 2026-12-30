@@ -20,7 +20,7 @@ public sealed class SyncReport
         "bm" => "bookmarks",
         "site" => "apps",
         "h" => "history",
-        "ui" => "settings",
+        "ui" or "ns" => "settings",
         "profile" or "pname" or "pcrypto" or "pcolor" or "avatar" => "profiles",
         "ext" or "exh" => "extensions",
         "f" => key.StartsWith("f/" + SyncState.TabloDir, StringComparison.Ordinal) ? "start_page" : "icons",

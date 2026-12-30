@@ -671,7 +671,7 @@ public sealed partial class SettingsPage
     {
         try
         {
-            if (Host != null && await Host.SiteDataViewAsync() is { } view) await NotifyPermission.SetAsync(view, origin, allowed);
+            if (Host != null) await Host.SetNotifySiteAsync(origin, allowed);
         }
         catch (Exception ex) { Journal.Log(ex); }
         LoadNotifySites(); // shows what the engine really saved

@@ -15,11 +15,12 @@ public static class ScriptDialogs
     /// <summary>The main window is hidden (tray, minimized): bring it up so the question is visible.</summary>
     public static Action Reveal { get; set; } = () => { };
 
+    /// <param name="context">Whose page it is: its profile keeps the answer about notifications.</param>
     /// <param name="host">Question window for this page (for a tab, of the window it is open in); null: the main window's.</param>
-    public static void Attach(CoreWebView2 cw, Func<DialogHost?>? host = null, Action? reveal = null)
+    public static void Attach(CoreWebView2 cw, TabContext context, Func<DialogHost?>? host = null, Action? reveal = null)
     {
         SiteSignIn.Attach(cw, () => (host ?? Host)());
-        NotifyPermission.Attach(cw, () => (host ?? Host)());
+        NotifyPermission.Attach(cw, context, () => (host ?? Host)());
         cw.Settings.AreDefaultScriptDialogsEnabled = false;
         cw.ScriptDialogOpening += async (_, e) =>
         {
@@ -35,11 +36,11 @@ public static class ScriptDialogs
     /// App page: the question window is in the popup or separate window it is in now (above them, as in the WPF version), and the browser
     /// is not pulled out of the tray. A page in a hidden popup (kept in memory) uses the main window, which is brought up.
     /// </summary>
-    public static void AttachApp(CoreWebView2 cw, Func<Microsoft.UI.Xaml.Controls.WebView2?> view)
+    public static void AttachApp(CoreWebView2 cw, TabContext context, Func<Microsoft.UI.Xaml.Controls.WebView2?> view)
     {
         DialogHost? Where() => (view() is { } v ? HostFor(v) : null) ?? Host();
         SiteSignIn.Attach(cw, Where);
-        NotifyPermission.Attach(cw, Where);
+        NotifyPermission.Attach(cw, context, Where);
         cw.Settings.AreDefaultScriptDialogsEnabled = false;
         cw.ScriptDialogOpening += async (_, e) =>
         {

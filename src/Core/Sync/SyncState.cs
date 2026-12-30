@@ -86,10 +86,23 @@ public sealed class SyncState
     private static bool TabloWaits(string key, SyncItem it) => it is { HasL: true, L: null, X: false } && IsTablo(key);
 
     /// <summary>
+    /// An answer about notifications accepted by a version of the program that did not know such records: it is not applied here, and what the engine
+    /// has here is not an edit. Unlike a record just read from disk (<see cref="ForDisk"/>) it has no P.
+    /// </summary>
+    private static bool AnswerWaits(string key, SyncItem it) => it is { HasL: true, L: null, X: false, P: false } && NotifySites.IsRecord(key, it.V);
+
+    /// <summary>
+    /// The first answer about a site: every device has its own from the time they were not synced, and which one is later is unknown. "Allowed" wins: it could only be
+    /// given on purpose, while a refusal could not be taken back then. Any later change is newer than both.
+    /// </summary>
+    private static long? FirstAnswer(string key, string value) => !NotifySites.IsRecord(key, value) ? null : value == "true" ? 2 : 1;
+
+    /// <summary>
     /// State for writing to disk. An earlier version of the program may be run on the same data: it has no record it does not know,
     /// and it would delete it on all devices. So such records lie as unknown ones (protocol section 6.6), with the real marks alongside,
     /// in a field that the earlier version drops. Then the record is applied here anew. pname (<see cref="MainName"/>) has no marks alongside: versions
     /// 2.0.151–2.0.181 already understand this field but not the record itself, and would delete it. After start it is simply applied once more.
+    /// Notification answers (<see cref="NotifySites"/>) go the same way.
     /// </summary>
     public SyncState ForDisk()
     {
@@ -100,13 +113,14 @@ public sealed class SyncState
             Items = Items.ToDictionary(i => i.Key, i => !Hides(i) ? i.Value : new SyncItem
             {
                 V = i.Value.V, S = i.Value.S, D = i.Value.D, HasL = true, P = true,
-                Own = i.Key == MainName.Record ? null : new SyncItem { L = i.Value.L, HasL = i.Value.HasL, P = i.Value.P },
+                Own = i.Key == MainName.Record || i.Key.StartsWith(NotifySites.Key, StringComparison.Ordinal) ? null : new SyncItem { L = i.Value.L, HasL = i.Value.HasL, P = i.Value.P },
             }),
         };
     }
 
     private static bool Hides(KeyValuePair<string, SyncItem> i) =>
-        (i.Key == LateSetting || i.Key.StartsWith(ProfileColor.Key, StringComparison.Ordinal) || i.Key == MainName.Record) && i.Value is { X: false, Expected: not null };
+        (i.Key == LateSetting || i.Key.StartsWith(ProfileColor.Key, StringComparison.Ordinal) || i.Key == MainName.Record
+            || i.Key.StartsWith(NotifySites.Key, StringComparison.Ordinal)) && i.Value is { X: false, Expected: not null };
 
     /// <summary>Back after <see cref="ForDisk"/>.</summary>
     public SyncState FromDisk()
@@ -128,23 +142,23 @@ public sealed class SyncState
         {
             if (!Items.TryGetValue(key, out var it))
             {
-                Items[key] = new SyncItem { V = value, S = join || IsTablo(key) ? 0 : MainName.IsUntouched(key, local) ? 1 : now, D = device };
+                Items[key] = new SyncItem { V = value, S = join || IsTablo(key) ? 0 : MainName.IsUntouched(key, local) ? 1 : FirstAnswer(key, value) ?? now, D = device };
                 continue;
             }
             if (value == it.Expected) continue;
             if (!it.X && value == it.V) { Settle(it); continue; }
             // A setting appeared after a program update while its value from another device was already waiting: this is not a change.
             if (it is { P: true, HasL: true, L: null } && key != LateSetting && key.StartsWith("ui/", StringComparison.Ordinal)) { it.L = value; continue; }
-            if (TabloWaits(key, it)) { it.L = value; it.P = true; continue; }
+            if (TabloWaits(key, it) || AnswerWaits(key, it)) { it.L = value; it.P = true; continue; }
             Change(it, value, now, device);
         }
         foreach (var (key, it) in Items)
         {
             if (local.ContainsKey(key)) continue;
-            if (TabloWaits(key, it)) it.P = true;
+            if (TabloWaits(key, it) || AnswerWaits(key, it)) it.P = true;
             if (it.Expected == null) continue;
             if (it.X) Settle(it);
-            else if (key == LateSetting) { it.HasL = true; it.L = null; it.P = true; }
+            else if (key == LateSetting || NotifySites.IsRecord(key, it.V)) { it.HasL = true; it.L = null; it.P = true; }
             else if (KeepsWhenGone(key)) { it.HasL = true; it.L = null; it.P = false; }
             else Change(it, null, now, device);
         }

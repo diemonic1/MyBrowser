@@ -59,6 +59,8 @@ public interface ISettingsHost
     bool IsProfileBusy(ProfileInfo p);
     /// <summary>Engine of the current profile, for the "Site data" page.</summary>
     Task<Microsoft.Web.WebView2.Core.CoreWebView2?> SiteDataViewAsync();
+    /// <summary>May the site send notifications: for the profile of this window, and through sync for its other devices.</summary>
+    Task SetNotifySiteAsync(string origin, bool allowed);
 }
 
 /// <summary>Rows in a line with wrapping: options and color squares.</summary>

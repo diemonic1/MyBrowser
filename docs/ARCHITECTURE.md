@@ -1007,8 +1007,10 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - Tabs, page windows and extension pages: `OnPageNotification` → `PostNotification` picks the history (the open profile's, another profile's, none for incognito). Extension notifications go there too; an update replaces the previous one by `NotificationRecord.Key`.
     - The engine's `NotificationReceived` covers only ordinary notifications. `registration.showNotification` called by a page is turned into an ordinary one (`NotifyScripts.Persistent`); what a service worker shows by itself cannot be caught.
     - `UiSettings.NotifyHistory` off: `Notifier.Show` and `ClosedNotifications.Add` do not remember.
-    - **Permission** (`NotifyPermission`): the engine keeps the answer in its profile. Its own question saved "Block" forever and there was no place to change it (`edge://settings` opens our settings), so Google Calendar said "notifications are blocked by your browser".
+    - **Permission** (`NotifyPermission`): the engine acts by the answer in its own profile. Its own question saved "Block" forever and there was no place to change it (`edge://settings` opens our settings), so Google Calendar said "notifications are blocked by your browser".
       A question closed without an answer is `Deny` with `SavesInProfile = false`; `Default` would show the engine's question. Settings read and change the list through `CoreWebView2Profile`.
+    - **The answers are synced** (2.0.213, `src/Core/NotifySites.cs`, records `ns/`, `docs/SYNC.md` 5.2). The engine's copy cannot be synced, so `ProfileData.NotifySites` is the main one and `NotifyPermission.ApplyAsync` brings the engine to it:
+      once per `TabContext` when its first page connects, and when answers arrive. What only the engine has is added to the data (answers from before 2.0.213).
     - **Sign-in by HTTP** (`SiteSignIn`, 401/407): with neither name nor password in `Response` the engine shows its own window, so an empty form is not sent.
     - **`alert()` stays a dialog** (the user's decision): it stops the page until answered, and turning it into a notification could lose an important message. Google Calendar reminds by `alert()` when "Alerts" is chosen in its settings, and by a notification with "Desktop notifications".
 

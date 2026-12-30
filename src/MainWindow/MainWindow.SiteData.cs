@@ -37,6 +37,11 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>Any connected page of this owner in any window; null: none, nothing is started for it.</summary>
+    internal static CoreWebView2? PageOf(TabContext context) =>
+        All.SelectMany(w => w._strip.Tabs.Select(t => (WebView2?)t.View).Append(w._home)).OfType<PageView>().Where(v => v.Context == context)
+            .Concat(context.IsOpenProfile ? Apps.All.Select(s => s.View) : []).Select(v => v?.CoreWebView2).FirstOrDefault(cw => cw != null);
+
     /// <summary>The profile is closing: the hidden "Site data" page too.</summary>
     private void CloseSiteDataView()
     {

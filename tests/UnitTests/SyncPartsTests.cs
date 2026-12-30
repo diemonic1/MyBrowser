@@ -134,6 +134,7 @@ public class SyncPartsTests
     [Theory]
     [InlineData("bm/1", "bookmarks")]
     [InlineData("h/1", "history")]
+    [InlineData("ns/https://a.ru", "settings")]
     [InlineData("pins", "extensions")]
     [InlineData("bmo/", "order")]
     [InlineData("f/tablo/settings.json", "start_page")]

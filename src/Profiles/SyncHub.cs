@@ -607,6 +607,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
                      {
                          Files = files, Sites = Session.Data.Sites, Pinned = Session.Data.PinnedExtensions,
                          HiddenExtensions = Session.Data.Extensions.Where(e => e.Value.Hidden).Select(e => e.Key).ToHashSet(),
+                         NotifySites = Session.Data.NotifySites,
                      }.Capture()) text.Append(k).Append(v).Append('\n');
         return SyncCrypto.Hash(System.Text.Encoding.UTF8.GetBytes(text.ToString()));
     }
@@ -852,6 +853,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         {
             Files = files, Sites = data.Sites, Bar = bar, History = history, Pinned = data.PinnedExtensions,
             HiddenExtensions = data.Extensions.Where(e => e.Value.Hidden).Select(e => e.Key).ToHashSet(),
+            NotifySites = data.NotifySites,
         };
     }
 
@@ -894,15 +896,19 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
             data.PinnedExtensions.AddRange(d.Pinned);
             hiddenChanged = true;
         }
+        var answered = !data.NotifySites.OrderBy(s => s.Key).SequenceEqual(d.NotifySites.OrderBy(s => s.Key));
+        data.NotifySites = d.NotifySites;
         if (!open)
         {
             data.Sites = d.Sites;
             ProfileStore.SaveData(d.Files, data);
+            if (answered) ApplyAnswers(OtherProfiles.Find(p.Id)?.Context);
             var b = new BookmarkStore();
             b.Reload(d.Files);
             b.Replace(d.Bar);
             return;
         }
+        if (answered) ApplyAnswers(TabContext.Open);
         Apps.ApplySynced(d.Sites);
         Session.Bookmarks.Replace(d.Bar);
         if (hiddenChanged)
@@ -911,6 +917,12 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
             ExtensionsHub.RaiseChanged();
         }
         MainWindow.RefreshSettingsPages();
+    }
+
+    /// <summary>Answers about notifications arrived: the running engine learns them now, one not running when it starts (<see cref="NotifyPermission.EngineStarted"/>).</summary>
+    private static void ApplyAnswers(TabContext? context)
+    {
+        if (context != null && MainWindow.PageOf(context) is { } page) _ = NotifyPermission.ApplyAsync(context, page);
     }
 
     public void FilesChanged(ProfileInfo p, IReadOnlyList<string> paths)

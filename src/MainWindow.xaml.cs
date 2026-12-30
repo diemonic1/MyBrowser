@@ -1307,6 +1307,7 @@ public sealed partial class MainWindow : Window
         AttachExtensions(view, tab);
         WireDownloads(cw, view.Context, tab);
         WireTabNotifications(cw, tab);
+        NotifyPermission.EngineStarted(view.Context, cw);
         AttachPageExtras(cw, view.Context, tab, null);
         if (tab == null) TabloPage.OnWallpaper(cw, () => { if (_home == view) { OpenTrace.Step("start page: wallpaper loaded"); RetakeFrame(); } });
         TabloPage.Attach(cw, keeps: view.Context.Kind == PageOwnerKind.OpenProfile, bookmarks: view.Context.Other == null, (url, newTab) => DispatcherQueue.TryEnqueue(() =>

@@ -14,6 +14,37 @@ public class NotificationTests
     [InlineData(null, "")]
     public void Site_is_named_by_its_exact_address(string? url, string name) => Assert.Equal(name, UrlUtil.SiteName(url));
 
+    [Theory]
+    [InlineData("https://Calendar.google.com:443/", "https://calendar.google.com")]
+    [InlineData("https://a.ru:8443", "https://a.ru:8443")]
+    [InlineData("http://user@a.ru/x?y", "http://a.ru")]
+    [InlineData("http://[::1]:80/", "http://[::1]")]
+    [InlineData("https://пример.рф", "https://xn--e1afmkfd.xn--p1ai")]
+    [InlineData("chrome-extension://abc", null)]
+    [InlineData("a.ru", null)]
+    [InlineData(null, null)]
+    public void Site_address_has_one_form(string? url, string? origin) => Assert.Equal(origin, NotifySites.Origin(url));
+
+    [Theory]
+    [InlineData("ns/https://a.ru", "true", true)]
+    [InlineData("ns/https://a.ru", "\"ask\"", false)]
+    [InlineData("ns/https://a.ru/", "true", false)]
+    [InlineData("ns/file:///c:/x", "true", false)]
+    [InlineData("site/https://a.ru", "true", false)]
+    public void Unsuitable_record_is_not_ours(string key, string value, bool ours) => Assert.Equal(ours, NotifySites.IsRecord(key, value));
+
+    [Fact]
+    public void Engine_is_brought_to_the_saved_answers()
+    {
+        var saved = new Dictionary<string, bool> { ["https://a.ru"] = true, ["https://b.ru"] = false, ["https://c.ru"] = true };
+        var engine = new Dictionary<string, bool> { ["https://a.ru"] = false, ["https://b.ru"] = false, ["https://old.ru"] = true };
+        var (all, forEngine) = NotifySites.Reconcile(saved, engine);
+        Assert.Equal(4, all.Count);
+        Assert.True(all["https://old.ru"]);
+        Assert.Equal([new("https://a.ru", true), new("https://c.ru", true)], forEngine.OrderBy(s => s.Key));
+        Assert.Empty(NotifySites.Reconcile(all, all).ForEngine);
+    }
+
     [Fact]
     public void History_is_on_until_turned_off()
     {

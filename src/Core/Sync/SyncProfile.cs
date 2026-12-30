@@ -20,6 +20,8 @@ public sealed class SyncProfile
     public List<string> Pinned { get; set; } = new();
     /// <summary>Extensions removed from this profile.</summary>
     public HashSet<string> HiddenExtensions { get; set; } = new();
+    /// <summary>Which sites may send notifications; replaced by a new object when changed from another device.</summary>
+    public Dictionary<string, bool> NotifySites { get; set; } = new();
 
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -58,6 +60,7 @@ public sealed class SyncProfile
         if (Sites.Count > 0) map["sites"] = Text(Sites.Select(s => s.Id));
         if (Pinned.Count > 0) map["pins"] = Text(Pinned);
         foreach (var id in HiddenExtensions) map["exh/" + id] = "true";
+        foreach (var (site, allowed) in NotifySites) map[MyBrowser.NotifySites.Key + site] = Text(allowed);
         void Walk(List<BookmarkNode> list, string parent)
         {
             if (list.Count > 0) map["bmo/" + parent] = Text(list.Select(n => n.Id));
@@ -105,6 +108,7 @@ public sealed class SyncProfile
             History = History.Select(h => h.Copy()).ToList(),
             Pinned = Pinned.ToList(),
             HiddenExtensions = HiddenExtensions.ToHashSet(),
+            NotifySites = new(NotifySites),
         };
     }
 
@@ -141,6 +145,12 @@ public sealed class SyncProfile
         foreach (var (key, value) in changes)
             if (key.StartsWith("exh/", StringComparison.Ordinal))
                 if (value == null) HiddenExtensions.Remove(key[4..]); else HiddenExtensions.Add(key[4..]);
+        var answers = changes.Where(c => MyBrowser.NotifySites.IsRecord(c.Key, c.Value)).ToList();
+        if (answers.Count > 0)
+        {
+            NotifySites = new(NotifySites);
+            foreach (var (key, value) in answers) NotifySites[key[MyBrowser.NotifySites.Key.Length..]] = value == "true";
+        }
         if (changes.Keys.Any(k => k.StartsWith("bm/", StringComparison.Ordinal) || k.StartsWith("bmo/", StringComparison.Ordinal))) ApplyBookmarks(changes);
     }
 

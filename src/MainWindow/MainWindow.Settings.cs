@@ -317,6 +317,11 @@ public sealed partial class MainWindow
         public Window Owner => w;
         public DialogHost Dialogs => w._dialogs;
         public Task<Microsoft.Web.WebView2.Core.CoreWebView2?> SiteDataViewAsync() => w.SiteDataViewAsync();
+        public async Task SetNotifySiteAsync(string origin, bool allowed)
+        {
+            var context = w.WindowContext;
+            if (await w.SiteDataViewAsync() is { } view) await NotifyPermission.ChangeAsync(context, view, origin, allowed);
+        }
         public nint Hwnd => w._hwnd;
         public IReadOnlyList<Site> MainApps => Apps.All.Where(s => !s.IsExtra).ToList();
         public IReadOnlyList<Site> ExtraApps => Apps.All.Where(s => s.IsExtra).ToList();

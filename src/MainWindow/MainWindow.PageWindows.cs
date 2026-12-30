@@ -198,7 +198,7 @@ public sealed partial class MainWindow
         cw.ContainsFullScreenElementChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (!window.IsClosed) window.SetFullScreen(cw.ContainsFullScreenElement); });
         cw.DocumentTitleChanged += (_, _) => window.ShowTitle(cw.Source, cw.DocumentTitle);
         cw.SourceChanged += (_, _) => window.ShowTitle(cw.Source, cw.DocumentTitle);
-        ScriptDialogs.Attach(cw, () => window.IsClosed ? null : window.Dialogs, window.Reveal);
+        ScriptDialogs.Attach(cw, window.View.Context, () => window.IsClosed ? null : window.Dialogs, window.Reveal);
         var context = window.View.Context;
         WireDownloads(cw, context, null, () => window.IsClosed ? 0 : window.Hwnd); // not from the opener window: it may be closed
         WirePageWindowNotifications(window, cw);
