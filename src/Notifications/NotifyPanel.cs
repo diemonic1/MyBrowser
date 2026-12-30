@@ -202,6 +202,7 @@ public sealed class NotifyPanel : Grid
         _list.Children.Clear();
         var items = _notifier.History;
         _clear.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _empty.Text = Session.Ui.NotifyHistory ? L.T("notifications.empty") : L.T("notifications.history_off");
         if (items.Count == 0) { _list.Children.Add(_empty); return; }
         foreach (var r in items) _list.Children.Add(Row(r));
     }

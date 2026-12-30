@@ -7,7 +7,7 @@ namespace MyBrowser.Next;
 /// <summary>
 /// Site notifications (like Notifier of the WPF version): notification windows (ToastWindow) stacked at the bottom right corner of the primary
 /// monitor, sound, and a history of the last 10 (the bell button on the sidebar). In "do not disturb" mode windows and sound
-/// are not shown, but notifications go to the history.
+/// are not shown, but notifications go to the history. The history can be turned off (<see cref="UiSettings.NotifyHistory"/>).
 /// </summary>
 public sealed class Notifier
 {
@@ -58,10 +58,14 @@ public sealed class Notifier
     /// <summary>New notification: into the history, and unless "do not disturb", on screen with sound.</summary>
     public void Show(NotificationRecord record, ImageSource? appIcon, Action onClick)
     {
-        record.AppIcon = appIcon;
-        History.Insert(0, record);
-        while (History.Count > HistorySize) History.RemoveAt(History.Count - 1);
-        HistoryChanged?.Invoke();
+        if (_settings().NotifyHistory)
+        {
+            record.AppIcon = appIcon;
+            if (record.Key != null && History.FirstOrDefault(r => r.Key == record.Key) is { } previous) History.Remove(previous);
+            History.Insert(0, record);
+            while (History.Count > HistorySize) History.RemoveAt(History.Count - 1);
+            HistoryChanged?.Invoke();
+        }
         ShowToast(record, appIcon, onClick);
     }
 

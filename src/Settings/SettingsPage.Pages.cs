@@ -630,7 +630,51 @@ public sealed partial class SettingsPage
             clear.IsHitTestVisible = false;
             clear.Opacity = 0.5;
         };
+        Switch(L.T("settings.notifications.keep_history"), L.T("settings.notifications.keep_history_hint"),
+            s.NotifyHistory, v => s.NotifyHistory = v);
         Row(L.T("settings.notifications.history"), L.T("settings.notifications.history_hint"), clear, L.T("common.clear"));
+
+        Group(L.T("settings.notifications.sites_group"));
+        if (_notifySites is not { Count: > 0 } sites) Note(L.T("settings.notifications.sites_none"));
+        else
+        {
+            Note(L.T("settings.notifications.sites_note"));
+            foreach (var (origin, allowed) in sites)
+                Chips(UrlUtil.SiteName(origin), "", allowed, v => SetNotifySite(origin, v),
+                    (true, L.T("settings.notifications.site_allowed")), (false, L.T("settings.notifications.site_blocked")));
+        }
+        LoadNotifySites();
+    }
+
+    /// <summary>Sites with a saved answer about notifications; the engine gives them later than the page is built.</summary>
+    private List<(string Origin, bool Allowed)>? _notifySites;
+    private bool _notifySitesLoading;
+
+    /// <summary>Reads the list again and redraws the page only if it changed, otherwise every redraw would cause another.</summary>
+    private async void LoadNotifySites()
+    {
+        if (_notifySitesLoading || Host == null) return;
+        _notifySitesLoading = true;
+        try
+        {
+            if (await Host.SiteDataViewAsync() is not { } view) return;
+            var sites = await NotifyPermission.LoadAsync(view);
+            if (_notifySites != null ? sites.SequenceEqual(_notifySites) : sites.Count == 0) return;
+            _notifySites = sites;
+            Rebuild();
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        finally { _notifySitesLoading = false; }
+    }
+
+    private async void SetNotifySite(string origin, bool allowed)
+    {
+        try
+        {
+            if (Host != null && await Host.SiteDataViewAsync() is { } view) await NotifyPermission.SetAsync(view, origin, allowed);
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        LoadNotifySites(); // shows what the engine really saved
     }
 
     // ───────────────────────────── Bookmarks ─────────────────────────────

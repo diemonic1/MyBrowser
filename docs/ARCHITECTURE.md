@@ -155,6 +155,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Notifications/NotifyPanel.cs` | Bell card: "Do not disturb" status, buttons, history |
 | `src/System/TrayIcon.cs` | Tray icon on Shell_NotifyIcon and an invisible window (no WinForms); the menu is the system `TrackPopupMenu`; the red dot is drawn in pixels |
 | `src/Notifications/NotifyScripts.cs`, `src/Notifications/ScreenShare.cs` | Script replacing the Notification API for apps (copy of the WPF version); detection of screen sharing |
+| `src/Notifications/NotifyPermission.cs`, `src/Pages/SiteSignIn.cs`, `src/Dialogs/DialogHost.SignIn.cs` | Our questions instead of the engine's: may a site send notifications, name and password by HTTP (item 85) |
 | `src/MainWindow/MainWindow.Notifications.cs` | Bell, "Do not disturb", handling notifications of apps and tabs, counter-based notification, closing to tray |
 | `src/App.xaml(.cs)` | Palette of the WPF version, tooltip style; startup (copying data → `Session` → window → panel → profile), `SwitchProfileAsync`, `ExitApp` |
 | `src/System/NextStore.cs` | One-time backup of the WPF version's data on the first launch of the new one (`MyBrowser.backup-wpf`) |
@@ -1001,6 +1002,15 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - The page works in WebView2, the choice is saved in the folder's `Local State` (`browser.enabled_labs_experiments`) and works from the next engine start. So flags are per profile and are not kept in incognito.
     - **Its "Restart" button does nothing**, so settings have our own ("Browser features", `FlagsRow`). `edge://version` does not open at all.
     - `chrome.webview` does not exist on this page: our page scripts and script shortcuts do not work there.
+
+85. **Every notification goes through `Notifier`; the engine's questions are ours.**
+    - Tabs, page windows and extension pages: `OnPageNotification` → `PostNotification` picks the history (the open profile's, another profile's, none for incognito). Extension notifications go there too; an update replaces the previous one by `NotificationRecord.Key`.
+    - The engine's `NotificationReceived` covers only ordinary notifications. `registration.showNotification` called by a page is turned into an ordinary one (`NotifyScripts.Persistent`); what a service worker shows by itself cannot be caught.
+    - `UiSettings.NotifyHistory` off: `Notifier.Show` and `ClosedNotifications.Add` do not remember.
+    - **Permission** (`NotifyPermission`): the engine keeps the answer in its profile. Its own question saved "Block" forever and there was no place to change it (`edge://settings` opens our settings), so Google Calendar said "notifications are blocked by your browser".
+      A question closed without an answer is `Deny` with `SavesInProfile = false`; `Default` would show the engine's question. Settings read and change the list through `CoreWebView2Profile`.
+    - **Sign-in by HTTP** (`SiteSignIn`, 401/407): with neither name nor password in `Response` the engine shows its own window, so an empty form is not sent.
+    - **`alert()` stays a dialog** (the user's decision): it stops the page until answered, and turning it into a notification could lose an important message. Google Calendar reminds by `alert()` when "Alerts" is chosen in its settings, and by a notification with "Desktop notifications".
 
 ## What remains different from the WPF version
 

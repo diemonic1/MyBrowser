@@ -916,8 +916,9 @@ public sealed partial class MainWindow
             {
                 SiteId = "ext:" + extId, App = e != null ? ExtensionsHub.DisplayName(e) : L.T("extensions.extension"),
                 Title = title, Body = message, Avatar = iconDataUrl is { Length: < 300_000 } ? iconDataUrl : null, TimeUtc = DateTime.UtcNow,
+                Key = extId + "\n" + id,
             };
-            w._notifier.ShowToast(record, e != null ? ExtensionsHub.Icon(e) : null, click);
+            if (!owner.IsClosed) PostNotification(owner, record, e != null ? ExtensionsHub.Icon(e) : null, click);
         }
 
         public void CloseNotification(string extId, string id) { /* the notification window goes away by itself */ }

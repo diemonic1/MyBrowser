@@ -173,6 +173,7 @@ public sealed class ExtensionPage : Grid
             var cw = _view.CoreWebView2;
             if (Context.IsIncognito) ScriptDialogs.Attach(cw, () => MainWindow.DialogsFor(Context), () => MainWindow.RevealFor(Context));
             else ScriptDialogs.Attach(cw); // alert/confirm of the extension page: in the program's dialog, not Chromium's
+            MainWindow.WireExtensionNotifications(cw, Context, ExtensionId);
             cw.WindowCloseRequested += (_, _) => Close();
             cw.DocumentTitleChanged += (_, _) =>
             {

@@ -143,6 +143,7 @@ public static class BackgroundProfiles
                     cw.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
                     var siteId = sc.Id;
                     cw.WebMessageReceived += (_, e) => OnMessage(siteId, e);
+                    cw.NotificationReceived += (_, e) => OnEngineNotification(siteId, e);
                     // While the page loads and a bit after, no notifications: those are old messages.
                     _quietUntil[siteId] = DateTime.MaxValue;
                     cw.NavigationStarting += (_, _) => _quietUntil[siteId] = DateTime.MaxValue;
@@ -173,26 +174,38 @@ public static class BackgroundProfiles
             if (_stopped) return;
             string? message;
             try { message = e.TryGetWebMessageAsString(); } catch { return; }
-            if (message == null || !message.StartsWith("notify|") || !_apps.TryGetValue(siteId, out var app)) return;
-            if (_quietUntil.TryGetValue(siteId, out var quiet) && DateTime.UtcNow < quiet) return;
+            if (message == null || !message.StartsWith("notify|")) return;
             try
             {
                 using var doc = JsonDocument.Parse(message[7..]);
                 var root = doc.RootElement;
                 var icon = root.TryGetProperty("icon", out var i) ? i.GetString() : null;
-                var record = new NotificationRecord
-                {
-                    SiteId = siteId,
-                    App = app.Name,
-                    Title = root.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "",
-                    Body = root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "",
-                    Avatar = icon is { Length: > 0 and < 300_000 } ? icon : null,
-                    TimeUtc = DateTime.UtcNow,
-                };
-                ClosedNotifications.Add(Profile.Id, record);
-                Notified?.Invoke(Profile, record, app.Icon, siteId);
+                Post(siteId, root.TryGetProperty("title", out var t) ? t.GetString() : null, root.TryGetProperty("body", out var b) ? b.GetString() : null,
+                    icon is { Length: > 0 and < 300_000 } ? icon : null);
             }
             catch (Exception ex) { Journal.Log(ex); }
+        }
+
+        /// <summary>What bypassed the replaced Notification API (a frame): otherwise the engine shows a Windows notification.</summary>
+        private async void OnEngineNotification(string siteId, CoreWebView2NotificationReceivedEventArgs e)
+        {
+            e.Handled = true;
+            try
+            {
+                var n = e.Notification;
+                var (title, body) = (n.Title, n.Body);
+                Post(siteId, title, body, await MainWindow.LoadAvatarAsync(n.IconUri));
+            }
+            catch (Exception ex) { Journal.Log(ex); }
+        }
+
+        private void Post(string siteId, string? title, string? body, string? avatar)
+        {
+            if (_stopped || !_apps.TryGetValue(siteId, out var app)) return;
+            if (_quietUntil.TryGetValue(siteId, out var quiet) && DateTime.UtcNow < quiet) return;
+            var record = new NotificationRecord { SiteId = siteId, App = app.Name, Title = title ?? "", Body = body ?? "", Avatar = avatar, TimeUtc = DateTime.UtcNow };
+            ClosedNotifications.Add(Profile.Id, record);
+            Notified?.Invoke(Profile, record, app.Icon, siteId);
         }
 
         /// <summary>Closes pages; the engine shuts down by itself, opening this profile waits for it (<see cref="EngineHosts"/>).</summary>

@@ -411,6 +411,7 @@ internal static class ClosedNotifications
 
     public static void Add(string profileId, NotificationRecord record)
     {
+        if (!Session.Ui.NotifyHistory) return;
         record.ShrinkAvatar();
         if (!Pending.TryGetValue(profileId, out var list)) Pending[profileId] = list = new();
         list.Insert(0, record);

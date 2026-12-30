@@ -287,51 +287,90 @@ public sealed partial class MainWindow
         if (tab == null) return;
         cw.NavigationStarting += (_, _) => tab.NotifyQuietUntilUtc = DateTime.MaxValue;
         cw.NavigationCompleted += (_, _) => tab.NotifyQuietUntilUtc = DateTime.UtcNow + Notifier.StartupQuiet;
-        cw.NotificationReceived += (_, e) => Host(tab).OnTabNotification(tab, e);
+        cw.NotificationReceived += (_, e) => OnPageNotification(tab.Context, e, () => tab.NotifyQuietUntilUtc, () => tab.Icon.Source, () =>
+        {
+            var w = Host(tab);
+            w.BringToFront();
+            if (w._strip.Tabs.Contains(tab)) w.Activate(tab);
+        });
+        _ = AddPersistentNotificationsAsync(cw);
     }
 
-    private async void OnTabNotification(BrowserTab tab, CoreWebView2NotificationReceivedEventArgs e)
+    private static async Task AddPersistentNotificationsAsync(CoreWebView2 cw)
+    {
+        try { await cw.AddScriptToExecuteOnDocumentCreatedAsync(NotifyScripts.Persistent); }
+        catch { /* the page was closed */ }
+    }
+
+    /// <summary>Notifications of a window opened by a site: without this the engine shows a Windows one, and it stays in the notification center.</summary>
+    private static void WirePageWindowNotifications(PageWindow window, CoreWebView2 cw)
+    {
+        var quietUntil = DateTime.MaxValue;
+        cw.NavigationStarting += (_, _) => quietUntil = DateTime.MaxValue;
+        cw.NavigationCompleted += (_, _) => quietUntil = DateTime.UtcNow + Notifier.StartupQuiet;
+        cw.NotificationReceived += (_, e) => OnPageNotification(window.View.Context, e, () => quietUntil, () => null, () => { if (!window.IsClosed) Native.ForceForeground(window.Hwnd); });
+        _ = AddPersistentNotificationsAsync(cw);
+    }
+
+    /// <summary>Notifications of an extension's own page (popup, side panel, window).</summary>
+    internal static void WireExtensionNotifications(CoreWebView2 cw, TabContext context, string extId) =>
+        cw.NotificationReceived += (_, e) =>
+        {
+            var entry = ExtensionLibrary.Find(extId);
+            OnPageNotification(context, e, () => DateTime.MinValue, () => entry != null ? ExtensionsHub.Icon(entry) : null, () => { },
+                entry != null ? ExtensionsHub.DisplayName(entry) : L.T("extensions.extension"), "ext:" + extId);
+        };
+
+    /// <summary>The engine's notification of any page that is not an app: into our window and the history of the page's owner.</summary>
+    private static async void OnPageNotification(TabContext context, CoreWebView2NotificationReceivedEventArgs e, Func<DateTime> quietUntil,
+        Func<ImageSource?> icon, Action open, string? app = null, string? siteId = null)
     {
         e.Handled = true; // our own notification window instead of the standard one
-        if (DateTime.UtcNow < tab.NotifyQuietUntilUtc) return; // old messages right after page load
-        var other = tab.Context.Other?.Profile;
-        if (other != null && BackgroundProfiles.Notifies(other.Id, e.SenderOrigin)) return;
+        if (DateTime.UtcNow < quietUntil()) return; // old messages right after page load
+        if (context.Other is { } other && BackgroundProfiles.Notifies(other.Profile.Id, e.SenderOrigin)) return;
         var deferral = e.GetDeferral();
         try
         {
             var n = e.Notification;
             var avatar = await LoadAvatarAsync(n.IconUri);
-            if (tab.Context.IsClosed) return; // the profile changed: notification history is already another one
+            if (context.IsClosed) return; // the profile changed: notification history is already another one
             var record = new NotificationRecord
             {
-                App = Uri.TryCreate(e.SenderOrigin, UriKind.Absolute, out var origin) ? origin.Host : e.SenderOrigin ?? "",
+                SiteId = siteId,
+                App = app ?? (Uri.TryCreate(e.SenderOrigin, UriKind.Absolute, out var origin) ? origin.Host : e.SenderOrigin ?? ""),
                 Title = n.Title ?? "",
                 Body = n.Body ?? "",
                 Avatar = avatar,
                 TimeUtc = DateTime.UtcNow,
             };
             n.ReportShown();
-            void Click()
+            PostNotification(context, record, icon(), () =>
             {
                 try { n.ReportClicked(); } catch { /* the page is closed */ }
-                var w = Host(tab);
-                w.BringToFront();
-                if (w._strip.Tabs.Contains(tab)) w.Activate(tab);
-            }
-            // Notification history is the open profile's: pages of other owners do not write to it, another profile has its own.
-            if (tab.Context.IsOpenProfile) _notifier.Show(record, tab.Icon.Source, Click);
-            else if (other == null) _notifier.ShowToast(record, tab.Icon.Source, Click);
-            else
-            {
-                ClosedNotifications.Add(other.Id, record);
-                _notifier.ShowToast(new NotificationRecord
-                {
-                    App = other.Name + " · " + record.App, Title = record.Title, Body = record.Body, Avatar = record.Avatar, TimeUtc = record.TimeUtc,
-                }, tab.Icon.Source, Click);
-            }
+                open();
+            });
         }
         catch (Exception ex) { Journal.Log(ex); /* the notification is optional */ }
         finally { deferral.Complete(); }
+    }
+
+    /// <summary>
+    /// Shows a notification of a page or an extension of this owner. The history is the open profile's: pages of other owners do not write to it,
+    /// another profile has its own, incognito has none.
+    /// </summary>
+    private static void PostNotification(TabContext context, NotificationRecord record, ImageSource? icon, Action click)
+    {
+        if (Primary?._notifier is not { } notifier) return;
+        if (context.IsOpenProfile) notifier.Show(record, icon, click);
+        else if (context.Other?.Profile is not { } other) notifier.ShowToast(record, icon, click);
+        else
+        {
+            ClosedNotifications.Add(other.Id, record);
+            notifier.ShowToast(new NotificationRecord
+            {
+                App = other.Name + " · " + record.App, Title = record.Title, Body = record.Body, Avatar = record.Avatar, TimeUtc = record.TimeUtc,
+            }, icon, click);
+        }
     }
 
     /// <summary>
@@ -369,7 +408,7 @@ public sealed partial class MainWindow
         finally { deferral.Complete(); }
     }
 
-    private static async Task<string?> LoadAvatarAsync(string? uri)
+    internal static async Task<string?> LoadAvatarAsync(string? uri)
     {
         if (string.IsNullOrEmpty(uri)) return null;
         if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return uri.Length < 300_000 ? uri : null;

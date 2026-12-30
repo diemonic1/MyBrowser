@@ -75,6 +75,31 @@ public static class NotifyScripts
         })();
         """;
 
+    /// <summary>
+    /// Tabs and page windows. A notification shown through the service worker registration does not reach the engine's NotificationReceived, so
+    /// it would go past our windows and history: it is turned into an ordinary one. Permission is the site's own, nothing is replaced without it.
+    /// What the worker shows by itself cannot be caught from the page.
+    /// </summary>
+    public const string Persistent = """
+        (function () {
+          try {
+            if (!window.ServiceWorkerRegistration || !window.Notification) return;
+            var proto = ServiceWorkerRegistration.prototype;
+            proto.showNotification = new Proxy(proto.showNotification, {
+              apply: function (original, self, args) {
+                if (Notification.permission !== 'granted') return Reflect.apply(original, self, args);
+                try {
+                  var options = Object.assign({}, args[1]);
+                  delete options.actions; // an ordinary notification has no buttons and throws because of them
+                  new Notification(args[0], options);
+                  return Promise.resolve();
+                } catch (e) { return Reflect.apply(original, self, args); }
+              }
+            });
+          } catch (e) {}
+        })();
+        """;
+
     public const string Notify = """
         (function () {
           if (window.top !== window || window.__myBrowserNotify) return;

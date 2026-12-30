@@ -201,8 +201,7 @@ public sealed partial class MainWindow
         ScriptDialogs.Attach(cw, () => window.IsClosed ? null : window.Dialogs, window.Reveal);
         var context = window.View.Context;
         WireDownloads(cw, context, null, () => window.IsClosed ? 0 : window.Hwnd); // not from the opener window: it may be closed
-        // The engine would show a Windows notification itself, with the site address, and it would stay in the notification center.
-        if (context.IsIncognito) cw.NotificationReceived += (_, e) => e.Handled = true;
+        WirePageWindowNotifications(window, cw);
         PageMenu.Attach(cw);
         AttachImageMenu(cw, context, () => window.View, address => (HostFor(context) ?? this).OpenUrl(address, context), () => HostFor(context) ?? this, fromApp: true);
         if (context.HasExtensions) AttachExtensionMenu(cw, context, () => window.EngineWindow);

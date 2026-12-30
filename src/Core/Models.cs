@@ -169,6 +169,10 @@ public sealed class NotificationRecord
     public string? Avatar { get; set; }
     public DateTime TimeUtc { get; set; }
 
+    /// <summary>What the notification updates (extensions change theirs, e.g. a progress): the previous one with the same key leaves the history.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Key { get; set; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public string TimeText => TimeUtc.ToLocalTime().Date == DateTime.Today
         ? L.Date(TimeUtc.ToLocalTime(), "HH:mm")
@@ -431,6 +435,8 @@ public sealed class UiSettings
 
     /// <summary>While the screen is being streamed or shared in a call, do not show or sound notifications.</summary>
     public bool QuietWhileSharing { get; set; } = true;
+    /// <summary>Remember shown notifications (the list under the bell). Off: new ones are only shown, what is already saved stays until cleared.</summary>
+    public bool NotifyHistory { get; set; } = true;
 
     /// <summary>Bookmarks in suggestions: both under the address bar and in the tablo search.</summary>
     public bool SuggestBookmarks { get; set; } = true;
@@ -817,6 +823,16 @@ public static class UrlUtil
         if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out var u)) return "";
         var h = u.Host;
         return h.StartsWith("www.") ? h[4..] : h;
+    }
+
+    /// <summary>
+    /// A site as named in our questions and settings: host, the port if it is not the usual one, and "http://" if the connection is not protected.
+    /// Unlike <see cref="HostOf"/> nothing is dropped: permissions and passwords belong to exactly this address.
+    /// </summary>
+    public static string SiteName(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Host.Length == 0) return url ?? "";
+        return (u.Scheme == "http" ? "http://" : "") + u.Host + (u.IsDefaultPort ? "" : ":" + u.Port);
     }
 
     private static readonly string[] LocalSuffixes = [".local", ".localhost", ".lan", ".home", ".internal", ".intranet", ".corp", ".arpa", ".test"];

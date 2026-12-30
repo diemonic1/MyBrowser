@@ -886,7 +886,9 @@ public sealed partial class MainWindow : Window
     {
         _sites = sites;
         _notifier.LoadHistory(Session.Data.Notifications ?? new());
-        foreach (var r in _notifier.History) r.AppIcon = FindSite(r.SiteId)?.Icon;
+        foreach (var r in _notifier.History) r.AppIcon = r.SiteId?.StartsWith("ext:") == true
+            ? ExtensionLibrary.Find(r.SiteId[4..]) is { } extension ? ExtensionsHub.Icon(extension) : null
+            : FindSite(r.SiteId)?.Icon;
         RebuildSidebar();
     }
 
