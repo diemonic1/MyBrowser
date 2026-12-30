@@ -155,6 +155,7 @@
   "main_window.menu_close_window": "Close window",
   "main_window.menu_exit": "Exit MyBrowser",
   "main_window.profile_tip": "Profile: {name}",
+  "main_window.full_screen_exit": "Press Esc or F11 to exit full screen",
   "main_window.profile_tip_single": "Profile: {name} (you can create profiles in Settings)",
   "main_window.profile_tip_sync": "{profile}. Sync: {status}",
   "page_window.back_to_tab": "Back to tab",

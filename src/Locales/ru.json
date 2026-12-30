@@ -155,6 +155,7 @@
   "main_window.menu_close_window": "Закрыть окно",
   "main_window.menu_exit": "Выйти из программы",
   "main_window.profile_tip": "Профиль: {name}",
+  "main_window.full_screen_exit": "Esc или F11 — выйти из полноэкранного режима",
   "main_window.profile_tip_single": "Профиль: {name} (профили создаются в настройках)",
   "main_window.profile_tip_sync": "{profile}. Синхронизация: {status}",
   "page_window.back_to_tab": "Вернуться на вкладку",

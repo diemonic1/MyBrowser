@@ -581,7 +581,7 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     If another tab is opened (including by a link from another program), `Activate` leaves fullscreen itself (`LeavePageFullScreen`): the page that
     asked for it is hidden, Esc will not reach it, and the new one would stay on the whole monitor without panels.
     **F11** (`ToggleFullScreen`, `_browserFullScreen`) uses the same layout but belongs to the window: it stays when tabs are switched and after a video leaves its own full screen. `_pageFullScreen` means "panels are
-    hidden" for either reason. Esc first closes the video, a dialog or a bookmark folder, and only then F11 mode (`EscapeFullScreen`). Site and app windows do not have F11.
+    hidden" for either reason. Esc first closes the video, a dialog or a bookmark folder, and only then F11 mode (`EscapeFullScreen`). The label "how to leave" shows for 2 seconds on F11 only (`MainWindow.FullScreen.cs`). Site and app windows do not have F11.
     **Careful with probes:** on 2026-12-23, shortly after running a probe with fullscreen windows (both methods, two monitors), Windows crashed into a blue screen
     (0x139, parameter 0xA). The link is not proven (crashes happened before too), the dump was not analyzed. Do not repeat such a probe without the user's consent.
 

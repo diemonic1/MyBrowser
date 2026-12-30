@@ -116,6 +116,8 @@ public sealed partial class MainWindow
         Grid.SetColumnSpan(_dragLayer, 2);
         Root.Children.Add(_dragLayer);
 
+        BuildFullScreenHint();
+
         _dialogs = new DialogHost();
         Grid.SetRowSpan(_dialogs, 4);
         Grid.SetColumnSpan(_dialogs, 2);

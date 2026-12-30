@@ -1921,6 +1921,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
+            HideFullScreenHint();
             _fullScreenGuard.Leave();
             foreach (var child in _hiddenByFullScreen) child.Visibility = Visibility.Visible;
             _hiddenByFullScreen.Clear();
@@ -1951,6 +1952,7 @@ public sealed partial class MainWindow : Window
         if (_pageFullScreen) { LeaveFullScreen(); return; }
         _browserFullScreen = true;
         UpdateFullScreen();
+        ShowFullScreenHint();
     }
 
     /// <summary>Back to the window, whatever the full screen was for.</summary>

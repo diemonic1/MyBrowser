@@ -155,6 +155,7 @@
   "main_window.menu_close_window": "Pencereyi kapat",
   "main_window.menu_exit": "MyBrowser’dan çık",
   "main_window.profile_tip": "Profil: {name}",
+  "main_window.full_screen_exit": "Tam ekrandan çıkmak için Esc veya F11’e basın",
   "main_window.profile_tip_single": "Profil: {name} (Ayarlar’dan profil oluşturabilirsiniz)",
   "main_window.profile_tip_sync": "{profile}. Eşitleme: {status}",
   "page_window.back_to_tab": "Sekmeye dön",
