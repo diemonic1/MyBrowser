@@ -591,6 +591,9 @@ public sealed class TabStrip : Grid
 
     private BrowserTab? _dragged;
 
+    /// <summary>The strip was hidden while tabs changed.</summary>
+    internal void Relayout() => Layout(animate: false);
+
     private void Layout(bool animate)
     {
         _tabWidth = WidthFor(_tabs.Count);

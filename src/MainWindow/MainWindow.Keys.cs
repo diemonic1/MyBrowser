@@ -173,7 +173,11 @@ public sealed partial class MainWindow
     {
         var cw = CurrentView?.CoreWebView2;
         var tabs = _strip.Tabs;
-        if (action is "address" or "bookmark" or "history" or "downloads") LeaveFullScreen(); // they show a part of the window hidden in full screen
+        if (action is "address" or "bookmark" or "history" or "downloads")
+        {
+            LeavePageFullScreen(); // they show a part of the window hidden in full screen
+            ShowPeek(byKey: true);
+        }
         switch (action)
         {
             case "fullscreen": ToggleFullScreen(); break;

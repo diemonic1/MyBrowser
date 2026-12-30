@@ -148,10 +148,11 @@ public sealed partial class MainWindow : Window
         Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
         BuildFrame();
+        BuildContent(); // below the bars: in full screen they slide out over the page
+        BuildPeek();
         BuildSidebar();
         BuildTitleBar();
         BuildToolbar();
-        BuildContent();
         BuildBookmarkBar();
         BuildOverlays(); // above the page: history and address bar suggestions
         BuildPageExtras();
@@ -1389,7 +1390,8 @@ public sealed partial class MainWindow : Window
         if (old != null && old != tab && !_closingTab) _ = TabPreview.CaptureAsync(old);
         // Full-screen video stayed on the previous page: otherwise the new one would hang without panels, and Esc would go to it, not the video.
         if (old != tab) LeavePageFullScreen();
-        if (_pageFullScreen) focusAddress = false; // by F11 it stays, and the bar is hidden
+        if (_pageFullScreen && focusAddress) ShowPeek(byKey: true); // by F11 it stays: the address bar slides out
+        if (_pageFullScreen && !_peek) focusAddress = false;
         _active = tab;
         ShowDevice(null); // an own tab was opened — the strip shows own ones again
         CloseOverlays(); // moved to another page — panels above the page are no longer needed
@@ -1556,7 +1558,6 @@ public sealed partial class MainWindow : Window
 
     private void FocusAddress()
     {
-        if (_address.ActualWidth == 0) Root.UpdateLayout(); // just left full screen
         TakeAddressFocus();
         _address.SelectAll();
     }
@@ -1899,7 +1900,7 @@ public sealed partial class MainWindow : Window
         if (view != (on ? CurrentView : _fullScreenView)) return;
         if (on == (_fullScreenView != null)) return;
         _fullScreenView = on ? view : null;
-        if (!on) _pageLeftFullScreen = DateTime.UtcNow;
+        if (on) HidePeek(animate: false); else _pageLeftFullScreen = DateTime.UtcNow;
         UpdateFullScreen();
     }
 
@@ -1922,6 +1923,10 @@ public sealed partial class MainWindow : Window
         else
         {
             HideFullScreenHint();
+            WatchPeek(false);
+            _peekVersion++; // a hiding panel must not collapse the bars that are coming back
+            _peekBack.Visibility = Visibility.Collapsed;
+            foreach (var part in PeekParts) Motion.SetTranslation(part, default);
             _fullScreenGuard.Leave();
             foreach (var child in _hiddenByFullScreen) child.Visibility = Visibility.Visible;
             _hiddenByFullScreen.Clear();
@@ -1953,6 +1958,7 @@ public sealed partial class MainWindow : Window
         _browserFullScreen = true;
         UpdateFullScreen();
         ShowFullScreenHint();
+        WatchPeek(true);
     }
 
     /// <summary>Back to the window, whatever the full screen was for.</summary>
@@ -1963,18 +1969,19 @@ public sealed partial class MainWindow : Window
         UpdateFullScreen();
     }
 
-    /// <summary>Esc leaves F11 full screen, but first it belongs to a full-screen video, an open dialog or bookmark folder and a drag.</summary>
-    /// <returns>Left.</returns>
+    /// <summary>Esc leaves F11 full screen, but first it belongs to a full-screen video, an open dialog, card or bookmark folder and a drag.</summary>
+    /// <returns>The key is used.</returns>
     private bool EscapeFullScreen()
     {
         if (!_browserFullScreen || _fullScreenView != null || _drag != null || _panels.Count > 0 || _dialogs is { IsOpen: true }) return false;
         if (DateTime.UtcNow - _pageLeftFullScreen < TimeSpan.FromMilliseconds(500)) return false; // the same press has just closed the video
-        LeaveFullScreen();
+        if (CardOpen) CloseOverlays(); else LeaveFullScreen();
         return true;
     }
 
     private void ToggleMaximize()
     {
+        if (_pageFullScreen) { LeaveFullScreen(); return; }
         if (_presenter.State == OverlappedPresenterState.Maximized) _presenter.Restore();
         else _presenter.Maximize();
     }

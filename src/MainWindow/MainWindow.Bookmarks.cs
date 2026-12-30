@@ -253,7 +253,7 @@ public sealed partial class MainWindow
     /// <summary>When the bar is visible — by the setting: always, only on the start page or never.</summary>
     private void UpdateBookmarksBar()
     {
-        if (_bookmarksBar == null || _pageFullScreen) return; // bars are hidden in full screen; updated on exit
+        if (_bookmarksBar == null || _pageFullScreen && !_peek) return; // bars are hidden in full screen; updated on exit
         var show = !IsOther && _ui.BookmarksBar switch
         {
             BookmarksBarMode.Always => true,
