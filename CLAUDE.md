@@ -49,6 +49,6 @@ The user and the code use the same words; the full vocabulary is in the comment 
 - Keep all user data only in `Store.Dir` (%APPDATA%\MyBrowser: shared settings; profile data is in `profiles\<id>`) or `Store.WebDataDir` (%LOCALAPPDATA%\MyBrowser: the WebView2 profile). Then it gets into export/import by itself (`DataTransfer`). Caches go into the exclusion list `DataTransfer.SkipDirs`.
 - Do not launch the program directly from your own shell and do not close it forcibly: only through `release.ps1` / `--exit` (reasons are in `AGENTS.md`).
 - Having finished a change, commit and push, together with the built `publish/MyBrowser.exe` (rules are in `AGENTS.md`). Add anything new about how the program is built or what experiments revealed to `docs/ARCHITECTURE.md`: the user clears the context between sessions.
-- Publishing a release for self-update (`publish-release.ps1`): only at the user's direct request, with `-Notes` if the user wants a description; rules and how updating works: `docs/RELEASE.md`.
+- Publishing a release for self-update (`publish-release.ps1`): only at the user's direct request, with `-Notes` if the user wants a description (always in English); rules and how updating works: `docs/RELEASE.md`.
 
 @AGENTS.md
