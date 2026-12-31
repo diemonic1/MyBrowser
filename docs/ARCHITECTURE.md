@@ -1026,6 +1026,8 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - A found site opens in a tab (`ImageSearch.LeavesLens`). Everything during a sign-in stays in the panel: `accounts.youtube.com`, a company's sign-in site.
     - One panel per window, `ShowSide` closes the previous one. It takes room by the right margin of `_content`, not by a grid column: many layers span the two existing columns. It lies right above `_content`,
       so toolbar windows and dialogs open over it. Extensions' `chrome.sidePanel` used to cover the page, now it is placed the same way. The width is shared (`ExtSidePanelWidth`).
+    - It looks like a second page, not a window: no frame, up to the window edge. Lens has no title (the user's decision), its strip with the cross is painted with the background of the Google page (`PageBackground`); the cross is not put
+      over the page, the account picture is there. An extension's panel keeps its icon and name.
 
 ## What remains different from the WPF version
 

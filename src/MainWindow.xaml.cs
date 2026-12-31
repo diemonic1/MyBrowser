@@ -310,7 +310,7 @@ public sealed partial class MainWindow : Window
         if (_pageFullScreen) return; // panels are hidden; they get in place on leaving full screen
         var side = _ui.ShowSidebarPanel;
         _corner.Visibility = _sidebar.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
-        _contentBg.CornerRadius = _contentClip.CornerRadius = new CornerRadius(side ? 10 : 0, 0, 0, 0);
+        _contentBg.CornerRadius = _contentClip.CornerRadius = new CornerRadius(side ? 10 : 0, _side != null ? 10 : 0, 0, 0);
         var quick = _ui.ShowQuickButtons;
         if (_buttonsInTitle == !side && _quickHidden == !quick) return;
         _buttonsInTitle = !side;

@@ -250,7 +250,6 @@
   "translate.menu_other_language": "Translate to another language",
   "translate.menu_to_language": "Translate page to…",
   "translate.page_language": "page language",
-  "lens.title": "Google Lens",
   "lens.pick_hint": "Select an area of the page with the mouse. Esc to cancel",
   "lens.failed_title": "Couldn’t ask Google Lens",
   "lens.failed_text": "The shot failed or the page was closed. Try again.",

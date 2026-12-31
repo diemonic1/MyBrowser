@@ -111,6 +111,8 @@ public sealed class ExtensionPage : Grid, ISidePanel
         else
         {
             Width = 400;
+            _frame.BorderThickness = new Thickness(0);
+            _frame.CornerRadius = SidePanelParts.Corner;
             Children.Add(SidePanelParts.Grip(this, w => WidthDragged?.Invoke(w), () => WidthChosen?.Invoke()));
             var entry = ExtensionLibrary.Find(ExtensionId);
             _title.Text = entry != null ? ExtensionsHub.DisplayName(entry) : L.T("extensions.extension");

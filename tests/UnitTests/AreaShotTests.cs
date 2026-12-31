@@ -98,13 +98,31 @@ public class AreaShotTests
     [Theory]
     [InlineData(400, 1600, 400)]
     [InlineData(100, 1600, SidePanelLayout.MinWidth)]
-    [InlineData(5000, 1600, 1600 - SidePanelLayout.MinPageWidth - 2 * SidePanelLayout.Gap)]
+    [InlineData(5000, 1600, 1600 - SidePanelLayout.MinPageWidth - SidePanelLayout.Gap)]
     [InlineData(400, 300, SidePanelLayout.MinWidth)] // a tiny window
     [InlineData(double.NaN, 1600, SidePanelLayout.MinWidth)]
     public void Side_panel_leaves_room_for_the_page(double wanted, double area, double expected) => Assert.Equal(expected, SidePanelLayout.Width(wanted, area));
 
     [Fact]
-    public void Page_gives_up_the_panel_and_both_gaps() => Assert.Equal(400 + 2 * SidePanelLayout.Gap, SidePanelLayout.Taken(400));
+    public void Page_gives_up_the_panel_and_the_gap() => Assert.Equal(400 + SidePanelLayout.Gap, SidePanelLayout.Taken(400));
+
+    [Theory]
+    [InlineData("\"rgb(31, 33, 37)\"", 31, 33, 37, false)]
+    [InlineData("\"rgb(255, 255, 255)\"", 255, 255, 255, true)]
+    public void Panel_takes_the_page_color(string answer, byte r, byte g, byte b, bool light)
+    {
+        Assert.Equal((r, g, b), PageBackground.Parse(answer));
+        Assert.Equal(light, PageBackground.IsLight((r, g, b)));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("\"\"")]
+    [InlineData("\"rgba(0, 0, 0, 0.5)\"")]
+    [InlineData("\"rgb(300, 0, 0)\"")]
+    public void Without_a_solid_color_the_panel_keeps_its_own(string? answer) => Assert.Null(PageBackground.Parse(answer));
 
     private static async Task<byte[]> HalvesAsync(int width, int height)
     {

@@ -15,6 +15,8 @@ namespace MyBrowser.Next;
 internal sealed partial class LensPanel : Grid, ISidePanel
 {
     private readonly PageView _view;
+    private readonly Border _surface;
+    private readonly FontIcon _cross = new() { Glyph = "\uE8BB", FontFamily = Look.IconFont, FontSize = 10, Foreground = new SolidColorBrush(Look.Text) };
     private Task? _attached;
     private bool _closed;
 
@@ -31,13 +33,18 @@ internal sealed partial class LensPanel : Grid, ISidePanel
     {
         _view = new PageView(context);
         _wire = wire;
-        var icon = PageMenu.Picture("lens")?.Invoke();
-        Children.Add(new Border
-        {
-            Background = new SolidColorBrush(Color.FromArgb(255, 0x2A, 0x2A, 0x2A)), BorderBrush = new SolidColorBrush(Look.Line2),
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-            Child = SidePanelParts.WithHeader(icon, new TextBlock { Text = L.T("lens.title") }, _view, Close),
-        });
+        // No frame and no title: the page itself says it is Google. Only the cross is above it, on the page's own color.
+        var close = Look.Button(_cross, 30, 26, "", Close, Color.FromArgb(0x38, 0x80, 0x80, 0x80));
+        close.HorizontalAlignment = HorizontalAlignment.Right;
+        close.VerticalAlignment = VerticalAlignment.Center;
+        close.Margin = new Thickness(0, 0, 4, 0);
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.Children.Add(close);
+        SetRow(_view, 1);
+        root.Children.Add(_view);
+        Children.Add(_surface = new Border { Background = new SolidColorBrush(Look.ContentBg), CornerRadius = SidePanelParts.Corner, Child = root });
         Children.Add(SidePanelParts.Grip(this, w => WidthDragged?.Invoke(w), () => WidthChosen?.Invoke()));
     }
 
@@ -64,11 +71,25 @@ internal sealed partial class LensPanel : Grid, ISidePanel
             e.Cancel = true;
             Out(e.Uri);
         };
+        cw.DOMContentLoaded += (_, _) => _ = PaintAsync(cw);
+        cw.NavigationCompleted += (_, _) => _ = PaintAsync(cw);
         cw.NewWindowRequested += (_, e) =>
         {
             e.Handled = true;
             Out(e.Uri);
         };
+    }
+
+    /// <summary>The strip with the cross takes the color of the page: light or dark, as in the Google account.</summary>
+    private async Task PaintAsync(CoreWebView2 cw)
+    {
+        try
+        {
+            if (PageBackground.Parse(await cw.ExecuteScriptAsync(PageBackground.Script)) is not { } c || _closed) return;
+            _surface.Background = new SolidColorBrush(Color.FromArgb(255, c.R, c.G, c.B));
+            _cross.Foreground = new SolidColorBrush(PageBackground.IsLight(c) ? Color.FromArgb(255, 0x3C, 0x40, 0x43) : Look.Text);
+        }
+        catch (Exception ex) { if (!_closed) Journal.Log(ex); }
     }
 
     private void Out(string url)

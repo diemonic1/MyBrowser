@@ -21,6 +21,9 @@ internal interface ISidePanel
 /// <summary>Parts common to all panels on the right.</summary>
 internal static class SidePanelParts
 {
+    /// <summary>The panel reaches the window edge and the bottom, like the page: only the corner at the top left is rounded.</summary>
+    public static readonly CornerRadius Corner = new(10, 0, 0, 0);
+
     /// <summary>The left edge the width is changed by.</summary>
     public static CursorGrid Grip(FrameworkElement panel, Action<double> dragged, Action chosen)
     {
@@ -34,7 +37,7 @@ internal static class SidePanelParts
         return grip;
     }
 
-    /// <summary>Icon, title and the close button above the page.</summary>
+    /// <summary>Icon, title and the close button above the page (an extension's panel: otherwise it is unclear whose it is).</summary>
     public static Grid WithHeader(FrameworkElement? icon, TextBlock title, FrameworkElement page, Action close)
     {
         var header = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };

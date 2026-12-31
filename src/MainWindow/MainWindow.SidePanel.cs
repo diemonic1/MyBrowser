@@ -20,7 +20,6 @@ public sealed partial class MainWindow
         _side = panel;
         panel.HorizontalAlignment = HorizontalAlignment.Right;
         panel.VerticalAlignment = VerticalAlignment.Stretch;
-        panel.Margin = new Thickness(0, 0, SidePanelLayout.Gap, SidePanelLayout.Gap);
         Grid.SetRow(panel, 3);
         Grid.SetColumn(panel, 1);
         panel.WidthDragged += PlaceSide;
@@ -53,7 +52,11 @@ public sealed partial class MainWindow
             _side.Width = SidePanelLayout.Width(wanted, Root.ActualWidth - Root.ColumnDefinitions[0].ActualWidth);
             if (!_pageFullScreen) taken = SidePanelLayout.Taken(_side.Width);
         }
-        if (_content.Margin.Right != taken) _content.Margin = new Thickness(0, 0, taken, 0);
+        if (_content.Margin.Right == taken) return;
+        _content.Margin = new Thickness(0, 0, taken, 0);
+        // The page is rounded on the side of the panel too, as at the sidebar.
+        var corner = _contentClip.CornerRadius;
+        _contentBg.CornerRadius = _contentClip.CornerRadius = new CornerRadius(corner.TopLeft, taken > 0 ? 10 : 0, 0, 0);
     }
 
     // ───────────────────────────── Google Lens ─────────────────────────────
