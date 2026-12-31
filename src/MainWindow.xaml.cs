@@ -58,6 +58,8 @@ public sealed partial class MainWindow : Window
         HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
     };
     private Border _addressFrame = null!;
+    private FocusWave _addressWave = null!;
+    private bool _windowActive;
     private Grid _addressInner = null!;
     private TextBlock _addressTitle = null!;
     private LinkStatus _linkStatus = null!;
@@ -119,7 +121,9 @@ public sealed partial class MainWindow : Window
         };
         Activated += (_, e) =>
         {
-            if (e.WindowActivationState != WindowActivationState.Deactivated)
+            _windowActive = e.WindowActivationState != WindowActivationState.Deactivated;
+            UpdateAddressWave();
+            if (_windowActive)
             {
                 _lastActive = this;
                 if (IsRegular) _lastRegular = this;
@@ -416,6 +420,7 @@ public sealed partial class MainWindow : Window
             if (!_addressAllowed) { RejectAddressFocus(); return; }
             ShowAddress();
             UpdateSearchButtonsVisibility();
+            UpdateAddressWave();
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
                 if (AddressFocused) _address.SelectAll(); // focus already left — nothing to select
@@ -428,6 +433,7 @@ public sealed partial class MainWindow : Window
             if (!AddressTyped) ShowAddress();
             else UpdateAddressTitle();
             UpdateSearchButtonsVisibility();
+            UpdateAddressWave();
         };
         _address.TextChanged += (_, _) =>
         {
@@ -446,7 +452,12 @@ public sealed partial class MainWindow : Window
         };
         inner.Children.Add(_addressTitle);
         inner.SizeChanged += (_, _) => UpdateAddressTitle();
-        frame.Child = inner;
+        var waveHost = new Border();
+        _addressWave = new FocusWave(waveHost, frame.CornerRadius.TopLeft);
+        var layers = new Grid();
+        layers.Children.Add(waveHost);
+        layers.Children.Add(inner);
+        frame.Child = layers;
         bar.Children.Add(frame);
         BuildTranslateButton(bar);
         BuildExtensionsBar(bar);
@@ -1679,6 +1690,9 @@ public sealed partial class MainWindow : Window
         CopyText(text, incognito: true);
         return true;
     }
+
+    /// <summary>The light wave runs only while the cursor is in the bar of the window in front.</summary>
+    private void UpdateAddressWave() => _addressWave?.Set(_windowActive && AddressFocused);
 
     private bool AddressFocused => _address.FocusState != FocusState.Unfocused;
 

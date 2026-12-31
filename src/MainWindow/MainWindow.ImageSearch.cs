@@ -281,7 +281,7 @@ public sealed partial class MainWindow
 
         void Add(string label, Action<MainWindow> open)
         {
-            var item = PageMenu.Item(cw, label, CoreWebView2ContextMenuItemKind.Command);
+            var item = PageMenu.Item(cw, label, CoreWebView2ContextMenuItemKind.Command, () => IncognitoMask.Line(16, Look.Text));
             item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() =>
             {
                 try { open(window()); }

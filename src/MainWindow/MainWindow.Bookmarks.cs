@@ -120,13 +120,13 @@ public sealed partial class MainWindow
         // The star — in the address bar, after the search buttons.
         _starGlyph = new FontIcon { Glyph = "", FontFamily = Look.IconFont, FontSize = 14, Foreground = new SolidColorBrush(Look.Muted),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        _star = Look.Button(_starGlyph, 30, 26, "", ToggleBookmark);
+        _star = Look.Button(_starGlyph, 30, 26, "", ClickStar);
         _star.VerticalAlignment = VerticalAlignment.Center;
         _star.Visibility = Visibility.Collapsed;
         Grid.SetColumn(_star, 2);
         _addressInner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _addressInner.Children.Add(_star);
-        Hint.Attach(_star, () => Session.Bookmarks.FindByUrl(_active?.Url) != null ? L.T("bookmarks.edit_tip") : L.T("bookmarks.add_tip"),
+        Hint.Attach(_star, () => Session.Bookmarks.FindByUrl(_active?.Url) != null ? L.T("bookmarks.saved_tip") : L.T("bookmarks.add_tip"),
             this, () => HintSide.Below);
 
         InitBookmarkPanels();
@@ -419,7 +419,27 @@ public sealed partial class MainWindow
         _starGlyph.Foreground = new SolidColorBrush(saved ? Look.Accent : Look.Muted);
     }
 
-    /// <summary>The star and Ctrl+D: adds the open page to the bookmarks bar, and for an added one lets edit or delete it.</summary>
+    /// <summary>The star: adds the open page, and for an added one opens a menu: add once more or remove.</summary>
+    private void ClickStar()
+    {
+        if (IsOther || _active is not { } tab || !IsBookmarkable(tab.Url)) return;
+        // The menu is about the page it was opened on, even if the tab goes elsewhere meanwhile.
+        var (url, title) = (tab.Url, PageTitle(tab));
+        if (Session.Bookmarks.FindByUrl(url) == null)
+        {
+            ToggleBookmark();
+            return;
+        }
+        CloseBookmarkPanels();
+        Hint.HideNow();
+        Look.Menu(
+        [
+            new(L.T("bookmarks.add_again"), false, () => AddPageBookmark(tab, url, title)) { Glyph = "\uE710" },
+            new(L.T("bookmarks.remove_page"), false, () => Session.Bookmarks.RemoveByUrl(url)) { Glyph = "\uE74D" },
+        ]).ShowAt(_star, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight });
+    }
+
+    /// <summary>Ctrl+D (and the star of a page not added yet): adds the open page to the bookmarks bar, and for an added one lets edit or delete it.</summary>
     private void ToggleBookmark()
     {
         if (IsOther || _active == null || !IsBookmarkable(_active.Url)) return;
@@ -429,10 +449,17 @@ public sealed partial class MainWindow
             EditBookmark(existing);
             return;
         }
-        var title = _active.View.CoreWebView2?.DocumentTitle ?? _active.Title;
+        AddPageBookmark(_active, url, PageTitle(_active));
+    }
+
+    private static string PageTitle(BrowserTab tab) => tab.View.CoreWebView2?.DocumentTitle ?? tab.Title;
+
+    /// <summary>A bookmark for a page at the end of the bookmarks bar.</summary>
+    private void AddPageBookmark(BrowserTab tab, string url, string title)
+    {
         Session.Bookmarks.Bar.Add(BookmarkNode.Link(string.IsNullOrWhiteSpace(title) ? UrlUtil.HostOf(url) : title.Trim(), url));
         Session.Bookmarks.Save();
-        _ = SavePageIconAsync(_active, url, WindowContext);
+        if (tab.Url == url) _ = SavePageIconAsync(tab, url, WindowContext);
         // The star lights up at once (Changed), and the bookmark appears on the bar if the bar is visible; otherwise a short feedback.
         Motion.Scale(_starGlyph, 1.35f, Motion.PressIn, () => Motion.Scale(_starGlyph, 1f, Motion.PressOut));
     }

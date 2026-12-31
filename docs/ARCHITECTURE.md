@@ -28,6 +28,7 @@ If something flickers and you are tempted to bolt on a snapshot, a backdrop or a
 
 - Every action gets a visible reaction (hover, press, opening, dragging).
 - Animations are fast: hover 60–100 ms, appearance 120–180 ms, disappearance 80–120 ms, nothing longer than 250 ms; curve "quick start, soft end".
+  The exception is the background wave of the address bar (`FocusWave`, at the user's request): it is not a reaction and nothing waits for it.
 - Animations go through composition (`Motion.cs`) so they do not stutter when the UI thread is busy; do not block the UI thread (files, network, icons are asynchronous).
 - An animation can be interrupted and reversed from where it currently is.
 
@@ -216,7 +217,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Pages/PageGlass.cs` | Blur of a web page under a card: panes in the page's own composition tree (item 82) |
 | `src/Look/PanelShadow.cs` | Shadow of panels inside the window, done the same way as for the edge panel (sprite with a mask) |
 | `src/Icons/TabIcons.cs` (`Icons`) | Site icons in the profile's files (`tab-icons/<host>.png`); `Icons` is the cache for lists (suggestions, history) |
-| `src/MainWindow/MainWindow.Bookmarks.cs` | Bookmarks bar (buttons are not recreated, the overflow goes into "»"), the star, menu, editing/adding, dragging an address from outside, auto-import on schedule, import/export (WinRT file windows `FileOpenPicker`/`FileSavePicker` via `InitializeWithWindow`) |
+| `src/MainWindow/MainWindow.Bookmarks.cs` | Bookmarks bar (buttons are not recreated, the overflow goes into "»"), the star (for a saved page: a menu "add once more / remove", removing takes all bookmarks with this address; editing is Ctrl+D), menu, editing/adding, dragging an address from outside, auto-import on schedule, import/export (WinRT file windows `FileOpenPicker`/`FileSavePicker` via `InitializeWithWindow`) |
 | `src/MainWindow/MainWindow.BookmarkPanels.cs` | Folder windows are cards on the `_folderLayer` layer over the page (not separate windows); dragging bookmarks by pointer with capture, a copy on `_dragLayer`; `BuildTopLayers` (the copy layer and `DialogHost`) |
 | `src/Profiles/SyncHub.cs`, `src/MainWindow/MainWindow.SyncStatus.cs`, `src/MainWindow/MainWindow.DeviceTabs.cs`, `src/Settings/SettingsPage.Sync.cs` | Sync between devices: rhythm and access to program data (`SyncHost`), the icon with a window on the sidebar, tabs of other devices, settings section |
 | `src/Pages/EngineWindows.cs` | Guard against windows the engine opens by itself (`about:blank` on the taskbar): hides empty ones, logs the culprit (item 33) |
@@ -226,6 +227,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Dialogs/DialogHost.cs` | Own question windows (dimming + card): `Info`, `Choose`, `Bookmark`, `Custom`, instead of MessageBox |
 | `src/Look/Hint.cs` | Own tooltips: a separate click-through window |
 | `src/Look/Motion.cs` | Fast composition animations (hover, press, appearance) |
+| `src/Look/FocusWave.cs` | A barely visible light wave along the address bar while the cursor is in it; stands still when the window is not in front or "Animation effects" is off in Windows |
 | `src/MainWindow/MainWindow.Screenshot.cs`, `src/Core/PageShot.cs`, `src/Dialogs/DialogHost.Screenshot.cs` | Screenshot of the whole page without scrolling: page menu item, capture of the whole page and stitching, window with the shot (item 58) |
 | `src/MainWindow/MainWindow.SidePanel.cs`, `src/Pages/SidePanel.cs`, `src/Core/SidePanelLayout.cs` | The panel on the right (Google Lens or an extension's): its place, width, the room it takes from the page (item 86) |
 | `src/Pages/LensPanel.cs`, `src/Pages/AreaPicker.cs`, `src/Core/AreaShot.cs` | "Ask Google Lens": selecting an area, its shot, Lens in the panel on the right (item 86) |

@@ -52,6 +52,17 @@ public class BookmarkTests
     }
 
     [Fact]
+    public void Removing_a_page_takes_all_its_bookmarks_from_every_folder()
+    {
+        var store = Open();
+        store.Replace([BookmarkNode.Link("a", "https://a.ru/x"), BookmarkNode.Folder("F", [BookmarkNode.Link("again", "https://A.ru/x/#top"), BookmarkNode.Link("c", "https://a.ru/y")])]);
+        Assert.Equal(2, store.RemoveByUrl("https://a.ru/x"));
+        Assert.Null(store.FindByUrl("https://a.ru/x"));
+        Assert.Equal("c", Assert.Single(store.AllLinks()).Title);
+        Assert.Equal(0, store.RemoveByUrl("https://a.ru/x"));
+    }
+
+    [Fact]
     public void Move_within_the_bar_and_into_a_folder()
     {
         var store = Open();

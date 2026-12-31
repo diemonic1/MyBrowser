@@ -208,6 +208,17 @@ public sealed class BookmarkStore
         Save();
     }
 
+    /// <summary>Removes the page from bookmarks: all bookmarks with this address, in every folder. Returns how many there were.</summary>
+    public int RemoveByUrl(string url)
+    {
+        var key = Key(url);
+        var found = AllLinks().Where(n => Key(n.Url!) == key).ToList();
+        if (found.Count == 0) return 0;
+        foreach (var n in found) ParentList(n)?.Remove(n);
+        Save();
+        return found.Count;
+    }
+
     /// <summary>Moves a node into the <paramref name="target"/> list at <paramref name="index"/> (a folder never into itself).</summary>
     public void Move(BookmarkNode node, List<BookmarkNode> target, int index)
     {
