@@ -38,6 +38,8 @@ namespace MyBrowser;
 //  • Extension manager: the built-in list of extensions (ExtensionsPanel) behind the button to the right of the address bar.
 //    Not an extension itself. Two views: "Professional" and "Compact".
 //  • Pinned extensions: extension icons to the left of the manager button (up to 10, order by dragging).
+//  • Side panel (LensPanel, an extension's chrome.sidePanel): a panel on the right of the page, the page becomes narrower. Not the sidebar!
+//  • Ask Google Lens: select an area of the page with the mouse, its shot opens in Google Lens in the side panel.
 //  • Sync: the same profiles, apps, bookmarks, history and settings on all the user's devices through
 //    their S3 storage (Core/Sync, SyncHub). Each device writes only its own folder; the data is encrypted with the sync password.
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -562,7 +564,7 @@ public sealed class UiSettings
     public double ExtProHeight { get; set; } = 600;
     public double ExtCompactWidth { get; set; } = 340;
     public double ExtCompactHeight { get; set; } = 540;
-    /// <summary>Width of an extension's side panel (chrome.sidePanel), changed with the mouse by its left edge.</summary>
+    /// <summary>Width of the panel on the right (Google Lens, chrome.sidePanel of an extension), changed with the mouse by its left edge.</summary>
     public double ExtSidePanelWidth { get; set; } = 400;
     /// <summary>Groups in the extension list: comma-separated keywords, in order.</summary>
     public List<ExtGroup> ExtGroups { get; set; } = new();

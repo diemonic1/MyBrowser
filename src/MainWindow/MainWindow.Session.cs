@@ -422,6 +422,8 @@ public sealed partial class MainWindow
         _dialogs?.Dismiss();
         if (_isPrimary) PageWindow.CloseAll(TabContext.Open); // incognito page windows stay
         CloseSiteDataView();
+        _areaPicker?.Cancel();
+        _lens?.Close();
         StopExtensions();
         Icons.Reset();
         _recent.Clear();

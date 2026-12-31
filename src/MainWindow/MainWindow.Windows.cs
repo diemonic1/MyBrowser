@@ -529,7 +529,8 @@ public sealed partial class MainWindow
             () => _notifyPanel?.Hide(),
             () => _extPanel?.Hide(),
             () => _extPopup?.Close(),
-            () => _extSide?.Close(),
+            () => _areaPicker?.Cancel(),
+            () => (_side as ISidePanel)?.Close(),
             CloseSiteDataView,
             () => _audioTimer?.Stop(),
             ForgetFrame); // start page measurements for frame tinting stop

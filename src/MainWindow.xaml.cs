@@ -102,7 +102,7 @@ public sealed partial class MainWindow : Window
 
         _strip = new TabStrip(this, ui);
         Build();
-        Root.SizeChanged += (_, _) => UpdateCaption();
+        Root.SizeChanged += (_, _) => { UpdateCaption(); PlaceSide(); };
         AppWindow.Changed += (_, e) =>
         {
             if (e.DidSizeChange || e.DidPresenterChange) UpdateMaxButton();
@@ -1916,10 +1916,11 @@ public sealed partial class MainWindow : Window
         if (on)
         {
             // Only the panels: dialogs must be able to open over the page, and _focusHolder is needed to switch tabs.
-            foreach (var child in new UIElement?[] { _corner, _sidebar, _titleBar, _toolbar, _bookmarksBar, _extSide })
+            foreach (var child in new UIElement?[] { _corner, _sidebar, _titleBar, _toolbar, _bookmarksBar, _side })
                 if (child is { Visibility: Visibility.Visible }) { _hiddenByFullScreen.Add(child); child.Visibility = Visibility.Collapsed; }
             Grid.SetRow(_content, 0); Grid.SetColumn(_content, 0);
             Grid.SetRowSpan(_content, 4); Grid.SetColumnSpan(_content, 2);
+            PlaceSide();
             _contentBg.CornerRadius = _contentClip.CornerRadius = new CornerRadius(0);
             _fullScreenGuard.Enter();
         }
@@ -1935,6 +1936,7 @@ public sealed partial class MainWindow : Window
             _hiddenByFullScreen.Clear();
             Grid.SetRow(_content, 3); Grid.SetColumn(_content, 1);
             Grid.SetRowSpan(_content, 1); Grid.SetColumnSpan(_content, 1);
+            PlaceSide();
             PlaceSideButtons();
             UpdateBookmarksBar(); // the setting or tab may have changed meanwhile
         }

@@ -206,6 +206,7 @@ public sealed partial class MainWindow
     /// <returns>The key is used: the page will not get it.</returns>
     private bool OnPageKey(VirtualKey key)
     {
+        if (key == VirtualKey.Escape && _areaPicker is { } picker) { picker.Cancel(); return true; }
         if (key == VirtualKey.Escape) return EscapeFullScreen();
         if (key != VirtualKey.F11) return false;
         ToggleFullScreen();

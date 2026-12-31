@@ -38,7 +38,7 @@ public static class Checks
         new("Suggestions in the address bar and tablo search", "Popular sites from Google", "some of the sites in suggestions (“вк” → vk.ru)", "SiteSuggest.cs", () => SitesAsync(SiteSuggest.Google)),
         new("Suggestions in the address bar and tablo search", "Popular sites from Yandex", "some of the sites in suggestions (“вк” → vk.ru)", "SiteSuggest.cs", () => SitesAsync(SiteSuggest.Yandex)),
 
-        new("Reverse image search", "Google Lens: picture upload", "image search in Google", "src/Core/ImageSearch.cs, src/MainWindow/MainWindow.ImageSearch.cs", LensUploadAsync),
+        new("Reverse image search", "Google Lens: picture upload", "image search in Google and “Ask Google Lens”", "src/Core/ImageSearch.cs, src/MainWindow/MainWindow.ImageSearch.cs, src/Pages/LensPanel.cs", LensUploadAsync),
         new("Reverse image search", "Google Lens: search by address", "Google search for pictures that could not be downloaded", "src/Core/ImageSearch.cs, src/MainWindow/MainWindow.ImageSearch.cs", () => LensAsync(new(HttpMethod.Get, ImageSearch.GoogleByAddress(Picture)))),
         new("Reverse image search", "Yandex Images: upload page", "Yandex search for a picture from the clipboard or a file", "src/Core/ImageSearch.cs, src/MainWindow/MainWindow.ImageSearch.cs", YandexPageAsync),
         new("Reverse image search", "Yandex Images: search by address", "Yandex search for a picture from a page", "src/Core/ImageSearch.cs, src/MainWindow/MainWindow.ImageSearch.cs", YandexByAddressAsync),

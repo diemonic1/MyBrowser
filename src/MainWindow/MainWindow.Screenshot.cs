@@ -8,22 +8,35 @@ namespace MyBrowser.Next;
 // Screenshot of the whole page: an item of the right-click menu on a tab page. The capture itself — PageShooter (Core), the preview window — DialogHost.Screenshot.
 public sealed partial class MainWindow
 {
-    /// <summary>The item is on the page itself (not on a link, image, selected text or input field), next to translation.</summary>
-    private void AddScreenshotItem(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, BrowserTab tab)
+    /// <summary>The page is a site or a file from the disk, not one of the program's own.</summary>
+    private static bool CanShoot(CoreWebView2 cw) =>
+        cw.Source.StartsWith("http", StringComparison.OrdinalIgnoreCase) || cw.Source.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// "Ask Google Lens" (<see cref="CanAskLens"/>) and the screenshot, one group next to translation. The screenshot is on the page itself only
+    /// (not on a link, image, selected text or input field).
+    /// </summary>
+    private void AddShotItems(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, BrowserTab tab)
     {
         var target = e.ContextMenuTarget;
-        if (!cw.Source.StartsWith("http", StringComparison.OrdinalIgnoreCase) && !cw.Source.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return;
-        if (target.Kind != CoreWebView2ContextMenuTargetKind.Page || target.HasLinkUri || target.HasSelection || target.IsEditable) return;
-
-        var item = PageMenu.Item(cw, L.T("page_menu.screenshot"), CoreWebView2ContextMenuItemKind.Command, PageMenu.Picture("screenshot"));
-        item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => _ = Host(tab).ScreenshotAsync(tab));
+        var items = new List<CoreWebView2ContextMenuItem>();
+        void Add(string label, string picture, Action run)
+        {
+            var item = PageMenu.Item(cw, label, CoreWebView2ContextMenuItemKind.Command, PageMenu.Picture(picture));
+            item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => run());
+            items.Add(item);
+        }
+        if (CanAskLens(cw, target)) Add(L.T("page_menu.ask_lens"), "lens", () => _ = Host(tab).AskLensAsync(tab));
+        if (CanShoot(cw) && target.Kind == CoreWebView2ContextMenuTargetKind.Page && !target.HasLinkUri && !target.HasSelection && !target.IsEditable)
+            Add(L.T("page_menu.screenshot"), "screenshot", () => _ = Host(tab).ScreenshotAsync(tab));
+        if (items.Count == 0) return;
 
         // Before the engine's "Inspect" (the translation group is there too); if absent — at the end.
         var at = e.MenuItems.Count;
         for (var i = 0; i < e.MenuItems.Count; i++)
             if (e.MenuItems[i].Name == "inspectElement") { at = i; break; }
         e.MenuItems.Insert(at, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
-        e.MenuItems.Insert(at, item);
+        foreach (var item in Enumerable.Reverse(items)) e.MenuItems.Insert(at, item);
         if (at > 0 && e.MenuItems[at - 1].Kind != CoreWebView2ContextMenuItemKind.Separator)
             e.MenuItems.Insert(at, PageMenu.Item(cw, "", CoreWebView2ContextMenuItemKind.Separator));
     }

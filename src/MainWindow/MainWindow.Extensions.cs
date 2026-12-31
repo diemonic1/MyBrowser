@@ -452,23 +452,11 @@ public sealed partial class MainWindow
     private void OpenExtensionSidePanel(string id, string url, TabContext owner)
     {
         if (_extSide is { } open && open.ExtensionId == id && open.Context == owner) return;
-        _extSide?.Close();
-        var page = new ExtensionPage(ExtensionPageKind.SidePanel, id, owner)
-        {
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Stretch, Margin = new Thickness(0, 4, 12, 12),
-        };
-        page.Width = Math.Clamp(_ui.ExtSidePanelWidth, ExtensionPage.SideMinWidth, Math.Max(ExtensionPage.SideMinWidth, Root.ActualWidth - 120));
-        page.WidthChosen += w => { _ui.ExtSidePanelWidth = w; Session.SaveSoon(); };
-        Grid.SetRow(page, 3);
-        Grid.SetColumn(page, 1);
-        _extSide = page;
+        var page = new ExtensionPage(ExtensionPageKind.SidePanel, id, owner);
         TrackPage(page);
-        page.Closed += () =>
-        {
-            Root.Children.Remove(page);
-            if (_extSide == page) _extSide = null;
-        };
-        Root.Children.Add(page);
+        page.Closed += () => { if (_extSide == page) _extSide = null; };
+        ShowSide(page);
+        _extSide = page;
         _ = page.StartAsync(url);
     }
 
@@ -492,13 +480,14 @@ public sealed partial class MainWindow
         IncognitoSession.Current?.Extensions?.StateChanged();
     }
 
-    /// <summary>The incognito session ended: its extension pages are closed.</summary>
+    /// <summary>The incognito session ended: its extension pages and Lens are closed.</summary>
     internal static void CloseExtensionPages(TabContext context)
     {
         foreach (var w in All.ToList())
         {
             if (w._extPopup?.Context == context) w._extPopup.Close();
             if (w._extSide?.Context == context) w._extSide.Close();
+            if (w._lens?.Context == context) w._lens.Close();
             foreach (var win in w._extWindows.Values.Where(x => x.Page.Context == context).ToList()) win.Close();
         }
     }

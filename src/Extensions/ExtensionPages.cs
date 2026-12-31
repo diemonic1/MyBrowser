@@ -14,9 +14,9 @@ public enum ExtensionPageKind { Popup, SidePanel, Window }
 
 /// <summary>
 /// An extension page over the browser page: the icon popup (under the button, sized to content, closed by clicking outside
-/// and Esc) or the side panel (on the right until closed). In the WPF version these are separate windows, here a layer in the browser window.
+/// and Esc) or the side panel (on the right until closed, the page becomes narrower). In the WPF version these are separate windows, here a layer in the browser window.
 /// </summary>
-public sealed class ExtensionPage : Grid
+public sealed class ExtensionPage : Grid, ISidePanel
 {
     private const string SizeScript = """
         (() => {
@@ -72,10 +72,9 @@ public sealed class ExtensionPage : Grid
     public event Action? Resized;
     /// <summary>Page title (for the extension window).</summary>
     public event Action<string>? TitleChanged;
-    /// <summary>The side panel was stretched by its left edge and released: the new width (remember it).</summary>
-    public event Action<double>? WidthChosen;
-
-    public const double SideMinWidth = 260;
+    /// <summary>The side panel is stretched by its left edge; on release its width is remembered.</summary>
+    public event Action<double>? WidthDragged;
+    public event Action? WidthChosen;
 
     /// <summary>Whose page.</summary>
     public TabContext Context => _view.Context;
@@ -112,53 +111,12 @@ public sealed class ExtensionPage : Grid
         else
         {
             Width = 400;
-            // Width changes by the left edge; not narrower than 260 and leaving at least a bit of the page on the left.
-            var grip = new CursorGrid(Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast)
-            {
-                Width = 8, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-4, 0, 0, 0),
-            };
-            Canvas.SetZIndex(grip, 1);
-            double w0 = 0;
-            grip.OnDrag(
-                () => w0 = Width,
-                (dx, _) =>
-                {
-                    var max = Parent is FrameworkElement p && p.ActualWidth > 0 ? p.ActualWidth - 120 : 1200;
-                    Width = Math.Clamp(w0 - dx, SideMinWidth, Math.Max(SideMinWidth, max));
-                },
-                () => WidthChosen?.Invoke(Math.Round(Width)));
-            Children.Add(grip);
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(34) });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            root.Children.Add(Header());
-            Grid.SetRow(_view, 1);
-            root.Children.Add(_view);
-            _frame.Child = root;
+            Children.Add(SidePanelParts.Grip(this, w => WidthDragged?.Invoke(w), () => WidthChosen?.Invoke()));
+            var entry = ExtensionLibrary.Find(ExtensionId);
+            _title.Text = entry != null ? ExtensionsHub.DisplayName(entry) : L.T("extensions.extension");
+            var icon = entry != null && ExtensionsHub.Icon(entry, 16) is { } source ? new Image { Source = source } : null;
+            _frame.Child = SidePanelParts.WithHeader(icon, _title, _view, Close);
         }
-    }
-
-    private FrameworkElement Header()
-    {
-        var grid = new Grid { Background = new SolidColorBrush(Colors.Transparent) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var entry = ExtensionLibrary.Find(ExtensionId);
-        if (entry != null && ExtensionsHub.Icon(entry, 16) is { } icon)
-            grid.Children.Add(new Image { Source = icon, Width = 16, Height = 16, Margin = new Thickness(10, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
-        _title.Text = entry != null ? ExtensionsHub.DisplayName(entry) : L.T("extensions.extension");
-        _title.Foreground = new SolidColorBrush(Look.Text);
-        _title.FontSize = 13;
-        _title.FontFamily = Look.UiFont;
-        _title.VerticalAlignment = VerticalAlignment.Center;
-        _title.TextTrimming = TextTrimming.CharacterEllipsis;
-        Grid.SetColumn(_title, 1);
-        grid.Children.Add(_title);
-        var close = Look.IconButton("", 32, 28, 10, "", Close);
-        Grid.SetColumn(close, 2);
-        grid.Children.Add(close);
-        return grid;
     }
 
     public async Task StartAsync(string url)

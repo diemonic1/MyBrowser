@@ -227,6 +227,8 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Look/Hint.cs` | Own tooltips: a separate click-through window |
 | `src/Look/Motion.cs` | Fast composition animations (hover, press, appearance) |
 | `src/MainWindow/MainWindow.Screenshot.cs`, `src/Core/PageShot.cs`, `src/Dialogs/DialogHost.Screenshot.cs` | Screenshot of the whole page without scrolling: page menu item, capture of the whole page and stitching, window with the shot (item 58) |
+| `src/MainWindow/MainWindow.SidePanel.cs`, `src/Pages/SidePanel.cs`, `src/Core/SidePanelLayout.cs` | The panel on the right (Google Lens or an extension's): its place, width, the room it takes from the page (item 86) |
+| `src/Pages/LensPanel.cs`, `src/Pages/AreaPicker.cs`, `src/Core/AreaShot.cs` | "Ask Google Lens": selecting an area, its shot, Lens in the panel on the right (item 86) |
 | `src/MainWindow/MainWindow.Translate.cs`, `src/Pages/PageTranslation.cs` | Page translation: the "pill" button between the address bar and extensions; state and translation work of one tab (`BrowserTab.Translation`) |
 | `src/Core/Translation/` | `PageLanguage` is the text language via Windows (elscore.dll, no network); `GoogleTranslator` (`IPageTranslator`) is Google without a key; `page-translate.js` is the page script (embedded resource) |
 
@@ -1013,6 +1015,17 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
       once per `TabContext` when its first page connects, and when answers arrive. What only the engine has is added to the data (answers from before 2.0.213).
     - **Sign-in by HTTP** (`SiteSignIn`, 401/407): with neither name nor password in `Response` the engine shows its own window, so an empty form is not sent.
     - **`alert()` stays a dialog** (the user's decision): it stops the page until answered, and turning it into a notification could lose an important message. Google Calendar reminds by `alert()` when "Alerts" is chosen in its settings, and by a notification with "Desktop notifications".
+
+86. **"Ask Google Lens" and the panel on the right** (`MainWindow.SidePanel.cs`).
+    - Lens has no public API. The shot is sent with the form Chrome uses (`ImageSearch.GoogleUpload`, the same as image search) as a navigation of the panel's page, so Google's cookies and sign-in work.
+      The answer is `google.com/search?vsrid=…&udm=26&lns_mode=un`: the picture is already attached to the question field. From a clean engine folder Google may ask for a captcha first.
+    - Tried and put aside (the user's decision, 31.12.2026): AI Mode (`google.com/search?udm=50`) takes a picture by a synthetic `paste` event with a `File` in `DataTransfer` on its `textarea`, without the clipboard and
+      without a sign-in, and waits for the question instead of answering at once.
+    - `AreaPicker` lies over the page in the same `Panel` (like `QrHighlight`), so it is not in the shot. The shot is taken when the mouse is released, of the visible part and without `clip` (item 50), and is cut by fractions of the page size:
+      neither the screen scale nor the page zoom matters.
+    - A found site opens in a tab (`ImageSearch.LeavesLens`). Everything during a sign-in stays in the panel: `accounts.youtube.com`, a company's sign-in site.
+    - One panel per window, `ShowSide` closes the previous one. It takes room by the right margin of `_content`, not by a grid column: many layers span the two existing columns. It lies right above `_content`,
+      so toolbar windows and dialogs open over it. Extensions' `chrome.sidePanel` used to cover the page, now it is placed the same way. The width is shared (`ExtSidePanelWidth`).
 
 ## What remains different from the WPF version
 

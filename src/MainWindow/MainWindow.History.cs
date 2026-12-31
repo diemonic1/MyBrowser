@@ -75,7 +75,7 @@ public sealed partial class MainWindow
         return false;
     }
 
-    /// <summary>Closes everything hanging over the page: address suggestions, bookmark folders, history, downloads, notifications, extension manager and popup, sync window.</summary>
+    /// <summary>Closes everything hanging over the page: address suggestions, bookmark folders, history, downloads, notifications, extension manager and popup, sync window, area selection.</summary>
     private void CloseOverlays()
     {
         HideSuggestions();
@@ -86,6 +86,7 @@ public sealed partial class MainWindow
         _extPanel?.Hide();
         _extPopup?.Close();
         _syncFlyout?.Hide();
+        _areaPicker?.Cancel();
         Hint.HideNow();
         _strip.Preview?.HideNow();
     }

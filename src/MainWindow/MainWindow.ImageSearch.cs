@@ -27,7 +27,7 @@ namespace MyBrowser.Next;
 public sealed partial class MainWindow
 {
     /// <summary>Large images are scaled down to this side: Lens looks at a reduced one anyway, and sending is faster.</summary>
-    private const int GoogleLensMaxSide = 1600;
+    private const int GoogleLensMaxSide = AreaShot.MaxSide;
     private const string PasteMessage = "mb:paste-image";
 
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -167,15 +167,8 @@ public sealed partial class MainWindow
         if (tab.Loaded != null) await tab.Loaded;
         if (tab.Removed || tab.View.CoreWebView2 is not { } cw) return;
 
-        var form = ImageSearch.GoogleUpload(image.Png, image.Width, image.Height);
-        using var body = new InMemoryRandomAccessStream();
-        await body.WriteAsync(form.Body.AsBuffer());
-        body.Seek(0);
-
-        var env = await context.Engine.Env;
-        var request = env.CreateWebResourceRequest(form.Url, "POST", body, "Content-Type: " + form.ContentType);
         if (_active == tab) tab.View.Focus(FocusState.Programmatic);
-        cw.NavigateWithWebResourceRequest(request);
+        await LensPanel.NavigateAsync(cw, context, image);
     }
 
     // ───────────────────────────── images: clipboard and PNG ─────────────────────────────
@@ -262,7 +255,7 @@ public sealed partial class MainWindow
             catch (Exception ex) { Journal.Log(ex); }
             try { if (tab != null) AddTranslateItems(cw, e, tab); }
             catch (Exception ex) { Journal.Log(ex); }
-            try { if (tab != null) AddScreenshotItem(cw, e, tab); }
+            try { if (tab != null) AddShotItems(cw, e, tab); }
             catch (Exception ex) { Journal.Log(ex); }
             var images = Task.CompletedTask;
             try { images = Host(tab).AddImageItemsAsync(cw, e, context, openUrl, fromApp); }
