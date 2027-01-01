@@ -173,6 +173,7 @@ public sealed partial class SettingsPage : Grid
             new("", "extensions", L.T("settings.section.extensions"), L.T("settings.section.extensions_hint"), false, BuildExtensions),
             new("", "keys", L.T("settings.section.keys"), L.T("settings.section.keys_hint"), false, BuildShortcuts),
             new("\uEDA2", "site_data", L.T("settings.section.site_data"), L.T("settings.section.site_data_hint"), false, BuildSiteData),
+            new("\uEA18", "site_permissions", L.T("settings.section.site_permissions"), L.T("settings.section.site_permissions_hint"), false, BuildSitePermissions),
             new("\uE8A7", "links", L.T("settings.section.links"), L.T("settings.section.links_hint"), false, BuildLinks),
             new("\uE71B", "app_links", L.T("settings.section.app_links"), L.T("settings.section.app_links_hint"), false, BuildAppLinks),
             new("\uEA80", "features", L.T("settings.section.features"), L.T("settings.section.features_hint"), false, BuildFeatures),
@@ -697,8 +698,16 @@ public sealed partial class SettingsPage : Grid
     private void Chips<T>(string title, string hint, T current, Action<T> set, params (T Value, string Text)[] options)
         where T : notnull
     {
-        var panel = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, MaxWidth = 420 };
         var page = _buildPage;
+        var panel = ChipPanel(current, v => { set(v); Notify(page); }, options);
+        Row(title, hint, panel, string.Join(" ", options.Select(o => o.Text)));
+    }
+
+    /// <summary>The options of <see cref="Chips"/> alone, without a row.</summary>
+    private static WrapPanel ChipPanel<T>(T current, Action<T> set, params (T Value, string Text)[] options)
+        where T : notnull
+    {
+        var panel = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, MaxWidth = 420 };
         var chips = new List<(T Value, Border Face, TextBlock Label)>();
         void Mark(T value)
         {
@@ -726,13 +735,12 @@ public sealed partial class SettingsPage : Grid
             {
                 Mark(captured);
                 set(captured);
-                Notify(page);
             };
             chips.Add((value, face, label));
             panel.Children.Add(cell);
         }
         Mark(current);
-        Row(title, hint, panel, string.Join(" ", options.Select(o => o.Text)));
+        return panel;
     }
 
     private void Switch(string title, string hint, bool value, Action<bool> set)

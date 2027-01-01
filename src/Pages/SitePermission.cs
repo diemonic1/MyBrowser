@@ -5,25 +5,46 @@ namespace MyBrowser.Next;
 
 /// <summary>
 /// May a site use the location, microphone, camera, etc.: our question instead of the engine's one, in the corner of the page (<see cref="SitePermissionCard"/>; notifications are asked about by <see cref="NotifyPermission"/>).
-/// "Allow" and "Block" are saved by the engine in its profile and it does not ask again. "Only this time" works until the tab goes to another site,
+/// "Allow" and "Block" are saved by the engine in its profile and it does not ask again; the list is in settings ("Site permissions"). "Only this time" works until the tab goes to another site,
 /// a question closed without an answer is a refusal until the page is loaded again: a page that keeps asking must not pile up questions.
 /// </summary>
 internal sealed class SitePermission
 {
     /// <summary>What we ask about. The rest (autoplay, motion sensors, unknown) the engine decides by itself, without a question.</summary>
-    // l10n-keys: site_permission.*
-    private static readonly Dictionary<Kind, (string Icon, string Key)> Known = new()
+    // l10n-keys: site_permission.*, settings.site_permissions.*
+    private static readonly Dictionary<Kind, (string Icon, string Key, string Name)> Known = new()
     {
-        [Kind.Geolocation] = (SitePermissionCard.Pin, "site_permission.location"),
-        [Kind.Camera] = ("\uE714", "site_permission.camera"),
-        [Kind.Microphone] = ("\uE720", "site_permission.microphone"),
-        [Kind.ClipboardRead] = ("\uE77F", "site_permission.clipboard"),
-        [Kind.MultipleAutomaticDownloads] = ("\uE896", "site_permission.downloads"),
-        [Kind.FileReadWrite] = ("\uE8A5", "site_permission.files"),
-        [Kind.LocalFonts] = ("\uE8D2", "site_permission.fonts"),
-        [Kind.MidiSystemExclusiveMessages] = ("\uEC4F", "site_permission.midi"),
-        [Kind.WindowManagement] = ("\uE7F4", "site_permission.windows"),
+        [Kind.Geolocation] = (SitePermissionCard.Pin, "site_permission.location", "settings.site_permissions.location"),
+        [Kind.Camera] = ("\uE714", "site_permission.camera", "settings.site_permissions.camera"),
+        [Kind.Microphone] = ("\uE720", "site_permission.microphone", "settings.site_permissions.microphone"),
+        [Kind.ClipboardRead] = ("\uE77F", "site_permission.clipboard", "settings.site_permissions.clipboard"),
+        [Kind.MultipleAutomaticDownloads] = ("\uE896", "site_permission.downloads", "settings.site_permissions.downloads"),
+        [Kind.FileReadWrite] = ("\uE8A5", "site_permission.files", "settings.site_permissions.files"),
+        [Kind.LocalFonts] = ("\uE8D2", "site_permission.fonts", "settings.site_permissions.fonts"),
+        [Kind.MidiSystemExclusiveMessages] = ("\uEC4F", "site_permission.midi", "settings.site_permissions.midi"),
+        [Kind.WindowManagement] = ("\uE7F4", "site_permission.windows", "settings.site_permissions.windows"),
     };
+
+    /// <summary>An answer saved by the engine.</summary>
+    /// <param name="Origin">In the one form (<see cref="NotifySites.Origin"/>); not a site (an extension): as the engine has it.</param>
+    internal sealed record Saved(string Origin, Kind Kind, bool Allowed)
+    {
+        public string Icon => Kind == Kind.Notifications ? "\uEA8F" : Known[Kind].Icon;
+        public string Name => L.T(Kind == Kind.Notifications ? "settings.site_permissions.notifications" : Known[Kind].Name);
+    }
+
+    /// <summary>All saved answers of the profile, notifications included, by site name.</summary>
+    internal static async Task<List<Saved>> LoadAsync(CoreWebView2 cw) =>
+        (await cw.Profile.GetNonDefaultPermissionSettingsAsync())
+            .Where(s => s.PermissionKind == Kind.Notifications ? NotifySites.Origin(s.PermissionOrigin) != null : Known.ContainsKey(s.PermissionKind))
+            .Select(s => new Saved(NotifySites.Origin(s.PermissionOrigin) ?? s.PermissionOrigin, s.PermissionKind, s.PermissionState == CoreWebView2PermissionState.Allow))
+            .DistinctBy(s => (s.Origin, s.Kind))
+            .OrderBy(s => UrlUtil.HostOf(s.Origin), StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Origin, StringComparer.Ordinal)
+            .ThenBy(s => s.Kind == Kind.Notifications).ThenBy(s => s.Kind).ToList();
+
+    /// <param name="allowed">null: forget the answer, the site will ask again.</param>
+    internal static async Task ChangeAsync(CoreWebView2 cw, Saved permission, bool? allowed) => await cw.Profile.SetPermissionStateAsync(permission.Kind, permission.Origin,
+        allowed switch { true => CoreWebView2PermissionState.Allow, false => CoreWebView2PermissionState.Deny, null => CoreWebView2PermissionState.Default });
 
     /// <summary>Camera and microphone for one call are two requests in a row: they are gathered into one question.</summary>
     private const int GatherMs = 60;

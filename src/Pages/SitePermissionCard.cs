@@ -73,7 +73,7 @@ internal sealed partial class SitePermissionCard : Grid
             var line = new Grid { ColumnSpacing = 10 };
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            line.Children.Add(Icon(icon));
+            line.Children.Add(Icon(icon, Look.Text));
             var label = Text(text, bold: false);
             SetColumn(label, 1);
             line.Children.Add(label);
@@ -106,15 +106,16 @@ internal sealed partial class SitePermissionCard : Grid
         Foreground = Look.Brush(Look.Text), FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
     };
 
-    private static FrameworkElement Icon(string icon) => icon == Pin
+    /// <param name="icon">A glyph of the icon font or <see cref="Pin"/>.</param>
+    internal static FrameworkElement Icon(string icon, Windows.UI.Color color) => icon == Pin
         ? new Path
         {
-            Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), Pin), Stroke = Look.Brush(Look.Text), StrokeThickness = 1.3,
+            Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), Pin), Stroke = Look.Brush(color), StrokeThickness = 1.3,
             Width = 20, Height = 20, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center,
         }
         : new FontIcon
         {
-            Glyph = icon, FontFamily = Look.IconFont, FontSize = 18, Width = 20, Foreground = Look.Brush(Look.Text), VerticalAlignment = VerticalAlignment.Center,
+            Glyph = icon, FontFamily = Look.IconFont, FontSize = 18, Width = 20, Foreground = Look.Brush(color), VerticalAlignment = VerticalAlignment.Center,
         };
 
     /// <summary>Puts the card next to the page, where it is now, and shows it only while the page is on screen.</summary>
