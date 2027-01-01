@@ -1,7 +1,8 @@
 // Video in a separate window (VideoWindow.cs). The script is in every document, nested frames included: on hovering a video
-// it shows a button in its top right corner. On press it opens an empty window (the program recognizes it by name) and draws
-// the live video picture and controls in it. The video itself stays in the site's player, with a placeholder and a return button in its place.
-// Why the <video> itself is not moved: docs/ARCHITECTURE.md, item 57.
+// it shows a button in its top right corner. On press it opens an empty window with our controls, and a placeholder with a return button
+// takes the video's place. Two ways to show the picture (docs/ARCHITECTURE.md, item 57):
+// - the <video> itself moves into a "picture in picture" window of the document: the engine shows it, a busy page does not disturb it;
+// - where that is not available (nested frames), the video stays in the player and its frames are drawn on a canvas.
 // texts are the video_window.* texts from Locales/<language>.json, passed by VideoWindow.cs.
 (function (token, texts) {
   if (window.__mbVideo) return;
@@ -10,6 +11,7 @@
   var openWindow = window.open;
   var MIN_W = 200, MIN_H = 110;
   var cur = null;          // the video taken out of this document
+  var ours = null;         // our last "picture in picture" window: it may still be closing
   var btnHost = null, btn = null, target = null, hideTimer = 0, lastMove = 0;
 
   // ───────────── helpers ─────────────
@@ -161,7 +163,29 @@
     if (cur) cur.close();
     if (v.mediaKeys) { enginePicture(v); return; } // protected video draws black on a canvas
     var ratio = v.videoWidth / v.videoHeight, area = 480 * 270;
-    var width = Math.round(Math.sqrt(area * ratio)), height = Math.round(width / ratio), w = null;
+    var width = Math.round(Math.sqrt(area * ratio)), height = Math.round(width / ratio);
+    var pip = window.top === window && window.documentPictureInPicture;
+    if (!pip || pip.window && pip.window !== ours) { popCanvas(v, width, height); return; } // the site's own "picture" (a call) is not closed
+    // The engine reports this window without a name or size: the program learns of it beforehand.
+    try { window.chrome.webview.postMessage('mbvideo-open|' + token + '|' + width + '|' + height); } catch (e) {}
+    pip.requestWindow({ width: width, height: height }).then(function (w) {
+      ours = w;
+      try { session(v, w, function (why) { report('The video came back from its window: ' + why); popCanvas(v, width, height); }, true); }
+      catch (e) {
+        report('The video was not moved into the window; ' + state(v, w), e);
+        if (cur) cur.close();
+        cur = null;
+        try { w.close(); } catch (x) {}
+        popCanvas(v, width, height);
+      }
+    }, function (e) {
+      report('No window for moving the video', e);
+      popCanvas(v, width, height);
+    });
+  }
+
+  function popCanvas(v, width, height) {
+    var w = null;
     try { w = openWindow.call(window, 'about:blank', 'mbvideo-' + token + '-' + Date.now(), 'popup,width=' + width + ',height=' + height); } catch (e) {}
     var why = null;
     try { if (!w) why = 'window.open returned null'; else if (!w.document.body) why = 'the window has no body'; } catch (e) { why = 'no access to the window: ' + e; }
@@ -189,9 +213,12 @@
     }
   }
 
-  function session(v, w, replaced) {
+  /** moved: the <video> itself goes into the window; otherwise its frames are drawn there. */
+  function session(v, w, replaced, moved) {
     var s = cur = { video: v, cover: null, coverButton: null, close: close }; // at once: if it breaks halfway, there is something to close
     var d = w.document, done = false, off = [];
+    var here = v; // what stands in the player: the video or, when it is moved, its stand-in
+    var born = Date.now(), isFull = false;
     function on(t, types, f, o) {
       types.split(' ').forEach(function (type) {
         t.addEventListener(type, f, o);
@@ -216,6 +243,9 @@
     d.title = document.title;
     style(d, w, 'html,body{margin:0;height:100%;background:#000;overflow:hidden;user-select:none;font:13px "Segoe UI",sans-serif;color:#fff}'
       + 'canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:contain}'
+      // The player goes on setting the size and place of its video in its style: in the window they mean nothing.
+      + 'video{all:initial!important;display:block!important;position:fixed!important;inset:0!important;width:100%!important;height:100%!important;object-fit:contain!important;background:#000!important}'
+      + 'video::-webkit-media-controls{display:none!important}'
       + '.ui{position:fixed;inset:0;opacity:0;transition:opacity .12s ease-out;cursor:none}.ui.on{opacity:1;cursor:default}'
       + '.ui:not(.on) .top,.ui:not(.on) .bottom{pointer-events:none}'
       + '.top{position:absolute;left:0;right:0;top:0;height:64px;box-sizing:border-box;padding:5px 5px 0 14px;display:flex;align-items:flex-start;background:linear-gradient(rgba(0,0,0,.7),transparent)}'
@@ -236,11 +266,11 @@
       + '.menu div{padding:3px 8px 5px;color:#a0a0a8;font-size:12px}.speeds{display:flex}.speeds button{width:auto;padding:0 7px;height:28px;font-size:12px}'
       + '.menu button.sel{background:#55555e;color:#fff}.menu .loop{width:100%;height:28px;padding:0 8px;justify-content:flex-start;margin-top:4px}'
       + '.more svg{stroke-width:3.5}'
-      + '.edge{position:fixed;z-index:5}:fullscreen .edge{display:none}'
+      + '.edge{position:fixed;z-index:5}:fullscreen .edge,.full .edge{display:none}'
       + '@media(max-width:350px){.time{font-size:12px}.sound:hover .vol{width:0}}@media(max-width:270px){.time{display:none}}'
       + '@media(max-height:170px){.bottom{height:62px;padding-top:4px}.top{height:40px}}' + SVG);
     var body = d.body;
-    var pic = make(d, 'canvas', '', body), pen = pic.getContext('2d', { alpha: false });
+    var pic = moved ? null : make(d, 'canvas', '', body), pen = pic && pic.getContext('2d', { alpha: false });
     var ui = make(d, 'div', 'ui on', body);
     var top = make(d, 'div', 'top', ui), title = make(d, 'div', 'title', top);
     function button(parent, tip, paths, click, cls, fill) {
@@ -290,7 +320,7 @@
       });
 
     // ── picture ──
-    // Frames are drawn by us on every screen update. Do not skip "extra" ones by frame counter: while the tab is hidden, the engine
+    // The moved video is shown by the engine. Otherwise frames are drawn by us on every screen update. Do not skip "extra" ones by frame counter: while the tab is hidden, the engine
     // changes the frame only when it is taken (docs/ARCHITECTURE.md, item 57).
     var fresh = 0; // on pause draw only after events, but more than once: a new frame may be ready slightly after the event
     function refresh() { fresh = 30; }
@@ -311,10 +341,12 @@
       if (pic.width !== a || pic.height !== b) { pic.width = a; pic.height = b; pen.imageSmoothingQuality = 'medium'; }
       try { pen.drawImage(v, 0, 0, a, b); } catch (e) {}
     }
-    on(v, 'pause seeked loadeddata resize', refresh);
-    w.addEventListener('resize', refresh);
-    refresh();
-    draw(0);
+    if (!moved) {
+      on(v, 'pause seeked loadeddata resize', refresh);
+      w.addEventListener('resize', refresh);
+      refresh();
+      draw(0);
+    }
     var ratio = '';
     function sendRatio() {
       var a = v.videoWidth, b = v.videoHeight;
@@ -324,7 +356,9 @@
 
     // ── controls ──
     function toggle() { if (v.paused) v.play().catch(function () {}); else v.pause(); }
-    function fullScreen() { if (d.fullscreenElement) d.exitFullscreen(); else d.documentElement.requestFullscreen().catch(function () {}); }
+    // A "picture in picture" window may not go full screen by itself: the program stretches it and answers with "full|1" or "full|0".
+    function fullNow() { return moved ? isFull : !!d.fullscreenElement; }
+    function fullScreen() { if (moved) post('full|' + (isFull ? 0 : 1)); else if (d.fullscreenElement) d.exitFullscreen(); else d.documentElement.requestFullscreen().catch(function () {}); }
     function clock(t) {
       t = Math.max(0, Math.floor(t || 0));
       var h = Math.floor(t / 3600), mm = Math.floor(t / 60) % 60, ss = ('0' + t % 60).slice(-2);
@@ -356,7 +390,7 @@
         mute.title = kind === 0 ? T('video_window.unmute_tip') : T('video_window.mute_tip');
       }
       volPos.style.width = level * 54 + 'px';
-      var f = !!d.fullscreenElement;
+      var f = fullNow();
       if (shownFull !== f) {
         shownFull = f;
         setIcon(full, f ? ['M9 4v5H4', 'M15 4v5h5', 'M9 20v-5H4', 'M15 20v-5h5'] : ['M4 9V4h5', 'M20 9V4h-5', 'M4 15v5h5', 'M20 15v5h-5']);
@@ -425,7 +459,7 @@
       press = e.button === 0 && !e.target.closest('button,.line,.vol,.menu') ? [e.screenX, e.screenY] : null;
     });
     ui.addEventListener('pointermove', function (e) {
-      if (!press || !(e.buttons & 1) || d.fullscreenElement) return;
+      if (!press || !(e.buttons & 1) || fullNow()) return;
       if (Math.abs(e.screenX - press[0]) + Math.abs(e.screenY - press[1]) < 5) return;
       press = null;
       dragged = true;
@@ -446,6 +480,7 @@
       else if (loud) { v.muted = false; v.volume = Math.min(1, Math.max(0, v.volume + loud)); }
       else if (e.code === 'KeyM') v.muted = !v.muted;
       else if (e.code === 'KeyF') fullScreen();
+      else if (e.code === 'Escape' && moved && isFull) fullScreen();
       else return;
       e.preventDefault();
       wake();
@@ -456,6 +491,7 @@
     function receive(e) {
       var t = String(e.data), i = t.indexOf('|'), k = t.slice(0, i), x = t.slice(i + 1);
       if (k === 'title') title.textContent = x;
+      else if (k === 'full') { isFull = x === '1'; d.documentElement.classList.toggle('full', isFull); paint(); }
     }
 
     // ── placeholder in place of the video ──
@@ -473,12 +509,12 @@
     cover.style.cssText = 'all:initial;position:absolute;left:0;top:0;width:0;height:0;';
     var spot = [0, 0, 0, 0], raised = false;
     function place() {
-      if (!v.isConnected) return;
-      if (cover.parentNode !== v.parentNode) v.parentNode.insertBefore(cover, v.nextSibling);
-      var a = v.getBoundingClientRect(), c = cover.getBoundingClientRect();
+      if (!here.isConnected) return;
+      if (cover.parentNode !== here.parentNode) here.parentNode.insertBefore(cover, here.nextSibling);
+      var a = here.getBoundingClientRect(), c = cover.getBoundingClientRect();
       if (!a.width) { cover.style.width = '0'; spot[2] = 0; return; }
       if (!c.width || !cover.offsetWidth) {
-        spot = [v.offsetLeft, v.offsetTop, v.offsetWidth, v.offsetHeight];
+        spot = [here.offsetLeft, here.offsetTop, here.offsetWidth, here.offsetHeight];
         apply();
         c = cover.getBoundingClientRect();
         if (!c.width) return;
@@ -492,34 +528,55 @@
       }
       if (raised) return;
       // The placeholder is covered by something from the player itself (a cover): raise it.
-      var z = w.getComputedStyle ? getComputedStyle(v).zIndex : 'auto';
+      var z = w.getComputedStyle ? getComputedStyle(here).zIndex : 'auto';
       if (z !== 'auto') cover.style.zIndex = z;
       var r = s.coverButton.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
       var first = document.elementFromPoint(x, y);
-      if (first && first !== cover && v.parentElement && v.parentElement.contains(first)) { cover.style.zIndex = '2147483647'; raised = true; }
+      if (first && first !== cover && here.parentElement && here.parentElement.contains(first)) { cover.style.zIndex = '2147483647'; raised = true; }
     }
     function apply() {
       ['left', 'top', 'width', 'height'].forEach(function (k, i) { cover.style[k] = spot[i] + 'px'; });
     }
+    var mirror = null;
+    if (moved) {
+      // An empty video of the same look holds the place: the player's styles and sizes apply to it, and the placeholder follows it.
+      here = v.cloneNode(false);
+      ['src', 'id', 'autoplay', 'controls', 'poster', 'loop'].forEach(function (a) { here.removeAttribute(a); });
+      here.muted = true;
+      mirror = new MutationObserver(function () {
+        ['style', 'class'].forEach(function (a) { var x = v.getAttribute(a); if (x === null) here.removeAttribute(a); else here.setAttribute(a, x); });
+      });
+      mirror.observe(v, { attributes: true, attributeFilter: ['style', 'class'] });
+      v.replaceWith(here);
+      body.insertBefore(v, body.firstChild); // at once: a video outside any document is paused by the engine
+    }
     place();
     var size = new ResizeObserver(place);
-    size.observe(v);
+    size.observe(here);
 
     // ── end ──
     var lost = 0;
     var watch = setInterval(function () {
       if (w.closed) { finish(); return; }
-      if (swapped()) return;
+      if (!moved && swapped()) return;
+      if (moved && v.ownerDocument !== d) { close(); return; } // the site took its video back
       place();
       // The site removed the video from the page (went to another section): nothing more to show. An empty player is waited for longer:
       // between an ad and a video YouTube stays without a source for several seconds.
-      if (!v.isConnected) lost += 8;
+      if (!here.isConnected) lost += 8;
       else if (!v.srcObject && (v.networkState === 0 || v.networkState === 3)) lost++;
       else lost = 0;
       if (lost >= 64) close();
     }, 300);
     on(window, 'pagehide', function () { close(); });
     w.addEventListener('pagehide', function () {
+      if (moved) {
+        // At once, while the window's document is alive: together with it the video would lose its source.
+        if (done) return;
+        finish();
+        if (Date.now() - born < 1500) setTimeout(function () { if (!cur) replaced('the window was closed at once'); }, 0);
+        return;
+      }
       setTimeout(function () { if (!swapped()) finish(); }, 0);
     });
     function swapped() {
@@ -536,7 +593,9 @@
       if (cur === s) cur = null;
       clearInterval(watch);
       if (size) size.disconnect();
+      if (mirror) mirror.disconnect();
       off.forEach(function (f) { f(); });
+      if (here !== v && v.ownerDocument === d && here.parentNode) here.replaceWith(v);
       if (cover) cover.remove();
     }
     function close() {

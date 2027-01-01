@@ -295,11 +295,14 @@ public sealed class MediaFinder
             } catch { return ''; }
           };
           const place = (v) => {
+            if (v.ownerDocument !== document) return [];
             const r = v.getBoundingClientRect();
             const a = [Math.max(0, r.left), Math.max(0, r.top), Math.min(innerWidth, r.right), Math.min(innerHeight, r.bottom)];
             return v.readyState >= 2 && a[2] - a[0] > 40 && a[3] - a[1] > 40 ? [a[0] / innerWidth, a[1] / innerHeight, a[2] / innerWidth, a[3] / innerHeight] : [];
           };
-          const players = [...document.querySelectorAll('video,audio')].map((x) => ({ x, url: x.currentSrc || x.src || x.querySelector('source')?.src || '' }))
+          // A video taken out of the page is in the document of its "picture in picture" window.
+          const all = (tags) => [document, window.documentPictureInPicture?.window?.document].flatMap((d) => d ? [...d.querySelectorAll(tags)] : []);
+          const players = all('video,audio').map((x) => ({ x, url: x.currentSrc || x.src || x.querySelector('source')?.src || '' }))
             .filter(({ url }) => /^https?:/i.test(url)).slice(0, 40).map(({ x, url }, i) => {
               const video = x.tagName === 'VIDEO' && !(x.readyState > 0 && !x.videoWidth);
               return {
@@ -310,9 +313,9 @@ public sealed class MediaFinder
           const loaded = [...new Map(performance.getEntriesByType('resource')
             .filter((e) => /^https?:/i.test(e.name) && (/\.m3u8(\?|#|$)/i.test(e.name) || e.initiatorType === 'audio' || e.initiatorType === 'video' && !/\.(png|jpe?g|webp|gif|svg|avif|vtt)(\?|#|$)/i.test(e.name)))
             .map((e) => [e.name, { url: e.name, video: e.initiatorType === 'video' }])).values()].slice(0, 30);
-          const heard = [...document.querySelectorAll('video,audio')].some((x) => !x.paused && !x.muted && x.volume > 0);
+          const heard = all('video,audio').some((x) => !x.paused && !x.muted && x.volume > 0);
           const art = now?.artwork;
-          const picture = [...document.querySelectorAll('video')].some((v) => (v.srcObject || /^blob:/i.test(v.currentSrc || v.src)) && !(v.readyState > 0 && !v.videoWidth));
+          const picture = all('video').some((v) => (v.srcObject || /^blob:/i.test(v.currentSrc || v.src)) && !(v.readyState > 0 && !v.videoWidth));
           return {
             title: text(meta('og:title') ? document.querySelector('meta[property="og:title"],meta[name="og:title"]').content : document.title),
             image: meta('og:image'), address: location.href, track: text(now?.title), artist: text(now?.artist), art: art?.length ? link(art[art.length - 1].src) : '', picture, heard, loaded, players,

@@ -11,7 +11,7 @@ namespace MyBrowser.Next;
 
 /// <summary>
 /// Video taken out of a page into a separate window: always on top, no header, aspect ratio of the video. The button over the video, the placeholder
-/// in its place, the picture and the controls are drawn by the page script (Assets/video-window.js); here are the window position and size, its
+/// in its place and the controls are drawn by the page script (Assets/video-window.js), which also moves the video itself here; here are the window position and size, its
 /// dragging and "back to tab". There is one window: taking out another video returns the previous one to its page.
 /// </summary>
 public sealed class VideoWindow : Window
@@ -21,6 +21,8 @@ public sealed class VideoWindow : Window
     private static readonly string Script = Load();
     private static readonly string Texts = L.Page("video_window.");
     private static VideoWindow? _open;
+    /// <summary>The script is about to move a video into a "picture in picture" window, which the engine reports without a name or size.</summary>
+    private static (double Width, double Height, long At)? _promise;
     /// <summary>Where and at what size the window was left last time (while the program runs).</summary>
     private static Native.RECT? _last;
 
@@ -45,6 +47,8 @@ public sealed class VideoWindow : Window
     private Native.RECT? _placing;
     private double _ratio;
     private bool _fullScreen, _closed, _ready;
+    /// <summary>The video itself is in the window, not its copy on a canvas.</summary>
+    private readonly bool _moved;
 
     // ───────────────────────────── page ─────────────────────────────
 
@@ -56,7 +60,14 @@ public sealed class VideoWindow : Window
         {
             string? m = null;
             try { m = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
-            if (m != null && m.StartsWith("mbvideo-log|", StringComparison.Ordinal)) Journal.Log(new Exception(m["mbvideo-log|".Length..]));
+            if (m == null) return;
+            if (m.StartsWith("mbvideo-open|", StringComparison.Ordinal))
+            {
+                var p = m.Split('|');
+                if (p.Length == 4 && "mbvideo-" + p[1] == Prefix && double.TryParse(p[2], out var w) && double.TryParse(p[3], out var h) && w > 0 && h > 0)
+                    _promise = (w, h, Environment.TickCount64);
+            }
+            else if (m.StartsWith("mbvideo-log|", StringComparison.Ordinal)) Journal.Log(new Exception(m["mbvideo-log|".Length..]));
         };
     }
 
@@ -73,21 +84,31 @@ public sealed class VideoWindow : Window
     /// <param name="failed">The window did not open: report it.</param>
     public static bool TryOpen(CoreWebView2NewWindowRequestedEventArgs e, TabContext context, WebView2? opener, nint near, Action? back, Action<Exception> failed)
     {
-        if (opener == null || e.Name?.StartsWith(Prefix, StringComparison.Ordinal) != true) return false;
+        if (opener == null) return false;
+        var moved = TakePromise(e);
+        if (moved == null && e.Name?.StartsWith(Prefix, StringComparison.Ordinal) != true) return false;
         e.Handled = true;
-        _ = OpenAsync(e, context, opener, near, back, failed);
+        _ = OpenAsync(e, context, opener, near, back, failed, moved);
         return true;
     }
 
-    private static async Task OpenAsync(CoreWebView2NewWindowRequestedEventArgs e, TabContext context, WebView2 opener, nint near, Action? back, Action<Exception> failed)
+    private static (double Width, double Height)? TakePromise(CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        if (_promise is not { } p || e.Name is { Length: > 0 } || e.Uri is { Length: > 0 } url && url != "about:blank") return null;
+        _promise = null;
+        return Environment.TickCount64 - p.At > 2000 ? null : (p.Width, p.Height);
+    }
+
+    private static async Task OpenAsync(CoreWebView2NewWindowRequestedEventArgs e, TabContext context, WebView2 opener, nint near, Action? back, Action<Exception> failed,
+        (double Width, double Height)? moved)
     {
         var deferral = e.GetDeferral();
         VideoWindow? window = null;
         try
         {
             _open?.Close();
-            var (w, h) = e.WindowFeatures is { HasSize: true, Width: > 0, Height: > 0 } f ? (f.Width, f.Height) : (480u, 270u);
-            window = new VideoWindow(context, opener, back, near, w, h);
+            var (w, h) = moved ?? (e.WindowFeatures is { HasSize: true, Width: > 0, Height: > 0 } f ? (f.Width, f.Height) : (480, 270));
+            window = new VideoWindow(context, opener, back, near, w, h, moved != null);
             if (await window.StartAsync() && window._page is { } page) e.NewWindow = page;
             else window.Close();
         }
@@ -106,9 +127,10 @@ public sealed class VideoWindow : Window
 
     // ───────────────────────────── window ─────────────────────────────
 
-    private VideoWindow(TabContext context, WebView2 opener, Action? back, nint near, double width, double height)
+    private VideoWindow(TabContext context, WebView2 opener, Action? back, nint near, double width, double height, bool moved)
     {
         _open = this;
+        _moved = moved;
         _view = new PageView(context) { AllowDrop = false, AlwaysDark = true };
         _opener = opener;
         _back = back;
@@ -159,8 +181,19 @@ public sealed class VideoWindow : Window
         {
             page.DocumentTitleChanged += OnOpenerChanged;
             page.SourceChanged += OnOpenerChanged;
+            if (_moved) KeepShown(page, true);
         }
         return true;
+    }
+
+    /// <summary>
+    /// The moved video still belongs to the player of its page: with the tab hidden or the browser minimized the engine stops showing its frames.
+    /// So while the window is open the engine considers that page visible.
+    /// </summary>
+    private static async void KeepShown(CoreWebView2 page, bool on)
+    {
+        try { await page.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled", on ? "{\"enabled\":true}" : "{\"enabled\":false}"); }
+        catch (Exception ex) { if (on) Journal.Log(ex); } // off: the page may be closed already
     }
 
     private CoreWebView2? Opener
@@ -180,6 +213,7 @@ public sealed class VideoWindow : Window
             {
                 page.DocumentTitleChanged -= OnOpenerChanged;
                 page.SourceChanged -= OnOpenerChanged;
+                if (_moved) KeepShown(page, false);
             }
         }
         catch { /* the page is already closed */ }
@@ -216,6 +250,7 @@ public sealed class VideoWindow : Window
             case "ratio" when p.Length == 3 && double.TryParse(p[1], out var w) && double.TryParse(p[2], out var h) && w > 0 && h > 0: SetRatio(w / h); break;
             case "move": Drag(0); break;
             case "size" when p.Length == 2: Drag(EdgeOf(p[1])); break;
+            case "full" when p.Length == 2: DispatcherQueue.TryEnqueue(() => StretchMoved(p[1] == "1")); break;
             case "close": DispatcherQueue.TryEnqueue(CloseOnce); break;
             case "back":
                 DispatcherQueue.TryEnqueue(() =>
@@ -373,6 +408,14 @@ public sealed class VideoWindow : Window
             Put(r);
         };
         timer.Start();
+    }
+
+    /// <summary>The engine does not let "picture in picture" go full screen: only the window stretches, and the script learns of it.</summary>
+    private void StretchMoved(bool on)
+    {
+        if (_closed || !_moved) return;
+        SetFullScreen(on);
+        try { _page?.PostWebMessageAsString(_fullScreen ? "full|1" : "full|0"); } catch (Exception ex) { Journal.Log(ex); }
     }
 
     private void SetFullScreen(bool on)

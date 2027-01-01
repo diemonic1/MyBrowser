@@ -669,9 +669,19 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - a crashed page process is not covered by this: scripts do not run there.
 
 57. **Video in a separate window (`VideoWindow.cs`, `src/Assets/video-window.js`).** The script is in every document, including nested frames. On a button it opens `window.open('about:blank', 'mbvideo-<token>')`;
-    the program recognizes the window by name (`VideoWindow.TryOpen`, before the other windows are sorted out), and all content is drawn by the page's script: a window of the same site, direct access to it. Probes (engine 157):
-    - **The `<video>` itself is not moved.** Into a `window.open` window the player moves with a reset, MSE (YouTube and almost all) does not play after that. Into `documentPictureInPicture` it moves without a reset, but
-      that cannot be opened from a nested frame. So the video stays in the site's player (sound too), and the window has a `canvas`: on every screen refresh the current frame is drawn there (`drawImage`).
+    the program recognizes the window by name (`VideoWindow.TryOpen`, before the other windows are sorted out), and all content is made by the page's script: a window of the same site, direct access to it. Probes (engines 157 and 159):
+    - **The `<video>` itself moves into the window** (since 2.0.222), through `documentPictureInPicture.requestWindow`: only there it moves without a reset (MSE included), and the engine shows it
+      without the page's scripts. Before, its frames were drawn on a `canvas` from the page's main thread, and a busy page made the picture stutter: a page busy 30 ms of every 100 lost 28 % of 60 fps
+      in the window and nothing in the tab; on YouTube 0–6 stalls a second depending on the load, now 0–0.7, as in the tab (engine 159, real screen updates counted through desktop duplication).
+      In an ordinary `window.open` window the player moves with a reset, MSE does not play after that.
+    - The engine reports this window without a name or size, so the script sends `mbvideo-open|token|width|height` beforehand (`VideoWindow.TakePromise`).
+    - **The moved video still belongs to its page's player**: with the tab hidden or the browser minimized the picture froze. So while the window is open the page is kept visible for the engine
+      with `Emulation.setFocusEmulationEnabled` (`KeepShown`). Sound also stays with the page (`IsDocumentPlayingAudio`, muting the tab).
+    - In the player an empty `<video>` of the same style (`here`) stands in place of the moved one, the placeholder follows it. On closing, the video goes back on `pagehide` at once: later the window's document is gone.
+      Scripts that look for a page's videos must also look into `documentPictureInPicture.window` (`MediaControls`, `MediaFinder`).
+    - "Picture in picture" may not go full screen (`requestFullscreen`): the program stretches the window itself (`full|1`, `StretchMoved`).
+    - **The former way, a `canvas`, remains as a fallback** (`popCanvas`): nested frames (the API is only for the top page), a page with its own "picture" open, a refused or at once closed window. On every screen refresh
+      the current frame is drawn there (`drawImage`). The points below about frames are about it.
     - **Not `captureStream()`** (that was so until 2.0.185): it takes frames on its own timer and loses some: 40 of 60 fps on screen, 20 of 25, and 28 of 60 with the tab hidden. Besides, the `<video>` layer
       in a new window stayed 480×270 in the corner for a second or two. The engine's counters (`requestVideoFrameCallback`) showed almost no losses: you have to count distinct pictures on screen.
     - **Always draw the frame, without checking the frame counter.** While the tab is hidden or the window minimized, the engine changes the frame only when it is taken, and no more often than 60 times a second: with a "new frame?" check

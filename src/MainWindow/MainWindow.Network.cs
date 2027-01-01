@@ -248,7 +248,11 @@ public sealed partial class MainWindow
         var near = app.View?.XamlRoot?.ContentIslandEnvironment is { } island ? Microsoft.UI.Win32Interop.GetWindowFromWindowId(island.AppWindowId) : 0;
         if (near == 0 || !Native.IsWindowVisible(near)) near = (Focused ?? this)._hwnd;
         // An app video was taken out: "back to tab" opens the app where a notification click would.
-        if (VideoWindow.TryOpen(e, app.Context, app.View, near, () => OpenFromNotification(app, null), ex => SayNotOpened(ex, app.Context))) return;
+        if (VideoWindow.TryOpen(e, app.Context, app.View, near, () => OpenFromNotification(app, null), ex => SayNotOpened(ex, app.Context)))
+        {
+            app.Picture?.Take(e);
+            return;
+        }
         // Picture-in-picture does not cover the popup; a pop-up window (sign-in) would open under it — the popup is removed.
         if (TryOpenPageWindow(e, app.Picture, app.Context, app.View, near, null))
         {

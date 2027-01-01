@@ -28,7 +28,11 @@ public sealed partial class MainWindow
     /// <param name="back">Show the opener page (the picture-in-picture button).</param>
     private bool TryOpenPageWindow(CoreWebView2NewWindowRequestedEventArgs e, PictureHint? hint, TabContext context, WebView2? opener, nint near, Action? back)
     {
-        if (VideoWindow.TryOpen(e, context, opener, near, back, ex => SayNotOpened(ex, context))) return true; // video is taken out into a separate window
+        if (VideoWindow.TryOpen(e, context, opener, near, back, ex => SayNotOpened(ex, context))) // video is taken out into a separate window
+        {
+            hint?.Take(e); // it may be a "picture" too, already taken by the video window
+            return true;
+        }
         var picture = hint?.Take(e);
         if (picture == null && opener != null && !WantsWindow(e) && IsBlankTab(e))
         {

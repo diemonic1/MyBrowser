@@ -34,7 +34,8 @@ public static class MediaControls
             const [id, a, on] = String(e.detail).split('|');
             h[a] = on === '1' ? () => document.dispatchEvent(new CustomEvent('mb-media-run', { detail: id + '|' + a })) : null;
           });
-          const media = () => [...document.querySelectorAll('video,audio')];
+          // A video taken out of the page is in the document of its "picture in picture" window.
+          const media = () => [document, window.documentPictureInPicture?.window?.document].flatMap((d) => d ? [...d.querySelectorAll('video,audio')] : []);
           window.__mbMediaAction = (a) => {
             try { if (typeof h[a] === 'function') { h[a]({ action: a }); return true; } } catch (e) { }
             const els = media();
