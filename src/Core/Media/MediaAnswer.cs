@@ -82,8 +82,9 @@ public sealed record MediaAnswer(MediaKind Kind, string Url, bool IsVideo = fals
         return long.TryParse(response("Content-Length"), out var length) ? Math.Max(0, length) : 0;
     }
 
-    private static bool IsAd(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var u) && Ads.Any(a => u.Host.Equals(a, StringComparison.OrdinalIgnoreCase) || u.Host.EndsWith("." + a, StringComparison.OrdinalIgnoreCase));
+    public static bool IsAd(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && (Ads.Any(a => u.Host.Equals(a, StringComparison.OrdinalIgnoreCase) || u.Host.EndsWith("." + a, StringComparison.OrdinalIgnoreCase))
+            || u.AbsolutePath.StartsWith("/vh-canvas-converted/", StringComparison.Ordinal)); // banners of the Yandex network: they come from the same server as its ordinary video
 
     /// <summary>Headers come as Latin-1, while stations write their names in UTF-8.</summary>
     private static string? Text(string? header)

@@ -59,6 +59,7 @@ public static class Checks
         // Not our services: examples showing that files and radio are still recognized by the same signs.
         new("Audio and video on pages", "Online radio: NPO Radio 1", "recognizing radio in the page menu (if other radios work, the trouble is only with this station)", "src/Core/Media/MediaAnswer.cs", () => RadioAsync("https://icecast.omroep.nl/radio1-bb-mp3")),
         new("Audio and video on pages", "Online radio: Radio Paradise", "recognizing radio in the page menu (if other radios work, the trouble is only with this station)", "src/Core/Media/MediaAnswer.cs", () => RadioAsync("https://stream.radioparadise.com/mp3-128")),
+        new("Audio and video on pages", "Online radio: Energy (HLS)", "recognizing radio sent in pieces, like on radiopotok.ru", "src/Core/Media/LivePlaylist.cs", () => LiveListAsync("https://hls-01-gpm.hostingradio.ru/energyfm495/playlist.m3u8")),
         new("Audio and video on pages", "Video file: W3C", "downloading audio and video files from the page menu", "src/Core/Media/MediaRequest.cs", () => MediaFileAsync("https://media.w3.org/2010/05/sintel/trailer.mp4")),
 
         new("Error reports", "BugSnag", "error reports will not reach the developer", "src/Core/ErrorReports.cs", BugSnagAsync),
@@ -79,6 +80,25 @@ public static class Checks
         // Asked both ways: some stations answer a request for one byte as if they were a file.
         var a = await MediaAsync(url, "audio", onlyStart: true) is { Kind: not MediaKind.Live } ? throw new Unexpected("a radio is taken for a file when one byte is asked") : await MediaAsync(url, "audio");
         return a.Kind == MediaKind.Live ? $"a radio: {a.Station ?? a.Type}" : throw new Unexpected("a radio is taken for a file");
+    }
+
+    private static async Task<string> LiveListAsync(string url)
+    {
+        var finder = new MediaFinder();
+        async Task<string> ReadAsync(string address)
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            using var answer = await new MediaRequest(address, null, _ => Task.FromResult("")).OpenAsync(onlyStart: false, limit.Token);
+            var media = MediaAnswer.Read(address, (int)answer.StatusCode, _ => "empty", name => MediaRequest.Header(answer, name));
+            if (media is not { Kind: MediaKind.Playlist }) throw new Unexpected($"not taken for a playlist: {answer.Content.Headers.ContentType}");
+            var text = await answer.Content.ReadAsStringAsync(limit.Token);
+            finder.AddPlaylist(media, text);
+            return text;
+        }
+        var main = LivePlaylist.Read(url, await ReadAsync(url));
+        if (main is not { Variants: [var first, ..] }) throw new Unexpected("the list of qualities is not recognized");
+        await ReadAsync(first);
+        return finder.Items([]) is [{ IsLive: true } radio] && radio.Url == url ? "a radio, the link is the main one" : throw new Unexpected("the radio is not recognized");
     }
 
     private static async Task<string> MediaFileAsync(string url)

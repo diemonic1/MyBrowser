@@ -49,13 +49,25 @@ internal static class PageMedia
         catch (Exception ex) { Journal.Log(ex); }
     }
 
+    /// <summary>The menu is already open: a server that is silent for longer is not waited for, its file is shown without a size.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(2.5);
+
     /// <summary>What can be downloaded from the page now.</summary>
-    public static async Task<List<MediaItem>> FindAsync(CoreWebView2 cw)
+    public static async Task<List<MediaItem>> FindAsync(CoreWebView2 cw, TabContext context)
     {
         if (!Pages.TryGetValue(cw, out var watch)) return [];
         var asked = new List<Task<MediaFrame?>> { AskAsync(() => cw.ExecuteScriptAsync(MediaFinder.Script).AsTask()) };
         asked.AddRange(watch.Frames.ToList().Select(f => AskAsync(() => f.ExecuteScriptAsync(MediaFinder.Script).AsTask())));
-        return watch.Finder.Items((await Task.WhenAll(asked)).OfType<MediaFrame>().ToList());
+        var (finder, frames) = (watch.Finder, (await Task.WhenAll(asked)).OfType<MediaFrame>().ToList());
+        if (finder.Unknown(frames) is { Count: > 0 } unknown)
+        {
+            var server = new MediaDownloads(cw, context);
+            await Task.WhenAll(unknown.Select(async x =>
+            {
+                if (await server.AskAsync(x, Patience) is (true, var answer)) finder.Learn(x.Url, answer);
+            }));
+        }
+        return finder.Items(frames);
     }
 
     private static async Task<MediaFrame?> AskAsync(Func<Task<string>> ask)

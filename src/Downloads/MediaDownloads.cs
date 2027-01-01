@@ -29,20 +29,25 @@ internal sealed class MediaDownloads(CoreWebView2 cw, TabContext context)
     }
 
     /// <summary>Asks the server about a file whose size is not known; it may turn out to be a radio. The same item if there is no answer.</summary>
-    public async Task<MediaItem> LookAsync(MediaItem item)
+    public async Task<MediaItem> LookAsync(MediaItem item) => Told(item, (await AskAsync(item, TimeSpan.FromSeconds(6))).Answer);
+
+    /// <summary>What the server says about the file. Came without an answer: this is not media. Did not come: the server is silent or refused, nothing is known.</summary>
+    public async Task<(bool Came, MediaAnswer? Answer)> AskAsync(MediaItem item, TimeSpan patience)
     {
         try
         {
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            using var limit = new CancellationTokenSource(patience);
             using var answer = await new MediaRequest(item.Url, item.Referer, CookiesAsync).OpenAsync(onlyStart: true, limit.Token);
-            return Told(item, (int)answer.StatusCode, name => MediaRequest.Header(answer, name));
+            return (true, Read(item, (int)answer.StatusCode, name => MediaRequest.Header(answer, name)));
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException) { return item; }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException) { return (false, null); }
     }
 
-    private static MediaItem Told(MediaItem item, int status, Func<string, string?> header)
+    private static MediaAnswer? Read(MediaItem item, int status, Func<string, string?> header) =>
+        MediaAnswer.Read(item.Url, status, name => name == "Sec-Fetch-Dest" ? item.IsVideo ? "video" : "audio" : null, header);
+
+    private static MediaItem Told(MediaItem item, MediaAnswer? answer)
     {
-        var answer = MediaAnswer.Read(item.Url, status, name => name == "Sec-Fetch-Dest" ? item.IsVideo ? "video" : "audio" : null, header);
         return answer == null ? item
             : item with { IsLive = answer.Kind == MediaKind.Live && (answer.IsStation || item.Duration <= 0), Size = answer.Size, Type = answer.Type, Title = answer is { Kind: MediaKind.Live, Station: { } name } ? name : item.Title };
     }
@@ -173,7 +178,7 @@ internal sealed class MediaDownloads(CoreWebView2 cw, TabContext context)
             await StopAsync();
             return;
         }
-        item = Told(item, status, Header);
+        item = Told(item, Read(item, status, Header));
         if (item.IsLive)
         {
             told.TrySetResult(item);

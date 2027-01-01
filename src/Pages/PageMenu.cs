@@ -66,7 +66,7 @@ public static class PageMenu
         {
             // Snapshot at once: on a playing video the code may vanish in a moment.
             var scan = ScanAsync(cw);
-            var media = PageMedia.FindAsync(cw);
+            var media = PageMedia.FindAsync(cw, context);
             var spelling = SpellingAsync(e);
             await ready;
             var fixes = await spelling;

@@ -51,10 +51,14 @@ public sealed record MediaPlayer
 public sealed class MediaFinder
 {
     private const int MaxAnswers = 60, MaxItems = 30;
+    /// <summary>Seconds: a sound of this length is not an interface one, however small the file is.</summary>
+    private const double LongEnough = 10;
 
     private readonly List<MediaAnswer> _answers = []; // the latest is last
     private readonly Dictionary<string, string> _sentFrom = []; // where a player was sent → where it was going
     private readonly Dictionary<string, string> _soundLists = []; // a quality of a sound broadcast → its main playlist
+
+    private readonly Dictionary<string, MediaAnswer?> _told = []; // what a server said when we asked it ourselves; null: this is not media
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
@@ -64,7 +68,17 @@ public sealed class MediaFinder
         _answers.Clear();
         _sentFrom.Clear();
         _soundLists.Clear();
+        _told.Clear();
     }
+
+    /// <summary>
+    /// Rows that may turn out to be interface sounds: neither the size nor the length is known. The engine gives an answer from its cache without headers,
+    /// so on a second visit even a sound of 6 KB comes here. The server has to be asked before they are shown (<see cref="Learn"/>).
+    /// </summary>
+    public List<MediaItem> Unknown(IReadOnlyList<MediaFrame> frames) => Items(frames).Where(x => !x.IsLive && x.Size == 0 && x.Duration < LongEnough && !_told.ContainsKey(x.Url)).ToList();
+
+    /// <param name="answer">Null: the server gave something that is not media.</param>
+    public void Learn(string url, MediaAnswer? answer) => _told[url] = answer;
 
     public void Add(MediaAnswer answer)
     {
@@ -122,9 +136,7 @@ public sealed class MediaFinder
             // The address the site itself uses: the final one is often issued for a short time.
             var url = Start(a.Url);
             var (frame, player) = players.TryGetValue(url, out var at) || players.TryGetValue(a.Url, out at) ? at : default;
-            // The player has found the end: an ordinary file whose size the server did not tell.
-            var ends = a is { Kind: MediaKind.Live, IsStation: false } && player is { Duration: > 0 };
-            found.Add(new(ends ? a with { Kind = MediaKind.File } : a, url, frame, player));
+            found.Add(new(a, url, frame, player));
         }
         // Loaded before we started to watch or taken from the cache: the page alone knows about them.
         foreach (var (url, (frame, p)) in players)
@@ -133,7 +145,7 @@ public sealed class MediaFinder
             if (p.Duration < 0 ? p.Video : p.Duration == 0 && !MediaNames.IsMedia(url)) continue;
             found.Add(new(new(p.Duration < 0 ? MediaKind.Live : MediaKind.File, url, p.Video, Referer: MediaRequest.RefererFor(frame.Address, url)), url, frame, p));
         }
-        found.RemoveAll(x => !IsWorthy(x));
+        found = found.Where(x => !MediaAnswer.IsAd(x.Url) && !MediaAnswer.IsAd(x.Answer.Url)).Select(WithTold).OfType<Found>().Where(IsWorthy).ToList();
         // The same file by a newly signed address.
         found = found.DistinctBy(x => x.Url).DistinctBy(x => x.Answer.Size > 0 && Uri.TryCreate(x.Url, UriKind.Absolute, out var u) ? u.AbsolutePath + "|" + x.Answer.Size : x.Url).ToList();
 
@@ -143,6 +155,19 @@ public sealed class MediaFinder
         var session = frames.FirstOrDefault(x => x.Track.Length > 0);
         var alone = found.Count == 1;
         return found.OrderByDescending(x => x.Player?.Playing == true).Take(MaxItems).Select(x => Item(x, top, x == heard ? session : null, alone)).ToList();
+    }
+
+    private Found? WithTold(Found x)
+    {
+        var a = x.Answer;
+        if (_told.TryGetValue(x.Url, out var told))
+        {
+            if (told == null) return null;
+            a = a with { Kind = told.Kind == MediaKind.Live ? MediaKind.Live : a.Kind, Size = a.Size > 0 ? a.Size : told.Size, Type = a.Type.Length > 0 ? a.Type : told.Type, Station = a.Station ?? told.Station, IsStation = a.IsStation || told.IsStation };
+        }
+        // The player has found the end: an ordinary file whose size the server did not tell.
+        if (a is { Kind: MediaKind.Live, IsStation: false } && x.Player is { Duration: > 0 }) a = a with { Kind = MediaKind.File };
+        return x with { Answer = a };
     }
 
     private static MediaItem Item(Found x, MediaFrame top, MediaFrame? heard, bool alone)
@@ -170,7 +195,7 @@ public sealed class MediaFinder
         var duration = x.Player?.Duration ?? 0;
         if (x.Answer.Kind == MediaKind.Live) return true;
         if (x.Answer.IsVideo && duration < 0) return false;
-        return duration is <= 0 or >= 3 && (x.Answer.Size == 0 || x.Answer.Size >= MediaAnswer.MinSize || duration >= 10);
+        return duration is <= 0 or >= 3 && (x.Answer.Size == 0 || x.Answer.Size >= MediaAnswer.MinSize || duration >= LongEnough);
     }
 
     private string Start(string url)

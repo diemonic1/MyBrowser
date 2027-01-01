@@ -150,6 +150,36 @@ public class MediaTests
     }
 
     [Fact]
+    public void What_came_from_the_cache_without_headers_is_shown_after_the_server_is_asked()
+    {
+        var finder = new MediaFinder();
+        foreach (var name in new[] { "real-song", "station", "script", "silent", "open" }) finder.Add(Read($"https://cdn.test/{name}.mp3", 200, "audio")! with { Kind = MediaKind.File }); // YouTube: open, failure…
+        MediaFrame[] frames = [new() { Track = "Now", Players = [new() { Url = "https://cdn.test/podcast.mp3", Duration = 600 }] }];
+        Assert.Equal(["open", "silent", "script", "station", "real-song"], finder.Unknown(frames).Select(x => MediaNames.FromAddress(x.Url)!.Replace(' ', '-'))); // the length of the podcast is enough
+
+        finder.Learn("https://cdn.test/open.mp3", File("https://cdn.test/open.mp3", 6167));
+        finder.Learn("https://cdn.test/script.mp3", null);
+        finder.Learn("https://cdn.test/real-song.mp3", File("https://cdn.test/real-song.mp3"));
+        finder.Learn("https://cdn.test/station.mp3", new(MediaKind.Live, "https://cdn.test/station.mp3", Station: "FM") { IsStation = true });
+        Assert.Equal([("silent", false, 0L), ("station", true, 0L), ("real-song", false, 5_000_000L), ("podcast", false, 0L)],
+            finder.Items(frames).Select(x => (MediaNames.FromAddress(x.Url)!.Replace(' ', '-'), x.IsLive, x.Size)));
+        Assert.Equal("Now", finder.Items(frames)[0].Title); // not given to the interface sound
+        Assert.Equal("https://cdn.test/silent.mp3", Assert.Single(finder.Unknown(frames)).Url); // the others are not asked again
+    }
+
+    [Fact]
+    public void Advertising_is_left_out_even_if_only_the_page_knows_about_it()
+    {
+        var finder = new MediaFinder();
+        finder.Add(new(MediaKind.Redirect, "https://an.yandex.ru/go", Location: "https://cdn.test/ad.mp4"));
+        finder.Add(File("https://cdn.test/ad.mp4", video: true));
+        finder.Add(new(MediaKind.Live, "https://r.test/live") { IsStation = true });
+        var items = finder.Items([new MediaFrame { Players = [
+            new() { Url = "https://banners.adfox.ru/1/a.mp3", Playing = true, Duration = 31 }, new() { Url = "https://strm.yandex.ru/vh-canvas-converted/vod-content/1/VP9.webm", Video = true, Duration = 15 }] }]);
+        Assert.Equal("https://r.test/live", Assert.Single(items).Url);
+    }
+
+    [Fact]
     public void A_newly_signed_address_of_the_same_file_is_one_row_and_another_page_starts_empty()
     {
         var finder = new MediaFinder();
