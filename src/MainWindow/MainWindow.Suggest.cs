@@ -62,8 +62,7 @@ public sealed partial class MainWindow
         _suggestTimer.IsRepeating = false;
         _suggestTimer.Tick += async (_, _) => await LoadSuggestionsAsync();
 
-        _searchButtons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0) };
-        Grid.SetColumn(_searchButtons, 1);
+        _searchButtons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0) };
         inner.Children.Add(_searchButtons);
         RenderSearchButtons();
 
@@ -447,7 +446,7 @@ public sealed partial class MainWindow
         foreach (var b in (_ui.SearchButtons ?? SearchButton.Defaults()).Where(b => b.On))
         {
             var target = b;
-            var button = Look.Button(SearchButtonIcon(b, 16), 30, 26, "",
+            var button = Look.Button(SearchButtonIcon(b, 16), SearchButtonWidth, 26, "",
                 () => RunSearchButton(target, IsControlDown()));
             button.Margin = new Thickness(0);
             Hint.Attach(button, b.Hint.Length > 0 ? b.Hint : b.Name, this, HintSide.Below);
@@ -460,14 +459,58 @@ public sealed partial class MainWindow
             }), true);
             _searchButtons.Children.Add(button);
         }
-        UpdateSearchButtonsVisibility();
+        using (Motion.Instantly()) ShowSearchButtons(AddressFocused);
     }
 
     private static bool IsControlDown() =>
         Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
 
-    private void UpdateSearchButtonsVisibility() =>
-        _searchButtons.Visibility = AddressFocused ? Visibility.Visible : Visibility.Collapsed;
+    private const double SearchButtonWidth = 30;
+    /// <summary>As long as the same movement on the start page (.sbtn in tablo.css).</summary>
+    private static readonly TimeSpan SearchButtonsTime = TimeSpan.FromMilliseconds(200);
+    private bool _searchButtonsShown;
+
+    private void UpdateSearchButtonsVisibility()
+    {
+        if (_searchButtonsShown != AddressFocused) ShowSearchButtons(AddressFocused);
+    }
+
+    /// <summary>
+    /// The buttons unfold from the right end of the bar and fold back into it, as on the start page: there each one's width grows from zero,
+    /// here the same picture is made by composition (shift + scale + opacity), without a layout pass per frame.
+    /// The buttons lie over the bar and the text gives way by its margin at once: otherwise the page title, centred in the bar,
+    /// would jump when the folded buttons are removed.
+    /// </summary>
+    private void ShowSearchButtons(bool show)
+    {
+        _searchButtonsShown = show;
+        var buttons = _searchButtons.Children;
+        _address.Margin = new Thickness(0, 0, show ? buttons.Count * SearchButtonWidth + _searchButtons.Margin.Right : 0, 0);
+        _searchButtons.IsHitTestVisible = show;
+        if (show && _searchButtons.Visibility == Visibility.Collapsed)
+        {
+            using (Motion.Instantly()) Fold(1);
+            _searchButtons.Visibility = Visibility.Visible;
+        }
+        Fold(show ? 0 : 1, () =>
+        {
+            if (!_searchButtonsShown) _searchButtons.Visibility = Visibility.Collapsed; // not if the cursor came back meanwhile
+        });
+        if (buttons.Count == 0) _searchButtons.Visibility = Visibility.Collapsed;
+
+        // 1 — everything is squeezed into the right end, 0 — in place.
+        void Fold(float folded, Action? done = null)
+        {
+            var easing = Motion.EaseLikePage(_searchButtons);
+            for (var i = 0; i < buttons.Count; i++)
+            {
+                var toEnd = (float)((buttons.Count - i - 0.5) * SearchButtonWidth);
+                Motion.Translate(buttons[i], new System.Numerics.Vector3(toEnd * folded, 0, 0), SearchButtonsTime, null, easing);
+                Motion.Scale(buttons[i], 1 - folded, SearchButtonsTime, null, easing);
+                Motion.Fade(buttons[i], 1 - folded, SearchButtonsTime, i == buttons.Count - 1 ? done : null, easing);
+            }
+        }
+    }
 
     /// <summary>Button icon: built-in search — magnifier, otherwise a picture (from the program or own) or a letter.</summary>
     internal static FrameworkElement SearchButtonIcon(SearchButton b, double size)

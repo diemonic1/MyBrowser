@@ -199,7 +199,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Apps/PopupGuests.cs` | Other programs' windows that opened over the popup (ShareX screenshot editor): the popup goes under them, clicks on them do not close it (item 29) |
 | `src/Pages/SpellSuggestions.cs` | Correction options for a word from Windows spell checking for the page menu (item 28) |
 | `src/Look/Look.cs` | Icon buttons and menus styled like the WPF version; `HandGrid` is the hand cursor; `BareTextBox` is a field without WinUI styling |
-| `src/MainWindow/MainWindow.Suggest.cs`, `src/Core/SearchSuggest.cs` (request) | Address bar suggestions (bookmarks + search engine) as an ordinary element over the page, search buttons in the bar |
+| `src/MainWindow/MainWindow.Suggest.cs`, `src/Core/SearchSuggest.cs` (request) | Address bar suggestions (bookmarks + search engine) as an ordinary element over the page, search buttons in the bar (they unfold like those of the tablo, `ShowSearchButtons`; they lie over the bar, the text gives way by its margin, so the centred title does not jump) |
 | `src/StartPage/TabloPage.cs`, `src/Assets/tablo` | Built-in start page: serves its files from memory, keeps its settings in the profile, bookmarks for its search (item 44) |
 | `src/System/AppLinks.cs` | Links to computer applications (`tg:`, `mailto:`, `videoplayer:`): launch without a tab or a question over the page, "site – link kind" permissions (`UiSettings.AppLinks`); the permission list is its own settings section |
 | `src/StartPage/OpenMeteo.cs` | Weather and city search for the tablo (Open-Meteo.com, no key, non-commercial use) |

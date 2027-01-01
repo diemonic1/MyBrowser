@@ -123,7 +123,7 @@ public sealed partial class MainWindow
         _star = Look.Button(_starGlyph, 30, 26, "", ClickStar);
         _star.VerticalAlignment = VerticalAlignment.Center;
         _star.Visibility = Visibility.Collapsed;
-        Grid.SetColumn(_star, 2);
+        Grid.SetColumn(_star, 1);
         _addressInner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _addressInner.Children.Add(_star);
         Hint.Attach(_star, () => Session.Bookmarks.FindByUrl(_active?.Url) != null ? L.T("bookmarks.saved_tip") : L.T("bookmarks.add_tip"),

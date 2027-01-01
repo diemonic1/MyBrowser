@@ -401,7 +401,6 @@ public sealed partial class MainWindow : Window
         var inner = new Grid { Margin = new Thickness(16, 0, 10, 0) };
         _addressInner = inner;
         inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _address = new TextBox
         {
             PlaceholderText = L.T("main_window.address_placeholder"),

@@ -28,6 +28,10 @@ public static class Motion
     private static CompositionEasingFunction EaseOut(Compositor c) =>
         c.CreateCubicBezierEasingFunction(new Vector2(0.16f, 0.84f), new Vector2(0.3f, 1f));
 
+    /// <summary>The CSS "ease" curve: for movements that repeat those of the start page (tablo.css).</summary>
+    public static CompositionEasingFunction EaseLikePage(UIElement e) =>
+        VisualOf(e).Compositor.CreateCubicBezierEasingFunction(new Vector2(0.25f, 0.1f), new Vector2(0.25f, 1f));
+
     private static int _instant;
 
     /// <summary>No animations right now: everything is put in place at once (<see cref="Instantly"/>).</summary>
@@ -55,38 +59,38 @@ public static class Motion
     }
 
     /// <summary>Smoothly changes opacity (1 is visible).</summary>
-    public static void Fade(UIElement e, float to, TimeSpan duration, Action? done = null)
+    public static void Fade(UIElement e, float to, TimeSpan duration, Action? done = null, CompositionEasingFunction? easing = null)
     {
         if (IsInstant) { SetOpacity(e, to); done?.Invoke(); return; }
         Glass.FollowOpacity(e, to, duration);
         var v = VisualOf(e);
         var a = v.Compositor.CreateScalarKeyFrameAnimation();
-        a.InsertKeyFrame(1f, to, EaseOut(v.Compositor));
+        a.InsertKeyFrame(1f, to, easing ?? EaseOut(v.Compositor));
         a.Duration = duration;
         Run(v, "Opacity", a, done);
     }
 
     /// <summary>Smoothly changes scale relative to the element's center.</summary>
-    public static void Scale(UIElement e, float to, TimeSpan duration, Action? done = null)
+    public static void Scale(UIElement e, float to, TimeSpan duration, Action? done = null, CompositionEasingFunction? easing = null)
     {
         if (IsInstant) { SetScale(e, to); done?.Invoke(); return; }
         var v = VisualOf(e);
         KeepCentered(e);
         var a = v.Compositor.CreateVector3KeyFrameAnimation();
-        a.InsertKeyFrame(1f, new Vector3(to, to, 1f), EaseOut(v.Compositor));
+        a.InsertKeyFrame(1f, new Vector3(to, to, 1f), easing ?? EaseOut(v.Compositor));
         a.Duration = duration;
         Run(v, "Scale", a, done);
     }
 
     /// <summary>Smoothly moves the element (offset from its place in the layout).</summary>
-    public static void Translate(UIElement e, Vector3 to, TimeSpan duration, Action? done = null)
+    public static void Translate(UIElement e, Vector3 to, TimeSpan duration, Action? done = null, CompositionEasingFunction? easing = null)
     {
         if (IsInstant) { SetTranslation(e, to); done?.Invoke(); return; }
         Glass.FollowShift(e, to, duration);
         ElementCompositionPreview.SetIsTranslationEnabled(e, true);
         var v = VisualOf(e);
         var a = v.Compositor.CreateVector3KeyFrameAnimation();
-        a.InsertKeyFrame(1f, to, EaseOut(v.Compositor));
+        a.InsertKeyFrame(1f, to, easing ?? EaseOut(v.Compositor));
         a.Duration = duration;
         Run(v, "Translation", a, done);
     }
