@@ -4,7 +4,7 @@ using Kind = Microsoft.Web.WebView2.Core.CoreWebView2PermissionKind;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// May a site use the location, microphone, camera, etc.: our question instead of the engine's one (notifications are asked about by <see cref="NotifyPermission"/>).
+/// May a site use the location, microphone, camera, etc.: our question instead of the engine's one, in the corner of the page (<see cref="SitePermissionCard"/>; notifications are asked about by <see cref="NotifyPermission"/>).
 /// "Allow" and "Block" are saved by the engine in its profile and it does not ask again. "Only this time" works until the tab goes to another site,
 /// a question closed without an answer is a refusal until the page is loaded again: a page that keeps asking must not pile up questions.
 /// </summary>
@@ -12,9 +12,9 @@ internal sealed class SitePermission
 {
     /// <summary>What we ask about. The rest (autoplay, motion sensors, unknown) the engine decides by itself, without a question.</summary>
     // l10n-keys: site_permission.*
-    private static readonly Dictionary<Kind, (string Glyph, string Key)> Known = new()
+    private static readonly Dictionary<Kind, (string Icon, string Key)> Known = new()
     {
-        [Kind.Geolocation] = ("\uE81D", "site_permission.location"),
+        [Kind.Geolocation] = (SitePermissionCard.Pin, "site_permission.location"),
         [Kind.Camera] = ("\uE714", "site_permission.camera"),
         [Kind.Microphone] = ("\uE720", "site_permission.microphone"),
         [Kind.ClipboardRead] = ("\uE77F", "site_permission.clipboard"),
@@ -38,17 +38,19 @@ internal sealed class SitePermission
         public Task<Answer> Reply = null!;
     }
 
-    private readonly Func<DialogHost?> _host;
+    private readonly PageView _view;
+    /// <summary>One question at a time: the cards would lie on each other.</summary>
+    private readonly SemaphoreSlim _turn = new(1);
     private readonly List<Question> _open = [];
     /// <summary>Answers not saved by the engine: true — allowed this time, false — closed without an answer.</summary>
     private readonly Dictionary<(string Uri, Kind Kind), bool> _forNow = [];
     private CancellationTokenSource _page = new();
 
-    public static void Attach(CoreWebView2 cw, Func<DialogHost?> host) => _ = new SitePermission(cw, host);
+    public static void Attach(PageView view) => _ = new SitePermission(view, view.CoreWebView2);
 
-    private SitePermission(CoreWebView2 cw, Func<DialogHost?> host)
+    private SitePermission(PageView view, CoreWebView2 cw)
     {
-        _host = host;
+        _view = view;
         cw.PermissionRequested += OnRequested;
         cw.NavigationStarting += (_, e) =>
         {
@@ -85,23 +87,24 @@ internal sealed class SitePermission
             }
             if (allowed) e.State = CoreWebView2PermissionState.Allow;
         }
-        catch (Exception ex) { Journal.Log(ex); /* the page was closed while we asked */ }
+        catch (Exception ex) { if (!_view.Gone.IsCompleted) Journal.Log(ex); }
         finally
         {
-            try { deferral.Complete(); } catch (Exception ex) { Journal.Log(ex); }
+            try { deferral.Complete(); } catch (Exception ex) { if (!_view.Gone.IsCompleted) Journal.Log(ex); }
         }
     }
 
     private async Task<Answer> AskAsync(Question question)
     {
         var page = _page.Token;
+        await Task.Delay(GatherMs);
+        await _turn.WaitAsync();
         try
         {
-            await Task.Delay(GatherMs);
             question.Shown = true;
-            if (page.IsCancellationRequested || _host() is not { } dialogs) return Answer.None;
-            var wants = Known.Where(k => question.Kinds.Contains(k.Key)).Select(k => (k.Value.Glyph, L.T(k.Value.Key))).ToList();
-            var answer = await dialogs.ForPage().SitePermission(UrlUtil.SiteName(question.Uri), wants, page) switch
+            if (page.IsCancellationRequested || _view.Gone.IsCompleted) return Answer.None;
+            var wants = Known.Where(k => question.Kinds.Contains(k.Key)).Select(k => (k.Value.Icon, L.T(k.Value.Key))).ToList();
+            var answer = await SitePermissionCard.AskAsync(_view, UrlUtil.SiteName(question.Uri), wants, page) switch
             {
                 0 => Answer.Allow, 1 => Answer.Once, 2 => Answer.Block, _ => Answer.None,
             };
@@ -109,6 +112,10 @@ internal sealed class SitePermission
                 foreach (var kind in question.Kinds) _forNow[(question.Uri, kind)] = answer == Answer.Once;
             return answer;
         }
-        finally { _open.Remove(question); }
+        finally
+        {
+            _open.Remove(question);
+            _turn.Release();
+        }
     }
 }

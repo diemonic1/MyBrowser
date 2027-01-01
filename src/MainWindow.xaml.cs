@@ -1429,7 +1429,7 @@ public sealed partial class MainWindow : Window
         // The tab has just moved from another window — SettleAsync will show it.
         shown.Visibility = tab is { Settling: true } ? Visibility.Collapsed : Visibility.Visible;
         foreach (UIElement child in _pages.Children)
-            if (child != shown) child.Visibility = Visibility.Collapsed;
+            if (child != shown && child is not SitePermissionCard) child.Visibility = Visibility.Collapsed; // the card follows its page by itself
         foreach (var t in _strip.Tabs)
         {
             var active = t == tab;

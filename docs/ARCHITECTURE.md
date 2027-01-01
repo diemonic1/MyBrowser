@@ -34,6 +34,7 @@ If something flickers and you are tempted to bolt on a snapshot, a backdrop or a
 
 ### Question windows: our own only
 
+A site's permission request is not a dialog but a card in the corner of the page (`SitePermissionCard`): it must not get in the way of the page.
 No `MessageBox` and no system question dialogs: `DialogHost` (`Info`, `Choose`, `Custom`) styled like the program, stacked, above the window where the question was asked.
 
 ## Build and data
@@ -156,7 +157,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Notifications/NotifyPanel.cs` | Bell card: "Do not disturb" status, buttons, history |
 | `src/System/TrayIcon.cs` | Tray icon on Shell_NotifyIcon and an invisible window (no WinForms); the menu is the system `TrackPopupMenu`; the red dot is drawn in pixels |
 | `src/Notifications/NotifyScripts.cs`, `src/Notifications/ScreenShare.cs` | Script replacing the Notification API for apps (copy of the WPF version); detection of screen sharing |
-| `src/Notifications/NotifyPermission.cs`, `src/Pages/SiteSignIn.cs`, `src/Dialogs/DialogHost.SignIn.cs`, `src/Pages/SitePermission.cs`, `src/Dialogs/DialogHost.SitePermission.cs` | Our questions instead of the engine's: may a site send notifications, use the location, microphone, camera…, name and password by HTTP (item 85) |
+| `src/Notifications/NotifyPermission.cs`, `src/Pages/SiteSignIn.cs`, `src/Dialogs/DialogHost.SignIn.cs`, `src/Pages/SitePermission.cs`, `src/Pages/SitePermissionCard.cs` | Our questions instead of the engine's: may a site send notifications, use the location, microphone, camera…, name and password by HTTP (item 85) |
 | `src/MainWindow/MainWindow.Notifications.cs` | Bell, "Do not disturb", handling notifications of apps and tabs, counter-based notification, closing to tray |
 | `src/App.xaml(.cs)` | Palette of the WPF version, tooltip style; startup (copying data → `Session` → window → panel → profile), `SwitchProfileAsync`, `ExitApp` |
 | `src/System/NextStore.cs` | One-time backup of the WPF version's data on the first launch of the new one (`MyBrowser.backup-wpf`) |
@@ -1027,7 +1028,8 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
       A question closed without an answer is `Deny` with `SavesInProfile = false`; `Default` would show the engine's question. Settings read and change the list through `CoreWebView2Profile`.
     - **The answers are synced** (2.0.213, `src/Core/NotifySites.cs`, records `ns/`, `docs/SYNC.md` 5.2). The engine's copy cannot be synced, so `ProfileData.NotifySites` is the main one and `NotifyPermission.ApplyAsync` brings the engine to it:
       once per `TabContext` when its first page connects, and when answers arrive. What only the engine has is added to the data (answers from before 2.0.213).
-    - **Location, microphone, camera and the like** (`SitePermission`): "Allow" and "Block" are saved only by the engine (`SavesInProfile`), they are neither synced nor shown in settings. "Only this time" and a closed question
+    - **Location, microphone, camera and the like** (`SitePermission`) are asked about by a small card in the top left corner of the page (`SitePermissionCard`), not by a dialog: the user wants to keep using the page meanwhile.
+      The card is a neighbor of the page in its panel, so code that goes through the children of a page container must not take it for a page. "Allow" and "Block" are saved only by the engine (`SavesInProfile`), they are neither synced nor shown in settings. "Only this time" and a closed question
       are remembered by us, per page. Autoplay and motion sensors are left to the engine: it decides without a question.
     - **Sign-in by HTTP** (`SiteSignIn`, 401/407): with neither name nor password in `Response` the engine shows its own window, so an empty form is not sent.
     - **`alert()` stays a dialog** (the user's decision): it stops the page until answered, and turning it into a notification could lose an important message. Google Calendar reminds by `alert()` when "Alerts" is chosen in its settings, and by a notification with "Desktop notifications".

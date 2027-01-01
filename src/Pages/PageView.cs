@@ -145,6 +145,7 @@ public partial class PageView : WebView2
         _wheel.Attach(CoreWebView2);
         AttachZoom(CoreWebView2);
         PageGlass.Attached(this);
+        SitePermission.Attach(this);
         AddHandler(DragEnterEvent, new DragEventHandler((_, e) => _lastOp = e.AcceptedOperation), true);
         AddHandler(DragOverEvent, new DragEventHandler((_, e) =>
         {

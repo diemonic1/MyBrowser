@@ -5,8 +5,8 @@ namespace MyBrowser.Next;
 /// <summary>
 /// Windows shown by the page itself (alert, confirm, prompt, "Leave site?") are drawn in the program's style,
 /// not as WebView2 system windows. Shown in the question window of the main window (<see cref="DialogHost"/>).
-/// The engine's own questions about the page go to the same place: sign-in (<see cref="SiteSignIn"/>), notifications (<see cref="NotifyPermission"/>),
-/// location, microphone and the like (<see cref="SitePermission"/>).
+/// The engine's own questions about the page go to the same place: sign-in (<see cref="SiteSignIn"/>), notifications (<see cref="NotifyPermission"/>).
+/// Location, microphone and the like are asked about over the page itself (<see cref="SitePermission"/>).
 /// </summary>
 public static class ScriptDialogs
 {
@@ -22,7 +22,6 @@ public static class ScriptDialogs
     {
         SiteSignIn.Attach(cw, () => (host ?? Host)());
         NotifyPermission.Attach(cw, context, () => (host ?? Host)());
-        SitePermission.Attach(cw, () => (host ?? Host)());
         cw.Settings.AreDefaultScriptDialogsEnabled = false;
         cw.ScriptDialogOpening += async (_, e) =>
         {
@@ -43,7 +42,6 @@ public static class ScriptDialogs
         DialogHost? Where() => (view() is { } v ? HostFor(v) : null) ?? Host();
         SiteSignIn.Attach(cw, Where);
         NotifyPermission.Attach(cw, context, Where);
-        SitePermission.Attach(cw, Where);
         cw.Settings.AreDefaultScriptDialogsEnabled = false;
         cw.ScriptDialogOpening += async (_, e) =>
         {
