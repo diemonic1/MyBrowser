@@ -31,7 +31,7 @@ public sealed partial class SettingsPage
         Feature("launch.exit", "--exit");
         Feature("launch.transfer", "--export \"D:\\MyBrowser.zip\"", "--import \"D:\\MyBrowser.zip\"");
 
-        FeatureGroup("page", "full_screen", "full_screen_panel", "screenshot", "qr", "translate", "ask_lens", "find_image", "find_text", "spelling", "open_link", "drag_image", "zoom");
+        FeatureGroup("page", "full_screen", "full_screen_panel", "screenshot", "qr", "media", "translate", "ask_lens", "find_image", "find_text", "spelling", "open_link", "drag_image", "zoom");
 
         FeatureGroup("video", "pop_out", "menu");
         FeatureKeys("video.play", L.T("settings.features.video.key_space"));

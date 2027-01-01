@@ -211,6 +211,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Pages/ImageDrag.cs` | A picture from a page is dragged into another program as a file: script in the page → picture from the engine → Windows drag and drop (item 53) |
 | `src/MainWindow/MainWindow.ImageSearch.cs`, `src/Core/ImageSearch.cs` (addresses and form) | Search by picture: pasting on the start page (script in the page → message), picture menu items, Google Lens/Yandex |
 | `src/Pages/PageMenu.cs`, `src/Pages/PageShare.cs`, `src/Pages/QrHighlight.cs`, `src/Core/QrReader.cs` | Right-click menu on a page (drawn by the program), looking for QR codes on the visible part of the page, a frame around the code; the Windows "Share" window |
+| `src/Pages/PageMedia.cs`, `src/Pages/PageMediaMenu.cs`, `src/Downloads/MediaDownloads.cs`, `src/Core/Media/` | "Download audio and video" in the page menu: finding whole files and online radio, the rows, downloading through a hidden page (item 87) |
 | `src/MainWindow/MainWindow.History.cs`, `src/MainWindow/HistoryPanel.cs` | History button and panel over the page (search, calendar, trash, clearing), loading in portions. Fast deletion: WinUI reports the cursor over a row only when the mouse moves, so after a deletion `KeepUnderCursor` itself puts the next row in the place of the deleted one (scroll plus temporary empty space below, `_tail`) and shows its trash can (`SetHot`) |
 | `src/Dialogs/DialogHost.History.cs` | "Clear history" dialog: period and number of records; the last choice is `AppConfig.ClearHistoryPeriod`, not synced |
 | `src/Look/Glass.cs` | Glass popups ("Liquid Glass" in Appearance, off by default): fill and blur of cards, menus and see-through windows (item 82) |
@@ -1030,6 +1031,21 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
       so toolbar windows and dialogs open over it. Extensions' `chrome.sidePanel` used to cover the page, now it is placed the same way. The width is shared (`ExtSidePanelWidth`).
     - It looks like a second page, not a window: no frame, up to the window edge. Lens has no title (the user's decision), its strip with the cross is painted with the background of the Google page (`PageBackground`); the cross is not put
       over the page, the account picture is there. An extension's panel keeps its icon and name.
+
+87. **"Download audio and video" in the page menu** (`src/Core/Media`, `PageMedia`, `PageMediaMenu`, `MediaDownloads`).
+    - **Deliberately a minimum** (the user's decision, 01.01.2027): whole files and links of online radio. YouTube, HLS/DASH recordings, yt-dlp, ffmpeg and code for particular sites were discussed and rejected:
+      it would have to be repaired all the time. Do not add code for a site here.
+    - **How a file is told from a piece of a stream:** by `Sec-Fetch-Dest` of the request. A player asking by itself sends `audio` / `video` and gets a whole file or a radio; pieces for MSE are fetched by a script (`empty`).
+      `WebResourceResponseReceived` gives these headers, also for `new Audio()` outside the page, for frames of other sites and for an endless answer at once (probe, engine 159; 500 answers cost 16 ms).
+      Radio: sound without a length and without ranges, `icy-*` headers, or a live HLS playlist without a picture (only its link is copied).
+      `icy-*` outweighs everything: Radio Paradise answers a request for one byte as a file of 1 GB.
+    - The page is asked only when the menu opens (`MediaFinder.Script`, reads only): length, name, cover. A video frame of another site is not given to a canvas, so it is cut out of a page shot (`AreaShot`).
+    - **The engine downloads, not `HttpClient`.** Cloudflare refuses (403) a program that calls itself Chrome, while the engine gets the same file. A hidden page of the same owner opens the address, and
+      `Fetch.continueResponse` adds `Content-Disposition: attachment` with our name: an ordinary download starts (pause, "Save as", the incognito mark). One page per download: after an endless answer the same page opens nothing more.
+      The page lives until the download ends (`DownloadRecord.Release`), otherwise the engine goes silent (item 83).
+    - The small request for a size or a cover (`MediaRequest`) is ours and does not call itself a browser: then it is not refused.
+    - **Rows that do not close the menu:** `MenuFlyoutItem` closes it on any press, so a row lives in a `MenuFlyoutSeparator` with an empty template. Scrolling works, arrow keys do not reach the rows.
+    - "Download again" after a restart of the program opens the file in a tab: the hidden page's way is remembered only while the program runs.
 
 ## What remains different from the WPF version
 

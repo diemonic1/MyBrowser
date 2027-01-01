@@ -51,6 +51,8 @@ public sealed class DownloadRecord : Notify
     [JsonIgnore] internal Action? Stop { get; set; }
     /// <summary>"Download again" for a download without the engine: the address alone may not be enough (headers, file name).</summary>
     [JsonIgnore] internal Action? Restart { get; set; }
+    /// <summary>Closes the hidden page that lives only for this download (<see cref="MediaDownloads"/>); called when the download is over.</summary>
+    [JsonIgnore] internal Action? Release { get; set; }
     /// <summary>Only the engine can pause.</summary>
     [JsonIgnore] public bool CanPause => Operation != null;
     /// <summary>When the engine last reported something (<see cref="DownloadWatch"/>).</summary>
@@ -180,6 +182,7 @@ public sealed class DownloadList
         {
             try { d.Operation?.Cancel(); } catch { /* already */ }
             d.Stop?.Invoke();
+            d.Release?.Invoke();
             Downloads.Forget(d);
             d.List = null; // the last events of a cancelled download are of no use to the next profile
         }
@@ -337,13 +340,15 @@ public static class Downloads
     /// Attaches a page: its downloads go to its owner's list. <paramref name="retryTab"/>: the page is open only for
     /// downloading again; <paramref name="closePage"/> closes it when the download has started.
     /// <paramref name="window"/> is the window where the page is now (0: not on screen): "Save as" opens from it.
+    /// <paramref name="settled"/>: the download has started, or was given up (null).
     /// </summary>
-    internal static void Attach(CoreWebView2 cw, TabContext context, Func<bool> retryTab, Action closePage, Func<nint>? window = null)
+    internal static void Attach(CoreWebView2 cw, TabContext context, Func<bool> retryTab, Action closePage, Func<nint>? window = null, Action<DownloadRecord?>? settled = null)
     {
         cw.DownloadStarting += async (_, e) =>
         {
             e.Handled = true; // the engine's own download window is not shown
             var deferral = e.GetDeferral();
+            DownloadRecord? record = null;
             try
             {
                 var op = e.DownloadOperation;
@@ -358,7 +363,7 @@ public static class Downloads
                 }
                 else e.ResultFilePath = UniquePath(Folder(), suggested);
 
-                var record = new DownloadRecord
+                record = new DownloadRecord
                 {
                     Url = op.Uri, Path = e.ResultFilePath, TotalBytes = Math.Max(0, (long)op.TotalBytesToReceive),
                     State = DownloadState.InProgress, Operation = op, LastTick = DateTime.UtcNow,
@@ -369,7 +374,11 @@ public static class Downloads
                 if (retryTab()) closePage();
             }
             catch (Exception ex) { Journal.Log(ex); }
-            finally { deferral.Complete(); }
+            finally
+            {
+                deferral.Complete();
+                settled?.Invoke(record);
+            }
         };
     }
 
@@ -492,6 +501,8 @@ public static class Downloads
         record.FinishedUtc = DateTime.UtcNow;
         record.Operation = null;
         record.Stop = null;
+        record.Release?.Invoke();
+        record.Release = null;
         record.Speed = 0;
         record.State = state;
         Running.Remove(record);

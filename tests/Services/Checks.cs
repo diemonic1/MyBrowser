@@ -56,8 +56,36 @@ public static class Checks
         new("Icons and fonts", "Google service icons (gstatic)", "icons of Gmail, Drive, Sheets and others", "src/StartPage/ServiceList.cs, src/Core/Catalog.cs", ServiceIconsAsync),
         new("Icons and fonts", "Google Fonts", "some of the tablo fonts (the system font is used instead)", "src/Assets/tablo/tablo.js, FONTS", FontsAsync),
 
+        // Not our services: examples showing that files and radio are still recognized by the same signs.
+        new("Audio and video on pages", "Online radio: NPO Radio 1", "recognizing radio in the page menu (if other radios work, the trouble is only with this station)", "src/Core/Media/MediaAnswer.cs", () => RadioAsync("https://icecast.omroep.nl/radio1-bb-mp3")),
+        new("Audio and video on pages", "Online radio: Radio Paradise", "recognizing radio in the page menu (if other radios work, the trouble is only with this station)", "src/Core/Media/MediaAnswer.cs", () => RadioAsync("https://stream.radioparadise.com/mp3-128")),
+        new("Audio and video on pages", "Video file: W3C", "downloading audio and video files from the page menu", "src/Core/Media/MediaRequest.cs", () => MediaFileAsync("https://media.w3.org/2010/05/sintel/trailer.mp4")),
+
         new("Error reports", "BugSnag", "error reports will not reach the developer", "src/Core/ErrorReports.cs", BugSnagAsync),
     ];
+
+    // ───────────────────────────── audio and video on pages ─────────────────────────────
+
+    private static async Task<MediaAnswer> MediaAsync(string url, string dest, bool onlyStart = false)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        using var answer = await new MediaRequest(url, null, _ => Task.FromResult("")).OpenAsync(onlyStart, limit.Token);
+        return MediaAnswer.Read(url, (int)answer.StatusCode, name => name == "Sec-Fetch-Dest" ? dest : null, name => MediaRequest.Header(answer, name))
+               ?? throw new Unexpected($"not taken for media: {answer.Content.Headers.ContentType}");
+    }
+
+    private static async Task<string> RadioAsync(string url)
+    {
+        // Asked both ways: some stations answer a request for one byte as if they were a file.
+        var a = await MediaAsync(url, "audio", onlyStart: true) is { Kind: not MediaKind.Live } ? throw new Unexpected("a radio is taken for a file when one byte is asked") : await MediaAsync(url, "audio");
+        return a.Kind == MediaKind.Live ? $"a radio: {a.Station ?? a.Type}" : throw new Unexpected("a radio is taken for a file");
+    }
+
+    private static async Task<string> MediaFileAsync(string url)
+    {
+        var a = await MediaAsync(url, "video", onlyStart: true);
+        return a is { Kind: MediaKind.File, Size: > 0 } ? $"a file, {a.Size} bytes" : throw new Unexpected("the file is not recognized or has no size");
+    }
 
     // ───────────────────────────── translation and suggestions ─────────────────────────────
 

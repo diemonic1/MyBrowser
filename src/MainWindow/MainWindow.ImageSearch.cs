@@ -246,6 +246,7 @@ public sealed partial class MainWindow
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(ContextImageScript);
         TrackFrames(cw);
         ImageDrag.Attach(cw, view);
+        PageMedia.Attach(cw);
         cw.ContextMenuRequested += (sender, e) =>
         {
             if (!fromApp && Host(tab).TryShowTabloMenu(cw, e, view())) return;
@@ -260,7 +261,7 @@ public sealed partial class MainWindow
             var images = Task.CompletedTask;
             try { images = Host(tab).AddImageItemsAsync(cw, e, context, openUrl, fromApp); }
             catch (Exception ex) { Journal.Log(ex); }
-            _ = PageMenu.ShowAsync(cw, e, view(), images, openUrl, text => CopyText(text, context.IsIncognito));
+            _ = PageMenu.ShowAsync(cw, e, view(), images, openUrl, text => CopyText(text, context.IsIncognito), context);
         };
     }
 

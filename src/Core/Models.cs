@@ -40,6 +40,7 @@ namespace MyBrowser;
 //  • Pinned extensions: extension icons to the left of the manager button (up to 10, order by dragging).
 //  • Side panel (LensPanel, an extension's chrome.sidePanel): a panel on the right of the page, the page becomes narrower. Not the sidebar!
 //  • Ask Google Lens: select an area of the page with the mouse, its shot opens in Google Lens in the side panel.
+//  • Download audio and video: a page menu item with a list of whole media files (downloaded) and online radio (the link is copied) found on the page.
 //  • Sync: the same profiles, apps, bookmarks, history and settings on all the user's devices through
 //    their S3 storage (Core/Sync, SyncHub). Each device writes only its own folder; the data is encrypted with the sync password.
 // ═══════════════════════════════════════════════════════════════════════════════

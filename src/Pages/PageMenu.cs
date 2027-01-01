@@ -13,6 +13,7 @@ namespace MyBrowser.Next;
 /// the program draws the menu: nothing can be added to an open engine menu, and QR codes are searched while the menu is already on screen.
 /// If found, a "QR codes found" item appears at the very bottom, with an item per code inside: hover outlines the code on the page
 /// (<see cref="QrHighlight"/>), a press opens a link and copies other data.
+/// The same way "Download audio and video" appears (<see cref="PageMediaMenu"/>).
 /// The chosen engine item is executed by the engine itself (SelectedCommandId), so everything works as in its own menu.
 /// </summary>
 public static class PageMenu
@@ -57,7 +58,7 @@ public static class PageMenu
 
     /// <param name="ready">Items completed later (the picture URL): the menu waits for them.</param>
     public static async Task ShowAsync(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, FrameworkElement? view,
-        Task ready, Action<string> openUrl, Action<string> copy)
+        Task ready, Action<string> openUrl, Action<string> copy, TabContext context)
     {
         var deferral = e.GetDeferral();
         var shown = false;
@@ -65,6 +66,7 @@ public static class PageMenu
         {
             // Snapshot at once: on a playing video the code may vanish in a moment.
             var scan = ScanAsync(cw);
+            var media = PageMedia.FindAsync(cw);
             var spelling = SpellingAsync(e);
             await ready;
             var fixes = await spelling;
@@ -109,6 +111,19 @@ public static class PageMenu
             e.Handled = true;
             shown = true;
             IsOpen = true;
+
+            AddMedia();
+            async void AddMedia()
+            {
+                try
+                {
+                    var items = await media;
+                    if (!open || items.Count == 0) return;
+                    var height = flyout.Items.OfType<MenuFlyoutItem>().Select(x => x.ActualHeight).FirstOrDefault(x => x > 0);
+                    AddFound(flyout, new PageMediaMenu(cw, context, WindowOf(view), copy).Create(items, height > 0 ? height : 32));
+                }
+                catch (Exception ex) { Journal.Log(ex); }
+            }
 
             var codes = await scan;
             if (open && codes.Count > 0) AddCodes(flyout, codes, highlight, code => action = code.Url is { } url ? () => openUrl(url) : () => copy(code.Text));
@@ -204,8 +219,16 @@ public static class PageMenu
             item.LostFocus += (_, _) => highlight.Clear(code);
             sub.Items.Add(item);
         }
-        flyout.Items.Add(new MenuFlyoutSeparator());
-        flyout.Items.Add(sub);
+        AddFound(flyout, sub);
+    }
+
+    private const string FoundMark = "found";
+
+    /// <summary>What was found on the page goes to the very bottom, under one separator.</summary>
+    private static void AddFound(MenuFlyout flyout, MenuFlyoutSubItem item)
+    {
+        if (!flyout.Items.Any(x => x.Tag as string == FoundMark)) flyout.Items.Add(new MenuFlyoutSeparator { Tag = FoundMark });
+        flyout.Items.Add(item);
     }
 
     // ───────────────────────────── engine items ─────────────────────────────
