@@ -44,11 +44,11 @@ internal sealed class MediaDownloads(CoreWebView2 cw, TabContext context)
     }
 
     /// <summary>The text of a playlist the engine did not give; null: no answer.</summary>
-    public async Task<string?> TextAsync(string url, string? referer)
+    public async Task<string?> TextAsync(string url, string? referer, TimeSpan? patience = null)
     {
         try
         {
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            using var limit = new CancellationTokenSource(patience ?? TimeSpan.FromSeconds(6));
             using var answer = await new MediaRequest(url, referer, CookiesAsync).OpenAsync(onlyStart: false, limit.Token);
             return answer.Content.Headers.ContentLength > 1 << 20 ? null : await answer.Content.ReadAsStringAsync(limit.Token);
         }

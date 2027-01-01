@@ -29,7 +29,17 @@ public sealed record MediaFrame
     public string Art { get; init; } = "";
     /// <summary>A player here shows a stream with a picture, or it is not clear yet.</summary>
     public bool Picture { get; init; }
+    /// <summary>A player that is in the page sounds.</summary>
+    public bool Heard { get; init; }
+    /// <summary>What the page itself remembers as loaded: playlists and what its players asked for (Resource Timing).</summary>
+    public List<MediaLoaded> Loaded { get; init; } = [];
     public List<MediaPlayer> Players { get; init; } = [];
+}
+
+public sealed record MediaLoaded
+{
+    public string Url { get; init; } = "";
+    public bool Video { get; init; }
 }
 
 /// <summary>A &lt;video&gt; or &lt;audio&gt; element. <see cref="Duration"/>: 0 is unknown, -1 is endless.</summary>
@@ -59,6 +69,7 @@ public sealed class MediaFinder
     private readonly List<MediaAnswer> _answers = []; // the latest is last
     private readonly Dictionary<string, string> _sentFrom = []; // where a player was sent → where it was going
     private readonly Dictionary<string, (string Main, bool? IsSound)> _lists = []; // a quality of a broadcast → its main playlist
+    private readonly HashSet<string> _read = []; // playlists whose text is known, whatever they turned out to be
     private readonly Dictionary<string, MediaAnswer> _broadcasts = []; // live, but whether there is a picture only the player knows
 
     private readonly Dictionary<string, MediaAnswer?> _told = []; // what a server said when we asked it ourselves; null: this is not media
@@ -71,6 +82,7 @@ public sealed class MediaFinder
         _answers.Clear();
         _sentFrom.Clear();
         _lists.Clear();
+        _read.Clear();
         _broadcasts.Clear();
         _told.Clear();
     }
@@ -106,23 +118,48 @@ public sealed class MediaFinder
     public string Describe() => $"files {_answers.Count(x => x.Kind == MediaKind.File)}, radios {_answers.Count(x => x.Kind == MediaKind.Live)}, broadcasts of an unknown kind {_broadcasts.Count}, qualities {_lists.Count}";
 
     /// <summary>The text of a playlist is worth reading: a live one is requested again every few seconds.</summary>
-    public bool WantsPlaylist(string url) => !(_lists.TryGetValue(url, out var of) && (of.IsSound == false || Knows(of.Main))) && !Knows(url);
+    public bool WantsPlaylist(string url) => !(ListOf(url) is { } of && (of.IsSound == false || Knows(of.Main))) && !Knows(url);
+
+    /// <summary>The main playlist of a quality. A server adds a number of the listener to the addresses, and when we ask it ourselves, the number is another one.</summary>
+    private (string Main, bool? IsSound)? ListOf(string url)
+    {
+        if (_lists.TryGetValue(url, out var exact)) return exact;
+        var path = PathOf(url);
+        foreach (var (variant, list) in _lists)
+            if (PathOf(variant) == path) return list;
+        return null;
+    }
+
+    private static string PathOf(string url) => url.Split('?', 2)[0];
+
+    /// <summary>
+    /// Playlists the page has loaded but the engine did not tell about. The event about an answer is not reliable: in the user's browser it did not come for the
+    /// radios of three sites, and why is not known, so the page's own list is the second source. The text has to be asked from the server.
+    /// </summary>
+    public List<(string Url, string Referer)> Missed(IReadOnlyList<MediaFrame> frames) =>
+        frames.SelectMany(f => f.Loaded.Select(x => (x.Url, Referer: MediaRequest.RefererFor(f.Address, x.Url) ?? "")))
+            .Where(x => IsList(x.Url) && !_read.Contains(x.Url) && ListOf(x.Url) == null && !MediaAnswer.IsAd(x.Url)).DistinctBy(x => x.Url).Take(6).ToList();
+
+    private static bool IsList(string url) => MediaNames.Extension(url).Equals(".m3u8", StringComparison.OrdinalIgnoreCase);
 
     private bool Knows(string url) => _broadcasts.ContainsKey(url) || _answers.Any(x => x.Url == url);
 
-    public void AddPlaylist(MediaAnswer answer, string text)
+    /// <returns>A quality whose text has to be read too: only there it is seen whether the broadcast is live. Null: nothing more is needed.</returns>
+    public string? AddPlaylist(MediaAnswer answer, string text)
     {
-        if (LivePlaylist.Read(answer.Url, text) is not { } list) return;
+        _read.Add(answer.Url);
+        if (LivePlaylist.Read(answer.Url, text) is not { } list) return null;
         if (list.Variants.Count > 0)
         {
             foreach (var x in list.Variants) _lists[x] = (answer.Url, list.IsSound);
-            return;
+            return list.IsSound == false ? null : list.Variants[0];
         }
-        var (main, sound) = _lists.TryGetValue(answer.Url, out var of) ? of : (answer.Url, null);
-        if (!list.IsLive || sound == false) return;
+        var (main, sound) = ListOf(answer.Url) ?? (answer.Url, null);
+        if (!list.IsLive || sound == false) return null;
         answer = answer with { Kind = MediaKind.Live, Url = main };
         if (sound == true || list.IsSound == true) Add(answer);
         else _broadcasts[main] = answer;
+        return null;
     }
 
     /// <summary>The answer of <see cref="Script"/>; null: the frame did not give one.</summary>
@@ -130,6 +167,13 @@ public sealed class MediaFinder
     {
         try { return string.IsNullOrEmpty(json) || json == "null" ? null : JsonSerializer.Deserialize<MediaFrame>(json, Json); }
         catch (JsonException) { return null; }
+    }
+
+    /// <summary>The answer of <see cref="OutsideScript"/>.</summary>
+    public static List<MediaPlayer> ReadPlayers(string? json)
+    {
+        try { return string.IsNullOrEmpty(json) ? [] : JsonSerializer.Deserialize<List<MediaPlayer>>(json, Json) ?? []; }
+        catch (JsonException) { return []; }
     }
 
     private sealed record Found(MediaAnswer Answer, string Url, MediaFrame? Frame, MediaPlayer? Player);
@@ -156,9 +200,13 @@ public sealed class MediaFinder
         foreach (var (url, (frame, p)) in players)
         {
             if (found.Any(x => x.Player == p)) continue;
-            if (p.Duration < 0 ? p.Video : p.Duration == 0 && !MediaNames.IsMedia(url) || MediaNames.Extension(url).Equals(".m3u8", StringComparison.OrdinalIgnoreCase)) continue;
+            if (p.Duration < 0 ? p.Video : p.Duration == 0 && !p.Playing && !MediaNames.IsMedia(url) || IsList(url)) continue;
             found.Add(new(new(p.Duration < 0 ? MediaKind.Live : MediaKind.File, url, p.Video, Referer: MediaRequest.RefererFor(frame.Address, url)), url, frame, p));
         }
+        foreach (var frame in frames)
+            foreach (var x in frame.Loaded)
+                if (Clean(x.Url) is { } url && !IsList(url) && found.All(y => y.Url != url && y.Answer.Url != url))
+                    found.Add(new(new(MediaKind.File, url, x.Video, Referer: MediaRequest.RefererFor(frame.Address, url)), url, null, null));
         found = found.Where(x => !MediaAnswer.IsAd(x.Url) && !MediaAnswer.IsAd(x.Answer.Url)).Select(WithTold).OfType<Found>().Where(IsWorthy).ToList();
         // The same file by a newly signed address.
         found = found.DistinctBy(x => x.Url).DistinctBy(x => x.Answer.Size > 0 && Uri.TryCreate(x.Url, UriKind.Absolute, out var u) ? u.AbsolutePath + "|" + x.Answer.Size : x.Url).ToList();
@@ -195,7 +243,7 @@ public sealed class MediaFinder
         string?[] names = live ? [a.Station, p?.Title, page, track] : alone ? [p?.Title, track, page, file] : [p?.Title, track, file, page];
         string?[] covers = [p?.Poster, told?.Art, p?.Shot, live || alone ? top.Image : null];
         var cover = covers.FirstOrDefault(s => !string.IsNullOrEmpty(s));
-        return new MediaItem(x.Url, a.IsVideo, live, string.Join(' ', (names.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)) ?? UrlUtil.HostOf(x.Url)).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
+        return new MediaItem(x.Url, a.IsVideo, live, string.Join(' ', System.Net.WebUtility.HtmlDecode(names.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)) ?? UrlUtil.HostOf(x.Url)).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
         {
             Duration = live ? 0 : Math.Max(0, p?.Duration ?? 0), Size = a.Size, Type = a.Type, Referer = a.Referer, Cover = cover,
             // Only the page itself: where a frame is on it is not known.
@@ -219,6 +267,14 @@ public sealed class MediaFinder
     }
 
     private static string? Clean(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" ? u.GetLeftPart(UriPartial.Query) : null;
+
+    /// <summary>Called on the list of all players the page has in memory: those that sound but are not in the page.</summary>
+    public const string OutsideScript = """
+        function () {
+          return JSON.stringify(this.filter((x) => { try { return !x.isConnected && !x.paused && /^https?:/i.test(x.currentSrc); } catch { return false; } }).slice(0, 10)
+            .map((x) => ({ url: x.currentSrc, video: x.videoWidth > 0, playing: true, duration: x.duration === Infinity ? -1 : x.duration > 0 ? x.duration : 0 })));
+        }
+        """;
 
     /// <summary>Run in every frame when the menu opens; only reads. A frame of a video from another site is not given to scripts, then there is no Shot.</summary>
     public const string Script = """
@@ -249,11 +305,15 @@ public sealed class MediaFinder
                 title: text(x.title || x.getAttribute('aria-label')), poster: link(x.poster), shot: video && i < 10 ? shot(x) : '', place: video ? place(x) : [],
               };
             });
+          const loaded = [...new Map(performance.getEntriesByType('resource')
+            .filter((e) => /^https?:/i.test(e.name) && (/\.m3u8(\?|#|$)/i.test(e.name) || e.initiatorType === 'audio' || e.initiatorType === 'video' && !/\.(png|jpe?g|webp|gif|svg|avif|vtt)(\?|#|$)/i.test(e.name)))
+            .map((e) => [e.name, { url: e.name, video: e.initiatorType === 'video' }])).values()].slice(0, 30);
+          const heard = [...document.querySelectorAll('video,audio')].some((x) => !x.paused && !x.muted && x.volume > 0);
           const art = now?.artwork;
           const picture = [...document.querySelectorAll('video')].some((v) => (v.srcObject || /^blob:/i.test(v.currentSrc || v.src)) && !(v.readyState > 0 && !v.videoWidth));
           return {
             title: text(meta('og:title') ? document.querySelector('meta[property="og:title"],meta[name="og:title"]').content : document.title),
-            image: meta('og:image'), address: location.href, track: text(now?.title), artist: text(now?.artist), art: art?.length ? link(art[art.length - 1].src) : '', picture, players,
+            image: meta('og:image'), address: location.href, track: text(now?.title), artist: text(now?.artist), art: art?.length ? link(art[art.length - 1].src) : '', picture, heard, loaded, players,
           };
         })()
         """;

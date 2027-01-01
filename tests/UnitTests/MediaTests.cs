@@ -107,6 +107,35 @@ public class MediaTests
         Assert.Empty(new MediaFinder().Items([new MediaFrame { Players = [new() { Url = "https://r.test/film.m3u8", Video = true, Duration = 5000 }] }])); // a recording is not a file
     }
 
+    [Fact]
+    public void A_radio_the_engine_kept_silent_about_is_found_by_what_the_page_has_loaded()
+    {
+        var finder = new MediaFinder();
+        MediaLoaded[] loaded = [new() { Url = "https://r.test/fm/main.m3u8" }, new() { Url = "https://r.test/fm/128/list.m3u8?listener=1" }];
+        MediaFrame[] frames = [new() { Title = "Like FM", Address = "https://site.test/like", Loaded = [.. loaded] }];
+        Assert.Empty(finder.Items(frames)); // a playlist is not a file
+        Assert.Equal([("https://r.test/fm/main.m3u8", "https://site.test/"), (loaded[1].Url, "https://site.test/")], finder.Missed(frames));
+
+        // Asked by us, the server gives another listener number.
+        var quality = finder.AddPlaylist(new(MediaKind.Playlist, loaded[0].Url), "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000,CODECS=\"mp4a.40.2\"\n128/list.m3u8?listener=2\n");
+        Assert.Equal("https://r.test/fm/128/list.m3u8?listener=2", quality);
+        finder.AddPlaylist(new(MediaKind.Playlist, quality!), "#EXTM3U\n#EXTINF:6,\n1.aac\n");
+        var radio = Assert.Single(finder.Items(frames));
+        Assert.Equal(("https://r.test/fm/main.m3u8", true, "Like FM"), (radio.Url, radio.IsLive, radio.Title));
+        Assert.Empty(finder.Missed(frames)); // not asked again
+    }
+
+    [Fact]
+    public void A_player_outside_the_page_and_a_file_it_has_loaded_are_found_without_the_engine()
+    {
+        var finder = new MediaFinder();
+        var players = MediaFinder.ReadPlayers("""[{"url":"https://r.test/live","video":false,"playing":true,"duration":-1}]""");
+        MediaFrame[] frames = [new() { Title = "FM", Players = players, Loaded = [new() { Url = "https://cdn.test/song.mp3" }, new() { Url = "https://r.test/live" }] }];
+        Assert.Equal([("https://r.test/live", true), ("https://cdn.test/song.mp3", false)], finder.Items(frames).Select(x => (x.Url, x.IsLive)));
+        Assert.Equal("https://cdn.test/song.mp3", Assert.Single(finder.Unknown(frames)).Url); // may be an interface sound
+        Assert.Empty(MediaFinder.ReadPlayers("nonsense"));
+    }
+
     // ───────────────────────────── rows ─────────────────────────────
 
     [Fact]
@@ -128,8 +157,8 @@ public class MediaTests
         var finder = new MediaFinder();
         finder.Add(File("https://cdn.test/old-song.mp3"));
         finder.Add(File("https://cdn.test/2.mp3"));
-        var items = finder.Items([new MediaFrame { Title = "Page", Track = "New" }]);
-        Assert.Equal(["New", "old-song"], items.Select(x => x.Title));
+        var items = finder.Items([new MediaFrame { Title = "Page", Track = "Don&#039;t" }]); // sites forget to decode
+        Assert.Equal(["Don't", "old-song"], items.Select(x => x.Title));
     }
 
     [Fact]
