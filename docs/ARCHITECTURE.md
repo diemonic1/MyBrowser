@@ -1044,10 +1044,13 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
       Therefore rows without a size and a length are asked from the server before they are shown (`MediaFinder.Unknown` / `Learn`).
     - HLS radio: the codecs in the list of qualities tell that there is no picture. Often they are not named (or there is no such list): then it is a radio if no player of the page shows a stream with a picture (`MediaFrame.Picture`).
       The text of a playlist is taken from the engine, and if it did not keep it, asked from the server.
-    - **`WebResourceResponseReceived` is not enough.** In the user's browser it did not come at all for the radios of three sites (the log: a sound and 0 playlists), though in a separate window of the same engine it did,
-      with the same arguments, extensions and a service worker; why is not known. So there are two more sources, asked when the menu opens: what the page remembers as loaded (`performance`, `MediaFrame.Loaded`, `MediaFinder.Missed`)
+    - **`WebResourceResponseReceived` is silent in a page opened by a link.** If the subscription is made before the page is given to `e.NewWindow` (that is how our tabs are made), the event never comes in it, later navigations included, and there is no error.
+      Found by bisection (engine 159): 0 answers against 146; subscribing again in `NavigationStarting` brings it back (`PageMedia.Attach`). `WebResourceRequested` with a filter is not affected. Radios of four sites were missed because of this,
+      while a probe that opened the address itself saw them: **check a page event also in a page opened through `window.open`.**
+    - In case the event is silent for another reason, there are two more sources, asked when the menu opens: what the page remembers as loaded (`performance`, `MediaFrame.Loaded`, `MediaFinder.Missed`)
       and, if there is a sound and nothing explains it, players outside the page (`Runtime.queryObjects`, `PageMedia.OutsideAsync`). Check changes here with the event switched off.
     - A server of HLS radio refuses the address of a quality given to another listener: take it from the list we have asked ourselves (`PageMedia.ReadMissedAsync`).
+      A playlist may be moved (302): addresses inside it are counted from the final address, otherwise 404 (radiopotok.online/record).
     - A miss is recorded: the page sounds but nothing is found → a line in `errors.log` with counts, without addresses (`PageMedia.FindAsync`). Look there first. Before changing anything, check the site in a separate engine window:
       on 01.01.2027 two radios that the user did not see were recognized there at once.
     - A radio is known only after it was switched on: until then the page requests nothing, and links in the page's own text are not guessed (radiopotok.ru has a dozen of other stations there).

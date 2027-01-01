@@ -133,8 +133,8 @@ public sealed class MediaFinder
     private static string PathOf(string url) => url.Split('?', 2)[0];
 
     /// <summary>
-    /// Playlists the page has loaded but the engine did not tell about. The event about an answer is not reliable: in the user's browser it did not come for the
-    /// radios of three sites, and why is not known, so the page's own list is the second source. The text has to be asked from the server.
+    /// Playlists the page has loaded but the engine did not tell about. The event about an answer is not reliable
+    /// (docs/ARCHITECTURE.md, item 87), so the page's own list is the second source. The text has to be asked from the server.
     /// </summary>
     public List<(string Url, string Referer)> Missed(IReadOnlyList<MediaFrame> frames) =>
         frames.SelectMany(f => f.Loaded.Select(x => (x.Url, Referer: MediaRequest.RefererFor(f.Address, x.Url) ?? "")))
@@ -145,9 +145,11 @@ public sealed class MediaFinder
     private bool Knows(string url) => _broadcasts.ContainsKey(url) || _answers.Any(x => x.Url == url);
 
     /// <returns>A quality whose text has to be read too: only there it is seen whether the broadcast is live. Null: nothing more is needed.</returns>
-    public string? AddPlaylist(MediaAnswer answer, string text)
+    /// <param name="asked">The address before redirects, if it was another one.</param>
+    public string? AddPlaylist(MediaAnswer answer, string text, string? asked = null)
     {
         _read.Add(answer.Url);
+        if (asked != null) _read.Add(asked);
         if (LivePlaylist.Read(answer.Url, text) is not { } list) return null;
         if (list.Variants.Count > 0)
         {

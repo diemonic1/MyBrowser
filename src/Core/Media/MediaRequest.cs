@@ -30,7 +30,11 @@ public sealed class MediaRequest(string address, string? referer, Func<string, T
             if (await cookies(url.AbsoluteUri) is { Length: > 0 } found) request.Headers.TryAddWithoutValidation("Cookie", found);
             if (onlyStart) request.Headers.Range = new RangeHeaderValue(0, 0);
             var answer = await (http ?? Shared).SendAsync(request, stop);
-            if (answer.IsSuccessStatusCode) return answer;
+            if (answer.IsSuccessStatusCode)
+            {
+                answer.RequestMessage = request; // its address is the final one, after the redirects
+                return answer;
+            }
             var (status, next) = (answer.StatusCode, answer.Headers.Location);
             answer.Dispose();
             if ((int)status is not (301 or 302 or 303 or 307 or 308) || next == null) throw new HttpRequestException($"The server answered {(int)status}", null, status);

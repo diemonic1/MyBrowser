@@ -36,7 +36,15 @@ internal static class PageMedia
             frame.Destroyed += (_, _) => watch.Frames.Remove(frame);
         };
         var server = new MediaDownloads(cw, context);
-        cw.WebResourceResponseReceived += (_, e) => OnAnswer(watch, server, e);
+        Windows.Foundation.TypedEventHandler<CoreWebView2, CoreWebView2WebResourceResponseReceivedEventArgs> onAnswer = (_, e) => OnAnswer(watch, server, e);
+        cw.WebResourceResponseReceived += onAnswer;
+        // A page opened by a link gets its contents after we have subscribed (NewWindow), and the engine forgets this subscription for good: without an error,
+        // the event just never comes. Subscribing again when a navigation starts brings it back.
+        cw.NavigationStarting += (_, _) =>
+        {
+            cw.WebResourceResponseReceived -= onAnswer;
+            cw.WebResourceResponseReceived += onAnswer;
+        };
     }
 
     private static async void OnAnswer(Watch watch, MediaDownloads server, CoreWebView2WebResourceResponseReceivedEventArgs e)
@@ -55,7 +63,7 @@ internal static class PageMedia
             if (string.IsNullOrEmpty(text))
             {
                 watch.Unread++;
-                text = await server.TextAsync(answer.Url, answer.Referer);
+                if (await server.TextAsync(answer.Url, answer.Referer) is { } own) (text, answer) = (own.Text, answer with { Url = own.Url });
             }
             if (!string.IsNullOrEmpty(text)) finder.AddPlaylist(answer, text);
         }
@@ -126,14 +134,14 @@ internal static class PageMedia
     {
         var texts = await Task.WhenAll(missed.Select(x => server.TextAsync(x.Url, x.Referer, patience)));
         var came = 0;
-        foreach (var ((url, page), text) in missed.Zip(texts))
+        foreach (var ((url, page), answer) in missed.Zip(texts))
         {
-            if (string.IsNullOrEmpty(text)) continue;
+            if (answer is not { Text.Length: > 0 } list) continue;
             came++;
             MediaAnswer Of(string address) => new(MediaKind.Playlist, address, Referer: page.Length > 0 ? page : null);
             // By the address from our own list: the server refuses the one given to the page, it is for another listener.
-            if (finder.AddPlaylist(Of(url), text) is { } quality && finder.WantsPlaylist(quality) && await server.TextAsync(quality, page, patience) is { Length: > 0 } inner)
-                finder.AddPlaylist(Of(quality), inner);
+            if (finder.AddPlaylist(Of(list.Url), list.Text, asked: url) is { } quality && finder.WantsPlaylist(quality) && await server.TextAsync(quality, page, patience) is { Text.Length: > 0 } inner)
+                finder.AddPlaylist(Of(quality), inner.Text);
         }
         return came;
     }

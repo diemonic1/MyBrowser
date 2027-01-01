@@ -43,14 +43,15 @@ internal sealed class MediaDownloads(CoreWebView2 cw, TabContext context)
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException) { return (false, null); }
     }
 
-    /// <summary>The text of a playlist the engine did not give; null: no answer.</summary>
-    public async Task<string?> TextAsync(string url, string? referer, TimeSpan? patience = null)
+    /// <summary>The text of a playlist the engine did not give, and the address it came from after redirects: addresses inside are counted from it. Null: no answer.</summary>
+    public async Task<(string Text, string Url)?> TextAsync(string url, string? referer, TimeSpan? patience = null)
     {
         try
         {
             using var limit = new CancellationTokenSource(patience ?? TimeSpan.FromSeconds(6));
             using var answer = await new MediaRequest(url, referer, CookiesAsync).OpenAsync(onlyStart: false, limit.Token);
-            return answer.Content.Headers.ContentLength > 1 << 20 ? null : await answer.Content.ReadAsStringAsync(limit.Token);
+            if (answer.Content.Headers.ContentLength > 1 << 20) return null;
+            return (await answer.Content.ReadAsStringAsync(limit.Token), answer.RequestMessage?.RequestUri?.AbsoluteUri ?? url);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or InvalidOperationException) { return null; }
     }

@@ -126,6 +126,18 @@ public class MediaTests
     }
 
     [Fact]
+    public void A_playlist_the_server_has_moved_is_read_from_its_new_place_and_not_asked_again()
+    {
+        var finder = new MediaFinder();
+        MediaFrame[] frames = [new() { Title = "Record", Address = "https://site.test/record", Loaded = [new() { Url = "https://r.test/record/96/list.m3u8" }] }];
+        var quality = finder.AddPlaylist(new(MediaKind.Playlist, "https://r.test/record/list.m3u8"), "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000,CODECS=\"mp4a.40.2\"\n112/list.m3u8\n", asked: "https://r.test/record/96/list.m3u8");
+        Assert.Equal("https://r.test/record/112/list.m3u8", quality); // not .../96/112/...
+        finder.AddPlaylist(new(MediaKind.Playlist, quality!), "#EXTM3U\n#EXTINF:6,\n1.aac\n");
+        Assert.Equal("https://r.test/record/list.m3u8", Assert.Single(finder.Items(frames)).Url);
+        Assert.Empty(finder.Missed(frames));
+    }
+
+    [Fact]
     public void A_player_outside_the_page_and_a_file_it_has_loaded_are_found_without_the_engine()
     {
         var finder = new MediaFinder();
