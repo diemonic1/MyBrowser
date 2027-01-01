@@ -65,7 +65,8 @@ public partial class PageView : WebView2
         catch (Exception ex) { Journal.Log(ex); }
     }
 
-    /// <summary>WebView2 itself does not say it was closed, so pages are closed only from here.</summary>
+    /// <summary>WebView2 itself does not say it was closed, so pages are closed only from here. It does not override the
+    /// base one: through a variable of type WebView2 the base one is called, and the page stays "alive" for <see cref="PageGlass"/> and <see cref="Gone"/>.</summary>
     public new void Close()
     {
         _gone.TrySetResult();

@@ -17,7 +17,7 @@ public static class NotifyPermission
     {
         cw.PermissionRequested += async (_, e) =>
         {
-            if (e.PermissionKind != CoreWebView2PermissionKind.Notifications) return; // the rest is asked by the engine
+            if (e.PermissionKind != CoreWebView2PermissionKind.Notifications) return; // the rest: SitePermission
             var deferral = e.GetDeferral();
             try
             {

@@ -26,6 +26,9 @@ public sealed partial class SettingsPage
     private readonly HashSet<string> _siteChecked = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _siteExpanded = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Saved icons by site; a site without one shows its first letter.</summary>
+    private Dictionary<string, ImageSource> _siteIcons = new(StringComparer.OrdinalIgnoreCase);
+
     private StackPanel? _siteList;
     private TextBlock? _siteStatus;
     private Tick? _siteAll;
@@ -197,6 +200,7 @@ public sealed partial class SettingsPage
             if (_siteView == null) { SetSiteStatus(L.T("settings.site_data.engine_not_started")); return; }
             _siteData = await SiteDataService.LoadAsync(_siteView);
             _siteChecked.IntersectWith(_siteData.Select(s => s.Site));
+            _siteIcons = await SavedIconsAsync(Host.Files, _siteData.Select(s => s.Site).ToList());
         }
         catch (Exception ex)
         {
@@ -206,6 +210,25 @@ public sealed partial class SettingsPage
         }
         finally { _siteLoading = false; }
         RenderSites();
+    }
+
+    /// <summary>Only icons that are already saved: asking the sites themselves would contact trackers the user never opened.</summary>
+    private static async Task<Dictionary<string, ImageSource>> SavedIconsAsync(ProfileFiles? files, List<string> sites)
+    {
+        var icons = new Dictionary<string, ImageSource>(StringComparer.OrdinalIgnoreCase);
+        if (files == null) return icons;
+        try
+        {
+            var found = await Task.Run(() =>
+            {
+                var hosts = TabIcons.Hosts(files);
+                return sites.Select(s => (Site: s, Host: SiteIcons.HostFor(s, hosts))).Where(x => x.Host != null).ToList();
+            });
+            foreach (var (site, host) in found)
+                if (await TabIcons.LoadAsync(files, "https://" + host) is { } icon) icons[site] = icon;
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+        return icons;
     }
 
     private void SetSiteStatus(string text)
@@ -293,18 +316,20 @@ public sealed partial class SettingsPage
         }) { Margin = new Thickness(0, 0, 8, 0) };
         head.Children.Add(check);
 
-        var letter = new Border
-        {
-            Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = Look.Brush(Look.CardHover), Margin = new Thickness(0, 0, 12, 0),
-            Child = new TextBlock
+        FrameworkElement picture = _siteIcons.TryGetValue(site.Site, out var icon)
+            ? new Image { Width = 24, Height = 24, Margin = new Thickness(2, 0, 14, 0), Source = icon, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center }
+            : new Border
             {
-                Text = site.Site.Length > 0 ? char.ToUpperInvariant(site.Site[0]).ToString() : "?", Foreground = Look.Brush(Look.Text),
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                FontFamily = Look.UiFont,
-            },
-        };
-        SetColumn(letter, 1);
-        head.Children.Add(letter);
+                Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = Look.Brush(Look.CardHover), Margin = new Thickness(0, 0, 12, 0),
+                Child = new TextBlock
+                {
+                    Text = site.Site.Length > 0 ? char.ToUpperInvariant(site.Site[0]).ToString() : "?", Foreground = Look.Brush(Look.Text),
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                    FontFamily = Look.UiFont,
+                },
+            };
+        SetColumn(picture, 1);
+        head.Children.Add(picture);
 
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(Line(site.Site, 13.5, Look.Text, bold: true));

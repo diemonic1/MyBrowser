@@ -156,7 +156,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Notifications/NotifyPanel.cs` | Bell card: "Do not disturb" status, buttons, history |
 | `src/System/TrayIcon.cs` | Tray icon on Shell_NotifyIcon and an invisible window (no WinForms); the menu is the system `TrackPopupMenu`; the red dot is drawn in pixels |
 | `src/Notifications/NotifyScripts.cs`, `src/Notifications/ScreenShare.cs` | Script replacing the Notification API for apps (copy of the WPF version); detection of screen sharing |
-| `src/Notifications/NotifyPermission.cs`, `src/Pages/SiteSignIn.cs`, `src/Dialogs/DialogHost.SignIn.cs` | Our questions instead of the engine's: may a site send notifications, name and password by HTTP (item 85) |
+| `src/Notifications/NotifyPermission.cs`, `src/Pages/SiteSignIn.cs`, `src/Dialogs/DialogHost.SignIn.cs`, `src/Pages/SitePermission.cs`, `src/Dialogs/DialogHost.SitePermission.cs` | Our questions instead of the engine's: may a site send notifications, use the location, microphone, camera…, name and password by HTTP (item 85) |
 | `src/MainWindow/MainWindow.Notifications.cs` | Bell, "Do not disturb", handling notifications of apps and tabs, counter-based notification, closing to tray |
 | `src/App.xaml(.cs)` | Palette of the WPF version, tooltip style; startup (copying data → `Session` → window → panel → profile), `SwitchProfileAsync`, `ExitApp` |
 | `src/System/NextStore.cs` | One-time backup of the WPF version's data on the first launch of the new one (`MyBrowser.backup-wpf`) |
@@ -238,7 +238,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 Added later (by name): `src/MainWindow/MainWindow.Windows.cs` (several browser windows, tearing off a tab), `src/System/LaunchOptions.cs` (launch arguments; for the user see `docs/LAUNCH.md`),
 `src/Profiles/BackgroundProfiles.cs` (profiles' notifications while another is open), `src/Dialogs/DialogHost.BookmarkIcon.cs` (choosing a bookmark icon), `src/Icons/DomainIcon.cs` (fallback site icon),
 `src/Pages/ScriptDialogs.cs` (page dialogs), `src/Profiles/ProfilePasswords.cs` / `src/Core/ProfileSealing.cs` (profile password and encryption), `src/System/DpiGuard.cs` (windows when a monitor's scale changes),
-`src/Pages/LinkStatus.cs` (address of the link under the cursor), `src/Settings/SettingsPage*.cs` (the "Settings" tab), `src/System/CaptionMenuHook.cs` (title bar menu).
+`src/Pages/LinkStatus.cs` (address of the link under the cursor), `src/Settings/SettingsPage*.cs` (the "Settings" tab; "Site data" shows only already saved icons, `SiteIcons`: asking the sites would contact trackers), `src/System/CaptionMenuHook.cs` (title bar menu).
 
 **Window layout from the launch command** (`--window N address…`, `MainWindow.OpenLayout`). The first window of the layout with addresses
 becomes the main one (`LaunchOptions.MainWindow`), empty ones stay empty. When launched with arguments previous tabs are not restored
@@ -995,6 +995,7 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
       the other way round gives `UnauthorizedAccessException`. `ControllerCatch` catches the controller only if options are passed. Right after a page is created the engine leaves its place with a delay, and the second step gives the same exception:
       it is repeated (`Settle`), and if it never works the target is returned to the engine, otherwise the page stays empty. A page is wired only when the first popup opens over it (no frame is lost), and stays so: the way back blinks.
       **Before a page leaves its window** call `PageGlass.Leave`: while our root is in the link, WinUI cannot give the page a place in another window ("access is denied", "class not registered") and it stays empty. On failure the page goes into `Failed`, one log line, the card works without the page blur.
+      A page must be closed through `PageView.Close`, not through a `WebView2` variable: the base method does not tell `PageGlass`, and it logged 0x8007139F (the engine side is already closed) for the start page at every exit or replacement.
     - **Menus and flyouts** (`Glass.Dress`) are separate windows: a `SystemBackdrop` with `CreateBackdropBrush()` sees the page, other windows and the desktop. `CreateHostBackdropBrush` gives black, Acrylic turns solid when transparency is off in Windows.
     - **Our see-through windows** (`WindowGlass`: notifications): a WinUIEx backdrop with a mask of the card's shape.
     - **Opacity on a group** with a backdrop sprite breaks the blur: opacity goes on the sprite, only the offset on the group. So cards are animated through `Motion`, which passes both on (`FollowOpacity`, `FollowShift`).
@@ -1026,6 +1027,8 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
       A question closed without an answer is `Deny` with `SavesInProfile = false`; `Default` would show the engine's question. Settings read and change the list through `CoreWebView2Profile`.
     - **The answers are synced** (2.0.213, `src/Core/NotifySites.cs`, records `ns/`, `docs/SYNC.md` 5.2). The engine's copy cannot be synced, so `ProfileData.NotifySites` is the main one and `NotifyPermission.ApplyAsync` brings the engine to it:
       once per `TabContext` when its first page connects, and when answers arrive. What only the engine has is added to the data (answers from before 2.0.213).
+    - **Location, microphone, camera and the like** (`SitePermission`): "Allow" and "Block" are saved only by the engine (`SavesInProfile`), they are neither synced nor shown in settings. "Only this time" and a closed question
+      are remembered by us, per page. Autoplay and motion sensors are left to the engine: it decides without a question.
     - **Sign-in by HTTP** (`SiteSignIn`, 401/407): with neither name nor password in `Response` the engine shows its own window, so an empty form is not sent.
     - **`alert()` stays a dialog** (the user's decision): it stops the page until answered, and turning it into a notification could lose an important message. Google Calendar reminds by `alert()` when "Alerts" is chosen in its settings, and by a notification with "Desktop notifications".
 

@@ -111,6 +111,10 @@ public static class TabIcons
         return image;
     }
 
+    /// <summary>Hosts with a saved icon. Read off the UI thread.</summary>
+    public static List<string> Hosts(ProfileFiles files) =>
+        files.List("tab-icons/").Where(f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).Select(f => f["tab-icons/".Length..^4]).ToList();
+
     /// <summary>Removes icons of sites no longer among tabs, history and bookmarks.</summary>
     public static void Cleanup(ProfileFiles? files, IEnumerable<string> urls)
     {

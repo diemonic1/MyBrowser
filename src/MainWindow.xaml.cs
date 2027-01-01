@@ -30,7 +30,7 @@ public sealed partial class MainWindow : Window
 
     private readonly TabStrip _strip;
     private readonly Grid _pages = new();
-    private WebView2? _home;
+    private PageView? _home; // not WebView2: its Close() would be called instead of ours (PageView.Close)
     private bool _homeReady;
     private BrowserTab? _active; // null — the start page is open
 

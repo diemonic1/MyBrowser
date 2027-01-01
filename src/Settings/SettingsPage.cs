@@ -17,6 +17,8 @@ public interface ISettingsHost
     Window Owner { get; }
     DialogHost Dialogs { get; }
     nint Hwnd { get; }
+    /// <summary>Files of the profile whose site data is shown: the saved site icons are there. null: incognito.</summary>
+    ProfileFiles? Files { get; }
     IReadOnlyList<Site> MainApps { get; }
     IReadOnlyList<Site> ExtraApps { get; }
     Task AddApp(bool extra);

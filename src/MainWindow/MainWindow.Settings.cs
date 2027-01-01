@@ -323,6 +323,7 @@ public sealed partial class MainWindow
             if (await w.SiteDataViewAsync() is { } view) await NotifyPermission.ChangeAsync(context, view, origin, allowed);
         }
         public nint Hwnd => w._hwnd;
+        public ProfileFiles? Files => w.WindowContext.Store.Files;
         public IReadOnlyList<Site> MainApps => Apps.All.Where(s => !s.IsExtra).ToList();
         public IReadOnlyList<Site> ExtraApps => Apps.All.Where(s => s.IsExtra).ToList();
         public Task AddApp(bool extra) => w.AddAppAsync(extra);
