@@ -1042,6 +1042,10 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - The page is asked only when the menu opens (`MediaFinder.Script`, reads only): length, name, cover. A video frame of another site is not given to a canvas, so it is cut out of a page shot (`AreaShot`).
     - An answer from the engine's cache comes to `WebResourceResponseReceived` **without headers** (neither type nor size): on a second visit to YouTube its interface sounds of 6 KB looked like files.
       Therefore rows without a size and a length are asked from the server before they are shown (`MediaFinder.Unknown` / `Learn`).
+    - HLS radio: the codecs in the list of qualities tell that there is no picture. Often they are not named (or there is no such list): then it is a radio if no player of the page shows a stream with a picture (`MediaFrame.Picture`).
+      The text of a playlist is taken from the engine, and if it did not keep it, asked from the server.
+    - A miss is recorded: the page sounds but nothing is found → a line in `errors.log` with counts, without addresses (`PageMedia.FindAsync`). Look there first. Before changing anything, check the site in a separate engine window:
+      on 01.01.2027 two radios that the user did not see were recognized there at once.
     - A radio is known only after it was switched on: until then the page requests nothing, and links in the page's own text are not guessed (radiopotok.ru has a dozen of other stations there).
     - **The engine downloads, not `HttpClient`.** Cloudflare refuses (403) a program that calls itself Chrome, while the engine gets the same file. A hidden page of the same owner opens the address, and
       `Fetch.continueResponse` adds `Content-Disposition: attachment` with our name: an ordinary download starts (pause, "Save as", the incognito mark). One page per download: after an endless answer the same page opens nothing more.

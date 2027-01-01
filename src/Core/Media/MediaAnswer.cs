@@ -54,7 +54,8 @@ public sealed record MediaAnswer(MediaKind Kind, string Url, bool IsVideo = fals
         if (status is not (200 or 206)) return null;
 
         var type = (response("Content-Type") ?? "").Split(';')[0].Trim().ToLowerInvariant();
-        if (type.Contains("mpegurl")) return IsAd(url) ? null : new(MediaKind.Playlist, url, Type: type, Referer: request("Referer"));
+        // Many servers do not know the type of a playlist, and from the engine's cache an answer comes without headers at all.
+        if (type.Contains("mpegurl") || (type is "" or "application/octet-stream" or "binary/octet-stream" or "text/plain") && MediaNames.Extension(url).Equals(".m3u8", StringComparison.OrdinalIgnoreCase)) return IsAd(url) ? null : new(MediaKind.Playlist, url, Type: type, Referer: request("Referer"));
         var generic = type is "" or "application/octet-stream" or "binary/octet-stream";
         var sound = type.StartsWith("audio/", StringComparison.Ordinal) || type == "application/ogg";
         if (!generic && !sound && !type.StartsWith("video/", StringComparison.Ordinal)) return null;

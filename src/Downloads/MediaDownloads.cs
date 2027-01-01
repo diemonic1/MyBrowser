@@ -43,6 +43,18 @@ internal sealed class MediaDownloads(CoreWebView2 cw, TabContext context)
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException) { return (false, null); }
     }
 
+    /// <summary>The text of a playlist the engine did not give; null: no answer.</summary>
+    public async Task<string?> TextAsync(string url, string? referer)
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            using var answer = await new MediaRequest(url, referer, CookiesAsync).OpenAsync(onlyStart: false, limit.Token);
+            return answer.Content.Headers.ContentLength > 1 << 20 ? null : await answer.Content.ReadAsStringAsync(limit.Token);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or InvalidOperationException) { return null; }
+    }
+
     private static MediaAnswer? Read(MediaItem item, int status, Func<string, string?> header) =>
         MediaAnswer.Read(item.Url, status, name => name == "Sec-Fetch-Dest" ? item.IsVideo ? "video" : "audio" : null, header);
 

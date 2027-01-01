@@ -246,7 +246,7 @@ public sealed partial class MainWindow
         _ = cw.AddScriptToExecuteOnDocumentCreatedAsync(ContextImageScript);
         TrackFrames(cw);
         ImageDrag.Attach(cw, view);
-        PageMedia.Attach(cw);
+        PageMedia.Attach(cw, context);
         cw.ContextMenuRequested += (sender, e) =>
         {
             if (!fromApp && Host(tab).TryShowTabloMenu(cw, e, view())) return;

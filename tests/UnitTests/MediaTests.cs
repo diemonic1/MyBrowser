@@ -65,7 +65,7 @@ public class MediaTests
         const string live = "#EXTM3U\n#EXTINF:6,\na1.aac?t=1\n#EXTINF:6,\na2.aac\n";
         Assert.True(LivePlaylist.Read("https://r.test/l.m3u8", live) is { IsLive: true, IsSound: true });
         Assert.False(LivePlaylist.Read("https://r.test/l.m3u8", live + "#EXT-X-ENDLIST\n")!.IsLive);
-        Assert.False(LivePlaylist.Read("https://r.test/l.m3u8", "#EXTM3U\n#EXTINF:6,\na1.ts\n")!.IsSound);
+        Assert.Null(LivePlaylist.Read("https://r.test/l.m3u8", "#EXTM3U\n#EXTINF:6,\na1.ts\n")!.IsSound);
         Assert.Null(LivePlaylist.Read("https://r.test/l.m3u8", "<html>"));
     }
 
@@ -81,6 +81,30 @@ public class MediaTests
         var item = Assert.Single(finder.Items([]));
         Assert.Equal(("https://r.test/main.m3u8", true), (item.Url, item.IsLive));
         Assert.False(finder.WantsPlaylist("https://r.test/hi/list.m3u8"));
+    }
+
+    [Theory]
+    [InlineData("#EXTM3U\n#EXTINF:6,\n1.ts\n", null)] // no list of qualities
+    [InlineData("#EXTM3U\n#EXTINF:6,\n1.ts\n", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000\nlist.m3u8\n")] // the codecs are not named
+    public void A_broadcast_that_does_not_say_whether_it_has_a_picture_is_a_radio_if_the_page_shows_none(string list, string? main)
+    {
+        var finder = new MediaFinder();
+        if (main != null) finder.AddPlaylist(new(MediaKind.Playlist, "https://r.test/main.m3u8"), main);
+        finder.AddPlaylist(new(MediaKind.Playlist, "https://r.test/list.m3u8"), list);
+        var radio = Assert.Single(finder.Items([new MediaFrame { Title = "FM" }]));
+        Assert.Equal((main == null ? "https://r.test/list.m3u8" : "https://r.test/main.m3u8", true), (radio.Url, radio.IsLive));
+        Assert.False(finder.WantsPlaylist("https://r.test/list.m3u8"));
+        Assert.Empty(finder.Items([new MediaFrame(), new MediaFrame { Picture = true }])); // a live video
+        Assert.Empty(finder.Items([])); // the page said nothing
+    }
+
+    [Fact]
+    public void A_playlist_is_known_by_its_address_if_the_server_or_the_cache_does_not_name_the_type()
+    {
+        foreach (var type in new[] { "text/plain", "application/octet-stream", "", "application/x-mpegURL" })
+            Assert.Equal(MediaKind.Playlist, Read("https://r.test/live.m3u8?a=1", 200, "empty", ("Content-Type", type))?.Kind);
+        Assert.Null(Read("https://r.test/readme.txt", 200, "empty", ("Content-Type", "text/plain")));
+        Assert.Empty(new MediaFinder().Items([new MediaFrame { Players = [new() { Url = "https://r.test/film.m3u8", Video = true, Duration = 5000 }] }])); // a recording is not a file
     }
 
     // ───────────────────────────── rows ─────────────────────────────
