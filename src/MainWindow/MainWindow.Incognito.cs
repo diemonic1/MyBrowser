@@ -316,6 +316,9 @@ public sealed partial class MainWindow
         _owner = next;
         WatchDownloads();
         UpdateDownloadsButton();
+        WatchBookmarks();
+        OnBookmarksChanged();
+        RenderExtensionsBar();
         var fresh = CreateHome();
         StartOpening();
         OpenFrame();

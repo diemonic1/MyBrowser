@@ -309,7 +309,7 @@ public sealed partial class MainWindow
     /// <summary>Bookmarks changed — open folders show the new content and stay open.</summary>
     private void RefreshPanels(bool force = false)
     {
-        var all = BookmarkStore.Walk(Session.Bookmarks.Bar).ToHashSet();
+        var all = BookmarkStore.Walk(BookmarksHere.Bar).ToHashSet();
         for (var i = 0; i < _panels.Count; i++)
         {
             var p = _panels[i];
@@ -622,7 +622,7 @@ public sealed partial class MainWindow
                 if (row.Tag is not BookmarkNode node) continue;
                 var rr = BoundsIn(row);
                 if (p.Y < rr.Top || p.Y >= rr.Bottom) continue;
-                var parentList = Session.Bookmarks.ParentList(node) ?? Session.Bookmarks.Bar;
+                var parentList = BookmarksHere.ParentList(node) ?? BookmarksHere.Bar;
                 var y = (p.Y - rr.Top) / Math.Max(1, rr.Height);
                 if (node.IsFolder && node != drag.Node && y > 0.25 && y < 0.75)
                 {
@@ -641,10 +641,10 @@ public sealed partial class MainWindow
             // Empty or below the last row — to the end of this folder.
             if (spot == null)
             {
-                var target = panel.Folder != null ? panel.Folder.Children ??= new() : Session.Bookmarks.Bar;
+                var target = panel.Folder != null ? panel.Folder.Children ??= new() : BookmarksHere.Bar;
                 var lastRow = panel.Rows.Children.OfType<BookmarkRow>().LastOrDefault(r => r.Tag is BookmarkNode);
                 spot = panel.Folder == null && lastRow?.Tag is BookmarkNode ln
-                    ? new DropSpot(Session.Bookmarks.Bar, Session.Bookmarks.Bar.IndexOf(ln) + 1, null, lastRow, panel, true)
+                    ? new DropSpot(BookmarksHere.Bar, BookmarksHere.Bar.IndexOf(ln) + 1, null, lastRow, panel, true)
                     : new DropSpot(target, target.Count, null, lastRow, panel, true);
             }
         }
@@ -654,7 +654,7 @@ public sealed partial class MainWindow
         {
             if (_bookmarksMore.Visibility == Visibility.Visible && BoundsIn(_bookmarksMore).Contains(p))
             {
-                spot = new DropSpot(Session.Bookmarks.Bar, Session.Bookmarks.Bar.Count, null, null, null, true);
+                spot = new DropSpot(BookmarksHere.Bar, BookmarksHere.Bar.Count, null, null, null, true);
                 dwellOn = _bookmarksMore;
                 dwellOpen = () => { if (_panels.Count == 0 || _panels[0].Anchor != _bookmarksMore) OpenOverflowPanel(); };
             }
@@ -684,7 +684,7 @@ public sealed partial class MainWindow
     {
         dwellOn = null;
         dwellOpen = null;
-        var bar = Session.Bookmarks.Bar;
+        var bar = BookmarksHere.Bar;
         FrameworkElement? last = null;
         for (var i = 0; i < _bookmarkItems.Children.Count && i < bar.Count; i++)
         {
@@ -786,7 +786,7 @@ public sealed partial class MainWindow
         try { EndDrag(); }
         finally { _dropping = false; }
         if (spot == null || spot.Into == drag.Node) return;
-        Session.Bookmarks.Move(drag.Node, spot.List, spot.Index);
+        BookmarksHere.Move(drag.Node, spot.List, spot.Index);
     }
 
     private void CancelDrag(bool keepParked = false)

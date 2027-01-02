@@ -15,8 +15,10 @@ public sealed partial class DialogHost
     /// Extension "i" card (like ExtensionInfoCard of the WPF version): description, version, type, Web Store link, download, options,
     /// enable, remove. Returns where to go: "store" (open in Web Store), "options" or null.
     /// </summary>
-    public Task<string?> ExtensionInfo(ExtensionEntry e)
+    /// <param name="of">In which profile; null: the open one.</param>
+    public Task<string?> ExtensionInfo(ExtensionEntry e, ProfileExtensions? of = null)
     {
+        var set = of ?? ExtensionsHub.Open;
         var info = ExtensionLibrary.Info(e);
         var stack = new StackPanel();
         var head = new Grid { Margin = new Thickness(0, 0, 0, 12), ColumnSpacing = 14 };
@@ -89,9 +91,9 @@ public sealed partial class DialogHost
             stack.Children.Add(row);
         }
         Line(L.T("extensions.about.type"), ExtensionsHub.TypeText(e));
-        Line(L.T("extensions.about.state"), ExtensionsHub.IsOn(e.Id)
-            ? ExtensionsHub.Paused ? L.T("extensions.about.on_paused") : L.T("extensions.about.on")
-            : ExtensionsHub.Paused ? L.T("extensions.about.off_paused") : L.T("extensions.about.off"));
+        Line(L.T("extensions.about.state"), set.IsOn(e.Id)
+            ? set.Paused ? L.T("extensions.about.on_paused") : L.T("extensions.about.on")
+            : set.Paused ? L.T("extensions.about.off_paused") : L.T("extensions.about.off"));
         Line("ID", e.Id, copy: true);
         Line(L.T("extensions.about.updated"), L.Date(e.UpdatedUtc.ToLocalTime(), "d MMMM yyyy, HH:mm"));
         if (e.IsDev && e.SourcePath != null) Line(L.T("extensions.about.folder"), e.SourcePath, copy: true);
@@ -100,12 +102,15 @@ public sealed partial class DialogHost
         if (inStore) Line("Web Store", store, copy: true);
         if (info.Permissions.Count > 0) Line(L.T("extensions.about.permissions"), string.Join(", ", info.Permissions));
 
-        var incognito = IncognitoCheck.Create(e, about: true);
-        incognito.Margin = new Thickness(0, 4, 0, 8);
-        stack.Children.Add(incognito);
+        if (set.IsOpenProfile) // incognito works with the open profile's extensions
+        {
+            var incognito = IncognitoCheck.Create(e, about: true);
+            incognito.Margin = new Thickness(0, 4, 0, 8);
+            stack.Children.Add(incognito);
+        }
 
         var wrap = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-        var on = ExtensionsHub.IsOn(e.Id);
+        var on = set.IsOn(e.Id);
         void Btn(string caption, Action click, bool primary = false, bool enabled = true)
         {
             var b = ButtonOf(caption, primary, click);
@@ -115,11 +120,11 @@ public sealed partial class DialogHost
         }
         if (inStore) Btn(L.T("extensions.open_in_store"), () => Finish("store"));
         if (e.IsDev && e.SourcePath != null) Btn(L.T("common.open_folder"), () => System.Diagnostics.Process.Start("explorer.exe", "\"" + e.SourcePath + "\""));
-        if (ExtensionsHub.HasOptions(e)) Btn(L.T("extensions.options"), () => Finish("options"), enabled: ExtensionsHub.IsEnabled(e.Id));
+        if (ExtensionsHub.HasOptions(e)) Btn(L.T("extensions.options"), () => Finish("options"), enabled: set.IsEnabled(e.Id));
         Btn(L.T("extensions.download_crx"), () => _ = ExtensionsHub.DownloadPackageAsync(e, true));
         Btn(L.T("extensions.download_zip"), () => _ = ExtensionsHub.DownloadPackageAsync(e, false));
-        Btn(on ? L.T("common.turn_off") : L.T("common.turn_on"), () => { _ = ExtensionsHub.SetEnabledAsync(e.Id, !on); Finish(null); });
-        Btn(L.T("common.delete_ellipsis"), () => { Finish(null); _ = ExtensionsHub.AskRemoveAsync(e); });
+        Btn(on ? L.T("common.turn_off") : L.T("common.turn_on"), () => { _ = set.SetEnabledAsync(e.Id, !on); Finish(null); });
+        Btn(L.T("common.delete_ellipsis"), () => { Finish(null); _ = set.AskRemoveAsync(e); });
         stack.Children.Add(wrap);
 
         _nextWidth = 520;
@@ -259,14 +264,14 @@ public sealed partial class DialogHost
     /// Install extensions from a list in a file: all that are absent here, or disabled while enabled in the list, are checked.
     /// Already downloaded ones (files are shared by profiles) are not downloaded again, only enabled.
     /// </summary>
-    public async Task InstallExtensionList(string fileName, ExtensionListFile.Content content)
+    public async Task InstallExtensionList(string fileName, ExtensionListFile.Content content, ProfileExtensions set)
     {
         if (content.Items.Count == 0)
         {
             await Info(L.T("extensions.from_list.empty_title"), L.T("extensions.from_list.empty_text", ("file", fileName)));
             return;
         }
-        if (ExtensionsHub.Runtime == null) { await Info(L.T("extensions.from_list.loading_title"), L.T("extensions.from_list.loading_text")); return; }
+        if (set.Runtime is not { } running) { await Info(L.T("extensions.from_list.loading_title"), L.T("extensions.from_list.loading_text")); return; }
 
         var stack = new StackPanel();
         stack.Children.Add(Heading(L.T("extensions.from_list.title")));
@@ -302,12 +307,12 @@ public sealed partial class DialogHost
         buttons.Children.Add(close);
         stack.Children.Add(buttons);
 
-        static (string State, bool Can) StateOf(ExtensionListFile.Item item)
+        (string State, bool Can) StateOf(ExtensionListFile.Item item)
         {
             if (item.Id == ExtensionLibrary.ManagerExtensionId) return (L.T("extensions.install_state.built_in"), false);
             if (ExtensionListFile.Installed(item) is { } have)
             {
-                if (ExtensionsHub.IsOn(have.Id) || (!item.Enabled && !ExtensionsHub.IsHidden(have.Id))) return (L.T("extensions.install_state.already"), false);
+                if (set.IsOn(have.Id) || (!item.Enabled && !set.IsHidden(have.Id))) return (L.T("extensions.install_state.already"), false);
                 return (item.Enabled ? L.T("extensions.install_state.will_turn_on") : L.T("extensions.install_state.present_off"), true);
             }
             if (item.Folder != null && !File.Exists(Path.Combine(item.Folder, "manifest.json"))) return (L.T("extensions.install_state.folder_missing"), false);
@@ -321,7 +326,6 @@ public sealed partial class DialogHost
             go.IsHitTestVisible = false;
             go.Opacity = 0.4;
             foreach (var b in boxes) b.Box.IsEnabled = false;
-            var profile = ExtensionsHub.ProfileId;
             int ok = 0, failed = 0;
             for (var i = 0; i < chosen.Count; i++)
             {
@@ -332,12 +336,12 @@ public sealed partial class DialogHost
                 {
                     var entry = ExtensionListFile.Installed(item) ?? await ExtensionListFile.InstallAsync(item);
                     // While downloading, the profile could have been switched: we enable nothing in another profile.
-                    if (ExtensionsHub.ProfileId != profile || ExtensionsHub.Runtime is not { } rt) return;
-                    if (item.Enabled) await ExtensionsHub.InstalledAsync(entry);
+                    if (set.Runtime != running) return;
+                    if (item.Enabled) await set.InstalledAsync(entry);
                     else
                     {
-                        rt.StateOf(entry.Id).Hidden = false;
-                        ExtensionsHub.Save();
+                        running.StateOf(entry.Id).Hidden = false;
+                        set.Save();
                         await ExtensionsHub.SyncAsync();
                     }
                     status.Text = L.T("extensions.install_state.done");
@@ -355,7 +359,7 @@ public sealed partial class DialogHost
             ExtensionsHub.RaiseChanged();
             LabelOf(close).Text = L.T("common.done");
             progress.Text = (failed > 0 ? L.T("extensions.install_result_failed", ("ok", ok), ("failed", failed)) : L.T("extensions.install_result", ("ok", ok))) +
-                (ExtensionsHub.Paused ? " " + L.T("extensions.from_list.paused_note") : "");
+                (set.Paused ? " " + L.T("extensions.from_list.paused_note") : "");
         }
 
         _nextWidth = 560;

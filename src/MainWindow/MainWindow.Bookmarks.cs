@@ -12,7 +12,7 @@ namespace MyBrowser.Next;
 
 // Plan stage 6: bookmarks. The bar below the address bar, the star in the address bar, the menu and the edit window,
 // import and export. Open folder windows and dragging — MainWindow.BookmarkPanels.cs.
-// Data — Session.Bookmarks (BookmarkStore from Core, shared with the WPF version).
+// Data — BookmarksHere (BookmarkStore from Core): of the open profile, and in another profile's window — of that profile.
 public sealed partial class MainWindow
 {
     private Border _bookmarksBar = null!;
@@ -126,16 +126,16 @@ public sealed partial class MainWindow
         Grid.SetColumn(_star, 1);
         _addressInner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _addressInner.Children.Add(_star);
-        Hint.Attach(_star, () => Session.Bookmarks.FindByUrl(_active?.Url) != null ? L.T("bookmarks.saved_tip") : L.T("bookmarks.add_tip"),
+        Hint.Attach(_star, () => BookmarksHere.FindByUrl(_active?.Url) != null ? L.T("bookmarks.saved_tip") : L.T("bookmarks.add_tip"),
             this, () => HintSide.Below);
 
         InitBookmarkPanels();
         InitBookmarkKeys();
-        Session.Bookmarks.Changed += OnBookmarksChanged;
+        WatchBookmarks();
         Icons.Changed += OnIconChanged;
         Closed += (_, _) =>
         {
-            Session.Bookmarks.Changed -= OnBookmarksChanged;
+            if (_watchedBookmarks != null) _watchedBookmarks.Changed -= OnBookmarksChanged;
             Icons.Changed -= OnIconChanged;
         };
 
@@ -152,8 +152,22 @@ public sealed partial class MainWindow
         _bookmarkSyncTimer.Start();
     }
 
+    /// <summary>Bookmarks of the window: of another profile in its window, otherwise of the open one.</summary>
+    private BookmarkStore BookmarksHere => _owner?.Other?.Bookmarks ?? Session.Bookmarks;
+    private BookmarkStore? _watchedBookmarks;
+
+    /// <summary>The window follows the bookmarks it shows. They are different after an engine crash in another profile's window.</summary>
+    private void WatchBookmarks()
+    {
+        if (_watchedBookmarks == BookmarksHere) return;
+        if (_watchedBookmarks != null) _watchedBookmarks.Changed -= OnBookmarksChanged;
+        _watchedBookmarks = BookmarksHere;
+        _watchedBookmarks.Changed += OnBookmarksChanged;
+    }
+
     private void OnBookmarksChanged()
     {
+        if (_closed) return;
         RenderBookmarks();
         UpdateStar();
     }
@@ -164,7 +178,7 @@ public sealed partial class MainWindow
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_drag != null || _bookmarksBar == null) return;
-            if (!BookmarkStore.Walk(Session.Bookmarks.Bar).Any(n => !n.IsFolder && UrlUtil.HostOf(n.Url) == host)) return;
+            if (!BookmarkStore.Walk(BookmarksHere.Bar).Any(n => !n.IsFolder && UrlUtil.HostOf(n.Url) == host)) return;
             // Pictures only: recreating bar buttons closed the open folder (its window is attached to the button).
             ReloadSiteIcons(_bookmarkItems, host);
             foreach (var p in _panels) ReloadSiteIcons(p.Rows, host);
@@ -176,8 +190,7 @@ public sealed partial class MainWindow
 
     private void RenderBookmarks(bool force = false)
     {
-        if (IsOther) return; // bookmarks belong to the open profile
-        var bar = Session.Bookmarks.Bar;
+        var bar = BookmarksHere.Bar;
         _bookmarksBar.Height = BookmarkItemHeight + 4;
         var style = $"{_ui.BookmarkTextSize}|{_ui.BookmarkIconPx}";
         if (force || style != _barStyle)
@@ -204,7 +217,7 @@ public sealed partial class MainWindow
             _barButtons.Remove(gone);
         }
         SyncChildren(_bookmarkItems.Children, target);
-        _bookmarksEmpty.Visibility = bar.Count == 0 && !_ui.BookmarksHintHidden ? Visibility.Visible : Visibility.Collapsed;
+        _bookmarksEmpty.Visibility = bar.Count == 0 && !_ui.BookmarksHintHidden && !IsOther ? Visibility.Visible : Visibility.Collapsed;
         LayoutBookmarks();
         RefreshPanels(force);
     }
@@ -229,7 +242,7 @@ public sealed partial class MainWindow
         _bookmarkOverflow.Clear();
         var total = _bookmarksBar.ActualWidth - 12;
         if (total <= 0) return;
-        var bar = Session.Bookmarks.Bar;
+        var bar = BookmarksHere.Bar;
         var widths = new List<double>();
         // All buttons are visible for a moment to be measured (a hidden one measures zero); extra ones are hidden in the same frame.
         foreach (FrameworkElement child in _bookmarkItems.Children)
@@ -254,7 +267,7 @@ public sealed partial class MainWindow
     private void UpdateBookmarksBar()
     {
         if (_bookmarksBar == null || _pageFullScreen && !_peek) return; // bars are hidden in full screen; updated on exit
-        var show = !IsOther && _ui.BookmarksBar switch
+        var show = _ui.BookmarksBar switch
         {
             BookmarksBarMode.Always => true,
             BookmarksBarMode.StartPage => _active == null,
@@ -275,7 +288,7 @@ public sealed partial class MainWindow
     /// <summary>
     /// The bookmark icon is the site icon saved by a page you opened or found in the background by <see cref="BookmarkIconFetch"/>. A globe until there is one.
     /// </summary>
-    private static FrameworkElement SiteIcon(string url, double size)
+    private FrameworkElement SiteIcon(string url, double size)
     {
         // Settings (mybrowser://, chrome://, browser://settings…) — a gear, like the settings tab.
         if (UrlUtil.IsSettings(url))
@@ -293,11 +306,14 @@ public sealed partial class MainWindow
         };
         cell.Children.Add(image);
         cell.Children.Add(globe);
-        var tag = new SiteIconTag(url, image, globe);
+        var tag = new SiteIconTag(url, image, globe, this);
         cell.Tag = tag;
         _ = tag.LoadAsync();
         return cell;
     }
+
+    /// <summary>A bookmark's icon: in another profile's window, from that profile's files.</summary>
+    private Task<Microsoft.UI.Xaml.Media.Imaging.BitmapImage?> BookmarkIconAsync(string url) => IsOther ? WindowContext.IconForAsync(url) : Icons.ForBookmarkAsync(url);
 
     /// <summary>A new bookmark for the open page: its icon is remembered at once for the page address, not only for the site.</summary>
     /// <param name="owner">Whose bookmark.</param>
@@ -316,13 +332,13 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Bookmark icon in place: the site got a new icon — the picture changes, the button and row stay.</summary>
-    private sealed record SiteIconTag(string Url, Image Image, FontIcon Globe)
+    private sealed record SiteIconTag(string Url, Image Image, FontIcon Globe, MainWindow Window)
     {
         public async Task LoadAsync()
         {
             try
             {
-                if (await Icons.ForBookmarkAsync(Url) is not { } source) return;
+                if (await Window.BookmarkIconAsync(Url) is not { } source) return;
                 Image.Source = source;
                 Globe.Visibility = Visibility.Collapsed;
             }
@@ -408,13 +424,13 @@ public sealed partial class MainWindow
     {
         if (_star == null) return;
         var url = _active?.Url;
-        if (IsOther || !IsBookmarkable(url))
+        if (!IsBookmarkable(url))
         {
             _star.Visibility = Visibility.Collapsed;
             return;
         }
         _star.Visibility = Visibility.Visible;
-        var saved = Session.Bookmarks.FindByUrl(url) != null;
+        var saved = BookmarksHere.FindByUrl(url) != null;
         _starGlyph.Glyph = saved ? "" : "";
         _starGlyph.Foreground = new SolidColorBrush(saved ? Look.Accent : Look.Muted);
     }
@@ -422,10 +438,10 @@ public sealed partial class MainWindow
     /// <summary>The star: adds the open page, and for an added one opens a menu: add once more or remove.</summary>
     private void ClickStar()
     {
-        if (IsOther || _active is not { } tab || !IsBookmarkable(tab.Url)) return;
+        if (_active is not { } tab || !IsBookmarkable(tab.Url)) return;
         // The menu is about the page it was opened on, even if the tab goes elsewhere meanwhile.
         var (url, title) = (tab.Url, PageTitle(tab));
-        if (Session.Bookmarks.FindByUrl(url) == null)
+        if (BookmarksHere.FindByUrl(url) == null)
         {
             ToggleBookmark();
             return;
@@ -435,16 +451,16 @@ public sealed partial class MainWindow
         Look.Menu(
         [
             new(L.T("bookmarks.add_again"), false, () => AddPageBookmark(tab, url, title)) { Glyph = "\uE710" },
-            new(L.T("bookmarks.remove_page"), false, () => Session.Bookmarks.RemoveByUrl(url)) { Glyph = "\uE74D" },
+            new(L.T("bookmarks.remove_page"), false, () => BookmarksHere.RemoveByUrl(url)) { Glyph = "\uE74D" },
         ]).ShowAt(_star, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight });
     }
 
     /// <summary>Ctrl+D (and the star of a page not added yet): adds the open page to the bookmarks bar, and for an added one lets edit or delete it.</summary>
     private void ToggleBookmark()
     {
-        if (IsOther || _active == null || !IsBookmarkable(_active.Url)) return;
+        if (_active == null || !IsBookmarkable(_active.Url)) return;
         var url = _active.Url;
-        if (Session.Bookmarks.FindByUrl(url) is { } existing)
+        if (BookmarksHere.FindByUrl(url) is { } existing)
         {
             EditBookmark(existing);
             return;
@@ -457,8 +473,8 @@ public sealed partial class MainWindow
     /// <summary>A bookmark for a page at the end of the bookmarks bar.</summary>
     private void AddPageBookmark(BrowserTab tab, string url, string title)
     {
-        Session.Bookmarks.Bar.Add(BookmarkNode.Link(string.IsNullOrWhiteSpace(title) ? UrlUtil.HostOf(url) : title.Trim(), url));
-        Session.Bookmarks.Save();
+        BookmarksHere.Bar.Add(BookmarkNode.Link(string.IsNullOrWhiteSpace(title) ? UrlUtil.HostOf(url) : title.Trim(), url));
+        BookmarksHere.Save();
         if (tab.Url == url) _ = SavePageIconAsync(tab, url, WindowContext);
         // The star lights up at once (Changed), and the bookmark appears on the bar if the bar is visible; otherwise a short feedback.
         Motion.Scale(_starGlyph, 1.35f, Motion.PressIn, () => Motion.Scale(_starGlyph, 1f, Motion.PressOut));
@@ -521,8 +537,8 @@ public sealed partial class MainWindow
         void Sep() => items.Add(Look.MenuItem.Separator);
 
         // Where to add the new one: next to the chosen bookmark, into the chosen folder or at the end of the bar.
-        var bar = Session.Bookmarks.Bar;
-        var list = node == null ? bar : node.IsFolder ? node.Children ??= new() : Session.Bookmarks.ParentList(node) ?? bar;
+        var bar = BookmarksHere.Bar;
+        var list = node == null ? bar : node.IsFolder ? node.Children ??= new() : BookmarksHere.ParentList(node) ?? bar;
         var index = node == null || node.IsFolder ? list.Count : list.IndexOf(node) + 1;
 
         if (node is { IsFolder: false })
@@ -537,7 +553,7 @@ public sealed partial class MainWindow
             Add(L.T("common.copy_link"), () => CopyText(node.Url!, WindowContext.IsIncognito));
             Sep();
             Add(L.T("common.edit_ellipsis"), () => EditBookmark(node));
-            Add(L.T("common.delete"), () => Session.Bookmarks.Remove(node));
+            Add(L.T("common.delete"), () => BookmarksHere.Remove(node));
             Sep();
         }
         else if (node != null)
@@ -554,7 +570,7 @@ public sealed partial class MainWindow
             Sep();
             Add(L.T("bookmarks.import_html"), ImportBookmarksHtml, opens: true);
             Add(L.T("bookmarks.export_html"), ExportBookmarks, opens: true);
-            Add(L.T("bookmarks.import_browser"), ShowBookmarkTransfer, opens: true);
+            if (!IsOther) Add(L.T("bookmarks.import_browser"), ShowBookmarkTransfer, opens: true); // the settings section is about the open profile
         }
         return items;
     }
@@ -577,7 +593,7 @@ public sealed partial class MainWindow
                 node = BookmarkNode.Link(r.Title.Length > 0 ? r.Title : UrlUtil.HostOf(address), address);
             }
             list.Insert(Math.Clamp(index, 0, list.Count), node);
-            Session.Bookmarks.Save();
+            BookmarksHere.Save();
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
@@ -588,27 +604,28 @@ public sealed partial class MainWindow
         {
             var oldUrl = node.Url;
             var picker = !node.IsFolder && IsWebUrl(node.Url) ? BookmarkIconPicker(node.Url!) : null;
+            var files = BookmarksHere.Files;
             var r = await _dialogs.Bookmark(node.IsFolder ? L.T("bookmarks.folder") : L.T("bookmarks.bookmark"), node.Title, node.Url, node.IsFolder, canDelete: true, picker);
             if (r.Delete)
             {
-                if (node.IsFolder) DeleteFolder(node); else Session.Bookmarks.Remove(node);
+                if (node.IsFolder) DeleteFolder(node); else BookmarksHere.Remove(node);
                 return;
             }
             if (!r.Saved) return;
             node.Title = r.Title;
             if (!node.IsFolder) node.Url = UrlUtil.NormalizeAddress(r.Url!, _ui.SearchEngine);
-            Session.Bookmarks.Save();
+            BookmarksHere.Save();
             if (picker == null || !IsWebUrl(node.Url)) return;
             // The chosen icon is pinned to the bookmark address (as in the WPF version); "Auto" removes the pin.
             if (r.Icon is { } png)
             {
-                if (oldUrl != null && BookmarkStore.Key(oldUrl) != BookmarkStore.Key(node.Url!)) await BookmarkIcons.UnpinAsync(oldUrl);
-                await BookmarkIcons.PinAsync(node.Url!, png);
+                if (oldUrl != null && BookmarkStore.Key(oldUrl) != BookmarkStore.Key(node.Url!)) await BookmarkIcons.UnpinAsync(files, oldUrl);
+                await BookmarkIcons.PinAsync(files, node.Url!, png);
             }
             else if (r.IconAuto)
             {
-                if (oldUrl != null) await BookmarkIcons.UnpinAsync(oldUrl);
-                await BookmarkIcons.UnpinAsync(node.Url!);
+                if (oldUrl != null) await BookmarkIcons.UnpinAsync(files, oldUrl);
+                await BookmarkIcons.UnpinAsync(files, node.Url!);
             }
         }
         catch (Exception ex) { Journal.Log(ex); }
@@ -630,7 +647,9 @@ public sealed partial class MainWindow
     private IconPicker BookmarkIconPicker(string url)
     {
         var host = UrlUtil.HostOf(url);
-        var pinned = BookmarkIcons.IsPinned(url);
+        var (files, context) = (BookmarksHere.Files, IsOther ? WindowContext : TabContext.Open); // in incognito too, bookmarks are the open profile's
+        var pinned = BookmarkIcons.IsPinned(files, url);
+        var apps = AppsHere;
 
         bool IsOurs(string? page) => !string.IsNullOrEmpty(page) && (UrlUtil.HostOf(page) == host || BookmarkStore.SamePage(page, url));
 
@@ -639,8 +658,8 @@ public sealed partial class MainWindow
             var pages = new List<Microsoft.Web.WebView2.Core.CoreWebView2>();
             foreach (var w in All)
                 foreach (var t in w._strip.Tabs)
-                    if (!t.Removed && t.Context.IsOpenProfile && IsOurs(t.Url) && t.View.CoreWebView2 is { } cw) pages.Add(cw);
-            foreach (var site in Apps.All)
+                    if (!t.Removed && t.Context == context && IsOurs(t.Url) && t.View.CoreWebView2 is { } cw) pages.Add(cw);
+            foreach (var site in apps)
                 if (site.View?.CoreWebView2 is { } cw && IsOurs(cw.Source)) pages.Add(cw);
             // The bookmark page itself first, then other pages of the site.
             return pages.OrderByDescending(p => BookmarkStore.SamePage(p.Source, url)).ToList();
@@ -651,10 +670,9 @@ public sealed partial class MainWindow
             Pinned = pinned,
             Gather = async p =>
             {
-                var files = Session.Files;
                 if (await Task.Run(() => BookmarkIcons.CurrentBytes(files, url, pinned)) is { } current)
                     p.Add(current, pinned ? L.T("bookmark_icon.own") : L.T("bookmark_icon.current"), L.T("bookmark_icon.current_tip"), select: pinned);
-                foreach (var site in Apps.All.Where(s => UrlUtil.HostOf(s.StartUrl) == host))
+                foreach (var site in apps.Where(s => UrlUtil.HostOf(s.StartUrl) == host))
                 {
                     var builtin = Site.BuiltinIcon(site.StartUrl);
                     var logo = await Task.Run(() => builtin != null ? File.ReadAllBytes(builtin) : files?.Read(Store.IconFile(site.Id)));
@@ -729,7 +747,7 @@ public sealed partial class MainWindow
         {
             var count = BookmarkStore.Walk(folder.Children ?? new()).Count(n => !n.IsFolder);
             if (count > 0 && await _dialogs.Choose(L.T("bookmarks.delete_folder_title"), L.T("bookmarks.delete_folder_text", ("folder", folder.Title), ("count", count)), L.T("common.delete")) != 0) return;
-            Session.Bookmarks.Remove(folder);
+            BookmarksHere.Remove(folder);
         }
         catch (Exception ex) { Journal.Log(ex); }
     }
@@ -827,10 +845,10 @@ public sealed partial class MainWindow
             if (folder != null) (folder.Children ??= new()).Add(link);
             else
             {
-                var bar = Session.Bookmarks.Bar;
+                var bar = BookmarksHere.Bar;
                 bar.Insert(Math.Clamp(at, 0, bar.Count), link);
             }
-            Session.Bookmarks.Save();
+            BookmarksHere.Save();
         }
         catch (Exception ex) { Journal.Log(ex); }
         finally
@@ -947,7 +965,7 @@ public sealed partial class MainWindow
                     await _dialogs.Info(L.T("bookmarks.import_failed_title"), L.T("bookmarks.import_empty_file", ("file", file.Name)));
                     return;
                 }
-                var count = Session.Bookmarks.ImportFrom("файл " + file.Name /* source label in the data, not shown */, imported);
+                var count = BookmarksHere.ImportFrom("файл " + file.Name /* source label in the data, not shown */, imported);
                 await _dialogs.Info(L.T("bookmarks.import_done_title"), L.T("bookmarks.import_done_text", ("count", count)));
             }
             catch (Exception ex)
@@ -970,7 +988,7 @@ public sealed partial class MainWindow
             if (file == null) return;
             try
             {
-                BookmarkTransfer.ExportHtml(Session.Bookmarks.Bar, file.Path);
+                BookmarkTransfer.ExportHtml(BookmarksHere.Bar, file.Path);
                 await _dialogs.Info(L.T("bookmarks.saved_title"), L.T("bookmarks.saved_text"));
             }
             catch (Exception ex)

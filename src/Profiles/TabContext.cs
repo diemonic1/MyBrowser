@@ -48,16 +48,17 @@ public sealed class TabContext(PageStore store, EngineHost engine, DownloadList 
     /// <summary>Extensions of the incognito session; null for a profile or when the session runs in private mode, where they do not work.</summary>
     internal SessionExtensions? SessionExtensions { get; set; }
     /// <summary>The extension environment that sees this owner's pages; null: none or still starting.</summary>
-    internal ExtensionRuntime? Extensions => IsOpenProfile ? ExtensionsHub.Runtime : SessionExtensions?.Runtime;
-    /// <summary>Extensions work on this owner's pages, even if still starting.</summary>
-    internal bool HasExtensions => IsOpenProfile || SessionExtensions != null;
+    internal ExtensionRuntime? Extensions => IsOpenProfile ? ExtensionsHub.Runtime : Other != null ? Other.Extensions.Runtime : SessionExtensions?.Runtime;
+    /// <summary>Extensions work on this owner's pages, even if still starting. Another profile starts its environment with its first window.</summary>
+    internal bool HasExtensions => IsOpenProfile || Other != null || SessionExtensions != null;
 
     public TabOwner Owner { get; } = new(profile);
     public string Name => Owner.Name;
     public string Color => Owner.Color;
 
     /// <summary>Saved page icon: the lists and icon cache belong to the open profile, others read from their own files.</summary>
-    public Task<BitmapImage?> IconForAsync(string url) => IsOpenProfile ? Icons.ForBookmarkAsync(url) : TabIcons.LoadAsync(Store.Files, url);
+    public async Task<BitmapImage?> IconForAsync(string url) => IsOpenProfile ? await Icons.ForBookmarkAsync(url)
+        : await BookmarkIcons.LoadAsync(Store.Files, url) ?? await TabIcons.LoadAsync(Store.Files, url);
 
     // ───────────────────────────── the open profile ─────────────────────────────
 

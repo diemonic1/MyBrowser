@@ -944,7 +944,7 @@ public sealed partial class SettingsPage
         if (ExtensionsHub.Paused)
             ButtonRow(L.T("settings.extensions.paused"), L.T("settings.extensions.paused_hint"), L.T("settings.extensions.unpause_button"),
                 () => _ = ExtensionsHub.SetPausedAsync(false));
-        foreach (var section in ExtensionsHub.Sections())
+        foreach (var section in ExtensionsHub.Open.Sections())
         {
             if (section.Title != null) Note(section.Title);
             foreach (var e in section.Items) ExtensionRow(e);
@@ -1032,9 +1032,9 @@ public sealed partial class SettingsPage
         holder.Children.Add(knob);
         holder.Tapped += async (_, _) => await ExtensionsHub.SetEnabledAsync(e.Id, !ExtensionsHub.IsOn(e.Id));
         buttons.Children.Add(holder);
-        var pinned = ExtensionsHub.IsPinned(e.Id);
+        var pinned = ExtensionsHub.Open.IsPinned(e.Id);
         buttons.Children.Add(SmallIcon(pinned ? "" : "", pinned ? L.T("settings.extensions.unpin_tip") : L.T("settings.extensions.pin_tip"),
-            () => _ = ExtensionsHub.TogglePinWithMessageAsync(e.Id)));
+            () => _ = ExtensionsHub.Open.TogglePinWithMessageAsync(e.Id)));
         buttons.Children.Add(SmallIcon("", L.T("extensions.about_menu"), async () =>
         {
             if (Host == null) return;

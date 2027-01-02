@@ -34,7 +34,7 @@ public static class Icons
         var key = BookmarkStore.Key(url);
         if (key.Length == 0) return null;
         if (BookmarkCache.TryGetValue(key, out var cached)) return cached;
-        var icon = await BookmarkIcons.LoadAsync(BookmarkIcons.FileOf(url)) ?? await ForUrlAsync(url);
+        var icon = await BookmarkIcons.LoadAsync(Session.Files, url) ?? await ForUrlAsync(url);
         BookmarkCache[key] = icon;
         return icon;
     }
@@ -171,10 +171,8 @@ public static class BookmarkIcons
         return pinned;
     }
 
-    /// <summary>Whether the bookmark icon of the open profile is pinned.</summary>
-    public static bool IsPinned(string url) => Session.Files is { } files && IsPinned(files, url);
-
-    private static bool IsPinned(ProfileFiles files, string url) => Pinned(files).Contains(BookmarkStore.Key(url));
+    /// <summary>Whether the bookmark icon is pinned in the profile with these files.</summary>
+    public static bool IsPinned(ProfileFiles? files, string url) => files != null && Pinned(files).Contains(BookmarkStore.Key(url));
 
     /// <summary>The bookmark icon now: the pinned one or the page's own, otherwise the site icon. Read off the UI thread.</summary>
     public static byte[]? CurrentBytes(ProfileFiles? files, string url, bool pinned)
@@ -217,9 +215,9 @@ public static class BookmarkIcons
     }
 
     /// <summary>Pins the icon to the bookmark URL; bookmarks redraw once the file is written.</summary>
-    public static async Task PinAsync(string url, byte[] png)
+    public static async Task PinAsync(ProfileFiles? files, string url, byte[] png)
     {
-        if (Session.Files is not { } files) return;
+        if (files == null) return;
         var path = FileOf(url);
         await Task.Run(() => files.Write(path, png));
         if (Pinned(files).Add(BookmarkStore.Key(url))) await SaveListAsync(files);
@@ -227,9 +225,9 @@ public static class BookmarkIcons
     }
 
     /// <summary>"Auto": the icon is taken from the site pages again.</summary>
-    public static async Task UnpinAsync(string url)
+    public static async Task UnpinAsync(ProfileFiles? files, string url)
     {
-        if (Session.Files is not { } files) return;
+        if (files == null) return;
         if (Pinned(files).Remove(BookmarkStore.Key(url))) await SaveListAsync(files);
         Icons.Forget(url);
     }
@@ -240,10 +238,11 @@ public static class BookmarkIcons
         return Task.Run(() => files.WriteText(PinnedFile, text));
     }
 
-    public static async Task<BitmapImage?> LoadAsync(string path)
+    /// <summary>The bookmark's own icon, without the site one; null: there is none.</summary>
+    public static async Task<BitmapImage?> LoadAsync(ProfileFiles? files, string url)
     {
-        if (Session.Files is not { } files) return null;
-        try { return await Task.Run(() => files.Read(path)) is { } bytes ? await TabIcons.DecodeAsync(bytes) : null; }
+        if (files == null) return null;
+        try { return await Task.Run(() => files.Read(FileOf(url))) is { } bytes ? await TabIcons.DecodeAsync(bytes) : null; }
         catch (Exception ex)
         {
             Journal.Log(ex);

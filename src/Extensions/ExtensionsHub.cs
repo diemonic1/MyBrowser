@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 namespace MyBrowser.Next;
 
 /// <summary>
-/// Extensions of the open profile for the interface: list, on/off, pinned, removal, installation and update.
+/// Extensions for the interface: names, icons, installation and update, and the open profile's own (<see cref="Open"/>: list, on/off, pinned, removal).
 /// Used by the buttons at the address bar, the extension manager and the "Extensions" settings section.
 /// Browser windows connect themselves via delegates (<see cref="OpenUrl"/>, <see cref="OpenOptions"/>…).
 /// </summary>
@@ -14,11 +14,15 @@ public static class ExtensionsHub
 {
     public const int MaxPinned = 10;
 
-    public static ExtensionRuntime? Runtime { get; set; }
+    /// <summary>Extensions of the open profile. Members below without a profile are about it.</summary>
+    public static ProfileExtensions Open { get; } = ProfileExtensions.OfOpenProfile();
+
+    /// <summary>Extensions shown next to a page of this owner: incognito has the open profile's.</summary>
+    internal static ProfileExtensions Of(TabContext context) => context.Other?.Extensions ?? Open;
+
+    public static ExtensionRuntime? Runtime { get => Open.Runtime; set => Open.Runtime = value; }
     /// <summary>Id of the open MyBrowser profile.</summary>
     public static string ProfileId { get; set; } = "";
-    /// <summary>Pinned extensions of the profile (a reference to the list in profile data).</summary>
-    public static List<string> Pinned { get; set; } = new();
     public static Action Save { get; set; } = () => { };
     public static Func<UiSettings> Ui { get; set; } = () => Session.Ui;
     /// <summary>Common settings changed here (manager popup size): save.</summary>
@@ -62,23 +66,20 @@ public static class ExtensionsHub
 
     // ───────────────────────────── list ─────────────────────────────
 
-    /// <summary>Extensions of this profile (those removed from here are not visible; the manager itself is not in the library).</summary>
-    public static IReadOnlyList<ExtensionEntry> Visible =>
-        ExtensionLibrary.Entries.Where(e => !IsHidden(e.Id) && e.Id != ExtensionLibrary.ManagerExtensionId).ToList();
-
-    /// <summary>Working now.</summary>
-    public static bool IsEnabled(string id) => Runtime?.IsEnabled(id) ?? (!Paused && IsOn(id));
-    /// <summary>Enabled by the user, even if all are turned off now (<see cref="Paused"/>).</summary>
-    public static bool IsOn(string id) => Runtime?.IsOn(id) ?? (State(id) is { Enabled: true, Hidden: false });
-    /// <summary>Removed from this profile (files are shared by all profiles and stay).</summary>
-    public static bool IsHidden(string id) => Runtime?.IsHidden(id) ?? (State(id)?.Hidden == true);
-    /// <summary>While the extension engine is starting, their state comes from the open profile's data: icons show at once, not after seconds.</summary>
-    private static ExtensionProfileState? State(string id) => Session.Profile != null ? Session.Data.Extensions.GetValueOrDefault(id) : null;
-    /// <summary>All extensions are temporarily turned off.</summary>
-    public static bool Paused => Runtime?.Paused ?? (Session.Profile != null && Session.Data.ExtensionsPaused);
+    /// <inheritdoc cref="ProfileExtensions.Visible"/>
+    public static IReadOnlyList<ExtensionEntry> Visible => Open.Visible;
+    /// <inheritdoc cref="ProfileExtensions.IsEnabled"/>
+    public static bool IsEnabled(string id) => Open.IsEnabled(id);
+    /// <inheritdoc cref="ProfileExtensions.IsOn"/>
+    public static bool IsOn(string id) => Open.IsOn(id);
+    /// <inheritdoc cref="ProfileExtensions.IsHidden"/>
+    public static bool IsHidden(string id) => Open.IsHidden(id);
+    private static ExtensionProfileState? State(string id) => Open.State(id);
+    /// <inheritdoc cref="ProfileExtensions.Paused"/>
+    public static bool Paused => Open.Paused;
 
     /// <summary>Works with pages of this owner: for a profile, enabled; for incognito, also allowed.</summary>
-    internal static bool WorksIn(string id, TabContext context) => context.IsIncognito ? context.HasExtensions && WorksInIncognito(id) : context.Other == null && IsEnabled(id);
+    internal static bool WorksIn(string id, TabContext context) => context.IsIncognito ? context.HasExtensions && WorksInIncognito(id) : Of(context).IsEnabled(id);
 
     private static bool WorksInIncognito(string id) => !Paused && IncognitoExtensions.IsAllowed(State(id), IncognitoSession.Forbids(id) != false);
 
@@ -113,31 +114,6 @@ public static class ExtensionsHub
         if (IncognitoSession.Current is not { } session) return null;
         return session.HasExtensions ? L.T("extensions.incognito.works_reload")
             : L.T("extensions.incognito.works_after_restart");
-    }
-
-    /// <summary>Order as in D!EMONIC Extension Manager: enabled first, then dev, then alphabetically.</summary>
-    public static IEnumerable<ExtensionEntry> Sorted(IEnumerable<ExtensionEntry> list) =>
-        list.OrderByDescending(e => IsOn(e.Id)).ThenByDescending(e => e.IsDev)
-            .ThenBy(e => DisplayName(e), StringComparer.CurrentCultureIgnoreCase);
-
-    /// <summary>List sections: first groups by keywords (in order), then all the rest.
-    /// A section title is the group's keywords ("Other" for the rest; null if there are no groups).</summary>
-    public static List<(string? Title, List<ExtensionEntry> Items)> Sections(string? filter = null)
-    {
-        var list = Visible.Where(e => string.IsNullOrWhiteSpace(filter)
-            || SearchText.Contains(DisplayName(e), filter.Trim())).ToList();
-        var result = new List<(string?, List<ExtensionEntry>)>();
-        foreach (var g in Ui().ExtGroups ?? new())
-        {
-            var words = Keywords(g.Keywords);
-            if (words.Count == 0) continue;
-            var matched = list.Where(e => words.Any(w => SearchText.Contains(DisplayName(e), w))).ToList();
-            if (matched.Count == 0) continue;
-            result.Add((string.Join(", ", words), Sorted(matched).ToList()));
-            list.RemoveAll(matched.Contains);
-        }
-        if (list.Count > 0) result.Add((result.Count > 0 ? L.T("extensions.menu_other") : null, Sorted(list).ToList()));
-        return result;
     }
 
     public static List<string> Keywords(string text) =>
@@ -260,8 +236,15 @@ public static class ExtensionsHub
         return _managerIcons[v] = new BitmapImage(new Uri(file));
     }
 
-    /// <summary>Tab numbers of the profile and incognito engines may coincide: their icons are separate.</summary>
-    private static string IconKey(ExtensionRuntime rt, int? window, string id = "") => id + (rt.IsIncognito ? "|i" : "|") + window;
+    /// <summary>Tab numbers of different engines may coincide: icons of each are separate.</summary>
+    private static string IconKey(ExtensionRuntime rt, int? window, string id = "") => id + "|" + (rt.IsIncognito ? "i" : rt.Tag) + "|" + window;
+
+    /// <summary>The environment of another profile has stopped: its icons are no longer needed.</summary>
+    internal static void ForgetIcons(ExtensionRuntime rt)
+    {
+        var mark = IconKey(rt, null);
+        foreach (var key in _actionIcons.Keys.Where(k => k.Contains(mark, StringComparison.Ordinal)).ToList()) _actionIcons.Remove(key);
+    }
 
     /// <summary>A tab was closed: its icons and action settings are no longer needed.</summary>
     public static void TabClosed(ExtensionRuntime? rt, int window)
@@ -277,98 +260,32 @@ public static class ExtensionsHub
     // ───────────────────────────── actions ─────────────────────────────
 
     /// <summary>
-    /// Brings the profile engine and the running incognito session in line with the library and profile states. After that old extension folders can be deleted:
-    /// nobody uses them anymore.
+    /// Brings engines of the open profile, of profiles open next to it and the running incognito session in line with the library and their states. After that old
+    /// extension folders can be deleted: nobody uses them anymore.
     /// </summary>
-    public static Task SyncAsync() => Task.WhenAll(Runtime?.SyncAsync() ?? Task.CompletedTask, IncognitoSession.RefreshExtensionsAsync());
+    public static Task SyncAsync() =>
+        Task.WhenAll(Runtime?.SyncAsync() ?? Task.CompletedTask, OtherProfiles.SyncExtensionsAsync(), IncognitoSession.RefreshExtensionsAsync());
 
-    public static async Task SetEnabledAsync(string id, bool on)
-    {
-        if (Runtime == null) return;
-        await Task.WhenAll(Runtime.SetEnabledAsync(id, on), IncognitoSession.RefreshExtensionsAsync());
-        RaiseChanged();
-    }
+    /// <inheritdoc cref="ProfileExtensions.SetEnabledAsync"/>
+    public static Task SetEnabledAsync(string id, bool on) => Open.SetEnabledAsync(id, on);
 
-    /// <summary>Turn off all extensions or restore as before: only those that were enabled get enabled.</summary>
-    public static async Task SetPausedAsync(bool paused)
-    {
-        if (Runtime is not { } rt || rt.Paused == paused) return;
-        rt.Paused = paused;
-        Session.Data.ExtensionsPaused = paused;
-        Save();
-        RaiseChanged();
-        await SyncAsync();
-        RaiseChanged();
-    }
-
-    public static bool IsPinned(string id) => Pinned.Contains(id);
-
-    /// <summary>Pin or unpin. false: 10 are already pinned (tell the user).</summary>
-    public static bool TogglePin(string id)
-    {
-        if (Pinned.Remove(id)) { Save(); RaiseChanged(); return true; }
-        if (Pinned.Count >= MaxPinned) return false;
-        Pinned.Add(id);
-        Save();
-        RaiseChanged();
-        return true;
-    }
-
-    public static async Task TogglePinWithMessageAsync(string id)
-    {
-        if (TogglePin(id)) return;
-        if (Dialogs() is { } d) await d.Info(L.T("extensions.pin_limit_title", ("count", MaxPinned)), L.T("extensions.pin_limit_text"));
-    }
-
-    public static void MovePin(string id, int index)
-    {
-        var from = Pinned.IndexOf(id);
-        if (from < 0) return;
-        Pinned.RemoveAt(from);
-        Pinned.Insert(Math.Clamp(index, 0, Pinned.Count), id);
-        Save();
-        RaiseChanged();
-    }
+    /// <inheritdoc cref="ProfileExtensions.SetPausedAsync"/>
+    public static Task SetPausedAsync(bool paused) => Open.SetPausedAsync(paused);
 
     public static bool HasOptions(ExtensionEntry e) => ExtensionLibrary.Info(e).OptionsPage is { Length: > 0 };
 
-    public static bool HasPopup(ExtensionEntry e) => Runtime?.PopupUrl(e.Id, null) != null;
+    /// <inheritdoc cref="ProfileExtensions.AskRemoveAsync"/>
+    public static Task AskRemoveAsync(ExtensionEntry e) => Open.AskRemoveAsync(e);
 
-    /// <summary>Removal with a question: from this profile or from all.</summary>
-    public static async Task AskRemoveAsync(ExtensionEntry e)
-    {
-        if (Dialogs() is not { } d) return;
-        var choice = await d.Choose(L.T("extensions.delete_title", ("name", DisplayName(e))),
-            L.T("extensions.delete_text"),
-            L.T("extensions.delete_here_button"), L.T("extensions.delete_everywhere_button"));
-        if (choice == 0) await RemoveAsync(e.Id, everywhere: false);
-        else if (choice == 1) await RemoveAsync(e.Id, everywhere: true);
-    }
-
-    public static async Task RemoveAsync(string id, bool everywhere)
-    {
-        if (Pinned.Remove(id)) Save();
-        if (everywhere)
-        {
-            await Task.Run(() => ExtensionLibrary.Remove(id)); // folder deletion is not on the UI thread
-            await SyncAsync();
-        }
-        else if (Runtime != null) await Task.WhenAll(Runtime.HideAsync(id), IncognitoSession.RefreshExtensionsAsync());
-        RaiseChanged();
-    }
-
-    /// <summary>An extension was installed (or updated): enable it in this profile.</summary>
-    public static async Task InstalledAsync(ExtensionEntry e)
-    {
-        if (Runtime != null) await Task.WhenAll(Runtime.InstalledAsync(e.Id), IncognitoSession.RefreshExtensionsAsync());
-        RaiseChanged();
-    }
+    /// <inheritdoc cref="ProfileExtensions.InstalledAsync"/>
+    public static Task InstalledAsync(ExtensionEntry e) => Open.InstalledAsync(e);
 
     /// <summary>A file or folder picker is open: the browser window is inactive, but the extension manager need not close.</summary>
     public static bool Picking { get; private set; }
 
     /// <summary>"Load unpacked": folders with manifest.json (dev extensions).</summary>
-    public static async Task LoadUnpackedAsync()
+    /// <param name="into">The profile to install into; null: the open one.</param>
+    public static async Task LoadUnpackedAsync(ProfileExtensions? into = null)
     {
         var picker = new Windows.Storage.Pickers.FolderPicker();
         WinRT.Interop.InitializeWithWindow.Initialize(picker, Hwnd());
@@ -377,7 +294,7 @@ public static class ExtensionsHub
         Picking = true;
         try { folder = await picker.PickSingleFolderAsync(); }
         finally { Picking = false; }
-        if (folder != null) await LoadUnpackedFoldersAsync([folder.Path]);
+        if (folder != null) await LoadUnpackedFoldersAsync([folder.Path], into);
     }
 
     /// <summary>The folder (or its subfolder) has manifest.json: it is an unpacked extension.</summary>
@@ -392,7 +309,7 @@ public static class ExtensionsHub
     }
 
     /// <summary>Installs unpacked extensions from folders (chosen in the dialog or dragged with the mouse).</summary>
-    public static async Task LoadUnpackedFoldersAsync(IEnumerable<string> folders)
+    public static async Task LoadUnpackedFoldersAsync(IEnumerable<string> folders, ProfileExtensions? into = null)
     {
         var errors = new List<string>();
         foreach (var folder in folders)
@@ -404,7 +321,7 @@ public static class ExtensionsHub
                 if (dir == null) { errors.Add(L.T("extensions.folder_without_manifest", ("folder", Path.GetFileName(folder)))); continue; }
                 // Copying the folder and a new key in the background: the window does not freeze on large extensions.
                 var entry = await Task.Run(() => ExtensionLibrary.InstallFolder(dir, ExtensionSource.Unpacked, dir));
-                await InstalledAsync(entry);
+                await (into ?? Open).InstalledAsync(entry);
             }
             catch (Exception ex) { errors.Add(Path.GetFileName(folder) + ": " + ex.Message); }
         }
@@ -412,12 +329,12 @@ public static class ExtensionsHub
         if (errors.Count > 0 && Dialogs() is { } d) await d.Info(L.T("extensions.load_partial_title"), string.Join("\n", errors));
     }
 
-    public static async Task<ExtensionEntry?> InstallFromStoreAsync(string id)
+    public static async Task<ExtensionEntry?> InstallFromStoreAsync(string id, ProfileExtensions? into = null)
     {
         try
         {
             var entry = await ExtensionLibrary.InstallFromStoreAsync(id);
-            await InstalledAsync(entry);
+            await (into ?? Open).InstalledAsync(entry);
             return entry;
         }
         catch (Exception ex)
@@ -471,12 +388,13 @@ public static class ExtensionsHub
     // ───────────────────────────── list in a file ─────────────────────────────
 
     /// <summary>Save the profile's extension list to a text file (<see cref="ExtensionListFile"/>): straight into the download folder, without a location dialog.</summary>
-    public static async Task ExportListAsync()
+    public static async Task ExportListAsync(ProfileExtensions? of = null)
     {
         try
         {
-            var items = Visible.OrderBy(DisplayName, StringComparer.CurrentCultureIgnoreCase)
-                .Select(e => ExtensionListFile.From(e, DisplayName(e), IsOn(e.Id))).ToList();
+            var set = of ?? Open;
+            var items = set.Visible.OrderBy(DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .Select(e => ExtensionListFile.From(e, DisplayName(e), set.IsOn(e.Id))).ToList();
             if (items.Count == 0)
             {
                 if (Dialogs() is { } none) await none.Info(L.T("extensions.list_file.nothing_title"), L.T("extensions.list_file.nothing_text"));
@@ -494,7 +412,7 @@ public static class ExtensionsHub
     }
 
     /// <summary>Install extensions from a text file. <paramref name="picked"/>: the file is chosen, the install dialog is about to open.</summary>
-    public static async Task ImportListAsync(Action? picked = null)
+    public static async Task ImportListAsync(Action? picked = null, ProfileExtensions? into = null)
     {
         try
         {
@@ -509,7 +427,7 @@ public static class ExtensionsHub
             if (file == null || Dialogs() is not { } d) return;
             picked?.Invoke();
             var content = await Task.Run(() => ExtensionListFile.ReadFile(file.Path));
-            await d.InstallExtensionList(file.Name, content);
+            await d.InstallExtensionList(file.Name, content, into ?? Open);
         }
         catch (Exception ex)
         {

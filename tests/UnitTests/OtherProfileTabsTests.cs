@@ -33,6 +33,29 @@ public class OtherProfileTabsTests
     }
 
     [Fact]
+    public void Synced_extensions_reach_the_live_ones_and_keep_what_only_they_know()
+    {
+        var state = new ExtensionProfileState { Enabled = true, Folder = "a_2" };
+        var gone = new ExtensionProfileState { Enabled = true, Incognito = true, Folder = "b_1" };
+        var live = new ProfileData { Extensions = { ["a"] = state, ["b"] = gone }, PinnedExtensions = ["a", "b"] };
+        var pinned = live.PinnedExtensions;
+        var disk = new ProfileData
+        {
+            Extensions = { ["a"] = new() { Enabled = true, Folder = "a_1" }, ["b"] = new() { Hidden = true }, ["c"] = new() { Hidden = true } },
+            PinnedExtensions = ["a"],
+        };
+
+        Assert.True(SyncedExtensions.Take(live, disk));
+        Assert.Same(state, live.Extensions["a"]);
+        Assert.Equal((true, "a_2"), (state.Enabled, state.Folder)); // the copy loaded into the running engine
+        Assert.Equal((true, false, false), (gone.Hidden, gone.Enabled, gone.Incognito));
+        Assert.True(live.Extensions["c"].Hidden);
+        Assert.Same(pinned, live.PinnedExtensions);
+        Assert.Equal(["a"], pinned);
+        Assert.False(SyncedExtensions.Take(live, disk));
+    }
+
+    [Fact]
     public void Tab_returns_to_its_own_profile()
     {
         var state = JsonSerializer.Deserialize<TabState>(JsonSerializer.Serialize(Saved(), ProfileStore.Json), ProfileStore.Json)!;

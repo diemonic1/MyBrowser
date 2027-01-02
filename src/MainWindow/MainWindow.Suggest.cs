@@ -116,7 +116,7 @@ public sealed partial class MainWindow
         var q = _address.Text.Trim();
         if (q.Length == 0) { HideSuggestions(); return; }
         _suggestBookmarks.Clear();
-        if (!IsOther) _suggestBookmarks.AddRange(MatchBookmarks(q)); // bookmarks belong to the open profile
+        _suggestBookmarks.AddRange(MatchBookmarks(q, BookmarksHere));
         // A site address is not a search query: engine suggestions are not needed (bookmarks are).
         if (!SiteSuggest.IsQuery(q)) { _suggestWeb.Clear(); _suggestSites.Clear(); }
         ShowSuggestions(q);
@@ -141,13 +141,13 @@ public sealed partial class MainWindow
     /// Up to five bookmarks that best match the typed text: by title and address, and likewise the text typed
     /// in the other layout (a word typed with the wrong layout on).
     /// </summary>
-    internal static List<BookmarkNode> MatchBookmarks(string q)
+    internal static List<BookmarkNode> MatchBookmarks(string q, BookmarkStore bookmarks)
     {
         if (!Session.Ui.SuggestBookmarks) return [];
         var variants = new[] { q.ToLowerInvariant(), KeyboardLayout.ToRussian(q), KeyboardLayout.ToEnglish(q) }
             .Distinct().Select(v => v.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Where(w => w.Length > 0).ToList();
         var seen = new HashSet<string>();
-        return Session.Bookmarks.AllLinks()
+        return bookmarks.AllLinks()
             .Select((n, i) => (Node: n, Index: i, Score: variants.Max(w => BookmarkScore(n, w))))
             .Where(x => x.Score > 0 && seen.Add(BookmarkStore.Key(x.Node.Url!)))
             .OrderByDescending(x => x.Score).ThenBy(x => x.Index)
@@ -278,7 +278,7 @@ public sealed partial class MainWindow
     };
 
     /// <summary>Bookmark site icon: the saved page icon, a globe until there is one.</summary>
-    private FrameworkElement SiteIcon(string url) => IconHolder(async () => await Icons.ForBookmarkAsync(url));
+    private FrameworkElement SiteIcon(string url) => IconHolder(() => BookmarkIconAsync(url));
 
     private FrameworkElement ServiceIcon(SiteSuggest.Service site) =>
         IconHolder(async () => await SiteSuggest.IconAsync(site) is { } bytes ? await TabIcons.DecodeAsync(bytes) : null);

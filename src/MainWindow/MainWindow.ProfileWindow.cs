@@ -7,7 +7,7 @@ using Windows.UI;
 namespace MyBrowser.Next;
 
 // Another profile's window (docs/ARCHITECTURE.md, item 77): an extra window whose page owner is OtherProfile.Context. "+", address bar, links,
-// history and downloads in it are that profile's. No bookmarks, apps, notifications, extensions or sync; settings open in a regular window.
+// history, bookmarks, extensions and downloads in it are that profile's. No apps, notifications or sync; settings open in a regular window.
 // The window, like each of its tabs, holds the profile itself; everything closed — the profile is released, sealed if it has a password. Not restored after restart.
 public sealed partial class MainWindow
 {
@@ -58,8 +58,8 @@ public sealed partial class MainWindow
     private TextBlock _ownerChipName = null!;
     private string _ownerShown = "";
 
-    /// <summary>Right of the address bar, in place of extension buttons — whose window this is: avatar and name on the profile color. Click — profile menu.</summary>
-    private void BuildOwnerChip(Grid bar)
+    /// <summary>Right of the address bar, after the extension buttons — whose window this is: avatar and name on the profile color. Click — profile menu.</summary>
+    private void BuildOwnerChip(StackPanel bar)
     {
         if (!IsOther) return;
         _ownerChipBadge = new Grid { VerticalAlignment = VerticalAlignment.Center };
@@ -80,7 +80,6 @@ public sealed partial class MainWindow
         Motion.AttachPress(button);
         button.Tapped += (_, e) => { e.Handled = true; ShowProfileMenu(); };
         Hint.Attach(button, () => L.T("profiles.window_tip", ("name", WindowContext.Name)), this, () => HintSide.Below);
-        Grid.SetColumn(button, 5);
         bar.Children.Add(button);
         ShowOwner();
     }

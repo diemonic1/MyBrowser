@@ -88,8 +88,8 @@ public static class TabloPage
     /// <summary>Attaches the tablo to a tab or start page. <paramref name="open"/>: open a bookmark URL or a file from disk (URL, in a new tab).</summary>
     /// <param name="keeps">Edits on the page itself (tiles, wallpaper) are saved into the open profile; in incognito and another profile they live until it is closed.
     /// Another profile has its former tiles on the same page (localStorage), and it would move them into the wrong profile.</param>
-    /// <param name="bookmarks">Whether to search the open profile's bookmarks.</param>
-    public static void Attach(CoreWebView2 cw, bool keeps, bool bookmarks, Action<string, bool> open)
+    /// <param name="bookmarks">Bookmarks the search looks in: of the page's profile, in incognito of the open one.</param>
+    public static void Attach(CoreWebView2 cw, bool keeps, BookmarkStore bookmarks, Action<string, bool> open)
     {
         Pages.RemoveAll(p => !p.TryGetTarget(out _));
         Pages.Add(new WeakReference<CoreWebView2>(cw));
@@ -405,7 +405,7 @@ public static class TabloPage
 
     // ───────────────────────────── page messages ─────────────────────────────
 
-    private static void OnMessage(CoreWebView2 cw, string json, bool keeps, bool bookmarks, Action<string, bool> open, Asked asked)
+    private static void OnMessage(CoreWebView2 cw, string json, bool keeps, BookmarkStore bookmarks, Action<string, bool> open, Asked asked)
     {
         if (JsonNode.Parse(json) is not JsonObject m) return;
         switch (m["op"]?.ToString())
@@ -436,9 +436,9 @@ public static class TabloPage
             case "cities":
                 _ = CitiesAsync(cw, m["q"]?.ToString() ?? "");
                 break;
-            case "open" when bookmarks && m["url"]?.ToString() is { } url:
+            case "open" when m["url"]?.ToString() is { } url:
                 // Only bookmark URLs: the page opens the rest by ordinary navigation.
-                if (Session.Bookmarks.AllLinks().Any(n => n.Url == url)) open(url, m["newTab"]?.GetValue<bool>() == true);
+                if (bookmarks.AllLinks().Any(n => n.Url == url)) open(url, m["newTab"]?.GetValue<bool>() == true);
                 break;
             case "file" when UrlUtil.DiskFileUrl(m["path"]?.ToString()) is { } file: // a path typed in the search: an https page itself cannot navigate to file://
                 open(file, m["newTab"]?.GetValue<bool>() == true);
@@ -504,14 +504,14 @@ public static class TabloPage
     };
 
     /// <summary>Bookmarks for the tablo search field, the same as under the address bar, with icons.</summary>
-    private static async Task FindAsync(CoreWebView2 cw, string q, bool bookmarks)
+    private static async Task FindAsync(CoreWebView2 cw, string q, BookmarkStore bookmarks)
     {
         try
         {
-            var files = Session.Files;
-            var found = !bookmarks || q.Trim().Length == 0 ? [] : MainWindow.MatchBookmarks(q.Trim()).Select(n => (n.Title, Url: n.Url!)).ToList();
+            var files = bookmarks.Files;
+            var found = q.Trim().Length == 0 ? [] : MainWindow.MatchBookmarks(q.Trim(), bookmarks).Select(n => (n.Title, Url: n.Url!)).ToList();
             var icons = await Task.Run(() => found.Select(n => BookmarkIcons.CurrentBytes(files, n.Url, false)).ToList());
-            if (Session.Files != files) return; // the profile changed
+            if (bookmarks.Files != files) return; // the profile changed
             Post(cw, new JsonObject
             {
                 ["op"] = "found",

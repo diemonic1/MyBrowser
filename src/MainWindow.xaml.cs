@@ -327,7 +327,8 @@ public sealed partial class MainWindow : Window
         _sideButtons.Children.Clear();
         _titleButtons.Children.Clear();
         // Top to bottom on the sidebar. All four can be removed by a setting — they stay in the profile menu (ShowProfileMenu).
-        Grid[] buttons = quick ? SideButtons : [];
+        // History stays in another profile's window: whose history it is matters there.
+        Grid[] buttons = quick ? SideButtons : IsOther ? [_historyButton] : [];
         foreach (var b in buttons) (b.Width, b.Height) = side ? (38, 34) : (34, TitleButtonHeight);
         _profileButton.Margin = new Thickness(0, side ? 3 : 0, 0, 0);
         if (side) _corner.Children.Add(_profileButton);
@@ -459,8 +460,7 @@ public sealed partial class MainWindow : Window
         frame.Child = layers;
         bar.Children.Add(frame);
         BuildTranslateButton(bar);
-        BuildExtensionsBar(bar);
-        BuildOwnerChip(bar);
+        BuildOwnerChip(BuildExtensionsBar(bar));
         BuildDownloadsButton(bar);
         Root.Children.Insert(Root.Children.IndexOf(_titleBar), bar); // below the header: tab emoji hang over onto the address bar
         Root.Children.Add(_focusHolder);
@@ -839,7 +839,6 @@ public sealed partial class MainWindow : Window
     {
         ShowProfileBadge(profile);
         BuildSites(sites);
-        ExtensionsHub.Pinned = Session.Data.PinnedExtensions;
         RenderExtensionsBar(); // pinned ones are visible at once, and extensions start later
         var home = CreateHome();
         StartOpening();
@@ -975,6 +974,7 @@ public sealed partial class MainWindow : Window
             }
             cw.Navigate(UrlUtil.TryNormalizeSite(_ui.StartUrl) ?? UiSettings.DefaultStartUrl);
             if (_active == null) FocusAttachedPage(home);
+            _owner?.Other?.Extensions.Start(); // after the first page, as in the open profile
         }
         catch (OperationCanceledException) when (LeftAlone(home)) { /* the profile was closed before the engine was ready */ }
         catch (Exception ex)
@@ -1320,7 +1320,7 @@ public sealed partial class MainWindow : Window
         NotifyPermission.EngineStarted(view.Context, cw);
         AttachPageExtras(cw, view.Context, tab, null);
         if (tab == null) TabloPage.OnWallpaper(cw, () => { if (_home == view) { OpenTrace.Step("start page: wallpaper loaded"); RetakeFrame(); } });
-        TabloPage.Attach(cw, keeps: view.Context.Kind == PageOwnerKind.OpenProfile, bookmarks: view.Context.Other == null, (url, newTab) => DispatcherQueue.TryEnqueue(() =>
+        TabloPage.Attach(cw, keeps: view.Context.Kind == PageOwnerKind.OpenProfile, bookmarks: view.Context.Other?.Bookmarks ?? Session.Bookmarks, (url, newTab) => DispatcherQueue.TryEnqueue(() =>
         {
             if (tab == null ? _home != view : tab.Removed) return; // the page is already closed, and the profile may have changed
             var w = Host(tab);

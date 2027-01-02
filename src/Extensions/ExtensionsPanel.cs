@@ -33,6 +33,8 @@ public sealed class ExtensionsPanel : Grid
     private static SolidColorBrush B(Color c) => new(c);
 
     private readonly MainWindow _owner;
+    /// <summary>Extensions of the window's profile.</summary>
+    private ProfileExtensions Set => _owner.ExtensionsHere;
     private readonly Border _card;
     // The list and counter are recreated on every opening (BuildCard): an element left as a child of the old card
     // cannot be added to a new one (COMException 0x800F1000), and the manager stopped opening.
@@ -280,7 +282,7 @@ public sealed class ExtensionsPanel : Grid
         var foot = new Grid { Margin = new Thickness(12, 6, 12, 12) };
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var add = FooterButton(L.T("extensions.add"), () => { Hide(); ExtensionsHub.OpenUrl("https://chromewebstore.google.com/"); });
+        var add = FooterButton(L.T("extensions.add"), () => { Hide(); _owner.OpenStorePage("https://chromewebstore.google.com/"); });
         if (_pro)
         {
             Grid.SetColumn(add, 1);
@@ -322,13 +324,14 @@ public sealed class ExtensionsPanel : Grid
     {
         var items = new List<Look.MenuItem>
         {
-            new(L.T("extensions.load_unpacked"), false, () => _ = ExtensionsHub.LoadUnpackedAsync()),
+            new(L.T("extensions.load_unpacked"), false, () => _ = ExtensionsHub.LoadUnpackedAsync(Set)),
             new(L.T("extensions.check_updates"), false, () => _ = CheckUpdatesAsync()),
             Look.MenuItem.Separator,
-            new(L.T("extensions.list_file.save_menu"), false, () => _ = ExtensionsHub.ExportListAsync()),
-            new(L.T("extensions.list_file.install_menu"), false, () => _ = ExtensionsHub.ImportListAsync(Hide)),
+            new(L.T("extensions.list_file.save_menu"), false, () => _ = ExtensionsHub.ExportListAsync(Set)),
+            new(L.T("extensions.list_file.install_menu"), false, () => _ = ExtensionsHub.ImportListAsync(Hide, Set)),
         };
-        var sources = ExtensionImport.FindSources();
+        // Settings of extensions are moved from another browser only into the open profile.
+        var sources = Set.IsOpenProfile ? ExtensionImport.FindSources() : [];
         if (sources.Count > 0) items.Add(Look.MenuItem.Separator);
         foreach (var s in sources) items.Add(new(L.T("extensions.import.menu", ("source", s.Title)), false, () => _ = ImportAsync(s)));
         var menu = Look.Menu(items);
@@ -353,17 +356,17 @@ public sealed class ExtensionsPanel : Grid
     private void Fill()
     {
         // The switch is recreated only if the state was changed not by itself (for example, in another window).
-        if (_allOn != !ExtensionsHub.Paused)
+        if (_allOn != !Set.Paused)
         {
-            _allOn = !ExtensionsHub.Paused;
-            _all.Child = Toggle(_allOn.Value, on => { _allOn = on; _ = ExtensionsHub.SetPausedAsync(!on); },
+            _allOn = !Set.Paused;
+            _all.Child = Toggle(_allOn.Value, on => { _allOn = on; _ = Set.SetPausedAsync(!on); },
                 on => on ? L.T("extensions.pause_all") : L.T("extensions.unpause_all"));
         }
         var offset = _scroll.VerticalOffset;
         _scroll.Content = BuildList(_search?.Text);
         _scroll.UpdateLayout();
         _scroll.ChangeView(null, offset, null, true);
-        _count.Text = L.T("extensions.installed_count", ("count", ExtensionsHub.Visible.Count));
+        _count.Text = L.T("extensions.installed_count", ("count", Set.Visible.Count));
     }
 
     // ───────────────────────────── list ─────────────────────────────
@@ -371,9 +374,9 @@ public sealed class ExtensionsPanel : Grid
     private StackPanel BuildList(string? filter)
     {
         var panel = new StackPanel();
-        var sections = ExtensionsHub.Sections(filter);
+        var sections = Set.Sections(filter);
         var number = 0;
-        if (ExtensionsHub.Paused)
+        if (Set.Paused)
             panel.Children.Add(new TextBlock
             {
                 Text = L.T("extensions.paused_note"),
@@ -538,7 +541,7 @@ public sealed class ExtensionsPanel : Grid
 
     private FrameworkElement ProRow(ExtensionEntry e, int number)
     {
-        var enabled = ExtensionsHub.IsEnabled(e.Id);
+        var enabled = Set.IsEnabled(e.Id);
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -567,7 +570,7 @@ public sealed class ExtensionsPanel : Grid
         grid.Children.Add(text);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var pinned = ExtensionsHub.IsPinned(e.Id);
+        var pinned = Set.IsPinned(e.Id);
         buttons.Children.Add(SmallButton(PinGlyph(pinned), pinned ? L.T("extensions.unpin_tip") : L.T("extensions.pin_tip"), () => TogglePin(e)));
         buttons.Children.Add(SmallButton(Glyph(""), L.T("extensions.about_menu"), () => ShowInfo(e)));
         var options = SmallButton(Glyph(""), L.T("extensions.options_tip"), () => { Hide(); _owner.OpenExtensionOptions(e.Id); });
@@ -577,8 +580,8 @@ public sealed class ExtensionsPanel : Grid
         download = SmallButton(Glyph(""), L.T("extensions.download_tip"), () => DownloadMenu(e, download!));
         buttons.Children.Add(download);
         // While all are turned off, the switch shows whether the extension turns on together with the rest.
-        var toggle = Toggle(ExtensionsHub.IsOn(e.Id), on => _ = ExtensionsHub.SetEnabledAsync(e.Id, on));
-        toggle.Opacity = ExtensionsHub.Paused ? 0.45 : 1;
+        var toggle = Toggle(Set.IsOn(e.Id), on => _ = Set.SetEnabledAsync(e.Id, on));
+        toggle.Opacity = Set.Paused ? 0.45 : 1;
         buttons.Children.Add(toggle);
         Grid.SetColumn(buttons, 3);
         grid.Children.Add(buttons);
@@ -604,8 +607,8 @@ public sealed class ExtensionsPanel : Grid
     /// <summary>Compact row: icon and name across the full width; pin and "⋯" over the end of the row on hover (the pinned pin is always visible).</summary>
     private FrameworkElement CompactRow(ExtensionEntry e)
     {
-        var enabled = ExtensionsHub.IsEnabled(e.Id);
-        var pinned = ExtensionsHub.IsPinned(e.Id);
+        var enabled = Set.IsEnabled(e.Id);
+        var pinned = Set.IsPinned(e.Id);
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -618,7 +621,7 @@ public sealed class ExtensionsPanel : Grid
         name.VerticalAlignment = VerticalAlignment.Center;
         var marks = new List<FrameworkElement>();
         if (e.IsDev) marks.Add(DevMark());
-        if (!ExtensionsHub.IsOn(e.Id))
+        if (!Set.IsOn(e.Id))
         {
             var off = Label(L.T("extensions.install_state.off"), 11, MutedColor);
             off.Margin = new Thickness(8, 1, 0, 0);
@@ -654,8 +657,8 @@ public sealed class ExtensionsPanel : Grid
         row.Tapped += (_, ev) =>
         {
             if (ev.Handled) return;
-            if (ExtensionsHub.Paused) return;
-            if (!enabled) { _ = ExtensionsHub.SetEnabledAsync(e.Id, true); return; }
+            if (Set.Paused) return;
+            if (!enabled) { _ = Set.SetEnabledAsync(e.Id, true); return; }
             Hide();
             _owner.OpenExtensionPopup(e.Id);
         };
@@ -665,16 +668,16 @@ public sealed class ExtensionsPanel : Grid
 
     // ───────────────────────────── actions and menu ─────────────────────────────
 
-    private static void TogglePin(ExtensionEntry e) => _ = ExtensionsHub.TogglePinWithMessageAsync(e.Id);
+    private void TogglePin(ExtensionEntry e) => _ = Set.TogglePinWithMessageAsync(e.Id);
 
     private void ShowInfo(ExtensionEntry e) => _ = InfoAsync(e);
 
     private async Task InfoAsync(ExtensionEntry e)
     {
-        var action = await _owner.Dialogs.ExtensionInfo(e);
+        var action = await _owner.Dialogs.ExtensionInfo(e, Set);
         switch (action)
         {
-            case "store": Hide(); ExtensionsHub.OpenUrl(ExtensionLibrary.StoreUrl(e.Id)); break;
+            case "store": Hide(); _owner.OpenStorePage(ExtensionLibrary.StoreUrl(e.Id)); break;
             case "options": Hide(); _owner.OpenExtensionOptions(e.Id); break;
         }
     }
@@ -693,8 +696,8 @@ public sealed class ExtensionsPanel : Grid
     /// <summary>The "⋯" menu (and right click on a row): the extension's own items, enable/disable, pin, options, about, remove.</summary>
     private void MoreMenu(ExtensionEntry e, FrameworkElement target)
     {
-        var enabled = ExtensionsHub.IsEnabled(e.Id);
-        var pinned = ExtensionsHub.IsPinned(e.Id);
+        var enabled = Set.IsEnabled(e.Id);
+        var pinned = Set.IsPinned(e.Id);
         var items = new List<Look.MenuItem>();
         var (rt, tw, url) = _owner.ActiveTabForExtensions();
         if (enabled)
@@ -702,14 +705,14 @@ public sealed class ExtensionsPanel : Grid
             var own = ExtensionMenus.ActionItems(rt, e.Id, tw, url);
             if (own.Count > 0) { items.AddRange(own); items.Add(Look.MenuItem.Separator); }
         }
-        var isOn = ExtensionsHub.IsOn(e.Id);
-        items.Add(new(isOn ? L.T("common.turn_off") : L.T("common.turn_on"), false, () => _ = ExtensionsHub.SetEnabledAsync(e.Id, !isOn)));
+        var isOn = Set.IsOn(e.Id);
+        items.Add(new(isOn ? L.T("common.turn_off") : L.T("common.turn_on"), false, () => _ = Set.SetEnabledAsync(e.Id, !isOn)));
         items.Add(new(pinned ? L.T("common.unpin") : L.T("common.pin"), false, () => TogglePin(e)));
         items.Add(new(L.T("extensions.options"), false, () => { Hide(); _owner.OpenExtensionOptions(e.Id); }) { Enabled = enabled && ExtensionsHub.HasOptions(e) });
-        items.Add(_owner.IncognitoItem(e));
+        if (Set.IsOpenProfile) items.Add(_owner.IncognitoItem(e));
         items.Add(new(L.T("extensions.about_menu"), false, () => ShowInfo(e)));
         items.Add(Look.MenuItem.Separator);
-        items.Add(new(L.T("common.delete_ellipsis"), false, () => _ = ExtensionsHub.AskRemoveAsync(e)));
+        items.Add(new(L.T("common.delete_ellipsis"), false, () => _ = Set.AskRemoveAsync(e)));
         var menu = Look.Menu(items);
         menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedRight;
         menu.ShowAt(target);

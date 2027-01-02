@@ -12,7 +12,8 @@ using Color = Windows.UI.Color;
 
 namespace MyBrowser.Next;
 
-// Extensions. The profile's extension engine (ExtensionRuntime and its hidden bridge page; incognito has its own — SessionExtensions), pinned extensions
+// Extensions. The profile's extension engine (ExtensionRuntime and its hidden bridge page; incognito has its own — SessionExtensions, another profile's
+// window too — ProfileExtensions), pinned extensions
 // and the manager button right of the address bar, extension popups and side panels (layers above the page), options pages —
 // as tabs. Installing from Chrome Web Store — MainWindow.WebStore.cs. The extension list itself — ExtensionsPanel.cs, the bridge window — ExtensionBridge.
 public sealed partial class MainWindow
@@ -43,7 +44,8 @@ public sealed partial class MainWindow
     // ───────────────────────────── buttons by the address bar ─────────────────────────────
 
     /// <summary>Pinned extensions and the manager button — in the navigation bar after the address bar (column 5; translate — 4, downloads — 6).</summary>
-    private void BuildExtensionsBar(Grid bar)
+    /// <returns>Where they are: another profile's window puts its owner there too.</returns>
+    private StackPanel BuildExtensionsBar(Grid bar)
     {
         _extManagerImage = new Image { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         _extManagerButton = Look.Button(_extManagerImage, 32, 30, "", ToggleExtensionsManager);
@@ -54,6 +56,7 @@ public sealed partial class MainWindow
         host.Children.Add(_extManagerButton);
         Grid.SetColumn(host, 5);
         bar.Children.Add(host);
+        return host;
     }
 
     /// <summary>Layers above the page: the extension list and the extension popup backdrop (a click outside the popup closes it).</summary>
@@ -125,13 +128,23 @@ public sealed partial class MainWindow
         _extPanel.Show(_ui, _extManagerButton);
     }
 
+    /// <summary>Extensions of the window: of another profile in its window, otherwise of the open one.</summary>
+    internal ProfileExtensions ExtensionsHere => _owner?.Other?.Extensions ?? ExtensionsHub.Open;
+
+    /// <summary>Extensions are installed from the store into the profile of its page: incognito has no profile, a regular window opens it.</summary>
+    internal void OpenStorePage(string url)
+    {
+        if (IsOther) OpenUrl(url);
+        else ExtensionsHub.OpenUrl(url);
+    }
+
     /// <summary>Whose extensions are at the address bar now.</summary>
     private TabContext? _barOf;
 
-    /// <summary>Extension buttons are for the open page: incognito gets only allowed ones, private mode and another profile get none.</summary>
+    /// <summary>Extension buttons are for the open page: incognito gets only allowed ones, private mode and another profile's tab in a regular window get none.</summary>
     private void ShowExtensionButtons()
     {
-        _extManagerButton.Visibility = _pinnedPanel.Visibility = ActiveOther != null || ActiveIncognito is { HasExtensions: false } ? Visibility.Collapsed : Visibility.Visible;
+        _extManagerButton.Visibility = _pinnedPanel.Visibility = ActiveOther != null && !IsOther || ActiveIncognito is { HasExtensions: false } ? Visibility.Collapsed : Visibility.Visible;
         if (_barOf != null && _barOf != ActiveContext) RenderExtensionsBar();
     }
 
@@ -145,7 +158,7 @@ public sealed partial class MainWindow
         _extManagerButton.Height = Math.Max(30, size + 14);
         _barOf = ActiveContext;
         ShowExtensionButtons();
-        if (Session.Profile == null)
+        if (Session.Profile == null && !IsOther)
         {
             _pinnedPanel.Children.Clear();
             _pinnedButtons.Clear();
@@ -154,9 +167,9 @@ public sealed partial class MainWindow
         var spacing = _ui.AddressBarIconSpacing;
         var keep = new Dictionary<string, (Grid B, ExtensionEntry E, double Size, double Spacing)>();
         var buttons = new List<Grid>();
-        foreach (var id in ExtensionsHub.Pinned.ToList())
+        foreach (var id in ExtensionsHere.Pinned.ToList())
         {
-            if (ExtensionLibrary.Find(id) is not { } e || ExtensionsHub.IsHidden(id) || !ExtensionsHub.WorksIn(id, ActiveContext) || keep.ContainsKey(id)) continue;
+            if (ExtensionLibrary.Find(id) is not { } e || ExtensionsHere.IsHidden(id) || !ExtensionsHub.WorksIn(id, ActiveContext) || keep.ContainsKey(id)) continue;
             if (_pinnedButtons.TryGetValue(id, out var c) && c.E == e && c.Size == size && c.Spacing == spacing) UpdatePinnedButton(c.B, e);
             else c = (PinnedButton(e), e, size, spacing);
             keep[id] = c;
@@ -232,7 +245,7 @@ public sealed partial class MainWindow
             var x = ev.GetCurrentPoint(_pinnedPanel).Position.X;
             var index = _pinnedPanel.Children.Cast<Grid>().Where(g => (string?)g.Tag != e.Id)
                 .Count(g => g.TransformToVisual(_pinnedPanel).TransformPoint(new Point(g.ActualWidth / 2, 0)).X < x);
-            ExtensionsHub.MovePin(e.Id, index);
+            ExtensionsHere.MovePin(e.Id, index);
         }), true);
         // The tooltip is attached once: the text comes from the state that UpdatePinnedButton updates.
         Hint.Attach(b, () => state.Title, this, () => HintSide.Below);
@@ -292,11 +305,11 @@ public sealed partial class MainWindow
         var own = ExtensionMenus.ActionItems(rt, e.Id, tw, url);
         if (own.Count > 0) { items.AddRange(own); items.Add(Look.MenuItem.Separator); }
         items.Add(new(L.T("extensions.options"), false, () => OpenExtensionOptions(e.Id)) { Enabled = ExtensionsHub.HasOptions(e) });
-        items.Add(new(L.T("common.unpin"), false, () => ExtensionsHub.TogglePin(e.Id)));
-        items.Add(new(L.T("common.turn_off"), false, () => _ = ExtensionsHub.SetEnabledAsync(e.Id, false)));
-        items.Add(IncognitoItem(e));
+        items.Add(new(L.T("common.unpin"), false, () => ExtensionsHere.TogglePin(e.Id)));
+        items.Add(new(L.T("common.turn_off"), false, () => _ = ExtensionsHere.SetEnabledAsync(e.Id, false)));
+        if (!IsOther) items.Add(IncognitoItem(e));
         items.Add(new(L.T("extensions.about_menu"), false, () => _ = ShowInfoAsync(e)));
-        items.Add(new(L.T("common.delete_ellipsis"), false, () => _ = ExtensionsHub.AskRemoveAsync(e)));
+        items.Add(new(L.T("common.delete_ellipsis"), false, () => _ = ExtensionsHere.AskRemoveAsync(e)));
         var menu = Look.Menu(items);
         menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft;
         menu.ShowAt(button);
@@ -323,7 +336,7 @@ public sealed partial class MainWindow
 
     private async Task ShowInfoAsync(ExtensionEntry e)
     {
-        var action = await _dialogs.ExtensionInfo(e);
+        var action = await _dialogs.ExtensionInfo(e, ExtensionsHere);
         if (action == "store") OpenUrl(ExtensionLibrary.StoreUrl(e.Id));
         else if (action == "options") OpenExtensionOptions(e.Id);
     }
@@ -360,6 +373,7 @@ public sealed partial class MainWindow
     {
         if (ActiveContext.Extensions is not { } rt) return;
         if (owner != null && owner != ActiveContext) return; // the extension asks for its popup, but the screen shows a page it does not know
+        if (ActiveOther != null && !IsOther) return; // there are no extension buttons to show it at
         if (owner == null && !rt.IsEnabled(id))
         {
             _ = _dialogs.Info(L.T("extensions.incognito.not_working_title"), (IncognitoSession.Forbids(id) == true ? ExtensionsHub.IncognitoNote(id) : null) ?? L.T("extensions.incognito.allow_in_menu"));
@@ -417,7 +431,7 @@ public sealed partial class MainWindow
         page.OpenInTab += url =>
         {
             if (page.Context.IsClosed) return;
-            var host = owner == null || !page.Context.IsIncognito ? this : HostFor(page.Context) ?? this; // separate extension windows are held by the primary window
+            var host = owner == null || page.Context.IsOpenProfile ? this : HostFor(page.Context) ?? this; // separate extension windows are held by the primary window
             host.OpenTab(url, page.Context, activate: true, after: host._active);
         };
         page.OpenApp += (url, byUser) => OpenAppLink(url, "chrome-extension://" + page.ExtensionId, byUser, page.Context);
@@ -433,15 +447,15 @@ public sealed partial class MainWindow
     internal void OpenExtensionOptions(string id, TabContext? owner = null)
     {
         owner ??= ActiveContext;
-        if (owner.Other != null || owner.IsIncognito && !ExtensionsHub.WorksIn(id, owner))
+        if (owner.IsIncognito && !ExtensionsHub.WorksIn(id, owner))
         {
-            // Incognito and another profile's page do not have it — options live in the profile, and its pages live in regular windows.
+            // Incognito does not have it — options live in the profile, and its pages live in regular windows.
             Focused?.OpenExtensionOptions(id, TabContext.Open);
             return;
         }
         if (ExtensionLibrary.Find(id) is not { } e) return;
         var info = ExtensionLibrary.Info(e);
-        if (info.OptionsPage is not { Length: > 0 } page || !ExtensionsHub.IsEnabled(id)) return;
+        if (info.OptionsPage is not { Length: > 0 } page || !ExtensionsHub.Of(owner).IsEnabled(id)) return;
         var url = $"chrome-extension://{id}/{page.TrimStart('/')}";
         BringToFront();
         // Extension options are always a separate tab with their address (already open — switch to it).
@@ -462,25 +476,28 @@ public sealed partial class MainWindow
 
     // ───────────────────────────── tabs for chrome.tabs ─────────────────────────────
 
-    /// <summary>Extension runtimes that see this window: the profile one — a regular window, incognito — the one with session pages.</summary>
+    /// <summary>Extension runtimes that see this window: the profile one — a regular window, of incognito and other profiles — the one with their pages.</summary>
     private IEnumerable<ExtensionRuntime> Runtimes()
     {
         if (IsRegular && ExtensionsHub.Runtime is { } own) yield return own;
         if (IncognitoSession.Current is { Extensions: { } rt } session && Sees(session)) yield return rt;
+        foreach (var other in OtherProfiles.All)
+            if (other.Extensions.Runtime is { } its && Sees(other.Context)) yield return its;
     }
 
     /// <summary>The window has pages of this owner: for its extensions it is a browser window.</summary>
     private bool Sees(TabContext owner) =>
-        !_closed && (owner.IsIncognito ? _owner == owner || _strip.Tabs.Any(t => t.Context == owner) : IsRegular);
+        !_closed && (owner.IsIncognito || owner.Other != null ? _owner == owner || _strip.Tabs.Any(t => t.Context == owner) : IsRegular);
 
     /// <summary>Windows or tabs changed, and whose cannot be told right away.</summary>
     private static void ExtStateChanged()
     {
         ExtensionsHub.Runtime?.StateChanged();
         IncognitoSession.Current?.Extensions?.StateChanged();
+        foreach (var other in OtherProfiles.All) other.Extensions.Runtime?.StateChanged();
     }
 
-    /// <summary>The incognito session ended: its extension pages and Lens are closed.</summary>
+    /// <summary>The incognito session ended or another profile is closing: its extension pages and Lens are closed.</summary>
     internal static void CloseExtensionPages(TabContext context)
     {
         foreach (var w in All.ToList())
@@ -571,14 +588,14 @@ public sealed partial class MainWindow
     {
         if (!view.Context.HasExtensions) return;
         var cw = view.CoreWebView2;
-        if (view.Context.IsOpenProfile) // installing from the store — only in the open profile
+        if (!view.Context.IsIncognito) // installing from the store — into the page's profile
         {
             AttachStore(cw);
             cw.WebMessageReceived += (_, e) =>
             {
                 string? m = null;
                 try { m = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
-                if (m != null) HandleStoreMessage(cw, e.Source, m);
+                if (m != null) HandleStoreMessage(cw, ExtensionsHub.Of(view.Context), e.Source, m);
             };
         }
         AttachExtensionMenu(cw, view.Context, () => tab != null ? tab.EngineWindow : _homeEngine);
@@ -617,8 +634,8 @@ public sealed partial class MainWindow
             }
             catch { /* default version */ }
             await ExtensionsHub.RefreshDevAsync(); // edits in dev extension folders made while the program was closed (disk work in background)
-            // The program was updated — a fresh bridge in the extension copies (incognito could open earlier and take the old ones).
-            if (await Task.Run(ExtensionLibrary.UpgradeShims)) _ = IncognitoSession.RefreshExtensionsAsync();
+            // The program was updated — a fresh bridge in the extension copies (incognito and other profiles could open earlier and take the old ones).
+            if (await Task.Run(ExtensionLibrary.UpgradeShims)) _ = Task.WhenAll(OtherProfiles.SyncExtensionsAsync(), IncognitoSession.RefreshExtensionsAsync());
             if (context.IsClosed || Session.Data != data) return;
             var bridge = new ExtensionBridge();
             _extBridge = bridge;
@@ -627,7 +644,6 @@ public sealed partial class MainWindow
             if (context.IsClosed || _extBridge != bridge) { bridge.Shutdown(); return; } // the profile is already closed
             var rt = new ExtensionRuntime(cw, new ExtUi(this, context), data.Extensions, Session.SaveSoon) { Paused = data.ExtensionsPaused };
             ExtensionsHub.ProfileId = profile.Id;
-            ExtensionsHub.Pinned = data.PinnedExtensions;
             ExtensionsHub.Runtime = rt;
             await rt.StartAsync();
             OpenTrace.Step("extensions: ready");
@@ -643,16 +659,17 @@ public sealed partial class MainWindow
 
     private void StopExtensions()
     {
+        static bool OfMain(TabContext context) => !context.IsIncognito && context.Other == null; // theirs live on
         _extPanel?.Hide();
         _extPopup?.Close();
         _extSide?.Close();
-        foreach (var win in _extWindows.Values.Where(x => !x.Page.Context.IsIncognito).ToList()) win.Close();
+        foreach (var win in _extWindows.Values.Where(x => OfMain(x.Page.Context)).ToList()) win.Close();
         ExtensionsHub.Runtime?.Dispose();
         ExtensionsHub.Runtime = null;
         _clickWhenReady = null;
         _extBridge?.Shutdown();
         _extBridge = null;
-        foreach (var page in _extPages.Keys.Where(x => !x.Context.IsIncognito).ToList()) _extPages.Remove(page);
+        foreach (var page in _extPages.Keys.Where(x => OfMain(x.Context)).ToList()) _extPages.Remove(page);
         if (_isPrimary) ExtApps.Clear();
         _homeEngine = 0;
         ExtensionsHub.RaiseChanged();
@@ -676,7 +693,7 @@ public sealed partial class MainWindow
 
     // ───────────────────────────── for the extension engine (IExtensionUi) ─────────────────────────────
 
-    /// <summary>Browser windows for extensions of an incognito session.</summary>
+    /// <summary>Browser windows for extensions of an incognito session or another profile.</summary>
     internal static IExtensionUi ExtensionUiFor(TabContext owner) => new ExtUi(Primary!, owner);
 
     /// <summary>Browser windows as seen by one owner's extensions: only its pages in them. Others are not in lists, ids or actions.</summary>
@@ -685,7 +702,7 @@ public sealed partial class MainWindow
     {
         private static IEnumerable<BrowserTab> TabsOf(MainWindow win, TabContext owner) => win._strip.Tabs.Where(t => t.Context == owner && !t.IsSettings);
 
-        /// <summary>Window in use: for incognito — the one with its pages.</summary>
+        /// <summary>Window in use: for incognito and another profile — the one with its pages.</summary>
         private MainWindow Current => owner.IsClosed ? throw new InvalidOperationException("No window.") : HostFor(owner) ?? w;
 
         /// <summary>Browser window the extension addresses: by window id, otherwise the one in use.</summary>
@@ -814,7 +831,7 @@ public sealed partial class MainWindow
                 win.Start(url, focused);
                 return vw;
             }
-            if (OpenWindow(target, urls, focused, incognito: owner.IsIncognito) is { } opened)
+            if (OpenWindow(target, urls, focused, incognito: owner.IsIncognito, profile: owner.Other?.Profile) is { } opened)
             {
                 if (opened._strip.Tabs.FirstOrDefault()?.Loaded is { } loading) await loading;
                 return opened._vw;
@@ -877,7 +894,7 @@ public sealed partial class MainWindow
             var done = new TaskCompletionSource<string?>();
             if (!w.DispatcherQueue.TryEnqueue(async () =>
                 {
-                    try { done.TrySetResult(await Downloads.PickPathAsync(name, owner.IsIncognito ? Current._hwnd : 0)); }
+                    try { done.TrySetResult(await Downloads.PickPathAsync(name, owner.IsOpenProfile ? 0 : Current._hwnd)); }
                     catch (Exception ex) { Journal.Log(ex); done.TrySetResult(null); }
                 }))
                 done.TrySetResult(null);
@@ -914,7 +931,7 @@ public sealed partial class MainWindow
 
         public void ActionChanged(string extId) => ExtensionsHub.RaiseAction(extId);
 
-        public BookmarkStore Bookmarks => Session.Profile != null ? Session.Bookmarks : throw new InvalidOperationException("No profile.");
+        public BookmarkStore Bookmarks => owner.Other is { } other ? other.LiveBookmarks ?? throw new InvalidOperationException("The profile is closed.") : Session.Profile != null ? Session.Bookmarks : throw new InvalidOperationException("No profile.");
 
         public void BookmarkCreated(string url) { /* the bookmarks bar picks up the new bookmark icon when shown */ }
     }

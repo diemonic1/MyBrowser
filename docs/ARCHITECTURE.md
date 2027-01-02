@@ -190,6 +190,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Extensions/ExtensionsHub.cs`, `src/Extensions/ExtensionMenus.cs` | List, on/off, pinned, install/update/remove, icons; chrome.contextMenus items for the icon menu and the page menu |
 | `src/Extensions/ExtensionsPanel.cs`, `src/Extensions/ExtensionPages.cs`, `src/Dialogs/DialogHost.Extensions.cs` | Manager (both views) as a layer over the page; an extension's popup/side panel as a layer; the "About extension" card, the import window and the install-from-list window |
 | `src/MainWindow/MainWindow.Extensions.cs` | Buttons by the address bar, pinned ones (dragging, badges), the profile's extension engine, the `ExtensionBridge` bridge window, `IExtensionUi` |
+| `src/Extensions/ProfileExtensions.cs`, `src/Core/Extensions/SyncedExtensions.cs` | Extensions of one profile: on/off, hidden, pinned, its environment; the open profile's is `ExtensionsHub.Open`, another profile's is `OtherProfile.Extensions` (item 77) |
 | `src/Extensions/SessionExtensions.cs`, `src/Core/IncognitoExtensions.cs`, `src/Profiles/IncognitoCheck.cs`, `src/Core/ZoneMark.cs` | Extensions of an incognito session: its own bridge and `ExtensionRuntime`, a copy of data; which ones may work; a checkbox with an explanation; the mark on a downloaded file without addresses |
 | `src/MainWindow/MainWindow.WebStore.cs`, `src/Core/Extensions/Bridge/webstore.js`, `src/Core/Extensions/PermissionText.cs` | Native "Install" button in the Chrome Web Store: replacing `chrome.webstorePrivate`, a question listing permissions, installation (item 26) |
 | `src/Core/Extensions/ExtensionListFile.cs` | List of extensions in a text file: "name \| version | enabled | Web Store address or folder". A hand-typed one is read too: only the address or id is required. Network folders are not accepted. Extension data and settings are not part of the file. Saved straight into the downloads folder: WinRT `FileSavePicker` crashed here for the user with `InvalidCastException` in `PickSaveFileAsync`, a separate probe (WinUI window) did not reproduce it, cause not found |
@@ -812,8 +813,8 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - `EngineHosts.Open(folder, isPrivate, …)` returns the folder's running engine or starts a new one; each `Open` needs its own `Release`. A closed, crashed or failed-to-start one is not reused: the new one waits for the former to exit
       up to 15 s. If it did not, it starts with the former's arguments: engines of one folder must have matching ones (0x8007139F). Create the environment only here.
     - The process of a closed engine is remembered right at `Release` (the number could go to another program); wait for it with `ExitedAsync`.
-    - `ControllerCatch` tells pages apart by number **and process**: numbers of different engines coincide. For the same reason tabs of a profile that is not open are not registered with extensions
-      (`RegisterExtHostAsync`). The same for site and app windows.
+    - `ControllerCatch` tells pages apart by number **and process**: numbers of different engines coincide. For the same reason a page is registered only with its owner's extensions
+      (`RegisterExtHostAsync`, `TabContext.Extensions`). The same for site and app windows.
     - The engine crashed but the environment is alive: a new page starts a new process. `PageCreated` sees another process number and considers the host alive again, otherwise a second crash would not be noticed.
     - Before deleting an engine folder: `EngineHosts.ExitedAsync(folder, seconds)`.
     - `Engine` is only the open profile's; pages are not connected through it.
@@ -861,7 +862,7 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
       there are no own "number → tab" dictionaries, a tab is looked up in the strips by owner and number. The icon cache tells engines apart (`IconKey`).
     - An extension's data is copied from the profile folder before installation into the session's engine (`ExtensionImport.CopyData`: read only, does not disturb a running engine). Nothing is written back. A password-protected profile only if the session folder
       is encrypted with EFS. On a profile switch the former extensions are removed with their data, then the ones allowed in the new profile are installed.
-    - Library extension folders are shared: delete old ones (`CleanupFolders`) only after `ExtensionsHub.SyncAsync`: it brings both engines up to date.
+    - Library extension folders are shared: delete old ones (`CleanupFolders`) only after `ExtensionsHub.SyncAsync`: it brings all running engines up to date (the open profile's, other profiles', incognito's).
     - The session's first page waits for extensions up to 3 s (`ReadyAsync`), otherwise a blocker would miss it.
     - **Template** (`src/Core/IncognitoTemplate.cs`, `IncognitoTemplates`): an engine folder `Incognito\t-<profile id>` where the allowed extensions are already installed and no sites were opened. A session takes a copy of it and deletes it
       entirely afterwards; nothing goes back into the template. A spare copy `s-<id>` is prepared in advance: taking it is a folder move, ~0.05 s, while copying 470 files into EFS is ~1.8 s. Without a template 15 extensions took 14–18 s to install
@@ -882,7 +883,7 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - The engine and file reading start at the first access to `TabContext.Engine`, i.e. with the first shown tab: a restored but unopened one starts nothing. So do not ask for `Engine` "just in case"
       (`IsNone` is for "no owner"). Files are read in the background in parallel with the engine start, `LoadTabAsync` waits for both (`ReadyAsync`).
     - **Who writes the profile's files.** `history.json` and `downloads.json`: the open profile, `Session`; there are tabs and data is read, `OtherProfile`; otherwise sync directly on disk. While `OtherProfile` is reading (`IsLoading`),
-      sync skips this profile, and takes and changes live history through `LiveHistory`. `OtherProfile` does not keep `profile.json` and bookmarks in memory; only "read and write at once" on the UI thread writes them.
+      sync skips this profile, and takes and changes live history and bookmarks through `LiveHistory` and `LiveBookmarks` (`bookmarks.json` has the same owner as `history.json`). Of `profile.json` `OtherProfile` keeps only the extensions part (`ProfileExtensions.Save` replaces just it); only "read and write at once" on the UI thread writes them.
       Notifications of both tabs and background apps go through `ClosedNotifications`: `BackgroundProfiles` no longer has its own list.
     - **Handing over files.** The profile is made the main one: `OtherProfiles.Release` before `Session.PrepareAsync`: everything is written, tabs are still on screen but write nowhere any more; they close in `CloseNow`, having managed to be saved in the former profile. So
       `CollectWindows` looks at `Context.Other`, not at `IsClosed`. Deletion and password: `OtherProfiles.CloseAsync`: tabs close in all windows, the engine releases the folder. A deletion arriving from another device goes
@@ -893,7 +894,7 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - The last tab is closed while a file is downloading: an invisible page holds the engine (`KeepAsync`) until the file is downloaded. Switching to that profile and exit interrupt the download, as for the open one.
     - Engine crashed: `OnDied`: data written, this profile's tabs reopen in their places, its background apps are started again. More than three times in 5 minutes: a message.
     - A tab's notification is not shown if a running background app of the same profile notifies about the same site (`BackgroundProfiles.Notifies`).
-    - The profile's extensions work on the page by themselves, without bridge or buttons. The menu is `OtherProfilesItem`; `PageMenu.SetBadge` puts the avatar into the item: a WinUI item's `Icon` accepts only glyphs and pictures, so the content of `IconContent` is changed.
+    - The profile's extensions work on the page by themselves; there are no buttons, and the bridge runs only if the profile has had a window of its own (item 77) or its tab opened the Chrome Web Store. The menu is `OtherProfilesItem`; `PageMenu.SetBadge` puts the avatar into the item: a WinUI item's `Icon` accepts only glyphs and pictures, so the content of `IconContent` is changed.
     - **A password-protected profile in a tab** (`src/Core/OpenedVault.cs`). A decrypted profile is one `OpenedVault` object (files, work folder, key), whoever opened it: the window (`App._sealed`) or tabs (`OtherProfile.Vault`).
       A second one for the same profile is not created (exception, `OpenFilesAsync` gives null). The end is always the same, `ProfileSealing.Start`: whoever calls first seals, a repeated call does nothing. So exit simply
       goes over `OpenedVault.All` and waits for `PendingIds`. Tabs have no separate order or marks: folder, watchdog and recovery are the same as in item 61, each folder has its own watchdog.
@@ -949,6 +950,11 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
       the remainder of a profile without a password goes into Ctrl+Shift+T, with a password it is dropped.
     - `CloseTabsOf` closes the owner's windows first, then tabs. `CloseWindows` first shows the main window hidden by the cross: otherwise the program would close along with the last visible one.
     - Tablo edits are saved only by a page of the open profile (`TabloPage.Attach(keeps:)`): another profile's engine has its former tiles in `localStorage`, and the page would carry them into a foreign profile.
+    - **Bookmarks** are `MainWindow.BookmarksHere`, icons come from that profile's files without a shared cache (`TabContext.IconForAsync`). Tablo search looks in the bookmarks of its page's profile. Import from a browser stays in the settings,
+      about the open profile. After an engine crash the store is a new one: `WatchBookmarks`.
+    - **Extensions** are `MainWindow.ExtensionsHere`: buttons, the manager, the "About" card and the Chrome Web Store act on that profile. Its environment (`ProfileExtensions.Start`) starts once, after the first start page, and stops first in
+      `OtherProfile.CloseData`: the bridge page would hold the engine, and a password folder could not be sealed. Pinned icons show earlier, from `profile.json`. No incognito checkbox: incognito takes extensions from the open profile.
+    - The history button stays even when "quick buttons" are turned off.
     - History is `OtherProfile.History`; until it is read the panel waits (`ShowHistoryWhenReadAsync`). Closed tabs of a password-protected profile are remembered only by its window, in memory.
     - A profile's own menu is `Look.MenuItem.Context` (`WireContext`): by a right click or when the mouse stays on the item for a second, pressed or not. The profile menu stays open: the second one is
       shown like a submenu (`ShowNext`: `Transient`, the parent let through its click layer), otherwise WinUI closes the first. The release after a long press does not choose the item.

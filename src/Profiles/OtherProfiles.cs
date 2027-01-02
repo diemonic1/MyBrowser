@@ -15,6 +15,12 @@ internal static class OtherProfiles
 
     public static OtherProfile? Find(string id) => Live.GetValueOrDefault(id);
 
+    /// <summary>All profiles open now next to the main one.</summary>
+    public static IReadOnlyList<OtherProfile> All => Live.Values.ToList();
+
+    /// <summary>The extension library changed: bring running environments of these profiles in line with it.</summary>
+    public static Task SyncExtensionsAsync() => Task.WhenAll(All.Select(o => o.Extensions.Runtime?.SyncAsync() ?? Task.CompletedTask));
+
     /// <summary>
     /// Owner of this profile's tabs; every <paramref name="user"/> leaves later (<see cref="OtherProfile.Leave"/>). null: cannot open, the profile
     /// is deleted, is the open one, or its password has not been entered yet (<see cref="UnlockAsync"/>).
@@ -184,15 +190,17 @@ internal static class OtherProfiles
 }
 
 /// <summary>
-/// One such profile: engine, history and downloads shared by all its windows and tabs. The engine starts with the first shown tab; history
-/// and downloads are read then, and from that moment until <see cref="CloseData"/> only it writes their files (sync goes through <see cref="LiveHistory"/>).
-/// The rest (profile.json, bookmarks) is not held in memory: everyone who writes there reads and writes at once.
+/// One such profile: engine, history, bookmarks, downloads and extensions shared by all its windows and tabs. The engine starts with the first shown tab;
+/// the data is read then, and from that moment until <see cref="CloseData"/> only this object writes history, bookmarks and downloads (sync goes through
+/// <see cref="LiveHistory"/> and <see cref="LiveBookmarks"/>). Of profile.json only the extensions part is held (<see cref="Extensions"/>); the rest is not:
+/// everyone who writes there reads and writes at once.
 /// A password-protected profile lives in its own <see cref="OpenedVault"/>: once the last tab leaves, it is sealed.
 /// </summary>
 internal sealed class OtherProfile
 {
     private readonly ProfileFiles _files;
     private readonly BrowsingHistory _history = new();
+    private readonly BookmarkStore _bookmarks = new();
     private readonly DownloadList _downloads = new();
     private readonly SessionUsers _tabs = new();
     private EngineHost? _engine;
@@ -217,9 +225,14 @@ internal sealed class OtherProfile
         Vault = vault;
         _files = vault != null ? vault.Files : new FolderFiles(ProfileStore.ProfileDir(profile.Id));
         _downloads.Owner = Context = new TabContext(
-            new ProfilePageStore(PageOwnerKind.OtherProfile, profile, _files, _history, null, () => Session.Ui.MutedSites, Session.SaveSoon),
+            new ProfilePageStore(PageOwnerKind.OtherProfile, profile, _files, _history, _bookmarks, () => Session.Ui.MutedSites, Session.SaveSoon),
             EngineHost.None, _downloads, profile) { Other = this };
-        if (vault == null) _history.Changed += () => SyncHub.OtherChanged(profile.Id); // with a password it goes to the cloud when it becomes the main one
+        Extensions = new ProfileExtensions(Context, _files);
+        if (vault == null) // with a password it goes to the cloud when it becomes the main one
+        {
+            _history.Changed += () => SyncHub.OtherChanged(profile.Id);
+            _bookmarks.Changed += () => { if (LiveBookmarks != null) SyncHub.OtherChanged(profile.Id); }; // reading the file is not a change
+        }
         _downloads.Changed += OnDownloads;
         if (vault == null) return;
         if (!vault.Work.Unpacked.IsCompleted) Opening = new OpenProgress(unpack: vault.Work.Progress);
@@ -264,6 +277,15 @@ internal sealed class OtherProfile
     /// <summary>History for the panel in this profile's window; empty before reading and after closing.</summary>
     public BrowsingHistory History => _history;
 
+    /// <summary>Bookmarks while this object owns the file; null: the file may be read and written directly.</summary>
+    public BookmarkStore? LiveBookmarks => _loaded && !_closed ? _bookmarks : null;
+
+    /// <summary>Bookmarks for this profile's window; empty before reading and after closing.</summary>
+    public BookmarkStore Bookmarks => _bookmarks;
+
+    /// <summary>Extensions for this profile's window: states, pinned ones and the environment that runs them.</summary>
+    public ProfileExtensions Extensions { get; }
+
     /// <summary>Files are being read: they must not be changed until reading ends.</summary>
     public bool IsLoading => _ready != null && !_loaded && !_closed;
 
@@ -283,24 +305,30 @@ internal sealed class OtherProfile
         }
     }
 
-    /// <summary>History and downloads are read: before the first page, or its visit has nowhere to be written.</summary>
+    /// <summary>The data is read: before the first page, or its visit has nowhere to be written.</summary>
     public Task ReadyAsync() => _ready ??= LoadAsync();
 
     private async Task LoadAsync()
     {
         try
         {
-            var (history, downloads) = await Task.Run(() =>
+            var (history, bookmarks, downloads, data) = await Task.Run(() =>
             {
                 SaveQueue.Flush(); // the profile may have just been left
-                return (BrowsingHistory.Load(_files), DownloadList.Load(_files));
+                return (BrowsingHistory.Load(_files), BookmarkStore.Load(_files), DownloadList.Load(_files), ProfileStore.LoadData(_files));
             });
             if (_closed) return;
             _history.Reload(_files, history);
+            _bookmarks.Reload(_files, bookmarks);
+            Extensions.Loaded(data);
             _loaded = true;
             _downloads.Reload(_files, downloads);
         }
-        catch (Exception ex) { Journal.Log(ex); }
+        catch (Exception ex)
+        {
+            Journal.Log(ex);
+            if (!_loaded) _ready = null; // the next one who needs the data reads again
+        }
     }
 
     // ───────────────────────────── tabs ─────────────────────────────
@@ -349,9 +377,11 @@ internal sealed class OtherProfile
         if (_closed) return;
         _closed = true;
         void Do(Action step) { try { step(); } catch (Exception ex) { Journal.Log(ex); } }
+        Do(Extensions.Stop); // first: an extension may have unwritten bookmark edits
         if (forEdit) ((ProfilePageStore)Context.Store).CloseForEdit();
         else Context.Store.Close();
         Do(() => _history.Reload(null));
+        Do(() => _bookmarks.Reload(null));
         Do(() => _downloads.Reload(null));
         Do(() => ClosedNotifications.Flush(Profile.Id));
         Do(CloseKeeper);

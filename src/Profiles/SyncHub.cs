@@ -734,7 +734,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         var have = ExtensionLibrary.Find(id);
         if (value == null)
         {
-            if (have != null) await await UiAsync(() => ExtensionsHub.RemoveAsync(id, everywhere: true));
+            if (have != null) await await UiAsync(() => ExtensionsHub.Open.RemoveAsync(id, everywhere: true));
             return true;
         }
         if (JsonSerializer.Deserialize<SharedExtension>(value, SyncProfile.Json) is not { } r) return true;
@@ -838,16 +838,16 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         }
         else
         {
-            // Its tabs are open: they maintain the history (OtherProfile), the rest is on disk. They are just reading it: another time.
+            // Its tabs are open: they maintain the history and bookmarks (OtherProfile), the rest is on disk. They are just reading it: another time.
             var other = OtherProfiles.Find(p.Id);
             if (p.HasPassword || other is { IsLoading: true }) return null;
             SaveQueue.Flush();
             files = Closed(p);
             data = ProfileStore.LoadData(files);
             var (b, h) = (new BookmarkStore(), new BrowsingHistory());
-            b.Reload(files);
+            if (other?.LiveBookmarks == null) b.Reload(files);
             if (other?.LiveHistory == null) h.Reload(files);
-            (bar, history) = (b.Bar, other?.LiveHistory?.Items ?? h.Items);
+            (bar, history) = (other?.LiveBookmarks?.Bar ?? b.Bar, other?.LiveHistory?.Items ?? h.Items);
         }
         return new SyncProfile
         {
@@ -892,7 +892,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         }
         if (!ReferenceEquals(data.PinnedExtensions, d.Pinned))
         {
-            data.PinnedExtensions.Clear(); // ExtensionsHub.Pinned holds the same list
+            data.PinnedExtensions.Clear(); // the list itself stays: buttons at the address bar read it
             data.PinnedExtensions.AddRange(d.Pinned);
             hiddenChanged = true;
         }
@@ -902,7 +902,10 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
         {
             data.Sites = d.Sites;
             ProfileStore.SaveData(d.Files, data);
-            if (answered) ApplyAnswers(OtherProfiles.Find(p.Id)?.Context);
+            var other = OtherProfiles.Find(p.Id);
+            if (answered) ApplyAnswers(other?.Context);
+            if (hiddenChanged) other?.Extensions.Synced(data);
+            if (other?.LiveBookmarks is { } bookmarks) { bookmarks.Replace(d.Bar); return; }
             var b = new BookmarkStore();
             b.Reload(d.Files);
             b.Replace(d.Bar);

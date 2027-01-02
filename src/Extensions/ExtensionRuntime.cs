@@ -93,7 +93,7 @@ public interface IExtensionUi
         Action click, Action<int> button, Action closed);
     void CloseNotification(string extId, string id);
     void ActionChanged(string extId);
-    /// <summary>Bookmarks of the open profile (for chrome.bookmarks); read-only for incognito extensions.</summary>
+    /// <summary>Bookmarks of the extensions' profile (for chrome.bookmarks); read-only for incognito extensions.</summary>
     BookmarkStore Bookmarks { get; }
     /// <summary>An extension added a bookmark: give it the icon of an open page of that site.</summary>
     void BookmarkCreated(string url);
@@ -124,6 +124,8 @@ public sealed class ExtensionRuntime
 
     /// <summary>The environment of an incognito session.</summary>
     public bool IsIncognito { get; }
+    /// <summary>Tells environments apart: empty for the open profile, the id for another one.</summary>
+    public string Tag { get; init; } = "";
     /// <summary>How many times extensions were installed or reloaded in this environment.</summary>
     public int InstalledNow { get; private set; }
     /// <summary>The extension is not in the engine yet and is about to be (its id): a chance to prepare data.</summary>

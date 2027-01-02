@@ -33,9 +33,11 @@ public sealed partial class MainWindow
     }
 
     /// <summary>A store page request. Foreign messages and other sites are skipped.</summary>
-    private static async void HandleStoreMessage(CoreWebView2 cw, string source, string message)
+    /// <param name="set">Extensions of the page's profile.</param>
+    private static async void HandleStoreMessage(CoreWebView2 cw, ProfileExtensions set, string source, string message)
     {
         if (!message.StartsWith(StorePrefix, StringComparison.Ordinal) || !source.StartsWith(StoreOrigin, StringComparison.Ordinal)) return;
+        set.Start(); // another profile's tab in a regular window: its extensions may be not running yet
         try
         {
             if (JsonNode.Parse(message[StorePrefix.Length..]) is not JsonObject m || m["n"] is not { } n) return;
@@ -45,13 +47,13 @@ public sealed partial class MainWindow
             {
                 result = m["op"]?.ToString() switch
                 {
-                    "all" => new JsonArray(ExtensionsHub.Visible.Select(e => (JsonNode)StoreInfo(e)).ToArray()),
+                    "all" => new JsonArray(set.Visible.Select(e => (JsonNode)StoreInfo(set, e)).ToArray()),
                     _ when !ExtensionPackage.IsValidId(id) => "invalid_id",
-                    "status" => StoreEntry(id) == null ? "installable" : ExtensionsHub.IsOn(id) ? "enabled" : "disabled",
-                    "begin" => await StoreBeginAsync(id, m["name"]?.ToString() ?? "", m["manifest"]?.ToString() ?? ""),
-                    "complete" => await StoreCompleteAsync(cw, id),
-                    "enable" => await StoreEnableAsync(cw, id, m["on"]?.GetValue<bool>() == true),
-                    "uninstall" => await StoreUninstallAsync(cw, id),
+                    "status" => StoreEntry(set, id) == null ? "installable" : set.IsOn(id) ? "enabled" : "disabled",
+                    "begin" => await StoreBeginAsync(set, id, m["name"]?.ToString() ?? "", m["manifest"]?.ToString() ?? ""),
+                    "complete" => await StoreCompleteAsync(cw, set, id),
+                    "enable" => await StoreEnableAsync(cw, set, id, m["on"]?.GetValue<bool>() == true),
+                    "uninstall" => await StoreUninstallAsync(cw, set, id),
                     _ => null,
                 };
             }
@@ -66,55 +68,55 @@ public sealed partial class MainWindow
     }
 
     /// <summary>An extension present in this profile.</summary>
-    private static ExtensionEntry? StoreEntry(string id) => ExtensionsHub.Visible.FirstOrDefault(e => e.Id == id);
+    private static ExtensionEntry? StoreEntry(ProfileExtensions set, string id) => set.Visible.FirstOrDefault(e => e.Id == id);
 
-    private static async Task<string> StoreBeginAsync(string id, string name, string manifest)
+    private static async Task<string> StoreBeginAsync(ProfileExtensions set, string id, string name, string manifest)
     {
-        if (ExtensionsHub.Runtime == null || ExtensionsHub.Dialogs() is not { } dialogs) return "unknown_error";
-        if (StoreEntry(id) != null && ExtensionsHub.IsOn(id)) return "already_installed";
+        if (set.Runtime == null || ExtensionsHub.Dialogs() is not { } dialogs) return "unknown_error";
+        if (StoreEntry(set, id) != null && set.IsOn(id)) return "already_installed";
         var rights = PermissionText.Describe(manifest);
         var text = rights.Count == 0 ? L.T("extensions.web_store.no_rights") : L.T("extensions.web_store.rights", ("rights", string.Join("\n", rights.Select(r => "•  " + r))));
-        if (ExtensionsHub.Paused) text += "\n\n" + L.T("extensions.web_store.paused_note");
+        if (set.Paused) text += "\n\n" + L.T("extensions.web_store.paused_note");
         if (await dialogs.Choose(L.T("extensions.web_store.install_title", ("name", (name.Length > 0 ? name : id))), text, L.T("common.install")) != 0) return "user_cancelled";
         StoreApproved.Add(id);
         return "success";
     }
 
-    private static async Task<string> StoreCompleteAsync(CoreWebView2 cw, string id)
+    private static async Task<string> StoreCompleteAsync(CoreWebView2 cw, ProfileExtensions set, string id)
     {
         if (!StoreApproved.Remove(id)) return "unknown_error";
         var entry = ExtensionLibrary.Find(id);
-        if (entry != null) await ExtensionsHub.InstalledAsync(entry); // files already exist (another profile) — just enable here
-        else entry = await ExtensionsHub.InstallFromStoreAsync(id); // reports the error itself
+        if (entry != null) await set.InstalledAsync(entry); // files already exist (another profile) — just enable here
+        else entry = await ExtensionsHub.InstallFromStoreAsync(id, set); // reports the error itself
         if (entry == null) return "install_error";
-        StoreEvent(cw, "installed", StoreInfo(entry));
+        StoreEvent(cw, "installed", StoreInfo(set, entry));
         return "success";
     }
 
-    private static async Task<JsonNode?> StoreEnableAsync(CoreWebView2 cw, string id, bool on)
+    private static async Task<JsonNode?> StoreEnableAsync(CoreWebView2 cw, ProfileExtensions set, string id, bool on)
     {
-        if (StoreEntry(id) is not { } entry) return null;
-        await ExtensionsHub.SetEnabledAsync(id, on);
-        StoreEvent(cw, on ? "enabled" : "disabled", StoreInfo(entry));
+        if (StoreEntry(set, id) is not { } entry) return null;
+        await set.SetEnabledAsync(id, on);
+        StoreEvent(cw, on ? "enabled" : "disabled", StoreInfo(set, entry));
         return null;
     }
 
-    private static async Task<JsonNode?> StoreUninstallAsync(CoreWebView2 cw, string id)
+    private static async Task<JsonNode?> StoreUninstallAsync(CoreWebView2 cw, ProfileExtensions set, string id)
     {
-        if (StoreEntry(id) is not { } entry) return null;
-        await ExtensionsHub.AskRemoveAsync(entry);
-        if (StoreEntry(id) == null) StoreEvent(cw, "uninstalled", id);
+        if (StoreEntry(set, id) is not { } entry) return null;
+        await set.AskRemoveAsync(entry);
+        if (StoreEntry(set, id) == null) StoreEvent(cw, "uninstalled", id);
         return null;
     }
 
     /// <summary>Extension info as chrome.management.ExtensionInfo.</summary>
-    private static JsonObject StoreInfo(ExtensionEntry e)
+    private static JsonObject StoreInfo(ProfileExtensions set, ExtensionEntry e)
     {
         var info = ExtensionLibrary.Info(e);
         return new JsonObject
         {
             ["id"] = e.Id, ["name"] = ExtensionsHub.DisplayName(e), ["shortName"] = info.ShortName, ["description"] = info.Description,
-            ["version"] = e.Version, ["enabled"] = ExtensionsHub.IsOn(e.Id), ["mayDisable"] = true, ["isApp"] = false, ["type"] = "extension",
+            ["version"] = e.Version, ["enabled"] = set.IsOn(e.Id), ["mayDisable"] = true, ["isApp"] = false, ["type"] = "extension",
             ["installType"] = e.IsDev ? "development" : "normal", ["offlineEnabled"] = false, ["optionsUrl"] = "",
             ["permissions"] = new JsonArray(info.Permissions.Select(p => (JsonNode)p).ToArray()), ["hostPermissions"] = new JsonArray(),
         };
