@@ -252,7 +252,7 @@ internal sealed class TabPreview
     /// </summary>
     public static async Task<bool> CaptureAsync(BrowserTab tab)
     {
-        if (tab.Capturing || tab.Removed || tab.Settling || tab.IsSettings || tab.PendingUrl != null || tab.Url.Length == 0) return false;
+        if (tab.Capturing || tab.Removed || tab.Settling || tab.Asleep || tab.IsSettings || tab.PendingUrl != null || tab.Url.Length == 0) return false;
         tab.Capturing = true;
         try
         {

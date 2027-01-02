@@ -24,8 +24,8 @@ namespace MyBrowser.Next;
 /// </summary>
 internal static class Glass
 {
-    /// <summary>Windows older than 1903 cannot cut a backdrop to a shape: it has no glass.</summary>
-    public static bool On => Session.Ui.GlassPopups && Able;
+    /// <summary>Windows older than 1903 cannot cut a backdrop to a shape: it has no glass. Blur loads the video card: the power saving mode has none either.</summary>
+    public static bool On => Session.Ui.GlassPopups && !EcoMode.IsOn && Able;
     private static readonly bool Able = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362);
 
     private static double Strength => Math.Clamp(Session.Ui.GlassStrength, 0, 100) / 100;

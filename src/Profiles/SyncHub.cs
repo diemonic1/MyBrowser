@@ -16,7 +16,7 @@ public enum SyncPhase { Off, Working, Synced, Waiting, Error }
 /// </summary>
 public static class SyncHub
 {
-    private static readonly TimeSpan Every = TimeSpan.FromMinutes(1), AfterChange = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Every = TimeSpan.FromMinutes(1), EveryEco = TimeSpan.FromMinutes(10), AfterChange = TimeSpan.FromSeconds(5);
     /// <summary>After a summons we expect replies more often, but briefly: the others see it within a minute.</summary>
     private static readonly TimeSpan WatchEvery = TimeSpan.FromSeconds(5), WatchFor = TimeSpan.FromMinutes(2);
 
@@ -91,6 +91,9 @@ public static class SyncHub
         if (Phase == SyncPhase.Synced) Set(SyncPhase.Waiting, null);
         Soon();
     }
+
+    /// <summary>The power saving mode was turned off: the next pass does not wait for the long pause.</summary>
+    internal static void EcoChanged() { if (!EcoMode.IsOn) Soon(); }
 
     private static void Soon()
     {
@@ -214,7 +217,7 @@ public static class SyncHub
 
     private static async Task RunAsync(bool force)
     {
-        _next = DateTime.UtcNow + (DateTime.UtcNow < _watchUntil ? WatchEvery : Every);
+        _next = DateTime.UtcNow + (DateTime.UtcNow < _watchUntil ? WatchEvery : EcoMode.IsOn ? EveryEco : Every);
         if (!IsEnabled || App.IsExiting || App.IsSwitching || Session.ReadOnly) return;
         if (!await Gate.WaitAsync(0)) { if (force) _again = true; return; }
         var ct = _stop.Token;
@@ -454,6 +457,7 @@ public sealed class SyncHost(bool dry = false) : ISyncHost
     /// <summary>Settings that are per device: they depend on its monitors, video card, folders and browsers.</summary>
     private static readonly HashSet<string> OwnSettings =
     [
+        nameof(UiSettings.EcoMode), nameof(UiSettings.EcoExcept),
         nameof(UiSettings.HardwareAcceleration), nameof(UiSettings.DownloadFolder), nameof(UiSettings.WindowMonitor), nameof(UiSettings.WindowMonitorNumber),
         nameof(UiSettings.BookmarkSync), nameof(UiSettings.BookmarkSyncFile), nameof(UiSettings.BookmarkLastImportUtc),
         nameof(UiSettings.ExtProWidth), nameof(UiSettings.ExtProHeight), nameof(UiSettings.ExtCompactWidth), nameof(UiSettings.ExtCompactHeight),

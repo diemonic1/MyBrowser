@@ -178,6 +178,7 @@ public partial class App : Application
                 return;
             }
 #endif
+            MainWindow.ApplySleep();
             SyncHub.Start();
             _ = IncognitoSession.CleanUp();
             IncognitoTemplates.Later(TimeSpan.FromSeconds(30)); // once the open page, apps and extensions have started

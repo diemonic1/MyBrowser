@@ -89,6 +89,22 @@ public sealed partial class SettingsPage
             () => { if (Host != null) _ = Updater.CheckNowAsync(Host.Dialogs); });
     }
 
+    // ───────────────────────────── Power saving mode ─────────────────────────────
+
+    private void BuildEco()
+    {
+        var s = _settings;
+        Switch(L.T("settings.section.eco"), L.T("settings.eco.mode_hint"), s.EcoMode, v => { s.EcoMode = v; UpdateNav(); });
+        SitesRow(L.T("settings.eco.except"), L.T("settings.eco.except_hint"), () => s.EcoExcept, v => s.EcoExcept = v);
+
+        Group(L.T("settings.eco.what_group"));
+        Note(L.T("settings.eco.what_tabs"));
+        Note(L.T("settings.eco.what_background"));
+        Note(L.T("settings.eco.what_look"));
+        Group(L.T("settings.eco.stays_group"));
+        Note(L.T("settings.eco.stays"));
+    }
+
     // ───────────────────────────── Links from apps ─────────────────────────────
 
     private void BuildLinks()
@@ -210,7 +226,7 @@ public sealed partial class SettingsPage
                 1, 5, 0.1, s.WheelGlideAccel, v => s.WheelGlideAccel = v, v => v < 1.05 ? L.T("settings.scroll.acceleration_off") : L.T("settings.scroll.acceleration_up_to", ("value", $"{v:0.0}")));
             Switch(L.T("settings.scroll.sideways"), L.T("settings.scroll.sideways_hint"),
                 s.WheelGlideHorizontal, v => s.WheelGlideHorizontal = v);
-            WheelSitesRow();
+            SitesRow(L.T("settings.scroll.excluded_sites"), L.T("settings.scroll.excluded_sites_hint"), () => s.WheelGlideExcept, v => s.WheelGlideExcept = v);
         }
         ButtonRow(L.T("settings.scroll.reset"), L.T("settings.scroll.reset_hint"),
             L.T("common.reset"), () =>
@@ -221,11 +237,11 @@ public sealed partial class SettingsPage
             });
     }
 
-    /// <summary>Sites with ordinary scrolling: comma-separated addresses, a pasted link is reduced to the site itself.</summary>
-    private void WheelSitesRow()
+    /// <summary>A list of sites (exceptions): comma-separated addresses, a pasted link is reduced to the site itself.</summary>
+    private void SitesRow(string title, string hint, Func<string> get, Action<string> set)
     {
         var page = _buildPage;
-        var box = Box(_settings.WheelGlideExcept, 300);
+        var box = Box(get(), 300);
         box.PlaceholderText = "example.com, maps.example.com";
         void Apply()
         {
@@ -234,17 +250,17 @@ public sealed partial class SettingsPage
                 .Select(h => h.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? h[4..] : h)
                 .Where(h => h.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
             box.Text = string.Join(", ", sites);
-            if (box.Text == _settings.WheelGlideExcept) return;
-            _settings.WheelGlideExcept = box.Text;
+            if (box.Text == get()) return;
+            set(box.Text);
             Notify(page);
         }
         box.KeyDown += (_, e) =>
         {
             if (e.Key == Windows.System.VirtualKey.Enter) { Apply(); e.Handled = true; }
-            else if (e.Key == Windows.System.VirtualKey.Escape) { box.Text = _settings.WheelGlideExcept; e.Handled = true; }
+            else if (e.Key == Windows.System.VirtualKey.Escape) { box.Text = get(); e.Handled = true; }
         };
         box.LostFocus += (_, _) => Apply();
-        Row(L.T("settings.scroll.excluded_sites"), L.T("settings.scroll.excluded_sites_hint"), box, L.T("settings.search_words.excluded_sites"));
+        Row(title, hint, box, L.T("settings.search_words.excluded_sites"));
     }
 
     // ───────────────────────────── Appearance ─────────────────────────────

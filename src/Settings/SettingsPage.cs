@@ -153,6 +153,7 @@ public sealed partial class SettingsPage : Grid
         [
             new("", "general", L.T("settings.section.general"), L.T("settings.section.general_hint"), false, BuildGeneral),
             new("\uE777", "updates", L.T("settings.section.updates"), L.T("settings.section.updates_hint"), false, BuildUpdates),
+            new(EcoMode.Leaf, "eco", L.T("settings.section.eco"), L.T("settings.section.eco_hint"), false, BuildEco),
             new("", "profiles", L.T("settings.section.profiles"), L.T("settings.section.profiles_hint"), false, BuildProfiles),
             new("\uE895", "sync", L.T("settings.section.sync"), L.T("settings.section.sync_hint"), false, BuildSync),
             new("", "look", L.T("settings.section.look"), L.T("settings.section.look_hint"), false, BuildLook),
@@ -283,7 +284,13 @@ public sealed partial class SettingsPage : Grid
             var label = new TextBlock { Text = _pages[i].Title, FontSize = 13.5, Foreground = Look.Brush(Look.Muted), VerticalAlignment = VerticalAlignment.Center, FontFamily = Look.UiFont };
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 9, 12, 9), Spacing = 10 };
             row.Children.Add(icon);
-            row.Children.Add(label);
+            if (_pages[i].Id == "eco")
+            {
+                // On or off is visible without opening the section.
+                _ecoStatus = new TextBlock { FontSize = 11, FontFamily = Look.UiFont };
+                row.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { label, _ecoStatus } });
+            }
+            else row.Children.Add(label);
             var cell = new HandGrid { Margin = new Thickness(0, 0, 0, 2), Background = Look.Brush(Colors.Transparent) };
             cell.Children.Add(back);
             cell.Children.Add(row);
@@ -313,6 +320,7 @@ public sealed partial class SettingsPage : Grid
     }
 
     private int Selected => _page;
+    private TextBlock? _ecoStatus;
 
     private void Look_NavState(int index, bool hover)
     {
@@ -320,6 +328,11 @@ public sealed partial class SettingsPage : Grid
         _nav[index].Back.Background = Look.Brush(hover || selected ? Look.CardHover : Colors.Transparent);
         _nav[index].Label.Foreground = Look.Brush(selected ? Look.Accent : hover ? Look.Text : Look.Muted);
         _nav[index].Icon.Foreground = Look.Brush(selected ? Look.Accent : hover ? Look.Text : Look.Muted);
+        if (_pages[index].Id != "eco" || _ecoStatus == null) return;
+        var on = _settings.EcoMode;
+        if (on) _nav[index].Icon.Foreground = Look.Brush(EcoMode.Green);
+        _ecoStatus.Text = EcoMode.Status(on);
+        _ecoStatus.Foreground = Look.Brush(on ? EcoMode.Green : Look.Muted);
     }
 
     private void UpdateNav()

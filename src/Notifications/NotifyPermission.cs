@@ -70,6 +70,9 @@ public static class NotifyPermission
     private static ProfileFiles? FilesOf(OtherProfile other) =>
         (ProfileFiles?)other.PrivateFiles ?? (other.Profile.HasPassword ? null : new FolderFiles(ProfileStore.ProfileDir(other.Profile.Id)));
 
+    /// <summary>The person allowed this site to send notifications. For another profile it reads its files.</summary>
+    internal static bool IsAllowed(TabContext context, string origin) => Read(context) is { } sites && sites.TryGetValue(origin, out var allowed) && allowed;
+
     private static Dictionary<string, bool>? Read(TabContext context)
     {
         if (context.IsClosed) return null;

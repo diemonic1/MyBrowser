@@ -146,7 +146,42 @@ public sealed class Site
     public bool IsInPopup
     {
         get => _isInPopup;
-        set { if (_isInPopup != value) { _isInPopup = value; Changed?.Invoke(); } }
+        set
+        {
+            if (_isInPopup == value) return;
+            _isInPopup = value;
+            if (value) Wake(); else _hiddenSinceUtc = DateTime.UtcNow;
+            Changed?.Invoke();
+        }
+    }
+
+    // ── power saving mode (MainWindow.Sleep) ──
+    private DateTime _hiddenSinceUtc;
+    private bool _asleep, _notifies;
+
+    /// <summary>
+    /// Puts a hidden app to sleep. Those meant to work in the background stay awake: "stay in memory", "load right away", everyone who
+    /// sends notifications (the page asked about them) or an unread count, and the exceptions.
+    /// </summary>
+    internal async Task RestAsync()
+    {
+        try
+        {
+            if (IsInPopup || KeepAlive || Preload || _notifies || Badge > 0 || IsLoading || View is not { CoreWebView2: { } cw } view || cw.IsSuspended) return;
+            var busy = cw.IsDocumentPlayingAudio || PageWindow.HasOpenedBy(view) || WheelGlide.Excluded(Session.Ui.EcoExcept, cw.Source);
+            if (TabSleep.Decide(DateTime.UtcNow - _hiddenSinceUtc, busy, asleep: false, losesWork: true, memoryLoad: 0) != TabRest.Sleep) return;
+            _asleep = await MainWindow.SuspendAsync(cw);
+            if (IsInPopup || !EcoMode.IsOn) Wake();
+        }
+        catch (Exception ex) { Journal.Log(ex); }
+    }
+
+    internal void Wake()
+    {
+        if (!_asleep) return;
+        _asleep = false;
+        try { if (View?.CoreWebView2 is { } cw) MainWindow.Resume(cw); }
+        catch (Exception ex) { Journal.Log(ex); }
     }
 
     /// <summary>App notifications are not shown until this time (see Notifier.StartupQuiet).</summary>
@@ -179,7 +214,7 @@ public sealed class Site
     public int Badge
     {
         get => _badge;
-        private set { if (_badge != value) { _badge = value; Changed?.Invoke(); } }
+        private set { if (_badge != value) { _badge = value; _notifies |= value > 0; Changed?.Invoke(); } }
     }
 
     private int _titleBadge, _scriptBadge = -1;
@@ -199,6 +234,7 @@ public sealed class Site
         if (View != null) return View;
         var view = new PageView(Context) { Visibility = Visibility.Collapsed };
         View = view;
+        (_hiddenSinceUtc, _asleep, _notifies) = (DateTime.UtcNow, false, false);
         host.Children.Add(view);
         Changed?.Invoke();
         _ = LoadAsync(view);
@@ -235,8 +271,9 @@ public sealed class Site
                 string? m = null;
                 try { m = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
                 if (m == null || View != view) return;
-                if (m.StartsWith("notify|")) NotificationPosted?.Invoke(this, m[7..]);
-                else if (m.StartsWith("badge|") && int.TryParse(m[6..], out var n)) { _scriptBadge = Math.Max(-1, n); UpdateBadge(); }
+                if (m.StartsWith("notify|")) { _notifies = true; NotificationPosted?.Invoke(this, m[7..]); }
+                else if (m == "notifies") _notifies = true;
+                else if (m.StartsWith("badge|") && int.TryParse(m[6..], out var n)) { _notifies = true; _scriptBadge = Math.Max(-1, n); UpdateBadge(); }
             };
             // New page: the script's previous number no longer applies until the new one sends it.
             cw.NavigationStarting += (_, e) => { if (!e.IsRedirected) { _scriptBadge = -1; UpdateBadge(); } };

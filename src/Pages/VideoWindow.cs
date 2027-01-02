@@ -239,6 +239,8 @@ public sealed class VideoWindow : Window
         if (!_closed) Close();
     }
 
+    internal static bool IsOf(WebView2 opener) => _open?._opener == opener;
+
     /// <summary>The page with the video is closing or navigating away: nothing left to show.</summary>
     public static void CloseOf(WebView2 opener)
     {

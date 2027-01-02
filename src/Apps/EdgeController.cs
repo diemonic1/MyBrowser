@@ -149,8 +149,8 @@ public sealed class EdgeController : IDisposable
         {
             _far = false;
             Tick();
-            // The cursor is far from the edge and nothing is open: poll less often (100 ms, as in the WPF version), near the edge 30 ms.
-            var every = TimeSpan.FromMilliseconds(_far ? 100 : 30);
+            // The cursor is far from the edge and nothing is open: poll less often (100 ms, as in the WPF version; 250 in the power saving mode), near the edge 30 ms.
+            var every = TimeSpan.FromMilliseconds(!_far ? 30 : EcoMode.IsOn ? 250 : 100);
             if (_timer.Interval != every) _timer.Interval = every;
         };
         _timer.Start();

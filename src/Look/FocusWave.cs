@@ -60,10 +60,10 @@ public sealed class FocusWave
         Motion.SetOpacity(host, 0);
     }
 
-    /// <summary>Starts or softly removes the wave. With "Animation effects" off in Windows it never starts.</summary>
+    /// <summary>Starts or softly removes the wave. With "Animation effects" off in Windows or in the power saving mode it never starts.</summary>
     public void Set(bool on)
     {
-        if (on && !WindowsUi.AnimationsEnabled) on = false;
+        if (on && (EcoMode.IsOn || !WindowsUi.AnimationsEnabled)) on = false;
         if (on == _on) return;
         _on = on;
         if (on)

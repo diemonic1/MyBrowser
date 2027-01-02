@@ -16,7 +16,7 @@ namespace MyBrowser.Next;
 /// <summary>A browser tab: its page and its "pill" in the tab strip (like BrowserTab in the WPF version).</summary>
 public sealed class BrowserTab
 {
-    public PageView View { get; }
+    public PageView View { get; private set; }
     /// <summary>Whose tab it is. Stays the same when moved to another window.</summary>
     public TabContext Context => View.Context;
 
@@ -35,6 +35,17 @@ public sealed class BrowserTab
     public string Url = "";
     public bool Loading;
     public bool IsActive;
+
+    // Power saving mode (MainWindow.Sleep)
+    /// <summary>Since when the tab is not the open one of its window.</summary>
+    public DateTime HiddenSinceUtc = DateTime.UtcNow;
+    /// <summary>The page sleeps or was unloaded: the icon is pale until the tab is opened.</summary>
+    public bool Asleep;
+    /// <summary>Unloading the page would lose something (learned when it fell asleep).</summary>
+    public bool LosesWork;
+    /// <summary>The site last checked for the permission to notify.</summary>
+    internal (string Origin, bool Allowed) NotifyOrigin = ("", false);
+
     /// <summary>Number of the engine window of this page (for extensions' chrome.tabs); 0: not known yet.</summary>
     public int EngineWindow;
     /// <summary>Page notifications are not shown until this time (it has just loaded).</summary>
@@ -109,6 +120,14 @@ public sealed class BrowserTab
     /// <summary>The tab is moving to another window: its page is hidden until the engine releases the old window (<see cref="MainWindow.SettleAsync"/>).</summary>
     internal bool Settling;
     internal int SettleVersion;
+
+    /// <summary>The page is no longer in memory: a new empty one, the address loads when the tab is opened.</summary>
+    internal void Unload(PageView next)
+    {
+        View = next;
+        (PendingUrl, NextUrl, Loaded, Translation, HoldScriptId) = (Url, null, null, null, null);
+        (EngineWindow, Held, Drawn, LosesWork, AudioVisible, Memory) = (0, false, false, false, false, 0);
+    }
 
     /// <summary>A new "pill" (the old one has the previous window's strip handlers); the tab icon is kept.</summary>
     internal void NewCell()
@@ -307,6 +326,7 @@ public sealed class TabStrip : Grid
         PaintButton(tab, tab.Speaker, Look.Text, false);
         tab.TitleText.FontSize = TextOf(_s);
         tab.Icon.Visibility = tab.Loading || tab.IsSettings ? Visibility.Collapsed : Visibility.Visible;
+        tab.Icon.Opacity = tab.Asleep ? 0.45 : 1;
         tab.Gear.Visibility = tab.IsSettings && !tab.Loading ? Visibility.Visible : Visibility.Collapsed;
         tab.Spinner.Visibility = tab.Loading ? Visibility.Visible : Visibility.Collapsed;
         tab.Pill.CornerRadius = tab.Hover.CornerRadius = TabCorner;

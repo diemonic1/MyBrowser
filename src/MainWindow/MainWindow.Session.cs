@@ -361,7 +361,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Profiles, sync, settings, notifications, history: the profile button menu and the tablo menu.</summary>
+    /// <summary>Profiles, sync, settings, notifications, history, power saving mode: the profile button menu and the tablo menu.</summary>
     private List<Look.MenuItem> ProfileMenuItems()
     {
         var items = Session.Config.Profiles.Select(p => new Look.MenuItem(
@@ -383,9 +383,11 @@ public sealed partial class MainWindow
             Icon = IncognitoMask.Badge(16), Keys = "Ctrl+Shift+N", Tip = L.T("incognito.menu_tip"),
         });
         items.Add(Look.MenuItem.Separator);
+        var eco = new Look.MenuItem(L.T("settings.section.eco"), false, EcoMode.Toggle) { Icon = EcoMode.Icon(13), Tip = EcoMode.Status(EcoMode.IsOn) };
         if (IsIncognito)
         {
             items.Add(new(L.T("settings.title"), false, () => OpenSettings()) { Glyph = "\uE713" });
+            items.Add(eco);
             return items;
         }
         // Sync (if enabled), settings, notifications and history are always reachable from here — even when their buttons are removed (ShowQuickButtons).
@@ -395,6 +397,7 @@ public sealed partial class MainWindow
         items.Add(new(L.T("settings.title"), false, () => OpenSettings()) { Glyph = "\uE713" });
         items.Add(new(L.T("notifications.title"), false, Later(ToggleNotifyPanel)) { Glyph = _bellGlyph.Glyph, Tip = DndStatus() });
         items.Add(new(L.T("history.title"), false, Later(ToggleHistory)) { Glyph = "\uE81C", Keys = "Ctrl+H" });
+        items.Add(eco);
         return items;
     }
 

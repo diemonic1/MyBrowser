@@ -1198,6 +1198,7 @@ public sealed partial class MainWindow : Window
             SearchDroppedImage(tab.View, () => Host(tab)); // the start page can also be an ordinary tab
             WireTabAudio(tab, cw);
             WireTranslation(tab, cw);
+            _ = AddTypedScriptAsync(cw);
             // The page closes itself (window.close() after sign-in): the engine asks only about what it is allowed to close.
             cw.WindowCloseRequested += (_, _) => DispatcherQueue.TryEnqueue(() => { if (!tab.Removed) Host(tab).CloseTab(tab); });
             cw.NavigationStarting += (_, _) => { var w = Host(tab); tab.Loading = true; w._strip.Refresh(tab); w.UpdateReloadGlyph(); };
@@ -1412,6 +1413,7 @@ public sealed partial class MainWindow : Window
         {
             _recent.Remove(tab);
             _recent.Add(tab);
+            Wake(tab);
             LoadPending(tab);
             ReleaseHold(tab);
         }
@@ -1434,6 +1436,7 @@ public sealed partial class MainWindow : Window
             var active = t == tab;
             if (t.IsActive == active) continue;
             t.IsActive = active;
+            if (!active) t.HiddenSinceUtc = DateTime.UtcNow;
             _strip.Refresh(t);
         }
         if (old != tab) ShowLinkStatus(null, now: true);

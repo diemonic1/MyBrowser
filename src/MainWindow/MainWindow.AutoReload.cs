@@ -85,6 +85,7 @@ public sealed partial class MainWindow
                 if (t.AutoReloadSeconds <= 0) continue;
                 any = true;
                 if (now < t.AutoReloadAtUtc) continue;
+                if (EcoMode.IsOn && t != _active) continue; // waits until the tab is opened
                 t.AutoReloadAtUtc = now.AddSeconds(t.AutoReloadSeconds);
                 try { t.View.CoreWebView2?.Reload(); } // a tab with no engine page (not opened yet) just waits
                 catch (Exception ex) { Journal.Log(ex); }

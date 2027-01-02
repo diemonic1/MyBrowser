@@ -343,6 +343,9 @@ public sealed class PageWindow : Window
         foreach (var w in Open.Where(w => w.IsPicture && w.Opener == opener).ToList()) w.Close();
     }
 
+    /// <summary>The page holds a window: its video in a separate one, "picture in picture", a sign-in window.</summary>
+    internal static bool HasOpenedBy(WebView2 opener) => VideoWindow.IsOf(opener) || Open.Any(w => w.Opener == opener);
+
     /// <summary>The profile is closing: none of its pages must remain.</summary>
     /// <param name="of">Only windows of this owner's pages; null: all.</param>
     public static void CloseAll(TabContext? of = null)

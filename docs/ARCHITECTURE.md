@@ -246,6 +246,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `src/Dialogs/DialogHost.cs` | Own question windows (dimming + card): `Info`, `Choose`, `Bookmark`, `Custom`, instead of MessageBox |
 | `src/Look/Hint.cs` | Own tooltips: a separate click-through window |
 | `src/Look/Motion.cs` | Fast composition animations (hover, press, appearance) |
+| `src/System/EcoMode.cs`, `src/Core/TabSleep.cs`, `src/MainWindow/MainWindow.Sleep.cs` | Power saving mode: on or off, the leaf, sleep and unloading of tabs (item 88) |
 | `src/Look/FocusWave.cs` | A barely visible light wave along the address bar while the cursor is in it; stands still when the window is not in front or "Animation effects" is off in Windows |
 | `src/MainWindow/MainWindow.Screenshot.cs`, `src/Core/PageShot.cs`, `src/Dialogs/DialogHost.Screenshot.cs` | Screenshot of the whole page without scrolling: page menu item, capture of the whole page and stitching, window with the shot (item 58) |
 | `src/MainWindow/MainWindow.SidePanel.cs`, `src/Pages/SidePanel.cs`, `src/Core/SidePanelLayout.cs` | The panel on the right (Google Lens or an extension's): its place, width, the room it takes from the page (item 86) |
@@ -1108,6 +1109,19 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - The small request for a size or a cover (`MediaRequest`) is ours and does not call itself a browser: then it is not refused.
     - **Rows that do not close the menu:** `MenuFlyoutItem` closes it on any press, so a row lives in a `MenuFlyoutSeparator` with an empty template. Scrolling works, arrow keys do not reach the rows.
     - "Download again" after a restart of the program opens the file in a tab: the hidden page's way is remembered only while the program runs.
+
+88. **Power saving mode** (`EcoMode`, `UiSettings.EcoMode`; section "eco" in settings, an item of the profile and tablo menus). One switch for battery and memory (the user's decision, 02.01.2027), not synced.
+    The leaf is green when the mode is on and like the other icons when it is off, in the settings list and in the menu; the list also says on or off.
+    - Rules are in `Core/TabSleep.cs`, the work in `MainWindow.Sleep.cs` (a timer of 30 s, runs only while the mode is on). Hidden for 5 min: `TrySuspendAsync` and `MemoryUsageTargetLevel.Low`; 30 min (or 6 when the memory
+      is 88% full): unloaded, the tab becomes like a restored one (`PendingUrl`, a new empty `PageView`).
+    - WebView2 cannot hand over the history and `sessionStorage` of a page: after unloading, "Back" starts over.
+    - A tab is unloaded only if the engine has put it to sleep: it refuses for calls and recording. Typed text (`__mbTyped`, a script in every tab, as the mode may be turned on later) and `window.opener` forbid unloading.
+      Only tabs of the open profile are unloaded: the engine of incognito or of another profile ends with its last page, and incognito sign-ins with it.
+    - Awake: sound, a window opened by the page, `EcoExcept`, sites allowed to notify. In apps the permission is always "granted", so an app counts as notifying once its page asks about the permission (`notifies`, `NotifyScripts`).
+      Apps with "stay in memory" or "load right away" never sleep; apps are not unloaded.
+    - The active tab of a minimized window does not sleep. Scripts are not asked of a sleeping page: it does not answer. Showing a page wakes it (`Activate` → `Wake`).
+    - Besides: sync every 10 min (`SyncHub.EveryEco`, own changes at once), `BackgroundProfiles` stopped, auto-reload only in the open tab, the edge panel looks for the cursor 4 times a second instead of 10, no glass and no `FocusWave`.
+    - The engine arguments (`--disable-background-timer-throttling`…) are left alone: they would need a restart, and a sleeping page does not run anyway.
 
 ## What remains different from the WPF version
 

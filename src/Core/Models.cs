@@ -365,6 +365,12 @@ public sealed class UiSettings
     /// </summary>
     public bool HardwareAcceleration { get; set; } = true;
 
+    // ── power saving mode (see EcoMode) ──
+    /// <summary>The power saving mode is on. Each device has its own.</summary>
+    public bool EcoMode { get; set; }
+    /// <summary>Sites whose pages never fall asleep in the power saving mode: comma-separated.</summary>
+    public string EcoExcept { get; set; } = "";
+
     // ── wheel scrolling (see WheelGlide) ──
     // The names are new: the old script scrolling (SmoothScroll) has other numbers, and its "off" must not come from a file or another device.
     /// <summary>Smooth mouse wheel scrolling.</summary>

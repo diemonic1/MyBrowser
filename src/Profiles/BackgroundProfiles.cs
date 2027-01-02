@@ -39,7 +39,7 @@ public static class BackgroundProfiles
             foreach (var id in Hosts.Keys.ToList())
             {
                 var p = config.Profiles.FirstOrDefault(x => x.Id == id);
-                if (p == null || p == Session.Profile || !p.NotifyInBackground || p.HasPassword) await StopAsync(id);
+                if (p == null || !Eligible(p)) await StopAsync(id);
             }
             foreach (var p in config.Profiles.Where(Eligible).ToList())
             {
@@ -75,7 +75,7 @@ public static class BackgroundProfiles
     public static bool Notifies(string profileId, string? origin) =>
         Hosts.TryGetValue(profileId, out var host) && OtherProfileTabs.NotifiesInBackground(host.Running, origin);
 
-    private static bool Eligible(ProfileInfo p) => p != Session.Profile && p.NotifyInBackground && !p.HasPassword;
+    private static bool Eligible(ProfileInfo p) => p != Session.Profile && p.NotifyInBackground && !p.HasPassword && !EcoMode.IsOn;
 
     /// <summary>Stop a background profile (null means all): pages are closed, notification history is written.</summary>
     /// <remarks>The engine shuts down by itself; wait for it with <see cref="EngineHosts.ExitedAsync"/>.</remarks>

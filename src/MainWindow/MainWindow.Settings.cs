@@ -129,8 +129,14 @@ public sealed partial class MainWindow
         // Program-wide things once; window appearance in every open browser window.
         if (names.Contains(nameof(UiSettings.HideTrayIcon))) Primary?._tray?.SetVisible(!_ui.HideTrayIcon);
         if (names.Contains(nameof(UiSettings.HardwareAcceleration))) Engine.HardwareAcceleration = _ui.HardwareAcceleration; // from the next launch
-        if (Any(names, "Glass")) Glass.Refresh();
-        if (Any(names, "SearchEngine", "SearchButtons", "Glass")) TabloPage.BrowserSettingsChanged();
+        if (names.Contains(nameof(UiSettings.EcoMode)))
+        {
+            ApplySleep();
+            BackgroundProfiles.Refresh();
+            SyncHub.EcoChanged();
+        }
+        if (Any(names, "Glass", "EcoMode")) Glass.Refresh();
+        if (Any(names, "SearchEngine", "SearchButtons", "Glass", "EcoMode")) TabloPage.BrowserSettingsChanged();
         if (names.Contains(nameof(UiSettings.ExtGroups))) ExtensionsHub.RaiseChanged(); // the manager and the list in settings follow the new groups
         // Bookmark auto-import was enabled or the browser changed — check at once, not in 10 minutes (as in the WPF version).
         if (names.Contains(nameof(UiSettings.BookmarkSync)) || names.Contains(nameof(UiSettings.BookmarkSyncFile))) _ = Primary?.SyncBookmarksAsync();
@@ -231,6 +237,7 @@ public sealed partial class MainWindow
     private void ApplyUiToWindow(HashSet<string> names)
     {
         if (_closed) return;
+        if (names.Contains(nameof(UiSettings.EcoMode))) UpdateAddressWave();
         if (names.Contains(nameof(UiSettings.ProfileHotkey))) ApplyProfileHotkey();
         if (names.Contains(nameof(UiSettings.StartUrl))) ReloadStartPage();
         if (names.Contains(nameof(UiSettings.StartMode))) ApplyStartMode();

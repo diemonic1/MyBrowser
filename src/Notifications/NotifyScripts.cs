@@ -152,16 +152,19 @@ public static class NotifyScripts
             delete live[this._id];
             this._fire('close');
           };
-          Note.permission = 'granted';
+          // Whoever asks about notifications means to send them: such an app never falls asleep (Site.RestAsync).
+          var asked = false;
+          function ask() { if (!asked) { asked = true; post('notifies'); } return 'granted'; }
+          Object.defineProperty(Note, 'permission', { get: ask, enumerable: true, configurable: true });
           Note.maxActions = 0;
-          Note.requestPermission = function (cb) { if (typeof cb === 'function') cb('granted'); return Promise.resolve('granted'); };
+          Note.requestPermission = function (cb) { ask(); if (typeof cb === 'function') cb('granted'); return Promise.resolve('granted'); };
           try { window.Notification = Note; } catch (e) {}
           try {
             if (navigator.permissions && navigator.permissions.query) {
               var q = navigator.permissions.query.bind(navigator.permissions);
               navigator.permissions.query = function (d) {
                 if (d && d.name === 'notifications')
-                  return Promise.resolve({ state: 'granted', status: 'granted', onchange: null,
+                  return Promise.resolve({ state: ask(), status: 'granted', onchange: null,
                     addEventListener: function () {}, removeEventListener: function () {} });
                 return q(d);
               };
