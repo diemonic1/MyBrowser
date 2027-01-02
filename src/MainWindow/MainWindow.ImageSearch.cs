@@ -266,7 +266,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// A link — "Open in Incognito window" and "Open in Incognito tab", right after the engine item "Open link in new window".
+    /// A link — "Open in Incognito window" and "Open in Incognito tab", right after the engine item "Open link in new tab" (openLinkInNewWindow).
     /// The third is "Open in another profile" with a submenu, if there are several profiles.
     /// </summary>
     private void AddLinkItems(CoreWebView2 cw, CoreWebView2ContextMenuRequestedEventArgs e, TabContext context, Func<MainWindow> window, bool fromApp, BrowserTab? tab)

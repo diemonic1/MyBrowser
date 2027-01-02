@@ -210,6 +210,7 @@
   "app_menu.extra": "Extra app (under “⋯”)",
   "app_menu.remove": "Remove from panels",
   "page_menu.find_by_picture": "Search by image",
+  "page_menu.open_link_new_tab": "Open link in new tab",
   "page_menu.open_picture_new_tab": "Open image in new tab",
   "page_menu.find_on_page": "Find in page",
   "page_menu.print": "Print",

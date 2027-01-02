@@ -210,6 +210,7 @@
   "app_menu.extra": "Ek uygulama (“⋯” altında)",
   "app_menu.remove": "Panellerden kaldır",
   "page_menu.find_by_picture": "Resimle ara",
+  "page_menu.open_link_new_tab": "Bağlantıyı yeni sekmede aç",
   "page_menu.open_picture_new_tab": "Resmi yeni sekmede aç",
   "page_menu.find_on_page": "Sayfada bul",
   "page_menu.print": "Yazdır",

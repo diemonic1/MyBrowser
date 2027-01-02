@@ -243,7 +243,12 @@ public static class PageMenu
                 if (to.Count > 0 && to[^1] is not MenuFlyoutSeparator) to.Add(new MenuFlyoutSeparator());
                 continue;
             }
-            var text = x.Name == "inspectElement" ? L.T("page_menu.dev_tools") : Label(x.Label); // the engine calls it "Inspect"
+            var text = x.Name switch
+            {
+                "inspectElement" => L.T("page_menu.dev_tools"), // the engine calls it "Inspect"
+                "openLinkInNewWindow" => L.T("page_menu.open_link_new_tab"), // the engine says "in new window", the program opens a tab
+                _ => Label(x.Label),
+            };
             if (x.Kind == CoreWebView2ContextMenuItemKind.Submenu)
             {
                 var sub = new MenuFlyoutSubItem { Text = text, IsEnabled = x.IsEnabled, Icon = IconOf(x.Name), Tag = x.Name };

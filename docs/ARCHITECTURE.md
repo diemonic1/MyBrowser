@@ -420,6 +420,8 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
     - The "Translate page" and "Take scrolling screenshot" icons are white pictures `src/Assets/menu-*.png` (`PageMenu.Picture`), also through `badge`.
     - `PageMenu.TuckRare` changes the order in the finished `MenuFlyout`: the engine's "More tools" (probe: name `moreTools`, `share` inside) goes above "Inspect"
       (`inspectElement`), with "Save as" (`saveAs`) and "Print" (`print`) inside. We do not change `e.MenuItems`: the engine runs a command by number, the item's place does not matter.
+    - Engine items come with the engine's own labels, they are not in `src/Locales`. `PageMenu.Fill` replaces two by name: `inspectElement` and `openLinkInNewWindow`
+      (the engine says "in new window", but the program opens a tab).
     - "Share" (`share`) is not given to the engine: the user reported that its command does nothing here. `PageShare` opens the Windows "Share" window itself
       (`DataTransferManagerInterop` for the window the page is in) with the page's link and title.
     - QR codes are searched only on right click: a shot (`CapturePreviewAsync`, PNG) is taken at once, the menu does not wait for it; zxing-cpp
