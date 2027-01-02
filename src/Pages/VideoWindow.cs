@@ -47,6 +47,10 @@ public sealed class VideoWindow : Window
     private Native.RECT? _placing;
     private double _ratio;
     private bool _fullScreen, _closed, _ready;
+    /// <summary>For the log, if the window of a moved video closes at once: what tried to load in it and who closed it.</summary>
+    private readonly List<string> _loads = [];
+    private readonly long _born = Environment.TickCount64;
+    private string? _closeBy;
     /// <summary>The video itself is in the window, not its copy on a canvas.</summary>
     private readonly bool _moved;
 
@@ -174,7 +178,15 @@ public sealed class VideoWindow : Window
             try { m = e.TryGetWebMessageAsString(); } catch { /* not a string */ }
             if (m != null && m.StartsWith("mbvid|", StringComparison.Ordinal)) OnMessage(m[6..]);
         };
-        cw.WindowCloseRequested += (_, _) => DispatcherQueue.TryEnqueue(CloseOnce);
+        cw.WindowCloseRequested += (_, _) => { _closeBy ??= "the engine"; DispatcherQueue.TryEnqueue(CloseOnce); };
+        // A "picture in picture" window lives only as long as its first document: loading even the same about:blank again closes it, and the video falls back
+        // to the canvas, which stutters. The script draws everything itself, so this window never has anything to load (docs/ARCHITECTURE.md, item 57).
+        if (_moved)
+            cw.NavigationStarting += (_, e) =>
+            {
+                e.Cancel = true;
+                _loads.Add($"{e.NavigationKind}{(e.IsUserInitiated ? " by user" : "")} at {Environment.TickCount64 - _born} ms");
+            };
         cw.ContainsFullScreenElementChanged += (_, _) => DispatcherQueue.TryEnqueue(() => SetFullScreen(cw.ContainsFullScreenElement));
         cw.NewWindowRequested += (_, e) => e.Handled = true;
         if (Opener is { } page)
@@ -205,6 +217,8 @@ public sealed class VideoWindow : Window
     {
         _closed = true;
         if (_open == this) _open = null;
+        if (_moved && _closeBy != "the script" && Environment.TickCount64 - _born < 3000)
+            Journal.Log(new Exception($"The window of a moved video was closed {Environment.TickCount64 - _born} ms after opening by {_closeBy ?? "the program"}; loads cancelled: {(_loads.Count == 0 ? "none" : string.Join(", ", _loads))}"));
         _loaded.TrySetResult(false);
         _drag?.Stop();
         try
@@ -251,8 +265,9 @@ public sealed class VideoWindow : Window
             case "move": Drag(0); break;
             case "size" when p.Length == 2: Drag(EdgeOf(p[1])); break;
             case "full" when p.Length == 2: DispatcherQueue.TryEnqueue(() => StretchMoved(p[1] == "1")); break;
-            case "close": DispatcherQueue.TryEnqueue(CloseOnce); break;
+            case "close": _closeBy = "the script"; DispatcherQueue.TryEnqueue(CloseOnce); break;
             case "back":
+                _closeBy = "the script";
                 DispatcherQueue.TryEnqueue(() =>
                 {
                     CloseOnce();

@@ -694,6 +694,12 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
       without the page's scripts. Before, its frames were drawn on a `canvas` from the page's main thread, and a busy page made the picture stutter: a page busy 30 ms of every 100 lost 28 % of 60 fps
       in the window and nothing in the tab; on YouTube 0–6 stalls a second depending on the load, now 0–0.7, as in the tab (engine 159, real screen updates counted through desktop duplication).
       In an ordinary `window.open` window the player moves with a reset, MSE does not play after that.
+    - **Nothing may load in this window** (since 2.0.233, `NavigationStarting` is cancelled). A "picture in picture" window lives only as long as its first document: a second `about:blank` closes it within 100 ms,
+      the video returns to the page and goes to the stuttering `canvas` (the log: "the window was closed at once"). In the user's program this happened every time from 2.0.222 on, so moving never worked there,
+      while every probe was fine: YouTube's page, all the user's extensions, a clean profile. What loads it there is not found out (see the page replacement below); a forced second load in the real code
+      gives the same log line and is cured by the cancellation. If the window still closes at once, the log says who closed it and what tried to load.
+    - How to check the real code: build a copy of `src` in configuration "Demo" with a driver instead of `DemoShots` (temporary data, `--mute-audio`, a local clip with a frame number drawn in it) and count pictures
+      through desktop duplication. YouTube itself asks an empty profile to sign in and gives no video; a clip can be put on its page by script.
     - The engine reports this window without a name or size, so the script sends `mbvideo-open|token|width|height` beforehand (`VideoWindow.TakePromise`).
     - **The moved video still belongs to its page's player**: with the tab hidden or the browser minimized the picture froze. So while the window is open the page is kept visible for the engine
       with `Emulation.setFocusEmulationEnabled` (`KeepShown`). Sound also stays with the page (`IsDocumentPlayingAudio`, muting the tab).
