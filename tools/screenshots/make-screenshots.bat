@@ -1,5 +1,5 @@
 @echo off
-rem Updates SK1.png - SK4.png in the "screenshots" folder (details are in shoot.ps1).
+rem Updates SK1.png - SK6.png in the "screenshots" folder (details are in shoot.ps1).
 rem Usage: make-screenshots.bat [-Out folder]
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0shoot.ps1" %*
 set "CODE=%ERRORLEVEL%"

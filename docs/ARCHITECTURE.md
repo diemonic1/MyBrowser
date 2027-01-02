@@ -116,8 +116,8 @@ prints what broke, why, what the user will lack and where it is in the code. It 
 
 ## Screenshots (`tools/screenshots`, `src/Demo`, `screenshots/`)
 
-`tools\screenshots\make-screenshots.bat` (or `shoot.ps1 [-Out folder] [-NoBuild]`) replaces `screenshots/SK1.png`–`SK4.png`: the start page, Telegram opened from the sidebar, the edge panel over another
-program, Telegram opened from the edge panel. The interface is English, everything shown is invented. About 40 s with the build; do not click meanwhile.
+`tools\screenshots\make-screenshots.bat` (or `shoot.ps1 [-Out folder] [-NoBuild]`) replaces `screenshots/SK1.png`–`SK6.png`: the start page, Telegram opened from the sidebar, the edge panel over the
+desktop, Telegram opened from the edge panel, the notifications with Liquid Glass, the profile menu with tabs of other profiles and incognito in one window. The interface is English, everything shown is invented. About 40 s with the build; do not click meanwhile.
 
 - The configuration `Demo` of `src/MyBrowser.csproj` builds a separate `MyBrowserDemo.exe` into `src/obj/publish-demo` with the constant `DEMO`. `src/Demo` and the `#if DEMO` lines are not in the other builds.
   Its mutex, events, pipe and `AppId` have their own names, so it runs beside the real program.
@@ -125,6 +125,7 @@ program, Telegram opened from the edge panel. The interface is English, everythi
   fixes the time and the weather; `DemoShots` goes through the screens and saves the pictures. No cursor or keys are used.
 - Each window of the program is captured by itself (Windows.Graphics.Capture) and they are laid over each other in the order of the screen, so other open programs never get into a picture. The desktop under
   the edge panel is a page of ours (`src/Demo/pages/desktop.html`).
+- SK1 waits until the frame has taken its color from the start page (`DemoFrameReady`), that takes up to 12 s. The sites are blurred on purpose (`article.html`): they are only a background.
 - A WebView2 page is drawn only inside a window that is on screen: `CapturePreviewAsync` of a page whose parent is a hidden window never ends.
 - For Android there is the same kind of script in its repository, over adb.
 

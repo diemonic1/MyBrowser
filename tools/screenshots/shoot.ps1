@@ -1,9 +1,10 @@
 # Takes the screenshots of MyBrowser on invented data, with the English interface:
-#   SK1 the start page, SK2 Telegram opened from the sidebar, SK3 the edge panel over another program, SK4 Telegram opened from the edge panel.
+#   SK1 the start page, SK2 Telegram opened from the sidebar, SK3 the edge panel over the desktop, SK4 Telegram opened from the edge panel,
+#   SK5 the notifications with Liquid Glass, SK6 the profile menu and tabs of several profiles and incognito in one window.
 # Run:  tools\screenshots\make-screenshots.bat   or   powershell -ExecutionPolicy Bypass -File tools\screenshots\shoot.ps1 [-Out folder]
 #
 # It builds a separate program, MyBrowserDemo.exe (configuration "Demo", src\Demo), which has its own temporary data folder and no network. It opens its
-# windows for about 20 seconds, captures them itself and exits. The real MyBrowser may be running: neither it nor its data is touched.
+# windows for about 30 seconds, captures them itself and exits. The real MyBrowser may be running: neither it nor its data is touched.
 # Do not click during the shooting: a click elsewhere closes the app popup.
 param([string]$Out, [switch]$NoBuild)
 
@@ -12,7 +13,7 @@ $root = Split-Path (Split-Path $PSScriptRoot)
 if (-not $Out) { $Out = Join-Path $root 'screenshots' }
 $build = Join-Path $root 'src\obj\publish-demo'
 $exe = Join-Path $build 'MyBrowserDemo.exe'
-$names = 'SK1', 'SK2', 'SK3', 'SK4'
+$names = 'SK1', 'SK2', 'SK3', 'SK4', 'SK5', 'SK6'
 
 if (-not $NoBuild) {
     Write-Host 'Building the demo version...'
@@ -25,7 +26,7 @@ $shots = Join-Path $work 'shots'
 New-Item -ItemType Directory -Force $shots | Out-Null
 $process = $null
 try {
-    Write-Host 'Taking the screenshots, do not touch the mouse for about 20 seconds...'
+    Write-Host 'Taking the screenshots, do not touch the mouse for about 30 seconds...'
     $env:MYBROWSER_DEMO_DATA = Join-Path $work 'data'
     $env:MYBROWSER_DEMO_OUT = $shots
     $process = Start-Process $exe -PassThru

@@ -8,6 +8,9 @@ header b{font-size:21px;color:#1a6fc9;margin-right:auto}
 main{max-width:860px;margin:0 auto;padding:0 40px 60px}
 h1{font-size:44px;line-height:1.15;margin:34px 0 10px}
 .by{color:#7b8291;font-size:15px;margin-bottom:22px}
+/* Only a background for the app popup: a site can be recognized, but nothing on it draws the eye. */
+body{background:#dfe1e6;height:100vh;overflow:hidden}
+header,.hero,main{filter:blur(7px) saturate(.55);opacity:.6}
 </style></head><body>
 <header><b>{site}</b><span>Guides</span><span>Routes</span><span>Photos</span><span>About</span></header>
 <svg class="hero" viewBox="0 0 1400 330" preserveAspectRatio="xMidYMid slice">

@@ -13,6 +13,24 @@ public sealed partial class MainWindow
     /// <summary>For the screenshots: the start page without the cursor in the address bar.</summary>
     internal void DemoHome() => Activate(null);
 
+    /// <summary>The frame has taken its color from the start page; that waits until the page stops changing, up to 12 s.</summary>
+    internal bool DemoFrameReady => _frameLocked && _framePicture != null && !_frameLight;
+
+    internal void DemoBell() => ToggleNotifyPanel();
+
+    /// <summary>Leaves the first tab and opens one of every other owner after it: other profiles and incognito.</summary>
+    internal void DemoSpecialTabs()
+    {
+        foreach (var tab in _strip.Tabs.Skip(1).ToList()) RemoveTab(tab);
+        foreach (var (id, page) in DemoMode.SpecialTabs)
+        {
+            if (id == null) OpenInIncognitoTab(page.Url, _strip.Tabs[^1]);
+            else OpenInOtherProfile(page.Url, Session.Config.Profiles.First(p => p.Id == id), _strip.Tabs[^1]);
+        }
+    }
+
+    internal void DemoProfileMenu() => ShowProfileMenu();
+
     internal void DemoLastTab() => Activate(_strip.Tabs[^1]);
 
     internal bool DemoTabsReady(int count) =>
@@ -20,7 +38,7 @@ public sealed partial class MainWindow
 }
 
 /// <summary>
-/// Goes through the screens and saves them as SK1.png…SK4.png. Only the program's own windows are captured, each by itself (Windows.Graphics.Capture),
+/// Goes through the screens and saves them as SK1.png…SK6.png. Only the program's own windows are captured, each by itself (Windows.Graphics.Capture),
 /// and then laid over each other as on screen, so nothing else that is open on the computer gets into a picture.
 /// </summary>
 internal static class DemoShots
@@ -47,8 +65,14 @@ internal static class DemoShots
         await UntilAsync(() => Apps.All.Where(s => s.Preload).All(s => s.Badge > 0), "no unread counters on the sidebar");
 
         main.DemoHome();
-        await Task.Delay(2500); // tiles appear one after another, icons are decoded
+        await UntilAsync(() => main.DemoFrameReady, "the window frame was not tinted by the start page");
+        await Task.Delay(1000); // the tint fades in
         await SaveAsync("SK1", null, main.WindowHandle);
+
+        main.DemoBell();
+        await Task.Delay(1500);
+        await SaveAsync("SK5", null, main.WindowHandle);
+        main.DemoBell();
 
         main.DemoLastTab();
         await Task.Delay(1500);
@@ -57,6 +81,12 @@ internal static class DemoShots
         await Task.Delay(1500);
         await SaveAsync("SK2", null, [main.WindowHandle, .. OwnWindows(main.WindowHandle)]);
         edge.ClosePopup();
+
+        main.DemoSpecialTabs();
+        await UntilAsync(() => main.DemoTabsReady(1 + DemoMode.SpecialTabs.Length), "the tabs of other profiles and incognito did not open");
+        main.DemoProfileMenu();
+        await Task.Delay(1500);
+        await SaveAsync("SK6", null, [main.WindowHandle, .. OwnWindows(main.WindowHandle)]);
 
         // The browser is hidden in the tray: the edge panel works over any other program.
         MainWindow.HideAll();

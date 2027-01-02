@@ -1,20 +1,10 @@
 <!DOCTYPE html>
-<!-- An invented Windows desktop with another program on it: the background of the edge panel screenshots. The user's own desktop is never captured. -->
+<!-- An invented empty Windows desktop: the background of the edge panel screenshots. The user's own desktop is never captured. -->
 <html lang="en"><head><meta charset="utf-8"><title>Desktop</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;height:100vh;overflow:hidden;font:14px/1.5 "Segoe UI",sans-serif;color:#1d2230}
 #wall{position:absolute;inset:0;width:100%;height:100%}
-.win{position:absolute;left:19%;top:8%;width:66%;height:76%;border-radius:10px;background:#fff;box-shadow:0 24px 70px #0009;display:flex;flex-direction:column;overflow:hidden}
-.bar{height:40px;background:#eef1f6;display:flex;align-items:center;padding-left:16px;color:#3c4456}
-.bar i{margin-left:auto}.bar s{text-decoration:none;width:46px;text-align:center;color:#5b6270}
-.tools{display:flex;gap:22px;padding:9px 20px;border-bottom:1px solid #e3e7ee;color:#566074}
-.doc{flex:1;display:flex;background:#f4f6fa;overflow:hidden}
-.nav{width:210px;padding:20px;border-right:1px solid #e3e7ee;color:#566074;line-height:2.2}
-.nav b{color:#1d2230}
-.paper{flex:1;margin:26px 44px 0;background:#fff;box-shadow:0 1px 8px #0002;padding:34px 48px}
-h1{margin:0 0 4px;font-size:29px}.bars{display:flex;align-items:flex-end;gap:16px;height:150px;margin:20px 0;border-bottom:2px solid #dfe4ec}
-.bars div{flex:1;border-radius:5px 5px 0 0;background:linear-gradient(#63a4ff,#2f6fe0)}
 .task{position:absolute;left:0;right:0;bottom:0;height:48px;background:#1c2230ee;display:flex;align-items:center;justify-content:center;gap:12px;color:#fff}
 .task .a{width:30px;height:30px;border-radius:7px}.start{display:grid;grid-template-columns:1fr 1fr;gap:2px;width:22px;height:22px;margin-right:6px}.start u{background:#58b4ff;border-radius:2px}
 .clock{position:absolute;right:18px;text-align:right;font-size:12px;line-height:1.35}
@@ -22,12 +12,5 @@ h1{margin:0 0 4px;font-size:29px}.bars{display:flex;align-items:flex-end;gap:16p
 <svg id="wall" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="k" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2a52"/><stop offset=".55" stop-color="#6a5a92"/><stop offset="1" stop-color="#f0a58a"/></linearGradient></defs>
 <rect width="1600" height="900" fill="url(#k)"/><circle cx="1290" cy="470" r="70" fill="#ffd9b0"/>
 <path d="M0 640L240 430 430 590 690 350 980 620 1210 480 1600 680V900H0z" fill="#4a3f75"/><path d="M0 740L300 580 620 720 900 590 1260 750 1600 640V900H0z" fill="#2c2b57"/><path d="M0 820C300 740 620 860 900 800s460-40 700 10v90H0z" fill="#171a3a"/></svg>
-<div class="win"><div class="bar">Quarterly report &mdash; Writer<i></i><s>&#x2013;</s><s>&#x25A1;</s><s>&#x2715;</s></div>
-<div class="tools"><span>File</span><span>Edit</span><span>Insert</span><span>Layout</span><span>Review</span><span>View</span></div>
-<div class="doc"><div class="nav"><b>Contents</b><br>Summary<br>Visitors<br>Bookings<br>Plans for spring</div>
-<div class="paper"><h1>Quarterly report</h1><span style="color:#7b8291">Harbour Guesthouse, October to December</span>
-<div class="bars"><div style="height:38%"></div><div style="height:52%"></div><div style="height:47%"></div><div style="height:66%"></div><div style="height:74%"></div><div style="height:69%"></div><div style="height:92%"></div></div>
-<p>Bookings grew every month. Most guests stayed three nights, and two thirds of them came back after the summer season. The new breakfast menu was mentioned in almost half of the reviews.</p>
-<p>In spring we plan to open the terrace earlier, add bicycles for guests and repaint the rooms on the second floor.</p></div></div></div>
 <div class="task"><div class="start"><u></u><u></u><u></u><u></u></div><div class="a" style="background:#f7c244"></div><div class="a" style="background:#3f7ff0"></div><div class="a" style="background:#34b487"></div><div class="a" style="background:#e9604f"></div><div class="clock">10:09 AM<br>5/14/2027</div></div>
 </body></html>
