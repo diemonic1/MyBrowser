@@ -1,6 +1,6 @@
 # Takes the screenshots of MyBrowser on invented data, with the English interface:
 #   SK1 the start page, SK2 Telegram opened from the sidebar, SK3 the edge panel over the desktop, SK4 Telegram opened from the edge panel,
-#   SK5 the notifications with Liquid Glass, SK6 the profile menu and tabs of several profiles and incognito in one window.
+#   SK5 the notifications with Liquid Glass and the device name of sync at the top right, SK6 the profile menu and tabs of several profiles and incognito in one window.
 # Run:  tools\screenshots\make-screenshots.bat   or   powershell -ExecutionPolicy Bypass -File tools\screenshots\shoot.ps1 [-Out folder]
 #
 # It builds a separate program, MyBrowserDemo.exe (configuration "Demo", src\Demo), which has its own temporary data folder and no network. It opens its

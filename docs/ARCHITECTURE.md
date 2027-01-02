@@ -117,7 +117,7 @@ prints what broke, why, what the user will lack and where it is in the code. It 
 ## Screenshots (`tools/screenshots`, `src/Demo`, `screenshots/`)
 
 `tools\screenshots\make-screenshots.bat` (or `shoot.ps1 [-Out folder] [-NoBuild]`) replaces `screenshots/SK1.png`–`SK6.png`: the start page, Telegram opened from the sidebar, the edge panel over the
-desktop, Telegram opened from the edge panel, the notifications with Liquid Glass, the profile menu with tabs of other profiles and incognito in one window. The interface is English, everything shown is invented. About 40 s with the build; do not click meanwhile.
+desktop, Telegram opened from the edge panel, the notifications with Liquid Glass (and the capsule with the device name, `DemoDevice`), the profile menu with tabs of other profiles and incognito in one window. The interface is English, everything shown is invented. About 40 s with the build; do not click meanwhile.
 
 - The configuration `Demo` of `src/MyBrowser.csproj` builds a separate `MyBrowserDemo.exe` into `src/obj/publish-demo` with the constant `DEMO`. `src/Demo` and the `#if DEMO` lines are not in the other builds.
   Its mutex, events, pipe and `AppId` have their own names, so it runs beside the real program.

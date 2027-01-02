@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Microsoft.Graphics.Canvas;
+using Microsoft.UI.Xaml;
 using Microsoft.Web.WebView2.Core;
 using Windows.Foundation;
 using Windows.Graphics.Capture;
@@ -15,6 +16,14 @@ public sealed partial class MainWindow
 
     /// <summary>The frame has taken its color from the start page; that waits until the page stops changing, up to 12 s.</summary>
     internal bool DemoFrameReady => _frameLocked && _framePicture != null && !_frameLight;
+
+    /// <summary>The capsule with the name of this device, as when sync has found tabs of another one; null: without it. The demo itself has no sync.</summary>
+    internal void DemoDevice(string? name)
+    {
+        _deviceName.Text = name ?? "";
+        _deviceButton.Visibility = name == null ? Visibility.Collapsed : Visibility.Visible;
+        QueueCaption();
+    }
 
     internal void DemoBell() => ToggleNotifyPanel();
 
@@ -69,10 +78,12 @@ internal static class DemoShots
         await Task.Delay(1000); // the tint fades in
         await SaveAsync("SK1", null, main.WindowHandle);
 
+        main.DemoDevice("My PC");
         main.DemoBell();
         await Task.Delay(1500);
         await SaveAsync("SK5", null, main.WindowHandle);
         main.DemoBell();
+        main.DemoDevice(null);
 
         main.DemoLastTab();
         await Task.Delay(1500);
