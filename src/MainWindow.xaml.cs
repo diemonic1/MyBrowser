@@ -180,7 +180,7 @@ public sealed partial class MainWindow : Window
         _profileButton.HorizontalAlignment = HorizontalAlignment.Center;
         _profileButton.VerticalAlignment = VerticalAlignment.Center;
         _profileButton.Visibility = Visibility.Collapsed;
-        Hint.Attach(_profileButton, () => IsIncognito ? L.T("incognito.mode") : IsOther ? L.T("profiles.window_tip", ("name", WindowContext.Name)) : ProfileTip(), this, () => HintSide.Below);
+        Hint.Attach(_profileButton, () => IsIncognito ? L.T("incognito.mode") : ProfileTip(), this, () => HintSide.Below);
         cornerGrid.Children.Add(_profileButton);
         Root.Children.Add(cornerGrid);
 
@@ -296,8 +296,8 @@ public sealed partial class MainWindow : Window
     private bool _buttonsInTitle, _quickHidden;
 
     /// <summary>Sidebar buttons top to bottom. An incognito window has no sync, notifications or profile history; another profile's window
-    /// has its history.</summary>
-    private Grid[] SideButtons => IsIncognito ? [_gearButton] : IsOther ? [_gearButton, _historyButton] : [_syncButton, _gearButton, _bellButton, _historyButton];
+    /// has its own notifications and history.</summary>
+    private Grid[] SideButtons => IsIncognito ? [_gearButton] : [_syncButton, _gearButton, _bellButton, _historyButton];
 
     /// <summary>Whether apps are visible on the sidebar (the sidebar exists and apps on it are not turned off).</summary>
     private bool SidebarHasApps => _ui.ShowSidebarPanel && _ui.ShowSidebar;
@@ -327,8 +327,7 @@ public sealed partial class MainWindow : Window
         _sideButtons.Children.Clear();
         _titleButtons.Children.Clear();
         // Top to bottom on the sidebar. All four can be removed by a setting — they stay in the profile menu (ShowProfileMenu).
-        // History stays in another profile's window: whose history it is matters there.
-        Grid[] buttons = quick ? SideButtons : IsOther ? [_historyButton] : [];
+        Grid[] buttons = quick ? SideButtons : [];
         foreach (var b in buttons) (b.Width, b.Height) = side ? (38, 34) : (34, TitleButtonHeight);
         _profileButton.Margin = new Thickness(0, side ? 3 : 0, 0, 0);
         if (side) _corner.Children.Add(_profileButton);

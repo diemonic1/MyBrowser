@@ -100,6 +100,9 @@ public static class BackgroundProfiles
         Hosts.Clear();
     }
 
+    /// <summary>Icon of an app of a profile that is not open.</summary>
+    internal static ImageSource? AppIcon(ProfileFiles files, SiteConfig app) => Host.LoadIcon(files, app);
+
     private sealed class Host(ProfileInfo profile)
     {
         public ProfileInfo Profile { get; } = profile;
@@ -132,7 +135,7 @@ public static class BackgroundProfiles
                 foreach (var sc in sites)
                 {
                     if (_stopped) return;
-                    _apps[sc.Id] = (sc.Name, LoadIcon(sc));
+                    _apps[sc.Id] = (sc.Name, LoadIcon(_files, sc));
                     var controller = await engine.CreatePageAsync(parent);
                     if (_stopped) { controller.Close(); return; }
                     _pages.Add(controller);
@@ -159,11 +162,13 @@ public static class BackgroundProfiles
             catch { /* stopped in the middle of starting */ }
         }
 
-        private ImageSource? LoadIcon(SiteConfig sc)
+        internal static ImageSource? LoadIcon(ProfileFiles files, SiteConfig sc)
         {
             try
             {
-                var path = Site.BuiltinIcon(sc.Url) ?? _files.PathOf(Store.IconFile(sc.Id));
+                var path = Site.BuiltinIcon(sc.Url) ?? (files as FolderFiles)?.PathOf(Store.IconFile(sc.Id));
+                if (path == null) // a password-protected profile: its files have no open copy on disk
+                    return files.Read(Store.IconFile(sc.Id)) is { } bytes ? Images.FromDataUrl?.Invoke("data:image/png;base64," + Convert.ToBase64String(bytes)) as ImageSource : null;
                 return System.IO.File.Exists(path) ? new BitmapImage(new Uri(path)) { DecodePixelType = DecodePixelType.Logical } : null;
             }
             catch { return null; }
@@ -204,7 +209,7 @@ public static class BackgroundProfiles
             if (_stopped || !_apps.TryGetValue(siteId, out var app)) return;
             if (_quietUntil.TryGetValue(siteId, out var quiet) && DateTime.UtcNow < quiet) return;
             var record = new NotificationRecord { SiteId = siteId, App = app.Name, Title = title ?? "", Body = body ?? "", Avatar = avatar, TimeUtc = DateTime.UtcNow };
-            ClosedNotifications.Add(Profile.Id, record);
+            ClosedNotifications.Add(Profile.Id, record, app.Icon);
             Notified?.Invoke(Profile, record, app.Icon, siteId);
         }
 

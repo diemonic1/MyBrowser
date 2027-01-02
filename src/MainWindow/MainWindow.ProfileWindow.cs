@@ -7,7 +7,7 @@ using Windows.UI;
 namespace MyBrowser.Next;
 
 // Another profile's window (docs/ARCHITECTURE.md, item 77): an extra window whose page owner is OtherProfile.Context. "+", address bar, links,
-// history, bookmarks, extensions and downloads in it are that profile's. No apps, notifications or sync; settings open in a regular window.
+// history, bookmarks, extensions, notifications and downloads in it are that profile's. Sync is one for all profiles, its state is shown here too. No apps; settings open in a regular window.
 // The window, like each of its tabs, holds the profile itself; everything closed — the profile is released, sealed if it has a password. Not restored after restart.
 public sealed partial class MainWindow
 {
@@ -108,14 +108,14 @@ public sealed partial class MainWindow
     /// <summary>Title of a window with the start page: another profile's window shows its name.</summary>
     private string StartTitle => IsOther ? WindowContext.Name + TitleSuffix : "MyBrowser";
 
-    /// <summary>Another profile's history is read from disk when first needed: the panel opens once it is read.</summary>
-    private async Task ShowHistoryWhenReadAsync()
+    /// <summary>Another profile's history and notifications are read from disk when first needed: the panel opens once they are read.</summary>
+    private async Task WhenReadAsync(Action open)
     {
         try
         {
             if (_owner?.Other is not { } other) return;
             await other.ReadyAsync();
-            if (!_closed && _owner?.Other == other && other.LiveHistory != null && _history is { IsOpen: false }) ToggleHistory();
+            if (!_closed && _owner?.Other == other && other.LiveHistory != null) open();
         }
         catch (Exception ex) { Journal.Log(ex); }
     }

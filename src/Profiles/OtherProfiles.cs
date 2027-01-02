@@ -1,4 +1,6 @@
+using System.Collections.ObjectModel;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.Web.WebView2.Core;
 
 namespace MyBrowser.Next;
@@ -286,6 +288,32 @@ internal sealed class OtherProfile
     /// <summary>Extensions for this profile's window: states, pinned ones and the environment that runs them.</summary>
     public ProfileExtensions Extensions { get; }
 
+    /// <summary>Notification history for this profile's window; changed only by <see cref="ClosedNotifications"/>.</summary>
+    public ObservableCollection<NotificationRecord> Notifications { get; } = new();
+
+    /// <summary>The notification history is read: from now on the list in memory is the whole history. Stays true while the data is being handed over.</summary>
+    public bool HasNotifications => _loaded;
+
+    /// <summary>Address of this profile's app, to open it from the notification history; null: there is no such app any more.</summary>
+    public string? AppUrl(string? id)
+    {
+        if (id == null || _closed) return null;
+        SaveQueue.Flush();
+        return ProfileStore.LoadData(_files).Sites.FirstOrDefault(s => s.Id == id)?.Url;
+    }
+
+    private void LoadNotifications(ProfileData data)
+    {
+        Notifications.Clear();
+        foreach (var r in data.Notifications.Take(Notifier.HistorySize))
+        {
+            r.AppIcon = r.SiteId?.StartsWith("ext:", StringComparison.Ordinal) == true
+                ? ExtensionLibrary.Find(r.SiteId[4..]) is { } extension ? ExtensionsHub.Icon(extension) : null
+                : data.Sites.FirstOrDefault(s => s.Id == r.SiteId) is { } app ? BackgroundProfiles.AppIcon(_files, app) : null;
+            Notifications.Add(r);
+        }
+    }
+
     /// <summary>Files are being read: they must not be changed until reading ends.</summary>
     public bool IsLoading => _ready != null && !_loaded && !_closed;
 
@@ -312,6 +340,7 @@ internal sealed class OtherProfile
     {
         try
         {
+            ClosedNotifications.Flush(Profile.Id); // those that arrived before this read must be in the file
             var (history, bookmarks, downloads, data) = await Task.Run(() =>
             {
                 SaveQueue.Flush(); // the profile may have just been left
@@ -321,7 +350,9 @@ internal sealed class OtherProfile
             _history.Reload(_files, history);
             _bookmarks.Reload(_files, bookmarks);
             Extensions.Loaded(data);
+            LoadNotifications(data);
             _loaded = true;
+            ClosedNotifications.Loaded(this);
             _downloads.Reload(_files, downloads);
         }
         catch (Exception ex)
@@ -432,43 +463,75 @@ internal sealed class OtherProfile
 
 /// <summary>
 /// Notifications of profiles that are not open now, into their history. Both a profile's tabs and its background apps write here: profile.json
-/// has a single writer. Written to disk in a batch, a second after the first.
+/// has a single writer. Written to disk in a batch, a second after the first. While the profile has a window or a tab, the history also lives in
+/// <see cref="OtherProfile.Notifications"/>, and that list is written whole.
 /// </summary>
 internal static class ClosedNotifications
 {
+    /// <summary>Not written yet. An empty list: the history in memory has changed.</summary>
     private static readonly Dictionary<string, List<NotificationRecord>> Pending = new();
     private static DispatcherQueueTimer? _timer;
 
-    public static void Add(string profileId, NotificationRecord record)
+    public static void Add(string profileId, NotificationRecord record, ImageSource? icon = null)
     {
         if (!Session.Ui.NotifyHistory) return;
         record.ShrinkAvatar();
+        record.AppIcon = icon;
         if (!Pending.TryGetValue(profileId, out var list)) Pending[profileId] = list = new();
-        list.Insert(0, record);
+        if (OtherProfiles.Find(profileId) is { HasNotifications: true } live) ProfileStore.PutNotification(live.Notifications, record, Notifier.HistorySize);
+        else ProfileStore.PutNotification(list, record, Notifier.HistorySize);
+        StartTimer();
+    }
+
+    private static void StartTimer()
+    {
         if (_timer == null)
         {
             _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
             _timer.Interval = TimeSpan.FromSeconds(1);
             _timer.IsRepeating = false;
-            _timer.Tick += (_, _) => { foreach (var id in Pending.Keys.ToList()) Flush(id); };
+            _timer.Tick += (_, _) =>
+            {
+                foreach (var id in Pending.Keys.ToList()) Flush(id);
+                if (Pending.Count > 0) _timer!.Start(); // a profile is still being read
+            };
         }
         if (!_timer.IsRunning) _timer.Start();
+    }
+
+    /// <summary>The profile's file is read: what arrived meanwhile joins its history.</summary>
+    public static void Loaded(OtherProfile other)
+    {
+        if (!Pending.TryGetValue(other.Profile.Id, out var list)) return;
+        foreach (var record in Enumerable.Reverse(list)) ProfileStore.PutNotification(other.Notifications, record, Notifier.HistorySize);
+        list.Clear(); // the timer is running: it writes the list from memory
+    }
+
+    /// <summary>"Clear" in the profile's window.</summary>
+    public static void Clear(OtherProfile other)
+    {
+        other.Notifications.Clear();
+        Pending[other.Profile.Id] = [];
+        Flush(other.Profile.Id);
     }
 
     /// <summary>Write now: the profile is about to be opened, deleted or encrypted.</summary>
     public static void Flush(string profileId)
     {
+        var other = OtherProfiles.Find(profileId);
+        if (other is { IsLoading: true }) return; // the read would not see it, and the list from memory would then erase it; written after the read
         if (!Pending.Remove(profileId, out var list)) return;
         try
         {
             // With a password, only into its encrypted files; once sealed, the notification is not remembered at all.
-            ProfileFiles? files = OtherProfiles.Find(profileId)?.PrivateFiles;
+            ProfileFiles? files = other?.PrivateFiles;
             if (files == null)
             {
                 if (Session.Config.Profiles.FirstOrDefault(p => p.Id == profileId) is not { HasPassword: false }) return;
                 files = new FolderFiles(ProfileStore.ProfileDir(profileId));
             }
-            ProfileStore.AddNotifications(files, list, Notifier.HistorySize);
+            if (other is { HasNotifications: true }) ProfileStore.SaveNotifications(files, other.Notifications);
+            else ProfileStore.AddNotifications(files, list, Notifier.HistorySize);
         }
         catch (Exception ex) { Journal.Log(ex); }
     }

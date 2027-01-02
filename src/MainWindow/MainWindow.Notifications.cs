@@ -75,10 +75,19 @@ public sealed partial class MainWindow
             Site.NotificationPosted += OnAppNotification;
             BackgroundProfiles.Notified += OnBackgroundNotification;
         }
-        else _notifier = Primary!._notifier; // notifications and their history are one per program, the bell is in every window
+        else _notifier = Primary!._notifier; // one per program; the history on the bell is of the window's profile
 
-        _notifyPanel = new NotifyPanel(this, _notifier, DndStatus, () => IsDnd, SetDnd, r =>
+        _notifyPanel = new NotifyPanel(this, () => _owner?.Other?.Notifications ?? _notifier.History, () =>
         {
+            if (_owner?.Other is { } other) ClosedNotifications.Clear(other);
+            else _notifier.ClearHistory();
+        }, DndStatus, () => IsDnd, SetDnd, r =>
+        {
+            if (_owner?.Other is { } profile) // its apps are not running here: the app's site opens in a tab
+            {
+                if (profile.AppUrl(r.SiteId) is { Length: > 0 } url) OpenTab(url, WindowContext, activate: true, after: _active);
+                return;
+            }
             if (FindSite(r.SiteId) is { } site) OpenFromNotification(site, null);
         });
         Grid.SetRow(_notifyPanel, 3);
@@ -183,10 +192,15 @@ public sealed partial class MainWindow
 
     private void ToggleNotifyPanel()
     {
-        if (!IsRegular) return;
+        if (IsIncognito) return; // no notification history
         if (_notifyPanel.IsOpen)
         {
             _notifyPanel.Hide();
+            return;
+        }
+        if (_owner?.Other is { LiveHistory: null })
+        {
+            _ = WhenReadAsync(() => { if (!_notifyPanel.IsOpen) ToggleNotifyPanel(); });
             return;
         }
         CloseOverlays();
@@ -365,7 +379,7 @@ public sealed partial class MainWindow
         else if (context.Other?.Profile is not { } other) notifier.ShowToast(record, icon, click);
         else
         {
-            ClosedNotifications.Add(other.Id, record);
+            ClosedNotifications.Add(other.Id, record, icon);
             notifier.ShowToast(new NotificationRecord
             {
                 App = other.Name + " · " + record.App, Title = record.Title, Body = record.Body, Avatar = record.Avatar, TimeUtc = record.TimeUtc,

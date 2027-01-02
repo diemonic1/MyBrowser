@@ -315,7 +315,7 @@ public sealed partial class MainWindow
         }
         // In another profile's window — that profile, whichever is opened in regular ones.
         _profileBadge.Children.Add(ProfileBadge.Create(IsOther ? WindowContext.Profile! : profile, 22));
-        if (!IsOther) _profileBadge.Children.Add(_syncRing);
+        _profileBadge.Children.Add(_syncRing);
         _profileButton.Visibility = Visibility.Visible;
     }
 
@@ -391,12 +391,6 @@ public sealed partial class MainWindow
         // Sync (if enabled), settings, notifications and history are always reachable from here — even when their buttons are removed (ShowQuickButtons).
         // The panel opens when the menu has closed: closing, it returns focus to the previous element.
         Action Later(Action open) => () => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => open());
-        if (IsOther) // sync and notifications belong to the open profile
-        {
-            items.Add(new(L.T("settings.title"), false, () => OpenSettings()) { Glyph = "\uE713" });
-            items.Add(new(L.T("history.title"), false, Later(ToggleHistory)) { Glyph = "\uE81C", Keys = "Ctrl+H" });
-            return items;
-        }
         if (SyncHub.Phase != SyncPhase.Off) items.Add(SyncMenuItem(Later(ToggleSyncPopup)));
         items.Add(new(L.T("settings.title"), false, () => OpenSettings()) { Glyph = "\uE713" });
         items.Add(new(L.T("notifications.title"), false, Later(ToggleNotifyPanel)) { Glyph = _bellGlyph.Glyph, Tip = DndStatus() });

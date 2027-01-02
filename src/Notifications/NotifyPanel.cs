@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
@@ -19,7 +20,9 @@ public sealed class NotifyPanel : Grid
     private static Color Muted => Glass.On ? Look.PopupMuted : Color.FromArgb(255, 0x9A, 0x9A, 0x9A);
 
     private readonly Window _owner;
-    private readonly Notifier _notifier;
+    private readonly Func<ObservableCollection<NotificationRecord>> _history;
+    /// <summary>The history on screen: another profile's window can get a different one after an engine crash.</summary>
+    private ObservableCollection<NotificationRecord> _shown = [];
     private readonly Func<string> _status;
     private readonly Func<bool> _isDnd;
     private readonly Action<DateTime?> _setDnd;
@@ -39,9 +42,10 @@ public sealed class NotifyPanel : Grid
     public bool IsOpen => Visibility == Visibility.Visible;
     public event Action? Closed;
 
-    public NotifyPanel(Window owner, Notifier notifier, Func<string> status, Func<bool> isDnd, Action<DateTime?> setDnd, Action<NotificationRecord> open)
+    /// <param name="history">Notifications of the window's profile.</param>
+    public NotifyPanel(Window owner, Func<ObservableCollection<NotificationRecord>> history, Action clearHistory, Func<string> status, Func<bool> isDnd, Action<DateTime?> setDnd, Action<NotificationRecord> open)
     {
-        _owner = owner; _notifier = notifier; _status = status; _isDnd = isDnd; _setDnd = setDnd; _open = open;
+        _owner = owner; _history = history; _status = status; _isDnd = isDnd; _setDnd = setDnd; _open = open;
         Visibility = Visibility.Collapsed;
         Background = new SolidColorBrush(Colors.Transparent);
         PointerPressed += (_, e) =>
@@ -66,7 +70,7 @@ public sealed class NotifyPanel : Grid
         clear.Children.Add(clearLabel);
         clear.PointerEntered += (_, _) => Motion.Fade(clearLabel, 0.7f, Motion.HoverIn);
         clear.PointerExited += (_, _) => Motion.Fade(clearLabel, 1, Motion.HoverOut);
-        clear.Tapped += (_, e) => { e.Handled = true; _notifier.ClearHistory(); };
+        clear.Tapped += (_, e) => { e.Handled = true; clearHistory(); };
         Grid.SetColumn(clear, 1);
         head.Children.Add(clear);
         _clear = clear;
@@ -121,9 +125,10 @@ public sealed class NotifyPanel : Grid
     public void Show()
     {
         Visibility = Visibility.Visible;
+        _shown = _history();
         Refresh();
         PlaceAtAnchor();
-        _notifier.History.CollectionChanged += HistoryChanged;
+        _shown.CollectionChanged += HistoryChanged;
         Motion.SetOpacity(_card, 0);
         Motion.SetTranslation(_card, new System.Numerics.Vector3(AtRight ? 8 : -8, 0, 0));
         Motion.Fade(_card, 1, Motion.Show);
@@ -151,7 +156,7 @@ public sealed class NotifyPanel : Grid
     public void Hide()
     {
         if (!IsOpen) return;
-        _notifier.History.CollectionChanged -= HistoryChanged;
+        _shown.CollectionChanged -= HistoryChanged;
         Visibility = Visibility.Collapsed;
         _list.Children.Clear();
         Closed?.Invoke();
@@ -200,7 +205,7 @@ public sealed class NotifyPanel : Grid
     private void FillList()
     {
         _list.Children.Clear();
-        var items = _notifier.History;
+        var items = _shown;
         _clear.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         _empty.Text = Session.Ui.NotifyHistory ? L.T("notifications.empty") : L.T("notifications.history_off");
         if (items.Count == 0) { _list.Children.Add(_empty); return; }

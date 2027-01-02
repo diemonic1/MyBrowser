@@ -186,6 +186,23 @@ public static class ProfileStore
         SaveData(files, data);
     }
 
+    /// <summary>Replaces the notification history of a profile whose list is held in memory (its window or tab is open); the rest of the file is unchanged.</summary>
+    public static void SaveNotifications(ProfileFiles files, IEnumerable<NotificationRecord> all)
+    {
+        SaveQueue.Flush();
+        var data = LoadData(files);
+        data.Notifications = all.ToList();
+        SaveData(files, data);
+    }
+
+    /// <summary>A new notification goes to the top of the history; one with the same key is replaced, the oldest ones leave.</summary>
+    public static void PutNotification(IList<NotificationRecord> history, NotificationRecord record, int max)
+    {
+        if (record.Key != null && history.FirstOrDefault(r => r.Key == record.Key) is { } previous) history.Remove(previous);
+        history.Insert(0, record);
+        while (history.Count > max) history.RemoveAt(history.Count - 1);
+    }
+
     /// <summary>Saves profile data in the background: the snapshot now, the disk write in the queue (SaveQueue).</summary>
     public static void SaveDataLater(ProfileFiles files, ProfileData data)
     {

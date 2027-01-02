@@ -316,6 +316,8 @@ public sealed partial class MainWindow
         _owner = next;
         WatchDownloads();
         UpdateDownloadsButton();
+        _history?.Hide(); // both show lists of the former owner
+        _notifyPanel?.Hide();
         WatchBookmarks();
         OnBookmarksChanged();
         RenderExtensionsBar();

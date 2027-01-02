@@ -10,6 +10,7 @@ namespace MyBrowser.Next;
 // Device sync icon on the sidebar and its window: state, devices, log.
 // Green — everything synced except history and tabs (they do not change the color), white — unsent edits exist or a sync runs, red — error. Sync off — none of this is visible.
 // Buttons removed (ShowQuickButtons) — a ring of the same color is drawn around the profile icon. The profile menu has the item then too.
+// Sync is one for all profiles: another profile's window shows the same. An incognito window shows nothing.
 // Sync itself — SyncHub.cs and Core/Sync.
 public sealed partial class MainWindow
 {
@@ -54,7 +55,7 @@ public sealed partial class MainWindow
 
     private void UpdateSyncButton()
     {
-        if (!IsRegular) return; // in incognito and other profile windows there is no button, ring or menu item
+        if (IsIncognito) return; // there is no button, ring or menu item
         var phase = SyncHub.Phase;
         var color = SyncColor(phase);
         _syncButton.Visibility = phase == SyncPhase.Off ? Visibility.Collapsed : Visibility.Visible;
@@ -71,7 +72,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>No sync button — its state is shown by the ring around the profile icon.</summary>
-    private bool SyncRingShown => IsRegular && !_ui.ShowQuickButtons && SyncHub.Phase != SyncPhase.Off;
+    private bool SyncRingShown => !IsIncognito && !_ui.ShowQuickButtons && SyncHub.Phase != SyncPhase.Off;
 
     /// <summary>Profile menu item: arrows in the state color.</summary>
     private Look.MenuItem SyncMenuItem(Action click)
@@ -87,7 +88,8 @@ public sealed partial class MainWindow
     /// <summary>Profile icon tooltip; if the sync ring is shown, its state too.</summary>
     private string ProfileTip()
     {
-        var profile = Session.Config.Profiles.Count > 1 ? L.T("main_window.profile_tip", ("name", Session.Profile?.Name))
+        var profile = IsOther ? L.T("profiles.window_tip", ("name", WindowContext.Name))
+            : Session.Config.Profiles.Count > 1 ? L.T("main_window.profile_tip", ("name", Session.Profile?.Name))
             : L.T("main_window.profile_tip_single", ("name", Session.Profile?.Name));
         return SyncRingShown ? L.T("main_window.profile_tip_sync", ("profile", profile), ("status", SyncInline())) : profile;
     }

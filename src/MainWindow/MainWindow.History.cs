@@ -102,7 +102,7 @@ public sealed partial class MainWindow
         }
         if (_owner?.Other is { LiveHistory: null })
         {
-            _ = ShowHistoryWhenReadAsync();
+            _ = WhenReadAsync(() => { if (!_history.IsOpen) ToggleHistory(); });
             return;
         }
         CloseOverlays();

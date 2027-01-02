@@ -942,7 +942,7 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
       left alone, an old one would be put over the fresh one at the next launch.
     - `RemoveTab` goes through `Steps.Each`: an error of one step goes to the log, the others are done. The tab's departure comes last, sealing of a password-protected profile depends on it.
 77. **Another profile's window** (`MainWindow.ProfileWindow.cs`, `src/Core/ProfileWindows.cs`, 2.0.179).
-    - Whose window it is: `_owner`: null is ordinary (`IsRegular`), otherwise incognito (`IsIncognito`) or another profile (`IsOther`). What belongs to the open profile (saving, sync, notifications, extensions, frame) asks
+    - Whose window it is: `_owner`: null is ordinary (`IsRegular`), otherwise incognito (`IsIncognito`) or another profile (`IsOther`). What belongs to the open profile (saving, apps, frame) asks
       `IsRegular`, not `!IsIncognito`. The window's apps are `AppsHere`, not `Apps.All`.
     - `_seat` is the window's own place with the owner: the window holds the profile even without tabs. `OnSecondaryClosed` releases it through `Steps.Each`, whatever failed before. After an engine crash the window enters the new owner before leaving the former (`MoveToSession`).
     - A foreign tab does not get here: `TabMoves.CanJoin` and `Accepts` (also the same `TabContext`). Asked to open a foreign one, it opens in an ordinary window (`OpenInOtherProfile`, `OpenInIncognitoTab`).
@@ -954,8 +954,10 @@ Probes were done in a separate project in a temporary folder (a WinUI window ove
       about the open profile. After an engine crash the store is a new one: `WatchBookmarks`.
     - **Extensions** are `MainWindow.ExtensionsHere`: buttons, the manager, the "About" card and the Chrome Web Store act on that profile. Its environment (`ProfileExtensions.Start`) starts once, after the first start page, and stops first in
       `OtherProfile.CloseData`: the bridge page would hold the engine, and a password folder could not be sealed. Pinned icons show earlier, from `profile.json`. No incognito checkbox: incognito takes extensions from the open profile.
-    - The history button stays even when "quick buttons" are turned off.
-    - History is `OtherProfile.History`; until it is read the panel waits (`ShowHistoryWhenReadAsync`). Closed tabs of a password-protected profile are remembered only by its window, in memory.
+    - **Notifications**: the bell shows `OtherProfile.Notifications`, the history of that profile. While its data is read, that list is the whole history and `ClosedNotifications` writes it whole; while it is being read, nothing is written
+      (new ones wait and join after). "Do not disturb" is shared. A click on an app's entry opens its site in a tab: that profile's apps do not run here.
+    - **Sync** is one for all profiles: the button, the ring around the avatar and the menu item are the same as in an ordinary window (`!IsIncognito`, not `IsRegular`).
+    - History is `OtherProfile.History`; until it is read the panel waits (`WhenReadAsync`). Closed tabs of a password-protected profile are remembered only by its window, in memory.
     - A profile's own menu is `Look.MenuItem.Context` (`WireContext`): by a right click or when the mouse stays on the item for a second, pressed or not. The profile menu stays open: the second one is
       shown like a submenu (`ShowNext`: `Transient`, the parent let through its click layer), otherwise WinUI closes the first. The release after a long press does not choose the item.
 

@@ -142,6 +142,25 @@ public class OtherProfileTabsTests
     }
 
     [Fact]
+    public void Notification_history_of_an_open_window_is_written_whole()
+    {
+        var files = new FolderFiles(TestData.NewFolder());
+        ProfileStore.SaveData(files, new ProfileData { Tabs = [new TabState { Url = Url }], Notifications = [new() { Title = "old" }] });
+        List<NotificationRecord> history = [.. ProfileStore.LoadData(files).Notifications];
+        ProfileStore.PutNotification(history, new() { Title = "10 %", Key = "ext:1" }, 3);
+        ProfileStore.PutNotification(history, new() { Title = "mail" }, 3);
+        ProfileStore.PutNotification(history, new() { Title = "20 %", Key = "ext:1" }, 3);
+        Assert.Equal(["20 %", "mail", "old"], history.Select(n => n.Title));
+        ProfileStore.PutNotification(history, new() { Title = "new" }, 3);
+        ProfileStore.SaveNotifications(files, history);
+        Assert.Equal(["new", "20 %", "mail"], ProfileStore.LoadData(files).Notifications.Select(n => n.Title));
+
+        ProfileStore.SaveNotifications(files, []); // "Clear"
+        Assert.Empty(ProfileStore.LoadData(files).Notifications);
+        Assert.Single(ProfileStore.LoadData(files).Tabs);
+    }
+
+    [Fact]
     public void History_passes_from_tabs_to_the_open_profile_and_back_without_losses()
     {
         var files = new FolderFiles(TestData.NewFolder());

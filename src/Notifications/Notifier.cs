@@ -61,9 +61,7 @@ public sealed class Notifier
         if (_settings().NotifyHistory)
         {
             record.AppIcon = appIcon;
-            if (record.Key != null && History.FirstOrDefault(r => r.Key == record.Key) is { } previous) History.Remove(previous);
-            History.Insert(0, record);
-            while (History.Count > HistorySize) History.RemoveAt(History.Count - 1);
+            ProfileStore.PutNotification(History, record, HistorySize);
             HistoryChanged?.Invoke();
         }
         ShowToast(record, appIcon, onClick);
