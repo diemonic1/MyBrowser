@@ -25,6 +25,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="MyBrowser" />
     <InternalsVisibleTo Include="MyBrowser.Next" />
+    <InternalsVisibleTo Include="MyBrowserDemo" />
     <InternalsVisibleTo Include="MyBrowser.Tests" />
     <InternalsVisibleTo Include="MyBrowser.UnitTests" />
   </ItemGroup>

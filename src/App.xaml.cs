@@ -169,6 +169,15 @@ public partial class App : Application
             MainWindow.SetEdge(_edge);
             if (Session.Profile != null) _edge.SetSites(Apps.All);
             OpenTrace.Step("edge panel built");
+#if DEMO
+            // The screenshots build: no sync, updates, default browser and taskbar list, only the pictures and exit.
+            if (Session.Profile != null)
+            {
+                await DemoShots.RunAsync(_main, _edge);
+                ExitApp();
+                return;
+            }
+#endif
             SyncHub.Start();
             _ = IncognitoSession.CleanUp();
             IncognitoTemplates.Later(TimeSpan.FromSeconds(30)); // once the open page, apps and extensions have started

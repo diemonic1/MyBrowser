@@ -258,6 +258,9 @@ public sealed class EngineHost
         if (pid != BrowserPid) _dead = false; // after a crash the environment started a new process: its crash must be noticed too
         BrowserPid = pid;
         Engine.FixUserAgent(cw);
+#if DEMO
+        DemoPages.Attach(cw);
+#endif
         if (_incognito == null) return;
         // The engine enables autofill itself in both storage modes, passwords not, but that cannot be relied on.
         try { cw.Profile.IsPasswordAutosaveEnabled = cw.Profile.IsGeneralAutofillEnabled = false; }

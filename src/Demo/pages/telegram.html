@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!-- An invented messenger page for the screenshots: nothing here comes from a real account. -->
+<html lang="en"><head><meta charset="utf-8"><title>(5) Telegram</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;height:100vh;overflow:hidden;background:#212121;color:#fff;font:15px/1.35 "Segoe UI",sans-serif}
+.top{display:flex;align-items:center;gap:14px;height:58px;padding:0 16px}
+.menu{width:20px;height:14px;border-top:2px solid #aaa;border-bottom:2px solid #aaa;position:relative}
+.menu:after{content:"";position:absolute;left:0;right:0;top:4px;height:2px;background:#aaa}
+.find{flex:1;height:40px;border-radius:20px;background:#2c2c2c;color:#8d8d8d;padding:9px 18px}
+.folders{display:flex;gap:26px;padding:4px 20px 0;border-bottom:1px solid #303030;color:#a0a0a0;font-weight:600}
+.folders span{padding:8px 0}.folders .on{color:#8774e1;border-bottom:3px solid #8774e1}
+.row{display:flex;gap:12px;align-items:center;padding:9px 14px;height:72px}
+.row.on{background:#2b2b2b}
+.ava{width:52px;height:52px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:20px;font-weight:600}
+.txt{flex:1;min-width:0}.txt div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.txt b{font-size:16px}.msg{color:#a5a5a5}.side{text-align:right;color:#8d8d8d;font-size:12.5px;align-self:stretch;padding-top:6px}
+.n{display:inline-block;min-width:23px;height:23px;line-height:23px;border-radius:12px;background:#8774e1;color:#fff;font-weight:600;font-size:13px;text-align:center;margin-top:5px}
+#chat{display:none;flex-direction:column;height:100vh;background:linear-gradient(150deg,#1d2b3a,#27233f 55%,#1e3540)}
+.open #chat{display:flex}.open #list{display:none}
+.head{display:flex;gap:12px;align-items:center;height:60px;padding:0 16px;background:#212121}
+.head .ava{width:42px;height:42px;font-size:17px}.head small{color:#a0a0a0}
+.talk{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:7px;padding:14px;overflow:hidden}
+.b{max-width:82%;padding:8px 12px;border-radius:15px;background:#212121;align-self:flex-start}
+.b.me{background:#766ac8;align-self:flex-end}.b i{font-style:normal;font-size:12px;opacity:.65;margin-left:10px;float:right;margin-top:5px}
+.b svg{display:block;width:300px;max-width:100%;border-radius:10px;margin-bottom:6px}
+.type{margin:0 14px 14px;height:50px;border-radius:16px;background:#212121;color:#8d8d8d;padding:14px 18px}
+</style></head><body>
+<div id="list"><div class="top"><div class="menu"></div><div class="find">Search</div></div>
+<div class="folders"><span class="on">All chats</span><span>Friends</span><span>Work</span><span>News</span></div><div id="rows"></div></div>
+<div id="chat"><div class="head"><div class="ava" style="background:linear-gradient(#ffa85c,#f0683a)">W</div><div><b>Weekend hike</b><br><small>6 members, 3 online</small></div></div>
+<div class="talk">
+<div class="b">Morning! Is everyone still in for Saturday?<i>9:12</i></div>
+<div class="b me">Yes, I booked the early train<i>9:15</i></div>
+<div class="b"><svg viewBox="0 0 300 150"><rect width="300" height="150" fill="#ffd3a1"/><circle cx="225" cy="45" r="17" fill="#fff4dc"/><path d="M0 110L70 42 120 88 180 30 300 112V150H0z" fill="#7d8fb3"/><path d="M0 128c70-32 120 12 180-8 50-16 80-12 120 2v28H0z" fill="#4d7f5d"/></svg>This is the view from the top<i>9:31</i></div>
+<div class="b me">Wow. Then I am bringing the camera<i>9:33</i></div>
+<div class="b">Lena has tea, I have sandwiches<i>9:38</i></div>
+<div class="b">Meeting at the station at 8:40<i>9:41</i></div></div>
+<div class="type">Message</div></div>
+<script>
+const rows=[["Weekend hike","Lena: Meeting at the station at 8:40","9:41",3,"#ffa85c,#f0683a"],["Mia Brooks","The photos came out great!","9:36",1,"#7ccf8a,#3a9e5c"],
+["Design team","Tom: new icons are in the folder","9:20",1,"#7fb6ff,#3f6fe0"],["Oliver Hart","You: See you tomorrow then","8:58",0,"#c59bff,#8450d8"],
+["City News","The old bridge reopens this Friday","8:30",0,"#8fa3b8,#55687d"],["Family","Dad: Dinner at seven on Sunday?","Fri",0,"#ff9ab0,#e0507a"],
+["Book club","Next up: a short one, 180 pages","Fri",0,"#7adbd0,#2b9c95"],["Saved Messages","Packing list: charger, raincoat, map","Thu",0,"#6fc3f7,#2f86d6"],
+["Nora Field","Thank you for the recipe","Wed",0,"#f5cf66,#d99a1c"],["Cycling routes","New 42 km loop along the river","Tue",0,"#a4d36b,#5f9a2c"],["Ethan Cole","You: Deal!","Mon",0,"#9fa8ff,#5a63d1"]];
+document.getElementById("rows").innerHTML=rows.map(([n,m,t,c,g])=>`<div class="row"><div class="ava" style="background:linear-gradient(${g})">${n[0]}</div><div class="txt"><div><b>${n}</b></div><div class="msg">${m}</div></div><div class="side">${t}${c?`<br><span class="n">${c}</span>`:""}</div></div>`).join("");
+</script></body></html>

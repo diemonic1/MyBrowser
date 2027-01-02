@@ -40,6 +40,7 @@ The user and the code use the same words; the full vocabulary is in the comment 
 - `Legacy/`: the old WPF version: kept in git for comparison ("how it used to be"), not part of the build (see `Legacy/README.md`). Do not add anything new there.
 - `run-tests.ps1`, `tests/UnitTests/`: ordinary logic tests (no network, on temporary folders, ~20 s). For a change in `Core`, run them before `release.ps1`; for new logic, add a check.
 - `check-services.ps1`, `tests/Services/`: a live check of external services (translation, suggestions, weather…): what broke and why. For a new binding to a service, add it to `tests/Services/Checks.cs`.
+- `tools/screenshots/make-screenshots.bat`, `src/Demo/`: takes the pictures of `screenshots/` by itself, on invented data and in English (`docs/ARCHITECTURE.md`, "Screenshots"). After a visible change of the screens shown there, run it again.
 - `src/Locales/`: the program's texts by language. **No text for humans in code, only a key** (`L.T("…")`); the rules are in `docs/LOCALIZATION.md`.
 - `docs/LAUNCH.md`: `MyBrowser.exe` launch commands with examples (window layout across monitors).
 - `src/Assets/`: pictures and sounds, shared.

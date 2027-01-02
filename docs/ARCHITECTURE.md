@@ -114,6 +114,20 @@ prints what broke, why, what the user will lack and where it is in the code. It 
 - 2026-12-25: `notify.bugsnag.com` drops TLS from the developer's computer although `www.bugsnag.com` opens; looks like blocking in the network.
 - For Android there is the same kind of `check-services.ps1` in its folder.
 
+## Screenshots (`tools/screenshots`, `src/Demo`, `screenshots/`)
+
+`tools\screenshots\make-screenshots.bat` (or `shoot.ps1 [-Out folder] [-NoBuild]`) replaces `screenshots/SK1.png`–`SK4.png`: the start page, Telegram opened from the sidebar, the edge panel over another
+program, Telegram opened from the edge panel. The interface is English, everything shown is invented. About 40 s with the build; do not click meanwhile.
+
+- The configuration `Demo` of `src/MyBrowser.csproj` builds a separate `MyBrowserDemo.exe` into `src/obj/publish-demo` with the constant `DEMO`. `src/Demo` and the `#if DEMO` lines are not in the other builds.
+  Its mutex, events, pipe and `AppId` have their own names, so it runs beside the real program.
+- `DemoMode.Prepare` points `Store.TestRoot` at a temporary folder and writes invented settings, apps and bookmarks there; `DemoPages` answers every request of every page, nothing goes to the network, and
+  fixes the time and the weather; `DemoShots` goes through the screens and saves the pictures. No cursor or keys are used.
+- Each window of the program is captured by itself (Windows.Graphics.Capture) and they are laid over each other in the order of the screen, so other open programs never get into a picture. The desktop under
+  the edge panel is a page of ours (`src/Demo/pages/desktop.html`).
+- A WebView2 page is drawn only inside a window that is on screen: `CapturePreviewAsync` of a page whose parent is a hidden window never ends.
+- For Android there is the same kind of script in its repository, over adb.
+
 ## Program files
 
 ### Folders
@@ -137,6 +151,7 @@ with their code. The `.xaml` files stay there: their resource paths in the build
 | `Icons` | Icons of sites and pictures from files |
 | `System` | Windows integration: system functions, tray, launch arguments, default browser, media panel, sound, self-update |
 | `Look` | Shared look: buttons, menus, animations, tooltips, shadow |
+| `Demo` | The screenshots build: invented data and pages, the shooting (section "Screenshots") |
 | `Core` | The core without an interface, a project of its own (section above) |
 | `Assets`, `Locales` | Pictures, sounds and page scripts; interface texts |
 

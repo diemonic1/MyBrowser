@@ -25,14 +25,29 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- release.ps1 bumps the last number before every build; the first two are changed by hand -->
-    <Version>2.0.228</Version>
+    <Version>2.0.229</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
       <!-- The shared core is a project of its own and brings the texts (Locales) with it: neither is part of this project's files -->
     <DefaultItemExcludes>$(DefaultItemExcludes);Core/**;Locales/**</DefaultItemExcludes>
+    <Configurations>Debug;Release;Demo</Configurations>
   </PropertyGroup>
+
+  <!-- The screenshots build (tools/screenshots): MyBrowserDemo.exe with invented data. src/Demo does not get into the other builds -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Demo'">
+    <AssemblyName>MyBrowserDemo</AssemblyName>
+    <DefineConstants>$(DefineConstants);DEMO</DefineConstants>
+    <Optimize>true</Optimize>
+    <PublishReadyToRun>false</PublishReadyToRun>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' != 'Demo'">
+    <DefaultItemExcludes>$(DefaultItemExcludes);Demo/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Demo'">
+    <Content Include="Demo\pages\*.html;Demo\icons\*.svg" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />

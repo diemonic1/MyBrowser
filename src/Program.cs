@@ -10,18 +10,27 @@ namespace MyBrowser.Next;
 /// </summary>
 public static class Program
 {
-    private const string MutexName = @"Local\MyBrowser.SingleInstance";
-    private const string ShowEventName = @"Local\MyBrowser.Show";
-    private const string ExitEventName = @"Local\MyBrowser.Exit";
-    private const string NewWindowEventName = @"Local\MyBrowser.NewWindow";
+    /// <summary>The screenshots build (src/Demo) runs beside the real program and must not be taken for it.</summary>
+#if DEMO
+    private const string Scope = "MyBrowserDemo";
+#else
+    private const string Scope = "MyBrowser";
+#endif
+    private const string MutexName = @"Local\" + Scope + ".SingleInstance";
+    private const string ShowEventName = @"Local\" + Scope + ".Show";
+    private const string ExitEventName = @"Local\" + Scope + ".Exit";
+    private const string NewWindowEventName = @"Local\" + Scope + ".NewWindow";
 
-    private const string RelaunchName = @"Local\MyBrowser.Relaunch";
+    private const string RelaunchName = @"Local\" + Scope + ".Relaunch";
 
     [STAThread]
     private static int Main(string[] args)
     {
         AppIdentity.ApplyToProcess(); // before the first window
         WinRT.ComWrappersSupport.InitializeComWrappers();
+#if DEMO
+        if (!DemoMode.Prepare()) return 2; // invented data in its own folder, before anything is read
+#endif
         L.Start(); // interface language, before the first text
         args = LaunchOptions.Clean(args);
         var exit = args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase));
@@ -75,7 +84,7 @@ public static class Program
             single.ReleaseMutex();
             return 0;
         }
-        if (!relaunched && Native.InsidePackage())
+        if (!relaunched && Scope == "MyBrowser" && Native.InsidePackage())
         {
             // A link opened from a program in a Windows sandbox (MSIX, e.g. Claude): the process it starts sees not the real AppData
             // but a copy. Explorer starts the program, and the link is passed to it over the pipe.
@@ -225,7 +234,7 @@ public static class Program
     }
 
     /// <summary>The pipe by which a second launch passes window arguments (one per user and Windows session).</summary>
-    private static string PipeName => $"MyBrowser.Launch.{Environment.UserName}.{System.Diagnostics.Process.GetCurrentProcess().SessionId}";
+    private static string PipeName => $"{Scope}.Launch.{Environment.UserName}.{System.Diagnostics.Process.GetCurrentProcess().SessionId}";
 
     private static bool SendToRunning(string[] args, int timeout = 3000)
     {

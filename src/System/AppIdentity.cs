@@ -19,7 +19,11 @@ public static class AppIdentity
     /// Set on the whole program (<see cref="ApplyToProcess"/>) so its windows join the pinned icon; engine windows
     /// (<see cref="EngineWindows"/>, a different process) and the media panel window get it separately.
     /// </summary>
+#if DEMO
+    public const string AppId = "MyBrowser.Demo";
+#else
     public const string AppId = "MyBrowser.Browser";
+#endif
 
     /// <summary>
     /// One ID for all windows of the program. Call before the first window. Without it Windows picks a window ID from the exe path, while a pinned
@@ -30,6 +34,9 @@ public static class AppIdentity
     /// <summary>Start menu shortcut and registry entry with the name and icon. Called at startup, errors do not interfere.</summary>
     public static void Register()
     {
+#if DEMO
+        if (AppId.Length > 0) return; // the screenshots build leaves nothing in the Start menu and the registry
+#endif
         try
         {
             var exe = Environment.ProcessPath;
